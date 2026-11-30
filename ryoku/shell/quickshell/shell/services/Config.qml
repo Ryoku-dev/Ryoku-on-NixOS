@@ -61,6 +61,7 @@ Singleton {
     property alias barStyle: adapter.barStyle
     property alias notifications: adapter.notifications
     readonly property var sounds: adapter.sounds
+    property alias audio: adapter.audio
     readonly property var themeSizing: adapter.theme?.attributes?.sizing ?? ({})
 
     // obi: per-widget visibility for the Obi bar style, edited in Bar Studio.
@@ -90,6 +91,10 @@ Singleton {
         || barStyle === "caelestia"
         || barStyle === "imi"
         || (barStyle === "gokko" && BarProducts.gokkoReady)
+    // Nomarchy decides for itself what gets through Do Not Disturb (a critical
+    // notification only from a CLI sender, since chat apps abuse the urgency), so
+    // the shell's rule for critical notifications does not apply to it.
+    readonly property bool styleOwnsDndPolicy: barStyle === "nomarchy"
     // Only a style that plays its own notification sound silences the shell's
     // cue; Nomarchy and Tansu draw banners but play nothing themselves.
     readonly property bool styleOwnsNotificationSound: (barStyle === "python"
@@ -468,10 +473,16 @@ Singleton {
             property var notifications: ({
                 "notification_position": "Right",
                 "popup_window_margins": 0,
-                "show_images": false
+                "show_images": false,
+                "critical_bypass_dnd": true
             })
             property var sounds: ({})
+<<<<<<< port (unstable-dev)
             property string barStyle: "karuma"
+=======
+            property var audio: ({ "volumeStep": 5 })
+            property string barStyle: "orpheus"
+>>>>>>> upstream Ryoku 1.1.1 (b508a1e)
             property string launcherTarget: "studio"
             property var obi: ({})
             property var nacre: NacreConfig.defaultConfig()
