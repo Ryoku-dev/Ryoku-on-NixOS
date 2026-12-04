@@ -1,0 +1,1797 @@
+--- a/ryoku/apps/ryostore/market/internal/catalog/flathub.go
++++ b/ryoku/apps/ryostore/market/internal/catalog/flathub.go
+@@ -28,7 +28,7 @@
+ 			continue
+ 		}
+ 		variants := make(map[model.Distro][]model.Variant, len(model.SupportedDistros()))
+-		for _, distro := range model.SupportedDistros() {
++		for _, distro := range append(model.SupportedDistros(), model.DistroUnknown) {
+ 			variants[distro] = []model.Variant{{
+ 				Kind:        model.ProviderFlatpak,
+ 				Package:     appID,
+@@ -61,6 +61,11 @@
+ 	var cache flathubCache
+ 	if json.Unmarshal(data, &cache) != nil || cache.Version != flathubCacheVersion || len(cache.Apps) == 0 {
+ 		return nil, 0, false
++	}
++	for i := range cache.Apps {
++		if len(cache.Apps[i].Variants[model.DistroUnknown]) == 0 && len(cache.Apps[i].Variants[model.DistroArch]) > 0 {
++			cache.Apps[i].Variants[model.DistroUnknown] = cache.Apps[i].Variants[model.DistroArch]
++		}
+ 	}
+ 	return cache.Apps, cache.Total, true
+ }
+--- a/ryoku/apps/ryostore/market/internal/catalog/native.go
++++ b/ryoku/apps/ryostore/market/internal/catalog/native.go
+@@ -329,7 +329,7 @@
+ 	apps := make([]model.Application, 0, len(ranked))
+ 	for _, pkg := range ranked {
+ 		variants := make(map[model.Distro][]model.Variant, len(model.SupportedDistros()))
+-		for _, distro := range model.SupportedDistros() {
++		for _, distro := range append(model.SupportedDistros(), model.DistroUnknown) {
+ 			profile := model.Variant{
+ 				Kind: model.ProviderNixProfile, Package: pkg.Package, ProfileName: pkg.Name, Label: "Nixpkgs",
+ 				Version: pkg.Version, Official: true,
+--- /dev/null
++++ b/ryoku/apps/ryostore/market/internal/platform/nix.go
+@@ -0,0 +1,82 @@
++package platform
++
++import (
++	"context"
++	"fmt"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"time"
++)
++
++// Desktop sessions do not necessarily inherit a newly installed Nix profile.
++func DiscoverNix() bool {
++	if _, err := exec.LookPath("nix"); err == nil {
++		return true
++	}
++	home, _ := os.UserHomeDir()
++	candidates := []string{filepath.Join(home, ".nix-profile", "bin"), "/nix/var/nix/profiles/default/bin"}
++	for _, dir := range candidates {
++		candidate := filepath.Join(dir, "nix")
++		if info, err := os.Stat(candidate); err == nil && !info.IsDir() && info.Mode()&0111 != 0 {
++			_ = os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
++			return true
++		}
++	}
++	return false
++}
++
++func verifyNix() error {
++	if !DiscoverNix() {
++		return fmt.Errorf("Nix was not found after setup. You can retry or use Flatpak only.")
++	}
++	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
++	defer cancel()
++	if err := exec.CommandContext(ctx, "nix", "--extra-experimental-features", "nix-command flakes", "store", "ping").Run(); err != nil {
++		return fmt.Errorf("Nix is installed but its store is not accessible: %w. You can retry or use Flatpak only.", err)
++	}
++	return nil
++}
++
++// The installer is interactive for authentication; the Gio event loop never waits on it.
++func EnsureNix() error {
++	if DiscoverNix() {
++		return verifyNix()
++	}
++	if os.Geteuid() == 0 {
++		return fmt.Errorf("Run RyoMarket as a regular user to set up Nix.")
++	}
++	mode := "--daemon"
++	if _, err := os.Stat("/run/systemd/system"); err != nil {
++		mode = "--no-daemon"
++	}
++	dir, err := os.MkdirTemp("", "ryomarket-nix-")
++	if err != nil {
++		return err
++	}
++	defer os.RemoveAll(dir)
++	// Download from the official endpoint and stop if the download fails.
++	script := filepath.Join(dir, "install.sh")
++	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
++	defer cancel()
++	if err := exec.CommandContext(ctx, "curl", "--fail", "--silent", "--show-error", "--location", "--proto", "=https", "--proto-redir", "=https", "--output", script, "https://nixos.org/nix/install").Run(); err != nil {
++		return fmt.Errorf("Could not download the official Nix installer: %w", err)
++	}
++	for _, terminal := range []struct {
++		name string
++		args []string
++	}{
++		{"kitty", []string{"--wait-for-single-instance-window-close"}}, {"foot", []string{}}, {"alacritty", []string{"-e"}}, {"xterm", []string{"-e"}},
++	} {
++		path, err := exec.LookPath(terminal.name)
++		if err != nil {
++			continue
++		}
++		args := append(append([]string{}, terminal.args...), "sh", script, mode)
++		if err := exec.Command(path, args...).Run(); err != nil {
++			return fmt.Errorf("Nix installer did not complete: %w. You can retry or use Flatpak only.", err)
++		}
++		return verifyNix()
++	}
++	return fmt.Errorf("No supported terminal was found for Nix authentication. Install Nix manually or use Flatpak only.")
++}
+--- a/ryoku/apps/ryostore/market/internal/ryostore/ryostore.go
++++ b/ryoku/apps/ryostore/market/internal/ryostore/ryostore.go
+@@ -37,6 +37,9 @@
+ 	Error          string `json:"error,omitempty"`
+ }
+ type Item struct {
++	MarketPart              string                   `json:"-"`
++	MarketReadOnly          bool                     `json:"-"`
++	MarketWholeDesktop      bool                     `json:"-"`
+ 	ID                      string                   `json:"id"`
+ 	Category                string                   `json:"category"`
+ 	Source                  string                   `json:"source"`
+--- a/ryoku/apps/ryostore/market/internal/state/state.go
++++ b/ryoku/apps/ryostore/market/internal/state/state.go
+@@ -31,11 +31,13 @@
+ }
+ 
+ type Data struct {
+-	WelcomeDone       bool               `json:"welcome_done,omitempty"`
+-	Appearance        Appearance         `json:"appearance,omitempty"`
+-	PreferredProvider model.ProviderKind `json:"preferred_provider,omitempty"`
+-	ShowFlatpakSearch bool               `json:"show_flatpak_search,omitempty"`
+-	Transactions      []Transaction      `json:"transactions,omitempty"`
++	SoftwareMode       string             `json:"software_mode,omitempty"`
++	HideCustomisations bool               `json:"hide_customisations,omitempty"`
++	WelcomeDone        bool               `json:"welcome_done,omitempty"`
++	Appearance         Appearance         `json:"appearance,omitempty"`
++	PreferredProvider  model.ProviderKind `json:"preferred_provider,omitempty"`
++	ShowFlatpakSearch  bool               `json:"show_flatpak_search,omitempty"`
++	Transactions       []Transaction      `json:"transactions,omitempty"`
+ }
+ 
+ type Store struct {
+--- a/ryoku/apps/ryostore/market/internal/ui/app.go
++++ b/ryoku/apps/ryostore/market/internal/ui/app.go
+@@ -116,6 +116,14 @@
+ 	flatpakCancel        context.CancelFunc
+ 	flatpakGeneration    uint64
+ 	flatpakPending       bool
++	nativePending        bool
++	portablePending      bool
++	softwareStarted      bool
++	setupCustom          kit.Toggle
++	setupSoftware        kit.Toggle
++	setupInstall         chan error
++	setupInstalling      bool
++	setupSection         string
+ 	flatpakFetch         func(context.Context) ([]metadata.FlathubSearchApp, int, error)
+ 	preference           widget.Enum
+ 	preferencesButton    widget.Clickable
+@@ -208,13 +216,22 @@
+ 	if err != nil {
+ 		return err
+ 	}
+-	if st.Data.ShowFlatpakSearch {
++	if st.Data.ShowFlatpakSearch && st.Data.SoftwareMode != "desktop" {
+ 		if cachedApps, _, ok := catalog.LoadFlathubCache(); ok {
+ 			c.Merge(cachedApps)
+ 		}
+ 	}
+ 	host := platform.Detect()
++	platform.DiscoverNix()
+ 	selected := host.Distro
++	if st.Data.SoftwareMode == "nix" && catalog.NixAvailable() {
++		if apps, ok := catalog.LoadNixCache(); ok {
++			c.Merge(apps)
++		}
++		if apps, ok := catalog.LoadAppImageCache(); ok {
++			c.Merge(apps)
++		}
++	}
+ 
+ 	win := new(app.Window)
+ 	win.Option(
+@@ -277,16 +294,25 @@
+ 	setDesktop(lithicPalette.ReadDesktop())
+ 	a.reducedMotion.Value = desktop.ReduceMotion
+ 	a.theme = newTheme()
++	if st.Data.SoftwareMode == "" {
++		a.beginMarketSetup()
++	} else if st.Data.HideCustomisations {
++		a.view = viewBrowse
++	}
+ 	a.refreshCatalogStats()
+ 	a.desktopChanges = make(chan lithicPalette.Desktop, 1)
+ 	a.query.SingleLine = true
+ 	for _, key := range []string{viewDiscover, viewBrowse, viewRyostore, viewInstalled, viewUpdates} {
+ 		a.navButtons[key] = new(widget.Clickable)
+ 	}
+-	if selected != model.DistroUnknown {
++	if !a.welcome && a.applicationsAvailable() {
+ 		a.startScan(false)
+-	}
+-	a.startCatalogRefresh()
++		a.startCatalogRefresh()
++		if a.nixMarket() && a.view == viewBrowse {
++			a.softwareStarted = true
++			a.startNixCatalogRefresh()
++		}
++	}
+ 	ctx, cancel := context.WithCancel(context.Background())
+ 	defer cancel()
+ 	if sections != nil {
+@@ -329,6 +355,20 @@
+ 	for {
+ 		select {
+ 		case section := <-a.sectionCh:
++			if a.welcome {
++				if section != "" {
++					a.setupSection = section
++				}
++				continue
++			}
++			if !a.customisationsAvailable() {
++				a.navigate(viewBrowse)
++				continue
++			}
++			if section == "applications" && a.applicationsAvailable() {
++				a.navigate(viewBrowse)
++				continue
++			}
+ 			a.ryostoreView.Open(section)
+ 			a.storeTreeClosed = false
+ 			a.navigate(viewRyostore)
+@@ -371,6 +411,7 @@
+ }
+ 
+ func (a *App) consumeAsync() {
++	a.consumeSetupInstall()
+ 	for {
+ 		select {
+ 		case err := <-a.launchErrors:
+@@ -455,12 +496,25 @@
+ 	for {
+ 		select {
+ 		case result := <-a.scanCh:
+-			a.installed = result.installed
+-			a.installedApps = uniqueApplicationsFromInstalled(result.installed)
+-			a.updates = result.updates
+-			a.updateApps = uniqueApplicationsFromUpdates(result.updates)
++			a.installed = nil
++			for _, entry := range result.installed {
++				variants := entry.App.Variants[a.selected]
++				if entry.VariantIndex >= 0 && entry.VariantIndex < len(variants) && a.marketProviderAllowed(variants[entry.VariantIndex].Kind) {
++					a.installed = append(a.installed, entry)
++				}
++			}
++			a.updates = nil
++			for _, update := range result.updates {
++				entry := update.Installed
++				variants := entry.App.Variants[a.selected]
++				if entry.VariantIndex >= 0 && entry.VariantIndex < len(variants) && a.marketProviderAllowed(variants[entry.VariantIndex].Kind) {
++					a.updates = append(a.updates, update)
++				}
++			}
++			a.installedApps = uniqueApplicationsFromInstalled(a.installed)
++			a.updateApps = uniqueApplicationsFromUpdates(a.updates)
+ 			a.installedIDs = make(map[string]struct{}, len(result.installed))
+-			for _, installed := range result.installed {
++			for _, installed := range a.installed {
+ 				a.installedIDs[installed.App.ID] = struct{}{}
+ 			}
+ 			a.scanBusy = false
+@@ -516,12 +570,12 @@
+ }
+ 
+ func (a *App) searchBox(gtx layout.Context) layout.Dimensions {
+-	a.query.Placeholder = "Search Flatpak apps"
++	a.query.Placeholder = "Search applications"
+ 	return a.query.Layout(gtx, shapeTheme)
+ }
+ 
+ func (a *App) content(gtx layout.Context) layout.Dimensions {
+-	if a.state.Data.ShowFlatpakSearch && a.query.Text() != a.lastQuery && strings.TrimSpace(a.query.Text()) != "" && a.view == viewDiscover {
++	if a.applicationsAvailable() && a.query.Text() != a.lastQuery && strings.TrimSpace(a.query.Text()) != "" && a.view == viewDiscover {
+ 		a.view = viewBrowse
+ 		a.selectedID = ""
+ 		a.list.Position = layout.Position{}
+@@ -532,6 +586,7 @@
+ 	}
+ 	return layout.Inset{Top: unit.Dp(26), Left: inset, Right: inset, Bottom: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+ 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
++			layout.Rigid(a.marketTabs),
+ 			layout.Rigid(a.header),
+ 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return a.navigationMotion(gtx, a.body) }),
+ 			layout.Rigid(a.footer),
+@@ -548,7 +603,7 @@
+ 	case viewRyostore:
+ 		return layout.Dimensions{}
+ 	case viewBrowse:
+-		title, sub = "Flatpak apps", fmt.Sprintf("%s %s", formatCount(a.headerCount()), choose(a.headerCount() == 1, "application", "applications"))
++		title, sub = "Applications", fmt.Sprintf("%s %s", formatCount(a.headerCount()), choose(a.headerCount() == 1, "application", "applications"))
+ 	case viewInstalled:
+ 		title, sub = "Installed", fmt.Sprintf("%d applications", len(a.installedApps))
+ 	case viewUpdates:
+@@ -581,7 +636,24 @@
+ 				if a.filtersButton.Clicked(gtx) {
+ 					a.sourcesOpen = !a.sourcesOpen
+ 				}
+-				return button(a.theme, &a.filtersButton, "Sources & categories", false).Layout(gtx)
++				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
++					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
++						if !a.nixMarket() {
++							return layout.Dimensions{}
++						}
++						click := a.storeNavButton("applications:refresh")
++						if click.Clicked(gtx) && !a.catalogLoading {
++							a.startNixCatalogRefresh()
++							a.startFlatpakRefresh()
++						}
++						if a.catalogLoading {
++							gtx = gtx.Disabled()
++						}
++						return button(a.theme, click, choose(a.catalogLoading, "Syncing…", "Refresh"), false).Layout(gtx)
++					}),
++					layout.Rigid(layout.Spacer{Width: 8}.Layout),
++					layout.Rigid(button(a.theme, &a.filtersButton, "Sources & categories", false).Layout),
++				)
+ 			}),
+ 		)
+ 	})
+@@ -593,14 +665,25 @@
+ 		return
+ 	}
+ 	providers := a.browseProviders()
+-	if a.source != sourceAll && a.source != "flatpak" {
+-		providers = []model.ProviderKind{"unavailable"}
++	if a.source != sourceAll {
++		var filtered []model.ProviderKind
++		for _, kind := range sourceKinds(a.source) {
++			for _, allowed := range providers {
++				if kind == allowed {
++					filtered = append(filtered, kind)
++				}
++			}
++		}
++		providers = filtered
++		if len(providers) == 0 {
++			providers = []model.ProviderKind{"unavailable"}
++		}
+ 	}
+ 	curated := a.view != viewBrowse && strings.TrimSpace(a.query.Text()) == "" && a.source == sourceAll && a.category == "All"
+ 	result := a.catalog.BrowseFor(a.selected, a.query.Text(), a.category, providers, curated)
+ 	a.discoverCacheKey = key
+ 	a.discoverApps = result.Apps
+-	if q := strings.ToLower(strings.TrimSpace(a.query.Text())); q != "" && a.source == sourceAll && a.category == "All" {
++	if q := strings.ToLower(strings.TrimSpace(a.query.Text())); q != "" && a.source == sourceAll && a.category == "All" && a.state.Data.SoftwareMode != "flatpak" {
+ 		var official []model.Application
+ 		for _, item := range catalog.RyokuApplications() {
+ 			if strings.Contains(strings.ToLower(item.Name), q) {
+@@ -642,7 +725,7 @@
+ }
+ 
+ func (a *App) body(gtx layout.Context) layout.Dimensions {
+-	if !a.state.Data.ShowFlatpakSearch && (a.view == viewBrowse || a.view == viewDiscover) {
++	if !a.applicationsAvailable() && (a.view == viewBrowse || a.view == viewDiscover) {
+ 		a.view = viewRyostore
+ 		a.selectedID = ""
+ 	}
+@@ -859,6 +942,9 @@
+ 		return a.compactActionButton(gtx, "WORKING…", false)
+ 	}
+ 	variant := item.Variants[a.selected][selected]
++	if !a.marketProviderAllowed(variant.Kind) {
++		return a.empty(gtx, "SOURCE DISABLED", "Change your marketplace choices in Preferences.")
++	}
+ 	if variant.Kind == model.ProviderNixConfig && a.host.Distro == model.DistroNixOS {
+ 		if a.actionButton.Clicked(gtx) {
+ 			a.showConfig = !a.showConfig
+@@ -975,7 +1061,7 @@
+ 	variants := item.Variants[a.selected]
+ 	if kinds := sourceKinds(a.source); len(kinds) == 1 {
+ 		for i, variant := range variants {
+-			if variant.Kind == kinds[0] {
++			if variant.Kind == kinds[0] && a.marketProviderAllowed(variant.Kind) {
+ 				return i
+ 			}
+ 		}
+@@ -996,7 +1082,10 @@
+ 			return i
+ 		}
+ 	}
+-	return recommended
++	if recommended >= 0 && recommended < len(variants) && a.marketProviderAllowed(variants[recommended].Kind) {
++		return recommended
++	}
++	return -1
+ }
+ 
+ func (a *App) planPanel(gtx layout.Context, plan provider.Plan) layout.Dimensions {
+@@ -1103,7 +1192,7 @@
+ }
+ 
+ func (a *App) execute(plan provider.Plan) {
+-	if a.busy {
++	if a.busy || !a.marketProviderAllowed(plan.Variant.Kind) {
+ 		return
+ 	}
+ 	a.busy = true
+@@ -1162,6 +1251,35 @@
+ }
+ 
+ func (a *App) consumeCatalogResult(result catalogResult) {
++	if result.source == "Nixpkgs" || result.source == "AppImage" {
++		if result.source == "Nixpkgs" {
++			if !a.nativePending {
++				return
++			}
++			a.nativePending = false
++		} else {
++			if !a.portablePending {
++				return
++			}
++			a.portablePending = false
++		}
++		if a.catalogPending > 0 {
++			a.catalogPending--
++		}
++		a.catalogLoading = a.catalogPending > 0
++		if result.err != nil {
++			a.status, a.statusBad = result.source+" catalogue unavailable: "+result.err.Error(), true
++			return
++		}
++		a.mergeCatalog(result.apps)
++		a.catalogEpoch++
++		a.invalidateDiscoverCache()
++		a.refreshCatalogStats()
++		if !a.scanBusy && a.win != nil {
++			a.startScan(false)
++		}
++		return
++	}
+ 	if result.source != "Flathub" || result.generation != a.flatpakGeneration || !a.state.Data.ShowFlatpakSearch || !a.flatpakPending {
+ 		return
+ 	}
+@@ -1189,6 +1307,10 @@
+ }
+ 
+ func (a *App) setFlatpakSearch(enabled bool) {
++	if a.state.Data.SoftwareMode == "desktop" || (a.state.Data.SoftwareMode == "flatpak" && !enabled) {
++		a.flatpakSearch.Value = a.state.Data.ShowFlatpakSearch
++		return
++	}
+ 	previous := a.state.Data.ShowFlatpakSearch
+ 	if enabled == previous {
+ 		return
+@@ -1219,7 +1341,7 @@
+ 			a.catalogPending--
+ 			a.catalogLoading = a.catalogPending > 0
+ 		}
+-		if a.view == viewBrowse || a.view == viewDiscover {
++		if !a.nixMarket() && (a.view == viewBrowse || a.view == viewDiscover) {
+ 			a.view = viewRyostore
+ 			a.selectedID = ""
+ 		}
+@@ -1233,13 +1355,16 @@
+ }
+ 
+ func (a *App) startCatalogRefresh() {
++	if a.welcome || !a.applicationsAvailable() {
++		return
++	}
+ 	if a.state.Data.ShowFlatpakSearch {
+ 		a.startFlatpakRefresh()
+ 	}
+ }
+ 
+ func (a *App) startScan(checkUpdates bool) {
+-	if a.host.Distro == model.DistroUnknown {
++	if !a.applicationsAvailable() || a.welcome || a.win == nil {
+ 		return
+ 	}
+ 	if a.scanBusy {
+--- a/ryoku/apps/ryostore/market/internal/ui/details.go
++++ b/ryoku/apps/ryostore/market/internal/ui/details.go
+@@ -185,6 +185,9 @@
+ 	variants := item.Variants[a.selected]
+ 	children := []layout.FlexChild{layout.Rigid(heading(a.theme, unit.Sp(18), "Installation", colors.bright).Layout), layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout)}
+ 	for i := range variants {
++		if !a.marketProviderAllowed(variants[i].Kind) {
++			continue
++		}
+ 		i := i
+ 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.methodOption(gtx, item, i, i == selected) }))
+ 	}
+--- /dev/null
++++ b/ryoku/apps/ryostore/market/internal/ui/market_categories.go
+@@ -0,0 +1,116 @@
++package ui
++
++import (
++	"slices"
++	"strings"
++
++	"github.com/Ryoku-dev/ryomarket/internal/ryostore"
++)
++
++var marketCategories = []struct{ id, label, kind string }{
++	{"bars", "Bars", "bar"},
++	{"subshells", "Subshells", "desktop"},
++	{"launchers", "App Launchers", "launcher"},
++	{"colorschemes", "Colour Themes", "colorscheme"},
++}
++
++func marketCategory(section string) string {
++	switch section {
++	case "barstyles", "bar", "bars":
++		return "bars"
++	case "launcher", "launchers":
++		return "launchers"
++	case "colorscheme", "colorschemes", "themes":
++		return "colorschemes"
++	default:
++		return "subshells"
++	}
++}
++
++func marketCategoryLabel(category string) string {
++	for _, c := range marketCategories {
++		if c.id == marketCategory(category) {
++			return c.label
++		}
++	}
++	return "Subshells"
++}
++
++func marketItems(items []ryostore.Item, category string) []ryostore.Item {
++	category = marketCategory(category)
++	var result []ryostore.Item
++	for _, item := range items {
++		components, _ := item.Metadata["componentsOnly"].(bool)
++		if category == "subshells" {
++			core, _ := item.Metadata["core"].(bool)
++			if item.Category == "subshells" && !components && !(core && len(item.Provides["launcher"]) > 0) {
++				result = append(result, item)
++			}
++			continue
++		}
++		if item.Category == category || (category == "bars" && item.Category == "barstyles") {
++			result = append(result, item)
++			continue
++		}
++		if item.Category != "subshells" {
++			continue
++		}
++		kind := "bar"
++		if category == "launchers" {
++			kind = "launcher"
++		}
++		if category == "colorschemes" {
++			kind = "colorscheme"
++		}
++		var parts []string
++		for key := range item.Parts {
++			if key == kind || strings.HasPrefix(key, kind+"/") {
++				parts = append(parts, key)
++			}
++		}
++		slices.Sort(parts)
++		for _, key := range parts {
++			entry := item
++			entry.MarketPart = key
++			entry.Name = item.Parts[key].Name
++			if entry.Name == "" {
++				entry.Name = item.Name + " · " + marketCategoryLabel(category)
++			}
++			entry.Summary = "From " + item.Name
++			entry.Installed = slices.Contains(item.InstalledParts, key) || (item.Installed && len(item.InstalledParts) == 0)
++			entry.Active, entry.Enabled, entry.InstalledCount = false, false, 0
++			entry.UpdateAvailable = entry.Installed && item.UpdateAvailable
++			_, desktopOffered := item.Parts["desktop"]
++			entry.MarketWholeDesktop = entry.Installed && (slices.Contains(item.InstalledParts, "desktop") || (desktopOffered && item.Installed && len(item.InstalledParts) == 0))
++			entry.InstalledParts = nil
++			if kind == "colorscheme" {
++				entry.Screenshots, entry.Previews = nil, nil
++				entry.Art, entry.ArtRaw = "", ""
++			}
++			for _, gate := range item.PartGates {
++				if gate.Kind == kind && (key == kind || key == kind+"/"+gate.ID) && gate.Unavailable {
++					entry.Unavailable, entry.UnavailableReason = true, gate.UnavailableReason
++				}
++			}
++			for _, preview := range item.Previews {
++				if preview.Kind == kind && (key == kind || key == kind+"/"+preview.ID) && len(preview.Screenshots) > 0 {
++					entry.Screenshots = preview.Screenshots
++					entry.Previews = []ryostore.ComponentPreview{preview}
++					break
++				}
++			}
++			result = append(result, entry)
++		}
++		// Built-in components and legacy receipts without a part manifest
++		// must not be treated as independently installable packages.
++		standalone, _ := item.Metadata["standaloneBar"].(bool)
++		if len(parts) == 0 && ((kind == "bar" && standalone) || len(item.Provides[kind]) > 0) {
++			entry := item
++			entry.MarketPart = kind
++			entry.MarketReadOnly = true
++			entry.Summary = "From " + item.Name + " · Managed component"
++			result = append(result, entry)
++		}
++	}
++	return result
++}
+--- /dev/null
++++ b/ryoku/apps/ryostore/market/internal/ui/market_categories_test.go
+@@ -0,0 +1,58 @@
++package ui
++
++import (
++	"context"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/Ryoku-dev/ryomarket/internal/ryostore"
++)
++
++func TestMarketProjectsPartsWithoutChangingParent(t *testing.T) {
++	parent := ryostore.Item{ID: "shell", Category: "subshells", Source: "custom", Name: "Shell", Installed: true,
++		InstalledParts: []string{"bar"}, Parts: map[string]ryostore.PartSummary{
++			"bar": {Name: "Bar"}, "desktop": {}, "launcher/search": {Name: "Search"}, "colorscheme/blue": {Name: "Blue"},
++		}}
++	items := []ryostore.Item{parent}
++	for category, key := range map[string]string{"bars": "bar", "launchers": "launcher/search", "colorschemes": "colorscheme/blue"} {
++		rows := marketItems(items, category)
++		if len(rows) != 1 || rows[0].MarketPart != key || rows[0].ID != parent.ID || rows[0].Category != parent.Category || rows[0].Source != parent.Source || rows[0].Installed != (key == "bar") {
++			t.Fatalf("%s: %#v", category, rows)
++		}
++	}
++	if items[0].Name != "Shell" || items[0].MarketPart != "" {
++		t.Fatal("parent changed")
++	}
++	if len(marketItems(items, "subshells")) != 1 {
++		t.Fatal("lost whole subshell")
++	}
++}
++
++func TestMarketPartTransactionsNeverTargetWholeShell(t *testing.T) {
++	dir := t.TempDir()
++	program, args := filepath.Join(dir, "ryostore"), filepath.Join(dir, "args")
++	if err := os.WriteFile(program, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$STORE_TEST_ARGS\"\n"), 0700); err != nil {
++		t.Fatal(err)
++	}
++	t.Setenv("STORE_TEST_ARGS", args)
++	v := NewRyostoreView(ryostore.New(program), nil)
++	item := ryostore.Item{ID: "shell", Category: "subshells", Source: "custom", MarketPart: "launcher/search"}
++	for _, remove := range []bool{false, true} {
++		if err := v.runInstall(context.Background(), item, remove, false); err != nil {
++			t.Fatal(err)
++		}
++		data, err := os.ReadFile(args)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if !strings.HasSuffix(string(data), "subshells\nshell\n--source\ncustom\n--part\nlauncher/search\n") {
++			t.Fatal(string(data))
++		}
++	}
++	item.MarketReadOnly = true
++	if v.runInstall(context.Background(), item, false, false) == nil {
++		t.Fatal("accepted read-only component")
++	}
++}
+--- /dev/null
++++ b/ryoku/apps/ryostore/market/internal/ui/market_nixos.go
+@@ -0,0 +1,88 @@
++package ui
++
++import (
++	"context"
++	"time"
++
++	"gioui.org/layout"
++	"gioui.org/op"
++	"github.com/Ryoku-dev/ryomarket/internal/catalog"
++	"github.com/Ryoku-dev/ryomarket/internal/metadata"
++	"github.com/Ryoku-dev/ryomarket/internal/model"
++)
++
++func (a *App) nixMarket() bool {
++	if a.state != nil && a.state.Data.SoftwareMode != "" {
++		return a.state.Data.SoftwareMode == "nix" && catalog.NixAvailable()
++	}
++	return a.host.Distro == model.DistroNixOS
++}
++func (a *App) applicationsAvailable() bool {
++	if a.state != nil && a.state.Data.SoftwareMode != "" {
++		return a.state.Data.SoftwareMode != "desktop"
++	}
++	return a.nixMarket() || (a.state != nil && a.state.Data.ShowFlatpakSearch)
++}
++
++func (a *App) marketTabs(gtx layout.Context) layout.Dimensions {
++	if !a.applicationsAvailable() || !a.customisationsAvailable() {
++		return layout.Dimensions{}
++	}
++	apps := a.view == viewBrowse || a.view == viewDiscover || a.view == viewInstalled || a.view == viewUpdates
++	desktopTab := a.storeNavButton("market-tab:desktop")
++	appsTab := a.storeNavButton("market-tab:apps")
++	if desktopTab.Clicked(gtx) && a.view != viewRyostore {
++		a.navigate(viewRyostore)
++		gtx.Execute(op.InvalidateCmd{})
++	}
++	if appsTab.Clicked(gtx) && !apps {
++		a.navigate(viewBrowse)
++		gtx.Execute(op.InvalidateCmd{})
++	}
++	return layout.Inset{Bottom: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
++		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
++			layout.Rigid(button(a.theme, desktopTab, "Desktop", a.view == viewRyostore).Layout),
++			layout.Rigid(layout.Spacer{Width: 8}.Layout),
++			layout.Rigid(button(a.theme, appsTab, "Applications", apps).Layout),
++			layout.Flexed(1, layout.Spacer{}.Layout),
++		)
++	})
++}
++
++func (a *App) startNixCatalogRefresh() {
++	if !a.nixMarket() || !a.applicationsAvailable() {
++		return
++	}
++	if !a.nativePending && catalog.NixAvailable() {
++		a.nativePending = true
++		a.catalogPending++
++		go func() {
++			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
++			defer cancel()
++			apps, err := catalog.NixApplications(ctx)
++			a.catalogCh <- catalogResult{source: "Nixpkgs", apps: apps, total: len(apps), err: err}
++			if a.win != nil {
++				a.win.Invalidate()
++			}
++		}()
++	}
++	if a.host.Distro == model.DistroNixOS && !a.portablePending {
++		a.portablePending = true
++		a.catalogPending++
++		go func() {
++			ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
++			defer cancel()
++			items, err := (metadata.AppImageClient{}).All(ctx)
++			var apps []model.Application
++			if err == nil {
++				apps = catalog.AppImageApplications(items)
++				_ = catalog.SaveAppImageCache(apps)
++			}
++			a.catalogCh <- catalogResult{source: "AppImage", apps: apps, total: len(apps), err: err}
++			if a.win != nil {
++				a.win.Invalidate()
++			}
++		}()
++	}
++	a.catalogLoading = a.catalogPending > 0
++}
+--- /dev/null
++++ b/ryoku/apps/ryostore/market/internal/ui/market_nixos_test.go
+@@ -0,0 +1,38 @@
++package ui
++
++import (
++	"slices"
++	"testing"
++
++	"github.com/Ryoku-dev/ryomarket/internal/catalog"
++	"github.com/Ryoku-dev/ryomarket/internal/model"
++	"github.com/Ryoku-dev/ryomarket/internal/platform"
++	"github.com/Ryoku-dev/ryomarket/internal/state"
++)
++
++func TestNixOSMarketIncludesNativeSourcesWithFlatpakDisabled(t *testing.T) {
++	c, err := catalog.Load()
++	if err != nil {
++		t.Fatal(err)
++	}
++	d := model.DistroNixOS
++	c.Merge([]model.Application{
++		{ID: "test:native-market", Name: "NativeMarketMarker", Variants: map[model.Distro][]model.Variant{d: {{Kind: model.ProviderNixProfile, Package: "native-marker"}}}},
++		{ID: "test:flatpak-market", Name: "NativeMarketMarker Flatpak", Variants: map[model.Distro][]model.Variant{d: {{Kind: model.ProviderFlatpak, Package: "test.Marker"}}}},
++	})
++	a := &App{host: platform.Info{Distro: d}, selected: d, state: &state.Store{}, catalog: c, source: sourceAll, category: "All", view: viewBrowse}
++	if !a.applicationsAvailable() || !slices.Contains(a.browseProviders(), model.ProviderNixProfile) || slices.Contains(a.browseProviders(), model.ProviderFlatpak) {
++		t.Fatal("incorrect provider scope")
++	}
++	a.query.SetText("NativeMarketMarker")
++	a.ensureDiscoverCache()
++	if a.discoverCount != 1 || len(a.discoverApps) != 1 || a.discoverApps[0].ID != "test:native-market" {
++		t.Fatalf("unexpected catalogue: %#v", a.discoverApps)
++	}
++	a.state.Data.ShowFlatpakSearch = true
++	a.invalidateDiscoverCache()
++	a.ensureDiscoverCache()
++	if a.discoverCount != 2 {
++		t.Fatalf("missing opt-in Flatpak: %d", a.discoverCount)
++	}
++}
+--- /dev/null
++++ b/ryoku/apps/ryostore/market/internal/ui/market_onboarding.go
+@@ -0,0 +1,271 @@
++package ui
++
++import (
++	"fmt"
++	"slices"
++
++	"gioui.org/layout"
++	"gioui.org/op"
++	"gioui.org/unit"
++	"github.com/Ryoku-dev/ryomarket/internal/catalog"
++	"github.com/Ryoku-dev/ryomarket/internal/model"
++	"github.com/Ryoku-dev/ryomarket/internal/platform"
++	"github.com/Ryoku-dev/ryomarket/internal/service"
++)
++
++func (a *App) customisationsAvailable() bool {
++	return a.state == nil || !a.state.Data.HideCustomisations
++}
++
++func (a *App) marketProviderAllowed(kind model.ProviderKind) bool {
++	if a.state == nil || a.state.Data.SoftwareMode == "" {
++		return true
++	}
++	switch a.state.Data.SoftwareMode {
++	case "desktop":
++		return false
++	case "flatpak":
++		return kind == model.ProviderFlatpak
++	default:
++		if kind == model.ProviderFlatpak {
++			return a.state.Data.ShowFlatpakSearch
++		}
++		return slices.Contains(a.browseProviders(), kind)
++	}
++}
++
++func (a *App) softwareNavRow(gtx layout.Context, compact bool, view, title string) layout.Dimensions {
++	click := a.storeNavButton(view)
++	if click.Clicked(gtx) {
++		a.navigate(view)
++		gtx.Execute(op.InvalidateCmd{})
++	}
++	return a.railAction(gtx, click, view, title, compact, a.view == view)
++}
++
++func (a *App) beginMarketSetup() {
++	a.welcome, a.view, a.welcomeStep = true, viewWelcome, 0
++	a.setupCustom.Label = "Ryoku customisations"
++	a.setupSoftware.Label = "Downloading Software"
++	a.setupCustom.Value = !a.state.Data.HideCustomisations
++	a.setupSoftware.Value = a.state.Data.SoftwareMode != "" && a.state.Data.SoftwareMode != "desktop"
++	a.status, a.statusBad = "", false
++}
++
++func (a *App) finishMarketSetup(mode string) {
++	previous := a.state.Data
++	a.state.Data.SoftwareMode = mode
++	a.state.Data.HideCustomisations = !a.setupCustom.Value
++	a.state.Data.WelcomeDone = true
++	a.state.Data.ShowFlatpakSearch = mode == "flatpak" || (mode == "nix" && previous.ShowFlatpakSearch)
++	if mode == "flatpak" {
++		a.state.Data.PreferredProvider = model.ProviderFlatpak
++	}
++	if mode == "nix" && a.host.Distro != model.DistroNixOS {
++		a.state.Data.PreferredProvider = model.ProviderNixProfile
++	}
++	if err := a.state.Save(); err != nil {
++		a.state.Data = previous
++		a.status, a.statusBad = err.Error(), true
++		return
++	}
++	a.welcome = false
++	a.flatpakSearch.Value = a.state.Data.ShowFlatpakSearch
++	a.preference.Value = string(a.state.Data.PreferredProvider)
++	a.status, a.statusBad = "", false
++	a.softwareStarted = false
++	a.variantSelection = nil
++	a.variantSelection = make(map[string]int)
++	a.installed, a.updates, a.installedApps, a.updateApps = nil, nil, nil, nil
++	if a.catalog != nil {
++		if mode == "nix" {
++			if apps, ok := catalog.LoadNixCache(); ok {
++				a.mergeCatalog(apps)
++			}
++			if a.host.Distro == model.DistroNixOS {
++				if apps, ok := catalog.LoadAppImageCache(); ok {
++					a.mergeCatalog(apps)
++				}
++			}
++			a.service = service.New(a.catalog)
++		}
++		if a.state.Data.ShowFlatpakSearch {
++			if apps, _, ok := catalog.LoadFlathubCache(); ok {
++				a.mergeCatalog(apps)
++			}
++		}
++		a.catalogEpoch++
++		a.invalidateDiscoverCache()
++		a.refreshCatalogStats()
++	}
++	section := a.setupSection
++	a.setupSection = ""
++	if !a.customisationsAvailable() || (section == "applications" && mode != "desktop") {
++		a.navigate(viewBrowse)
++	} else {
++		if a.ryostoreView != nil {
++			a.ryostoreView.Open(section)
++		}
++		a.navigate(viewRyostore)
++	}
++	if a.win != nil && mode != "desktop" {
++		a.startCatalogRefresh()
++		a.startScan(false)
++	}
++}
++
++func (a *App) advanceMarketSetup() {
++	if a.setupInstalling || (!a.setupCustom.Value && !a.setupSoftware.Value) {
++		return
++	}
++	if !a.setupSoftware.Value {
++		a.finishMarketSetup("desktop")
++		return
++	}
++	if a.host.Distro == model.DistroNixOS {
++		a.finishMarketSetup("nix")
++		return
++	}
++	a.welcomeStep = 1
++}
++
++func (a *App) installMarketNix() {
++	if a.setupInstalling {
++		return
++	}
++	a.setupInstalling = true
++	a.status, a.statusBad = "", false
++	a.setupInstall = make(chan error, 1)
++	result := a.setupInstall
++	go func() {
++		result <- platform.EnsureNix()
++		if a.win != nil {
++			a.win.Invalidate()
++		}
++	}()
++}
++
++func (a *App) consumeSetupInstall() {
++	if !a.setupInstalling {
++		return
++	}
++	select {
++	case err := <-a.setupInstall:
++		a.setupInstalling = false
++		if err != nil {
++			a.status, a.statusBad = err.Error(), true
++			return
++		}
++		a.finishMarketSetup("nix")
++	default:
++	}
++}
++
++func (a *App) setupChoice(gtx layout.Context, custom bool) layout.Dimensions {
++	toggle := &a.setupSoftware
++	description := "Browse and install applications from supported software sources."
++	if custom {
++		toggle = &a.setupCustom
++		description = "Discover bars, subshells, app launchers and colour themes."
++	}
++	border := colors.line
++	if toggle.Value {
++		border = colors.accent
++	}
++	return outlinedBackground(gtx, border, 8, func(gtx layout.Context) layout.Dimensions {
++		return roundedBackground(gtx, colors.surface2, 8, func(gtx layout.Context) layout.Dimensions {
++			return layout.UniformInset(18).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
++				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
++					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return toggle.Layout(gtx, shapeTheme) }),
++					layout.Rigid(layout.Spacer{Height: 6}.Layout),
++					layout.Rigid(label(a.theme, unit.Sp(13), description, colors.subtle).Layout),
++				)
++			})
++		})
++	})
++}
++
++func (a *App) onboarding(gtx layout.Context) layout.Dimensions {
++	return layout.UniformInset(32).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
++		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
++			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.brand(gtx, false) }),
++			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
++				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
++					gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(700))
++					gtx.Constraints.Min.X = gtx.Constraints.Max.X
++					rows := []layout.FlexChild{
++						layout.Rigid(label(a.theme, 12, fmt.Sprintf("SETUP   0%d", a.welcomeStep+1), colors.accent).Layout),
++						layout.Rigid(layout.Spacer{Height: 12}.Layout),
++						layout.Rigid(heading(a.theme, 32, "Welcome to RyoMarket", colors.bright).Layout),
++						layout.Rigid(layout.Spacer{Height: 16}.Layout),
++					}
++					if a.welcomeStep == 0 {
++						rows = append(rows,
++							layout.Rigid(label(a.theme, 18, "What would you like to use RyoMarket for?", colors.bright).Layout),
++							layout.Rigid(layout.Spacer{Height: 24}.Layout),
++							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.setupChoice(gtx, true) }),
++							layout.Rigid(layout.Spacer{Height: 10}.Layout),
++							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.setupChoice(gtx, false) }),
++							layout.Rigid(layout.Spacer{Height: 20}.Layout),
++							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
++								enabled := a.setupCustom.Value || a.setupSoftware.Value
++								if a.welcomeContinue.Clicked(gtx) && enabled {
++									a.advanceMarketSetup()
++									gtx.Execute(op.InvalidateCmd{})
++								}
++								if !enabled {
++									gtx = gtx.Disabled()
++								}
++								return layout.E.Layout(gtx, button(a.theme, &a.welcomeContinue, "Continue", true).Layout)
++							}),
++						)
++					} else {
++						existing := catalog.NixAvailable()
++						question := "RyoMarket detected your OS isn't NixOS. Would you like to install the Nix package manager to get access to over 50,000 applications and flakes in RyoMarket?"
++						if existing {
++							question = "RyoMarket detected an existing Nix installation. Would you like to use it to access over 50,000 applications and flakes?"
++						}
++						rows = append(rows,
++							layout.Rigid(label(a.theme, 18, question, colors.bright).Layout),
++							layout.Rigid(layout.Spacer{Height: 18}.Layout),
++							layout.Rigid(label(a.theme, 13, "Nix installs software without replacing your operating system. The official installer may open a terminal to request administrator approval. You can also continue with Flatpak only.", colors.subtle).Layout),
++							layout.Rigid(layout.Spacer{Height: 22}.Layout),
++							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
++								yes := a.storeNavButton("setup:nix")
++								no := a.storeNavButton("setup:flatpak")
++								if !a.setupInstalling {
++									if yes.Clicked(gtx) {
++										a.installMarketNix()
++									}
++									if no.Clicked(gtx) {
++										a.finishMarketSetup("flatpak")
++									}
++									if a.welcomeBack.Clicked(gtx) {
++										a.welcomeStep = 0
++										a.statusBad = false
++									}
++								} else {
++									gtx = gtx.Disabled()
++								}
++								return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
++									layout.Rigid(button(a.theme, &a.welcomeBack, "Back", false).Layout),
++									layout.Flexed(1, layout.Spacer{}.Layout),
++									layout.Rigid(button(a.theme, no, "Flatpak only", false).Layout),
++									layout.Rigid(layout.Spacer{Width: 8}.Layout),
++									layout.Rigid(button(a.theme, yes, choose(existing, "Use Nix", "Install Nix"), true).Layout),
++								)
++							}),
++						)
++					}
++					if a.setupInstalling {
++						rows = append(rows, layout.Rigid(layout.Spacer{Height: 12}.Layout), layout.Rigid(label(a.theme, 13, "Installing or checking Nix. Follow the installer terminal if prompted.", colors.subtle).Layout))
++					}
++					if a.statusBad {
++						rows = append(rows, layout.Rigid(layout.Spacer{Height: 12}.Layout), layout.Rigid(label(a.theme, 13, a.status, colors.bad).Layout))
++					}
++					return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
++				})
++			}),
++		)
++	})
++}
+--- /dev/null
++++ b/ryoku/apps/ryostore/market/internal/ui/market_onboarding_test.go
+@@ -0,0 +1,81 @@
++package ui
++
++import (
++	"testing"
++
++	"github.com/Ryoku-dev/ryomarket/internal/model"
++	"github.com/Ryoku-dev/ryomarket/internal/platform"
++	"github.com/Ryoku-dev/ryomarket/internal/state"
++)
++
++func setupFixture(t *testing.T, distro model.Distro) *App {
++	t.Helper()
++	t.Setenv("XDG_STATE_HOME", t.TempDir())
++	st, err := state.Open()
++	if err != nil {
++		t.Fatal(err)
++	}
++	a := &App{state: st, host: platform.Info{Distro: distro}}
++	a.beginMarketSetup()
++	return a
++}
++
++func TestMarketSetupDesktopOnlyPersistsAndBlocksSoftware(t *testing.T) {
++	a := setupFixture(t, model.DistroNixOS)
++	a.advanceMarketSetup()
++	if a.welcome || a.view != viewRyostore || a.applicationsAvailable() || a.marketProviderAllowed(model.ProviderNixProfile) {
++		t.Fatal("desktop choice leaked software")
++	}
++	a.navigate(viewBrowse)
++	if a.view != viewRyostore {
++		t.Fatal("software navigation bypassed choice")
++	}
++	st, err := state.Open()
++	if err != nil || st.Data.SoftwareMode != "desktop" || !st.Data.WelcomeDone {
++		t.Fatalf("not saved: %v", err)
++	}
++}
++
++func TestMarketSetupNonNixOSFlatpakOnly(t *testing.T) {
++	a := setupFixture(t, model.DistroArch)
++	a.setupSoftware.Value = true
++	a.advanceMarketSetup()
++	if !a.welcome || a.welcomeStep != 1 || a.setupInstalling {
++		t.Fatal("installer launched without consent")
++	}
++	a.finishMarketSetup("flatpak")
++	if !a.applicationsAvailable() || !a.customisationsAvailable() || !a.marketProviderAllowed(model.ProviderFlatpak) || a.marketProviderAllowed(model.ProviderNixProfile) {
++		t.Fatal("wrong provider scope")
++	}
++	a.navigate(viewBrowse)
++	if a.view != viewBrowse {
++		t.Fatal("software browser unavailable")
++	}
++}
++
++func TestMarketSetupNixOSSkipsInstaller(t *testing.T) {
++	a := setupFixture(t, model.DistroNixOS)
++	a.setupSoftware.Value = true
++	a.setupCustom.Value = false
++	a.advanceMarketSetup()
++	if a.welcome || a.setupInstalling || a.state.Data.SoftwareMode != "nix" || a.customisationsAvailable() || a.view != viewBrowse {
++		t.Fatal("wrong NixOS setup route")
++	}
++}
++
++func TestMarketSetupFailureKeepsChoiceOpen(t *testing.T) {
++	a := setupFixture(t, model.DistroArch)
++	a.setupSoftware.Value = true
++	a.advanceMarketSetup()
++	a.setupInstalling = true
++	a.setupInstall = make(chan error, 1)
++	a.setupInstall <- errSetupTest{}
++	a.consumeSetupInstall()
++	if !a.welcome || !a.statusBad || a.setupInstalling || a.state.Data.SoftwareMode != "" {
++		t.Fatal("failed installer marked successful")
++	}
++}
++
++type errSetupTest struct{}
++
++func (errSetupTest) Error() string { return "test failure" }
+--- a/ryoku/apps/ryostore/market/internal/ui/methods.go
++++ b/ryoku/apps/ryostore/market/internal/ui/methods.go
+@@ -49,6 +49,9 @@
+ }
+ 
+ func (a *App) methodAvailable(variant model.Variant) bool {
++	if !a.marketProviderAllowed(variant.Kind) {
++		return false
++	}
+ 	if variant.Kind == model.ProviderNixConfig {
+ 		return a.selected == model.DistroNixOS
+ 	}
+@@ -58,6 +61,9 @@
+ func (a *App) preferenceAvailable(kind model.ProviderKind) bool {
+ 	if kind == "" {
+ 		return true
++	}
++	if !a.marketProviderAllowed(kind) {
++		return false
+ 	}
+ 	if kind == model.ProviderNixConfig {
+ 		return a.selected == model.DistroNixOS
+--- a/ryoku/apps/ryostore/market/internal/ui/navigation.go
++++ b/ryoku/apps/ryostore/market/internal/ui/navigation.go
+@@ -19,6 +19,7 @@
+ 	for name, data := range map[string][]byte{
+ 		viewBrowse:   icons.ActionViewModule,
+ 		viewRyostore: icons.ActionExtension, viewPreferences: icons.ActionSettings,
++		viewInstalled: icons.ActionCheckCircle, viewUpdates: icons.ActionAutorenew,
+ 		"search": icons.ActionSearch, "collapse": icons.NavigationChevronLeft, "expand": icons.NavigationChevronRight,
+ 		"tree-open": icons.NavigationExpandMore, "tree-closed": icons.NavigationChevronRight,
+ 	} {
+@@ -57,7 +58,7 @@
+ 					layout.Rigid(layout.Spacer{Width: 10}.Layout),
+ 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+ 						gtx.Constraints.Min.Y = 0
+-						return mediumLabel(a.theme, 11, "R Y O S T O R E", colors.subtle).Layout(gtx)
++						return mediumLabel(a.theme, 11, "R Y O M A R K E T", colors.subtle).Layout(gtx)
+ 					}),
+ 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+ 						return a.navHeaderButton(gtx, "collapse", "Collapse navigation")
+@@ -80,7 +81,7 @@
+ 				}
+ 				if a.navSearchFocus {
+ 					a.navSearchFocus = false
+-					if a.view == viewBrowse && a.state.Data.ShowFlatpakSearch {
++					if a.view == viewBrowse && a.applicationsAvailable() {
+ 						a.query.Focus(gtx)
+ 					} else {
+ 						a.ryostoreView.query.Focus(gtx)
+@@ -88,7 +89,7 @@
+ 				}
+ 				gtx.Constraints.Min.Y = gtx.Dp(36)
+ 				gtx.Constraints.Max.Y = gtx.Constraints.Min.Y
+-				if a.view == viewBrowse && a.state.Data.ShowFlatpakSearch {
++				if a.view == viewBrowse && a.applicationsAvailable() {
+ 					return a.searchBox(gtx)
+ 				}
+ 				return a.ryostoreView.query.Layout(gtx, shapeTheme)
+@@ -147,8 +148,13 @@
+ 				}
+ 				defer op.Offset(image.Pt(gtx.Dp(unit.Dp(2*hover)), 0)).Push(gtx.Ops).Pop()
+ 				number, title := "02", "P R E F E R E N C E S"
+-				if id == viewBrowse {
+-					number, title = "01", "F L A T P A K  A P P S"
++				switch id {
++				case viewBrowse:
++					number, title = "01", "A P P L I C A T I O N S"
++				case viewInstalled:
++					number, title = "", "Installed"
++				case viewUpdates:
++					number, title = "", "Updates"
+ 				}
+ 				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
+ 					layout.Rigid(label(a.theme, 10, number, colors.dim).Layout),
+@@ -161,6 +167,9 @@
+ }
+ 
+ func (a *App) shortcuts(gtx layout.Context) {
++	if a.welcome {
++		return
++	}
+ 	for {
+ 		e, ok := gtx.Event(key.Filter{Name: "1", Required: key.ModCtrl}, key.Filter{Name: "2", Required: key.ModCtrl}, key.Filter{Name: "F", Required: key.ModCtrl}, key.Filter{Name: "F", Required: key.ModCtrl | key.ModShift}, key.Filter{Name: key.NameReturn, Required: key.ModCtrl}, key.Filter{Name: ",", Required: key.ModCtrl}, key.Filter{Name: "\\", Required: key.ModCtrl}, key.Filter{Name: key.NameEscape}, key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt}, key.Filter{Name: key.NameRightArrow, Required: key.ModAlt})
+ 		if !ok {
+@@ -174,7 +183,7 @@
+ 		case "1":
+ 			a.navigate(viewRyostore)
+ 		case "2":
+-			if a.state.Data.ShowFlatpakSearch {
++			if a.applicationsAvailable() {
+ 				a.navigate(viewBrowse)
+ 			}
+ 		case key.NameReturn:
+@@ -187,7 +196,7 @@
+ 				}
+ 			}
+ 		case "F":
+-			if a.view == viewBrowse && a.state.Data.ShowFlatpakSearch {
++			if a.view == viewBrowse && a.applicationsAvailable() {
+ 				a.collapsed = false
+ 				a.navigationExpanded = true
+ 				a.query.Focus(gtx)
+--- a/ryoku/apps/ryostore/market/internal/ui/preferences.go
++++ b/ryoku/apps/ryostore/market/internal/ui/preferences.go
+@@ -14,9 +14,21 @@
+ 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+ 			sections := []layout.Widget{
+ 				func(gtx layout.Context) layout.Dimensions {
++					return a.settingsGroup(gtx, "Marketplace setup", func(gtx layout.Context) layout.Dimensions {
++						click := a.storeNavButton("setup:reset")
++						if click.Clicked(gtx) && !a.busy && !a.scanBusy && !a.catalogLoading && (a.ryostoreView == nil || !a.ryostoreView.busy) {
++							a.beginMarketSetup()
++						}
++						return button(a.theme, click, "Change marketplace choices", false).Layout(gtx)
++					})
++				},
++				func(gtx layout.Context) layout.Dimensions {
+ 					return a.settingsGroup(gtx, "Appearance", label(a.theme, unit.Sp(12), "RyoMarket follows your Ryoku desktop appearance. Change the design and colours in Settings.", colors.subtle).Layout)
+ 				},
+ 				func(gtx layout.Context) layout.Dimensions {
++					if !a.nixMarket() {
++						return layout.Dimensions{}
++					}
+ 					return a.settingsGroup(gtx, "Optional Flatpak catalogue", func(gtx layout.Context) layout.Dimensions {
+ 						a.flatpakSearch.Label = "Show Flatpak apps"
+ 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+@@ -33,6 +45,9 @@
+ 					})
+ 				},
+ 				func(gtx layout.Context) layout.Dimensions {
++					if !a.applicationsAvailable() {
++						return layout.Dimensions{}
++					}
+ 					return a.settingsGroup(gtx, "Installation", a.providerPreferences)
+ 				},
+ 			}
+@@ -175,47 +190,6 @@
+ 	a.navigate(viewRyostore)
+ }
+ 
+-func (a *App) onboarding(gtx layout.Context) layout.Dimensions {
+-	return layout.UniformInset(unit.Dp(28)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+-				if a.skipWelcome.Clicked(gtx) {
+-					a.skipOnboarding()
+-				}
+-				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return a.brand(gtx, false) }), layout.Rigid(button(a.theme, &a.skipWelcome, "Skip setup", false).Layout))
+-			}),
+-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+-				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+-					gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(unit.Dp(850)))
+-					gtx.Constraints.Min.X = gtx.Constraints.Max.X
+-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+-						layout.Rigid(label(a.theme, unit.Sp(12), "Installation", colors.subtle).Layout),
+-						layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
+-						layout.Rigid(heading(a.theme, unit.Sp(29), "Choose your preferred method", colors.bright).Layout),
+-						layout.Rigid(layout.Spacer{Height: unit.Dp(20)}.Layout),
+-						layout.Rigid(a.providerPreferences),
+-						layout.Rigid(layout.Spacer{Height: unit.Dp(16)}.Layout),
+-						layout.Rigid(label(a.theme, unit.Sp(12), "The selected method is used where supported. Nothing is installed during setup. Appearance follows your Ryoku desktop.", colors.subtle).Layout),
+-						layout.Rigid(layout.Spacer{Height: unit.Dp(22)}.Layout),
+-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+-							if a.welcomeContinue.Clicked(gtx) {
+-								a.advanceOnboarding()
+-							}
+-							return button(a.theme, &a.welcomeContinue, "Start exploring", true).Layout(gtx)
+-						}),
+-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+-							if !a.statusBad {
+-								return layout.Dimensions{}
+-							}
+-							return label(a.theme, unit.Sp(12), a.status, colors.bad).Layout(gtx)
+-						}),
+-					)
+-				})
+-			}),
+-		)
+-	})
++func (a *App) advanceOnboarding() {
++	a.advanceMarketSetup()
+ }
+-
+-func (a *App) advanceOnboarding() {
+-	a.saveAppearance()
+-}
+--- a/ryoku/apps/ryostore/market/internal/ui/ryostore_gallery.go
++++ b/ryoku/apps/ryostore/market/internal/ui/ryostore_gallery.go
+@@ -200,6 +200,9 @@
+ 			width := gtx.Constraints.Max.X
+ 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+ 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
++					if marketCategory(v.category) == "colorschemes" && storeCover(item) == "" {
++						return layout.Dimensions{}
++					}
+ 					return v.previewIn(gtx, th, storeCover(item), image.Pt(width, max(gtx.Dp(110), width*9/16)), true)
+ 				}),
+ 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+--- a/ryoku/apps/ryostore/market/internal/ui/ryostore_view.go
++++ b/ryoku/apps/ryostore/market/internal/ui/ryostore_view.go
+@@ -36,6 +36,7 @@
+ 	invalidate                   func()
+ 	results                      chan storeResult
+ 	catalog                      ryostore.Catalog
++	category                     string
+ 	sources                      ryostore.SourceList
+ 	loaded, busy, showingSources bool
+ 	sourcesLoaded                bool
+@@ -95,6 +96,7 @@
+ 		client = ryostore.New("")
+ 	}
+ 	v := &RyostoreView{client: client, invalidate: invalidate, results: make(chan storeResult, 1), progress: make(chan storeProgress, 32), previewResults: make(chan storePreviewResult, 4), previewCache: make(map[string]storeCachedPreview), previewPending: make(map[string]bool), clicks: make(map[string]*widget.Clickable)}
++	v.category = "subshells"
+ 	v.list.Axis = layout.Vertical
+ 	v.galleryGroups.Axis = layout.Horizontal
+ 	v.query.Placeholder = "Search store items"
+@@ -111,8 +113,12 @@
+ }
+ 
+ // Open selects a deep-linked store section. Call on the Gio event goroutine.
+-// Legacy category links open the subshell catalogue.
++// Legacy category links resolve to the corresponding market category.
+ func (v *RyostoreView) Open(section string) {
++	if v.busy {
++		return
++	}
++	v.category = marketCategory(section)
+ 	v.showingSources = section == "sources"
+ 	v.installedOnly.Value = section == "library"
+ 	v.selected, v.pending, v.pendingSource, v.errorText = "", "", "", ""
+@@ -181,14 +187,6 @@
+ 		}
+ 		if result.catalog != nil {
+ 			v.catalog = *result.catalog
+-			items := v.catalog.Items[:0]
+-			for _, item := range v.catalog.Items {
+-				componentsOnly, _ := item.Metadata["componentsOnly"].(bool)
+-				if item.Category == "subshells" && !componentsOnly {
+-					items = append(items, item)
+-				}
+-			}
+-			v.catalog.Items = items
+ 			v.loaded = true
+ 		}
+ 		if result.sources != nil {
+@@ -314,12 +312,12 @@
+ 	return v.clicks[key]
+ }
+ func storeKey(item ryostore.Item) string {
+-	return item.Source + "\x00" + item.Category + "\x00" + item.ID
++	return item.Source + "\x00" + item.Category + "\x00" + item.ID + "\x00" + item.MarketPart
+ }
+ func (v *RyostoreView) selectedItem() *ryostore.Item {
+-	for i := range v.catalog.Items {
+-		if storeKey(v.catalog.Items[i]) == v.selected {
+-			return &v.catalog.Items[i]
++	for _, item := range marketItems(v.catalog.Items, v.category) {
++		if storeKey(item) == v.selected {
++			return &item
+ 		}
+ 	}
+ 	return nil
+@@ -329,6 +327,12 @@
+ }
+ 
+ func storeCanInstallWhole(item ryostore.Item) bool {
++	if item.MarketReadOnly {
++		return false
++	}
++	if item.MarketPart != "" {
++		return true
++	}
+ 	if len(item.InstalledParts) == 0 {
+ 		return true
+ 	}
+@@ -355,16 +359,21 @@
+ 	if remove {
+ 		verb = "remove"
+ 	}
+-	args := []string{verb, "subshells", item.ID}
++	if item.MarketReadOnly {
++		return fmt.Errorf("component is not independently installable")
++	}
++	args := []string{verb, item.Category, item.ID}
+ 	if item.Source != "" && item.Source != "ryostore" && item.Source != "ryostore-revamped" {
+ 		args = append(args, "--source", item.Source)
+ 	}
+-	if !remove && len(item.InstalledParts) > 0 {
++	if item.MarketPart != "" {
++		args = append(args, "--part", item.MarketPart)
++	} else if !remove && item.Category == "subshells" && len(item.InstalledParts) > 0 {
+ 		if _, offered := item.Parts["desktop"]; offered {
+ 			args = append(args, "--part", "desktop")
+ 		}
+ 	}
+-	if dither && !remove && !item.UserSource {
++	if dither && !remove && !item.UserSource && item.MarketPart == "" {
+ 		args = append(args, "--dither")
+ 	}
+ 	cmd := exec.CommandContext(ctx, program, args...)
+@@ -541,7 +550,7 @@
+ 							v.list.Position = layout.Position{}
+ 						})
+ 					}
+-					return storeTitle(th, "RyoStore")(gtx)
++					return storeTitle(th, marketCategoryLabel(v.category))(gtx)
+ 				}),
+ 				layout.Rigid(layout.Spacer{Width: shapeTheme.Sp.S2}.Layout),
+ 				layout.Flexed(1, layout.Spacer{}.Layout),
+@@ -583,7 +592,7 @@
+ 			}
+ 			if !v.showingSources {
+ 				for _, cat := range v.catalog.Categories {
+-					if cat.ID == "subshells" && cat.Error != "" {
++					if (cat.ID == "subshells" || cat.ID == v.category) && cat.Error != "" {
+ 						return storeText(th, cat.Error)(gtx)
+ 					}
+ 				}
+@@ -656,11 +665,11 @@
+ func (v *RyostoreView) catalogView(gtx layout.Context, th *material.Theme) layout.Dimensions {
+ 	query := strings.ToLower(strings.TrimSpace(v.query.Text()))
+ 	var items []ryostore.Item
+-	for _, item := range v.catalog.Items {
++	for _, item := range marketItems(v.catalog.Items, v.category) {
+ 		if v.installedOnly.Value && !storeInstalled(item) {
+ 			continue
+ 		}
+-		if query != "" && !strings.Contains(strings.ToLower(item.Name+" "+item.Summary+" "+item.Author+" "+strings.Join(item.Tags, " ")), query) {
++		if query != "" && !strings.Contains(strings.ToLower(item.Name+" "+item.Summary+" "+item.Author+" "+item.ID+" "+item.MarketPart+" "+strings.Join(item.Tags, " ")), query) {
+ 			continue
+ 		}
+ 		items = append(items, item)
+@@ -698,6 +707,9 @@
+ 				gtx.Constraints.Min.X = 0
+ 				return v.installedOnly.Layout(gtx, shapeTheme)
+ 			}
++			if marketCategory(v.category) != "subshells" {
++				return toggle(gtx)
++			}
+ 			if gtx.Constraints.Max.X < gtx.Dp(620) || v.batchPending {
+ 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(toggle), storeGap(shapeTheme.Sp.S1), layout.Rigid(bulk))
+ 			}
+@@ -803,12 +815,12 @@
+ 	} else {
+ 		canInstall := (!storeInstalled(item) || item.UpdateAvailable || len(item.InstalledParts) > 0) && storeCanInstallWhole(item)
+ 		core, _ := item.Metadata["core"].(bool)
+-		if storeInstalled(item) && !core {
++		if storeInstalled(item) && !core && !item.MarketReadOnly && !item.MarketWholeDesktop {
+ 			actions = append(actions, func(gtx layout.Context) layout.Dimensions {
+ 				return v.button(gtx, th, "remove", "Remove", false, !v.busy, func() { v.pending = "remove" })
+ 			})
+ 		}
+-		if storeInstalled(item) && len(item.InstalledParts) == 0 {
++		if storeInstalled(item) && len(item.InstalledParts) == 0 && item.MarketPart == "" && item.Category == "subshells" && marketCategory(v.category) == "subshells" {
+ 			actions = append(actions, func(gtx layout.Context) layout.Dimensions {
+ 				return v.button(gtx, th, "apply", choose(item.Active, "Active", "Apply"), !canInstall, !v.busy && !item.Unavailable && !item.Active, func() { v.apply(item) })
+ 			})
+@@ -838,7 +850,11 @@
+ 		} else if item.UpdateAvailable {
+ 			verb = "Update"
+ 		}
+-		intro = append(intro, storeGap(shapeTheme.Sp.S3), layout.Rigid(storeText(th, detailConfirmation(verb, item.Name))))
++		confirmation := detailConfirmation(verb, item.Name)
++		if item.MarketPart != "" {
++			confirmation = fmt.Sprintf("%s only %s from this subshell?", verb, item.Name)
++		}
++		intro = append(intro, storeGap(shapeTheme.Sp.S3), layout.Rigid(storeText(th, confirmation)))
+ 	}
+ 	intro = append(intro, storeGap(shapeTheme.Sp.S2), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+ 		return detailActions(gtx, func(layout.Context) layout.Dimensions { return layout.Dimensions{} }, actions)
+@@ -916,7 +932,13 @@
+ 	if item.DownloadPaused {
+ 		addInfo("Downloads paused: " + item.DownloadPauseReason)
+ 	}
+-	if len(item.InstalledParts) > 0 && !storeCanInstallWhole(item) {
++	if item.MarketReadOnly {
++		addInfo("This component is managed by Ryoku Hub or is not available as an independent download.")
++	}
++	if item.MarketWholeDesktop {
++		addInfo("Installed with the full subshell. Remove the whole desktop before removing individual components.")
++	}
++	if len(item.InstalledParts) > 0 && !storeCanInstallWhole(item) && !item.MarketReadOnly {
+ 		addInfo("Whole-desktop installation is unavailable because this source does not advertise a desktop part. Manage installed parts in Ryoku Hub.")
+ 	}
+ 	for _, gate := range item.PartGates {
+@@ -945,7 +967,7 @@
+ 			)
+ 		})
+ 	}
+-	if item.ArtRaw != "" && !item.UserSource && len(item.Parts) == 0 {
++	if item.ArtRaw != "" && !item.UserSource && len(item.Parts) == 0 && item.MarketPart == "" && !item.MarketReadOnly {
+ 		rows = append(rows, func(gtx layout.Context) layout.Dimensions { return v.dither.Layout(gtx, shapeTheme) })
+ 	}
+ 	if storeInstalled(item) {
+--- a/ryoku/apps/ryostore/market/internal/ui/ryostore_view_test.go
++++ b/ryoku/apps/ryostore/market/internal/ui/ryostore_view_test.go
+@@ -95,7 +95,8 @@
+ 	}}
+ 	v.results <- storeResult{catalog: &catalog}
+ 	v.consume()
+-	if len(v.catalog.Items) != 2 || v.catalog.Items[0].ID != "desktop" || v.catalog.Items[1].ID != "custom" {
++	visible := marketItems(v.catalog.Items, "subshells")
++	if len(visible) != 2 || visible[0].ID != "desktop" || visible[1].ID != "custom" {
+ 		t.Fatalf("visible items: %#v", v.catalog.Items)
+ 	}
+ 	for _, section := range []string{"docks", "barstyles", "decor", "launchers", "unknown"} {
+--- a/ryoku/apps/ryostore/market/internal/ui/scope.go
++++ b/ryoku/apps/ryostore/market/internal/ui/scope.go
+@@ -240,6 +240,24 @@
+ }
+ 
+ func (a *App) visibleSources() []sourceFilter {
++	if a.nixMarket() {
++		var out []sourceFilter
++		for _, source := range sourceFilters {
++			switch source.ID {
++			case "all", "nix-profile", "nix-flake":
++				out = append(out, source)
++			case "nix-config", "appimage", "upstream":
++				if a.host.Distro == model.DistroNixOS {
++					out = append(out, source)
++				}
++			case "flatpak":
++				if a.state.Data.ShowFlatpakSearch {
++					out = append(out, source)
++				}
++			}
++		}
++		return out
++	}
+ 	if a.state.Data.ShowFlatpakSearch {
+ 		return []sourceFilter{sourceFilters[0], sourceFilters[4]}
+ 	}
+@@ -247,6 +265,19 @@
+ }
+ 
+ func (a *App) browseProviders() []model.ProviderKind {
++	if a.state != nil && a.state.Data.SoftwareMode == "desktop" {
++		return []model.ProviderKind{"unavailable"}
++	}
++	if a.nixMarket() {
++		kinds := []model.ProviderKind{model.ProviderNixProfile, model.ProviderNixFlake}
++		if a.host.Distro == model.DistroNixOS {
++			kinds = append(kinds, model.ProviderNixConfig, model.ProviderAppImage, model.ProviderUpstream)
++		}
++		if a.state.Data.ShowFlatpakSearch {
++			kinds = append(kinds, model.ProviderFlatpak)
++		}
++		return kinds
++	}
+ 	if a.state.Data.ShowFlatpakSearch {
+ 		return []model.ProviderKind{model.ProviderFlatpak}
+ 	}
+--- a/ryoku/apps/ryostore/market/internal/ui/store_navigation_api.go
++++ b/ryoku/apps/ryostore/market/internal/ui/store_navigation_api.go
+@@ -18,11 +18,16 @@
+ 	"gioui.org/widget"
+ )
+ 
+-// openStoreCategory returns to the single subshell catalogue view.
+-func (a *App) openStoreCategory() {
++// openStoreCategory returns to the default desktop catalogue.
++func (a *App) openStoreCategory() { a.selectStoreCategory("subshells") }
++
++func (a *App) selectStoreCategory(category string) {
+ 	v := a.ryostoreView
+ 	query, installed := v.query.Text(), v.installedOnly.Value
+-	v.Open("")
++	if v.busy {
++		return
++	}
++	v.Open(category)
+ 	v.query.SetText(query)
+ 	v.installedOnly.Value = installed
+ 	v.batchPending = false
+@@ -42,15 +47,31 @@
+ }
+ 
+ func (a *App) storeNavigation(gtx layout.Context, compact bool) layout.Dimensions {
++	if !a.customisationsAvailable() {
++		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
++			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
++				return a.softwareNavRow(gtx, compact, viewBrowse, "Applications")
++			}),
++			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
++				return a.softwareNavRow(gtx, compact, viewInstalled, "Installed")
++			}),
++			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
++				return a.softwareNavRow(gtx, compact, viewUpdates, "Updates")
++			}),
++		)
++	}
+ 	v := a.ryostoreView
+ 	opened := !compact && !a.storeTreeClosed
+ 	unfold := a.navMotion.Value(gtx, "store:unfold", opened, 260*time.Millisecond, a.reducedMotion.Value)
+ 	count := 1
+ 	if !compact && unfold > 0 {
++		count += len(marketCategories)
++	}
++	if a.applicationsAvailable() {
+ 		count++
+-	}
+-	if a.state.Data.ShowFlatpakSearch {
+-		count++
++		if a.applicationsAvailable() && !compact && a.view != viewRyostore && a.view != viewPreferences {
++			count += 2
++		}
+ 	}
+ 	return a.navigationScroll.Layout(gtx, &a.navigationList, count, func(gtx layout.Context, index int) layout.Dimensions {
+ 		if index == 0 {
+@@ -86,11 +107,12 @@
+ 			}
+ 			return a.storeFolderRow(gtx, click, compact, opened)
+ 		}
+-		if !compact && unfold > 0 && index == 1 {
+-			id, name, n := "subshells", "Subshells", len(v.catalog.Items)
++		if !compact && unfold > 0 && index <= len(marketCategories) {
++			category := marketCategories[index-1]
++			id, name, n := category.id, category.label, len(marketItems(v.catalog.Items, category.id))
+ 			click := a.storeNavButton("store:category:" + id)
+ 			if click.Clicked(gtx) {
+-				a.openStoreCategory()
++				a.selectStoreCategory(id)
+ 				gtx.Execute(op.InvalidateCmd{})
+ 			}
+ 			for {
+@@ -104,7 +126,7 @@
+ 					gtx.Execute(op.InvalidateCmd{})
+ 				}
+ 			}
+-			selected := a.view == viewRyostore && !v.showingSources
++			selected := a.view == viewRyostore && !v.showingSources && marketCategory(v.category) == id
+ 			height := int(float32(gtx.Dp(30)) * unfold)
+ 			if height == 0 {
+ 				return layout.Dimensions{}
+@@ -114,12 +136,23 @@
+ 			a.storeCategoryRow(gtx, click, id, name, n, selected)
+ 			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, height)}
+ 		}
+-		click := a.storeNavButton(viewBrowse)
++		appIndex := index - 1
++		if !compact && unfold > 0 {
++			appIndex -= len(marketCategories)
++		}
++		view, title := viewBrowse, "Applications"
++		if appIndex == 1 {
++			view, title = viewInstalled, "Installed"
++		}
++		if appIndex == 2 {
++			view, title = viewUpdates, "Updates"
++		}
++		click := a.storeNavButton(view)
+ 		if click.Clicked(gtx) {
+-			a.navigate(viewBrowse)
++			a.navigate(view)
+ 			gtx.Execute(op.InvalidateCmd{})
+ 		}
+-		return a.railAction(gtx, click, viewBrowse, "Flatpak apps", compact, a.view == viewBrowse)
++		return a.railAction(gtx, click, view, title, compact, a.view == view)
+ 	})
+ }
+ 
+@@ -171,7 +204,7 @@
+ 						return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, y)}
+ 					}),
+ 					layout.Rigid(layout.Spacer{Width: 8}.Layout),
+-					layout.Rigid(label(a.theme, 10, "1", colors.dim).Layout),
++					layout.Rigid(label(a.theme, 10, fmt.Sprint(len(marketCategories)), colors.dim).Layout),
+ 				)
+ 			})
+ 		})
+--- a/ryoku/apps/ryostore/market/internal/ui/store_navigation_api_test.go
++++ b/ryoku/apps/ryostore/market/internal/ui/store_navigation_api_test.go
+@@ -40,7 +40,7 @@
+ 		}
+ 		t.Run(name, func(t *testing.T) {
+ 			v := NewRyostoreView(nil, nil)
+-			v.catalog.Items = make([]ryostore.Item, 3)
++			v.catalog.Items = []ryostore.Item{{Category: "subshells"}, {Category: "subshells"}, {Category: "subshells"}}
+ 			a := &App{view: viewRyostore, ryostoreView: v, state: &state.Store{}, theme: newTheme()}
+ 			a.reducedMotion.Value = reduced
+ 			a.navigationList.Axis = layout.Vertical
+--- a/ryoku/apps/ryostore/market/internal/ui/storefront.go
++++ b/ryoku/apps/ryostore/market/internal/ui/storefront.go
+@@ -48,9 +48,9 @@
+ 	apps := make([]model.Application, 0, len(ids))
+ 	for _, id := range ids {
+ 		if item, ok := a.catalog.App(id); ok {
+-			visible := item.Ecosystem != nil
++			visible := item.Ecosystem != nil && (a.state == nil || a.state.Data.SoftwareMode != "flatpak")
+ 			for _, variant := range item.Variants[a.selected] {
+-				if variant.Kind != model.ProviderFlatpak || a.state.Data.ShowFlatpakSearch {
++				if a.marketProviderAllowed(variant.Kind) && (variant.Kind != model.ProviderFlatpak || a.state.Data.ShowFlatpakSearch) {
+ 					visible = true
+ 					break
+ 				}
+@@ -339,8 +339,24 @@
+ }
+ 
+ func (a *App) navigate(view string) {
+-	if view == viewBrowse && !a.state.Data.ShowFlatpakSearch {
++	if a.welcome && view != viewWelcome {
++		return
++	}
++	if !a.customisationsAvailable() && view == viewRyostore {
++		view = viewBrowse
++	}
++	if !a.applicationsAvailable() && (view == viewInstalled || view == viewUpdates || view == viewDiscover) {
+ 		view = viewRyostore
++	}
++	if view == viewBrowse && !a.applicationsAvailable() {
++		view = viewRyostore
++	}
++	if a.view == viewRyostore && a.ryostoreView != nil && a.ryostoreView.busy && view != viewRyostore {
++		return
++	}
++	if a.win != nil && a.nixMarket() && view == viewBrowse && !a.softwareStarted {
++		a.softwareStarted = true
++		a.startNixCatalogRefresh()
+ 	}
+ 	a.motionFrom = a.view
+ 	a.motionStart = time.Now()
