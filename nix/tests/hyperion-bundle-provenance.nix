@@ -10,6 +10,7 @@
   hyperionRyostore,
   hyperionOptionalApps,
   hyperionRetired,
+  hyperionModuleApps,
   hyperionPackages,
   bridges,
   fullBundle,
@@ -56,7 +57,7 @@ let
         else if out p == out hyperionRyoku.ryostore then hyperionRyostore
         else if out p == out hyperionRyoku.hub then hyperionHub
         else if out p == out hyperionRyoku.desktopData then hyperionDesktopData else p)
-    (without (hyperionOptionalApps ++ hyperionRetired) upstreamPaths);
+    (without (hyperionOptionalApps ++ hyperionRetired ++ hyperionModuleApps) upstreamPaths);
 
   # Core shell, CLI, Hub, Ryogami, Niri and the core v2 apps.
   required = with hyperionRyoku; [
@@ -65,7 +66,7 @@ let
     helpers
     paletteBridge
     wmNiri
-    rashin
+    ryoget
     livewall
     skwdPaper
   ] ++ [ hyperionDesktopData ];
@@ -89,7 +90,7 @@ assert lib.assertMsg
 
 # Optional and retired apps are never part of the system.
 assert lib.all (p: !(has fullComponents p) && !(has niriComponents p))
-  (hyperionOptionalApps ++ hyperionRetired);
+  (hyperionOptionalApps ++ hyperionRetired ++ hyperionModuleApps);
 
 assert !(has niriPaths hyperionRyoku.wmHyprland);
 assert !(has niriPaths hyperionRyoku.hyprPlugins);

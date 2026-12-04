@@ -1186,6 +1186,8 @@ in
 
     programs.ryomarket.enable = lib.mkDefault true;
     programs.ryomarket.edition = lib.mkIf cfg.hyperionPackages.enable (lib.mkDefault "hyperion");
+    programs.ryomarket.package = lib.mkIf cfg.hyperionPackages.enable
+      (lib.mkDefault self.packages.${system}.ryomarket-hyperion);
 
 
     # Nixpkgs wraps gsr-kms-server with the narrow capability upstream expects.

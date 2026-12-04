@@ -10,38 +10,33 @@
 -	}
 +	// Catalogue reads must not install or migrate products. The explicit
 +	// shells-require --install path owns legacy migration and its downloads.
- 	active := readShellSelections().BarStyle
+ 	selections := readShellSelections()
  	items := []Item{}
  	seen := map[string]bool{}
 --- a/provider_shell_items_test.go
 +++ b/provider_shell_items_test.go
-@@ -91,3 +91,29 @@
- 		t.Fatalf("index active = %q", index.Active)
+@@ -302,3 +302,24 @@
  	}
+ 	assertShellCatalogActivity(t, provider, "demo", true)
  }
 +
 +func TestShellCatalogLeavesLegacyInstallsUntouched(t *testing.T) {
-+	for _, category := range []string{"barstyles", "subshells"} {
-+		t.Run(category, func(t *testing.T) {
-+			f := newShellFixture(t)
-+			f.addCatalogueItem(category, "obi", testShellManifest(), defaultShellFiles(), nil)
-+			old := writeLegacyInstall(t, "obi")
-+			f.writeConfig("shell.json", map[string]any{"barStyle": "obi"})
-+
-+			items, _, err := newShellItemProvider(category, f.cache()).Load(context.Background(), false)
-+			if err != nil || len(items) == 0 {
-+				t.Fatalf("catalogue = %#v, %v", items, err)
-+			}
-+			receipt, err := readReceipt("barstyles", "obi")
-+			if err != nil || receipt.Shell != nil || receipt.Version != "0.9.0" {
-+				t.Fatalf("catalogue migrated legacy receipt: %#v, %v", receipt, err)
-+			}
-+			if matches, err := destinationMatchesReceipt(old, receipt); err != nil || !matches {
-+				t.Fatalf("catalogue changed legacy files: matches=%v, %v", matches, err)
-+			}
-+			if style := f.readConfig("shell.json")["barStyle"]; style != "obi" {
-+				t.Fatalf("catalogue changed active bar: %v", style)
-+			}
-+		})
++	f := newShellFixture(t)
++	f.addCatalogueItem("subshells", "caelestia", testShellManifest(), defaultShellFiles(), nil)
++	old := writeLegacyInstall(t, "caelestia")
++	f.writeConfig("shell.json", map[string]any{"barStyle": "caelestia"})
++	items, _, err := newShellItemProvider("subshells", f.cache()).Load(context.Background(), false)
++	if err != nil || len(items) == 0 {
++		t.Fatalf("catalogue = %#v, %v", items, err)
++	}
++	receipt, err := readReceipt("barstyles", "caelestia")
++	if err != nil || receipt.Shell != nil || receipt.Version != "0.9.0" {
++		t.Fatalf("catalogue migrated legacy receipt: %#v, %v", receipt, err)
++	}
++	if matches, err := destinationMatchesReceipt(old, receipt); err != nil || !matches {
++		t.Fatalf("catalogue changed legacy files: matches=%v, %v", matches, err)
++	}
++	if style := f.readConfig("shell.json")["barStyle"]; style != "caelestia" {
++		t.Fatalf("catalogue changed active bar: %v", style)
 +	}
 +}

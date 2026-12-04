@@ -65,7 +65,7 @@ let
   integration = config: builtins.fromJSON (builtins.unsafeDiscardStringContext
     config.environment.etc."ryoku/nix-integration.json".text);
 
-  desktopData = hyperionPackages.ryoku-desktop-data;
+  desktopData = ryokuPackages.ryoku-hyperion-desktop-data;
   ryogami = ryokuPackages.ryoku-hyperion-ryogami;
 
   # Hyperion's Ryogami and desktop data, not the legacy NixOS builds.
@@ -138,5 +138,9 @@ assert lib.all (p: !(hasPkg niriOnly.environment.systemPackages p)) [
 # Both Hyperion modes use Hyperion's Ryogami and desktop data.
 assert usesHyperionData hyperion;
 assert usesHyperionData niriOnly;
+assert hyperion.programs.ryomarket.package.outPath == ryokuPackages.ryomarket-hyperion.outPath;
+assert niriOnly.programs.ryomarket.package.outPath == ryokuPackages.ryomarket-hyperion.outPath;
+assert hasPkg hyperion.environment.systemPackages ryokuPackages.ryomarket-hyperion;
+assert hasPkg niriOnly.environment.systemPackages ryokuPackages.ryomarket-hyperion;
 
 pkgs.writeText "ryoku-hyperion-niri-only-check" "ok\n"
