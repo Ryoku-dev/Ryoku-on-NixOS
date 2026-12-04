@@ -65,7 +65,7 @@ let
   integration = config: builtins.fromJSON (builtins.unsafeDiscardStringContext
     config.environment.etc."ryoku/nix-integration.json".text);
 
-  desktopData = hyperionPackages.ryoku-desktop-data;
+  desktopData = ryokuPackages.ryoku-hyperion-desktop-data;
   ryogami = ryokuPackages.ryoku-hyperion-ryogami;
 
   # Hyperion's Ryogami and desktop data, not the legacy NixOS builds.

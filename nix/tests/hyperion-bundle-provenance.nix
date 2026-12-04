@@ -65,7 +65,7 @@ let
     helpers
     paletteBridge
     wmNiri
-    rashin
+    ryoget
     livewall
     skwdPaper
   ] ++ [ hyperionDesktopData ];

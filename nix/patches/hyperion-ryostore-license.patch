@@ -1,22 +1,3 @@
---- a/product_manifest.go
-+++ b/product_manifest.go
-@@ -123,6 +123,7 @@
- 	Version             string   `json:"version"`
- 	Path                string   `json:"path"`
- 	Author              string   `json:"author"`
-+	License             string   `json:"license,omitempty"`
- 	Summary             string   `json:"summary"`
- 	Description         string   `json:"description"`
- 	Tags                []string `json:"tags"`
-@@ -170,7 +171,7 @@
- 		"icon": true, "hosts": true, "lastUpdated": true, "downloadPaused": true,
- 		"downloadPauseReason": true, "windowManager": true, "windowManagerReason": true,
- 		"packageManagers": true, "packageManagersReason": true, "upstream": true,
--		"discord": true, "provides": true, "requiresQmlModules": true, "metadata": true,
-+		"discord": true, "provides": true, "requiresQmlModules": true, "metadata": true, "license": true,
- 	}
- 	if err := strictJSONFields(data, allowed); err != nil {
- 		return err
 --- a/product_registry.go
 +++ b/product_registry.go
 @@ -74,7 +74,7 @@
@@ -25,9 +6,9 @@
  		Tags:        entry.Tags, Accent: entry.Accent, Surface: entry.Surface,
 -		Upstream: entry.Upstream, Discord: entry.Discord,
 +		Upstream: entry.Upstream, Discord: entry.Discord, License: entry.License,
- 		DownloadPaused: entry.DownloadPaused, DownloadPauseReason: entry.DownloadPauseReason,
- 		RequiredWindowManager: entry.WindowManager, RequiredPackageManagers: entry.PackageManagers,
- 		Metadata: itemMetadata(entry.Metadata),
+ 		// a store the user added is never official or bot-tracked, whatever
+ 		// its registry says
+ 		Official: entry.Official && source == "", UpstreamTracked: entry.UpstreamTracked && source == "",
 --- a/product_registry_test.go
 +++ b/product_registry_test.go
 @@ -41,3 +41,25 @@
