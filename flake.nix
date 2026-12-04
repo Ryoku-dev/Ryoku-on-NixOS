@@ -186,7 +186,7 @@
       hyperionRetired = [ hyperionRyoku.ryomotion ];
       hyperionModuleApps = [ hyperionRyoku.ryomarket ];
       hyperionRyoMarket = hyperionRyoku.ryomarket.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [ ./nix/patches/hyperion-ryomarket-nixos.patch ];
+        patches = (old.patches or [ ]) ++ [ ./nix/patches/hyperion-ryomarket-nixos.patch ./nix/patches/hyperion-ryomarket-catalogue.patch ];
         installPhase = builtins.replaceStrings
           [ "--set RYOMARKET_APPS_FLAKE \"github:Ryoku-dev/ryomarket/7ca1aa29283c09af0050492c059364c99ccb517b\"" ]
           [ "--set RYOMARKET_EDITION hyperion --set RYOMARKET_APPS_FLAKE \"github:Ryoku-dev/Ryoku-on-NixOS/feature/hyperion-v2-nixos\"" ]
@@ -194,7 +194,7 @@
         doCheck = true;
         checkPhase = ''
           runHook preCheck
-          go test -mod=vendor ./internal/catalog ./internal/ryostore ./internal/provider
+          go test -mod=vendor ./internal/catalog ./internal/ryostore ./internal/provider ./internal/ui ./internal/state ./internal/platform
           runHook postCheck
         '';
       });

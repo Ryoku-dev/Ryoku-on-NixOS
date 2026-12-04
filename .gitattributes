@@ -30,3 +30,4 @@ nix/patches/hyperion-card-progression.patch -whitespace
 nix/patches/hyperion-ryostore-catalog-migration.patch -whitespace
 nix/patches/hyperion-ryostore-license.patch -whitespace
 nix/patches/hyperion-ryomarket-nixos.patch -whitespace
+nix/patches/hyperion-ryomarket-catalogue.patch -whitespace
