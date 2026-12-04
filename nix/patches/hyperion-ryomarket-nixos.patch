@@ -1,0 +1,165 @@
+--- a/ryoku/apps/ryostore/market/internal/catalog/ryoku.go
++++ b/ryoku/apps/ryostore/market/internal/catalog/ryoku.go
+@@ -4,33 +4,60 @@
+ 	"github.com/Ryoku-dev/ryomarket/internal/model"
+ 	"os"
+ 	"runtime"
++	"strings"
+ )
+ 
++const (
++	EditionDefault   = "default"
++	EditionHyperion  = "hyperion"
++	HyperionFlakeRef = "github:Ryoku-dev/Ryoku-on-NixOS/feature/hyperion-v2-nixos"
++	hyperionHomepage = "https://github.com/Ryoku-dev/Ryoku-on-NixOS/tree/feature/hyperion-v2-nixos"
++)
++
++// Edition reports the runtime edition selected by RYOMARKET_EDITION.
++func Edition() string {
++	if strings.EqualFold(strings.TrimSpace(os.Getenv("RYOMARKET_EDITION")), EditionHyperion) {
++		return EditionHyperion
++	}
++	return EditionDefault
++}
++
++type ryokuEntry struct{ id, name, summary, description, homepage string }
++
++var ryokuEntries = []ryokuEntry{
++	{"ryotunes", "Ryotunes", "Your music, at home in Ryoku.", "Bring your local library and Spotify listening together, settle into Focus Mode, and shape your sound with the built-in equaliser.", "https://github.com/Ryoku-dev/RyotunesNix"},
++	{"ryomanager", "RyoManager", "See what your system is doing.", "Monitor running processes and resource usage, find demanding applications, and keep an eye on your machine through a task manager designed for Ryoku.", "https://github.com/aethctl/ryomanager"},
++	{"ryostore", "RyoStore", "Make your Ryoku desktop your own.", "Explore subshells, desktop components and customisations, then manage supported additions from one dedicated storefront.", "https://github.com/Ryoku-dev/ryoku"},
++	{"ryomotion", "RyoMotion", "Turn screen recordings into polished demos.", "Record and refine walkthroughs, feature showcases and quick explanations with recording and editing tools in one place.", "https://github.com/neur0map/ryomotion"},
++	{"rashin", "Rashin", "A local assistant for your Ryoku desktop.", "Ask questions, inspect activity and work with agent tools through a companion window and dashboard connected to your configured model provider.", "https://github.com/Ryoku-dev/ryoku"},
++	{"ryoport", "Ryoport", "Your virtual machines and remote hosts, together.", "Monitor local VMs, manage remote servers and access SSH connections from a single fleet dashboard.", "https://github.com/Ryoku-dev/ryoku"},
++}
++
++// hyperionOutputs lists the packages.x86_64-linux outputs of HyperionFlakeRef that
++// Hyperion treats as optional, matching Arch Hyperion: Ryotunes and Ryoport (their
++// own release lines), and the ryoku-desktop optdepends RyoManager, waifu2x and
++// qmk-hid. Ryogami, the shell and RyoStore are core and stay with the system;
++// RyoMotion is retired.
++var hyperionOutputs = []string{"ryotunes", "ryoport", "ryomanager", "waifu2x-ncnn-vulkan", "qmk-hid"}
++
++// hyperionOnlyEntries are optional Hyperion packages without a default-edition recipe.
++var hyperionOnlyEntries = []ryokuEntry{
++	{"waifu2x-ncnn-vulkan", "waifu2x", "Sharper screenshots and wallpapers.", "The GPU upscaler behind Ryoshot's Beautify HD export and Ryowalls' Enhance.", hyperionHomepage},
++	{"qmk-hid", "QMK HID", "Talk to your QMK keyboard.", "The command-line tool Ryoku uses to reach QMK keyboards over HID for lighting and layers.", hyperionHomepage},
++}
++
+ func RyokuApplications() []model.Application {
+-	entries := []struct{ id, name, summary, description, homepage string }{
+-		{"ryotunes", "Ryotunes", "Your music, at home in Ryoku.", "Bring your local library and Spotify listening together, settle into Focus Mode, and shape your sound with the built-in equaliser.", "https://github.com/Ryoku-dev/RyotunesNix"},
+-		{"ryomanager", "RyoManager", "See what your system is doing.", "Monitor running processes and resource usage, find demanding applications, and keep an eye on your machine through a task manager designed for Ryoku.", "https://github.com/aethctl/ryomanager"},
+-		{"ryostore", "RyoStore", "Make your Ryoku desktop your own.", "Explore subshells, desktop components and customisations, then manage supported additions from one dedicated storefront.", "https://github.com/Ryoku-dev/ryoku"},
+-		{"ryomotion", "RyoMotion", "Turn screen recordings into polished demos.", "Record and refine walkthroughs, feature showcases and quick explanations with recording and editing tools in one place.", "https://github.com/neur0map/ryomotion"},
+-		{"rashin", "Rashin", "A local assistant for your Ryoku desktop.", "Ask questions, inspect activity and work with agent tools through a companion window and dashboard connected to your configured model provider.", "https://github.com/Ryoku-dev/ryoku"},
+-		{"ryoport", "Ryoport", "Your virtual machines and remote hosts, together.", "Monitor local VMs, manage remote servers and access SSH connections from a single fleet dashboard.", "https://github.com/Ryoku-dev/ryoku"},
++	if Edition() == EditionHyperion {
++		return hyperionApplications()
+ 	}
+ 	ref := os.Getenv("RYOMARKET_APPS_FLAKE")
+-	apps := make([]model.Application, 0, len(entries))
+-	for _, e := range entries {
++	apps := make([]model.Application, 0, len(ryokuEntries))
++	for _, e := range ryokuEntries {
+ 		app := model.Application{ID: "ryoku:" + e.id, Name: e.name, Summary: e.summary, Description: e.description, Developer: "Ryoku", Homepage: e.homepage, Categories: []string{"Ryoku"}, Ecosystem: &model.EcosystemInfo{Status: "Upcoming", Reason: "Run the packaged RyoMarket to use the bundled application recipes.", PackageOutput: "packages.x86_64-linux." + e.id}}
+ 		if ref != "" && runtime.GOARCH == "amd64" {
+ 			app.Ecosystem.Status = "Available"
+ 			app.Ecosystem.Reason = "Packaged independently for your Nix profile."
+-			notes := ""
+-			switch e.id {
+-			case "ryotunes":
+-				notes = "Local music is ready to use. Spotify requires the optional Soloist backend setup."
+-			case "rashin":
+-				notes = "The launcher starts its bundled backend. Configure a model provider to use the assistant."
+-			case "ryoport":
+-				notes = "Local VMs need KVM access. GPU passthrough and remote hosts need separate system or credential setup."
+-			}
++			notes := ryokuNotes(e.id)
+ 			program := e.id
+ 			if e.id == "ryostore" {
+ 				program = "ryostore-ui"
+@@ -48,3 +75,43 @@
+ 	}
+ 	return apps
+ }
++
++func ryokuNotes(id string) string {
++	switch id {
++	case "ryotunes":
++		return "Local music is ready to use. Spotify requires the optional Soloist backend setup."
++	case "rashin":
++		return "The launcher starts its bundled backend. Configure a model provider to use the assistant."
++	case "ryoport":
++		return "Local VMs need KVM access. GPU passthrough and remote hosts need separate system or credential setup."
++	}
++	return ""
++}
++
++// hyperionApplications installs only through nix profile, the one transaction that honours FlakeRef.
++func hyperionApplications() []model.Application {
++	byID := make(map[string]ryokuEntry, len(ryokuEntries)+len(hyperionOnlyEntries))
++	for _, e := range append(append([]ryokuEntry{}, ryokuEntries...), hyperionOnlyEntries...) {
++		byID[e.id] = e
++	}
++	apps := make([]model.Application, 0, len(hyperionOutputs))
++	for _, id := range hyperionOutputs {
++		e := byID[id]
++		notes := ryokuNotes(id)
++		if id == "ryotunes" {
++			e.summary = "Your music, in the Hyperion desktop."
++			e.description = "Ryotunes 2.0, Ryoku's native Lithic music player: local library, streaming services, lyrics and visualizers. Your 1.x library, settings and sign-ins carry over."
++			notes = ""
++		}
++		app := model.Application{ID: "ryoku:" + id, Name: e.name, Summary: e.summary, Description: e.description, Developer: "Ryoku", Homepage: hyperionHomepage, Categories: []string{"Ryoku"}, Ecosystem: &model.EcosystemInfo{Status: "Upcoming", Reason: "Hyperion packages currently target x86_64-linux.", PackageOutput: "packages.x86_64-linux." + id}}
++		if runtime.GOARCH == "amd64" {
++			app.Ecosystem.Status = "Available"
++			app.Ecosystem.Reason = "Packaged by the Ryoku Hyperion v2 NixOS flake."
++			app.Variants = map[model.Distro][]model.Variant{model.DistroNixOS: {
++				{Kind: model.ProviderNixProfile, Package: id, FlakeRef: HyperionFlakeRef, ProfileName: id, Label: "Hyperion v2", Official: true, Recommended: true, Notes: notes},
++			}}
++		}
++		apps = append(apps, app)
++	}
++	return apps
++}
+--- /dev/null
++++ b/ryoku/apps/ryostore/market/internal/catalog/hyperion_nixos_test.go
+@@ -0,0 +1,37 @@
++package catalog
++
++import (
++	"runtime"
++	"testing"
++
++	"github.com/Ryoku-dev/ryomarket/internal/model"
++)
++
++func TestHyperionUsesOnlyOptionalProfilePackages(t *testing.T) {
++	t.Setenv("RYOMARKET_EDITION", "hyperion")
++	t.Setenv("RYOMARKET_APPS_FLAKE", "github:example/legacy")
++	want := map[string]bool{
++		"ryotunes": true, "ryoport": true, "ryomanager": true,
++		"waifu2x-ncnn-vulkan": true, "qmk-hid": true,
++	}
++	apps := RyokuApplications()
++	if len(apps) != len(want) {
++		t.Fatalf("unexpected application count: %d", len(apps))
++	}
++	for _, app := range apps {
++		id := app.ID[len("ryoku:"):]
++		if !want[id] {
++			t.Fatalf("unexpected application: %s", app.ID)
++		}
++		delete(want, id)
++		if runtime.GOARCH != "amd64" {
++			continue
++		}
++		variants := app.Variants[model.DistroNixOS]
++		if len(variants) != 1 || variants[0].Kind != model.ProviderNixProfile ||
++			variants[0].FlakeRef != HyperionFlakeRef ||
++			variants[0].Package != id || variants[0].ProfileName != id {
++			t.Fatalf("incorrect Hyperion install route: %#v", variants)
++		}
++	}
++}

@@ -181,9 +181,23 @@
       # user's Nix profile from the packages below, and
       # ryoku-hyperion-shipped-apps delivers the shipped ones once.
       hyperionOptionalApps = with hyperionRyoku; [ ryotunes ryoport ryomanager waifu2x qmkHid ];
-      # Keep the retired RyoMotion and duplicate RyoMarket out of the bundle.
-      # The existing NixOS RyoMarket module still owns application routing.
-      hyperionRetired = [ hyperionRyoku.ryomotion hyperionRyoku.ryomarket ];
+      # RyoMarket is installed by its NixOS module, using the integrated
+      # Hyperion frontend rather than the standalone legacy package.
+      hyperionRetired = [ hyperionRyoku.ryomotion ];
+      hyperionModuleApps = [ hyperionRyoku.ryomarket ];
+      hyperionRyoMarket = hyperionRyoku.ryomarket.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./nix/patches/hyperion-ryomarket-nixos.patch ];
+        installPhase = builtins.replaceStrings
+          [ "--set RYOMARKET_APPS_FLAKE \"github:Ryoku-dev/ryomarket/7ca1aa29283c09af0050492c059364c99ccb517b\"" ]
+          [ "--set RYOMARKET_EDITION hyperion --set RYOMARKET_APPS_FLAKE \"github:Ryoku-dev/Ryoku-on-NixOS/feature/hyperion-v2-nixos\"" ]
+          old.installPhase;
+        doCheck = true;
+        checkPhase = ''
+          runHook preCheck
+          go test -mod=vendor ./internal/catalog ./internal/ryostore ./internal/provider
+          runHook postCheck
+        '';
+      });
       hyperionRyoportPackage = hyperionRyoport.packages.${system}.default;
 
       # Upstream's bundle (Hyperion nix/packages/default.nix) without those.
@@ -271,7 +285,7 @@
             else if toString p == toString hyperionRyoku.ryostore then hyperionRyostore
             else if toString p == toString hyperionRyoku.hub then hyperionHub
             else if toString p == toString hyperionRyoku.desktopData then hyperionDesktopData else p)
-        (withoutPaths (hyperionOptionalApps ++ hyperionRetired) hyperionRyoku.bundle.paths);
+        (withoutPaths (hyperionOptionalApps ++ hyperionRetired ++ hyperionModuleApps) hyperionRyoku.bundle.paths);
       hyperionNiriOnlyComponents =
         withoutPaths [ hyperionRyoku.wmHyprland ] hyperionComponents;
 
@@ -467,7 +481,7 @@
         ryoku-hyperion-user-qml = hyperionUserQml;
         ryoku-hyperion-materialize = hyperionMaterializer;
         ryoku-hyperion-niri-materialize = hyperionNiriMaterializer;
-        ryomarket-hyperion = ryomarket.packages.${system}.ryomarket;
+        ryomarket-hyperion = hyperionRyoMarket;
         ryotunes = hyperionRyotunes;
         ryostore = hyperionRyostore;
         ryoport = hyperionRyoportPackage;
@@ -832,7 +846,7 @@
         '';
 
         ryoku-hyperion-bundle-provenance = import ./nix/tests/hyperion-bundle-provenance.nix {
-          inherit pkgs hyperionRyoku hyperionRyogami hyperionHub hyperionCli hyperionRyostore hyperionDesktopData hyperionOptionalApps hyperionRetired;
+          inherit pkgs hyperionRyoku hyperionRyogami hyperionHub hyperionCli hyperionRyostore hyperionDesktopData hyperionOptionalApps hyperionRetired hyperionModuleApps;
           hyperionPackages = ryokuHyperion.packages.${system};
           bridges = hyperionNixosBridges;
           fullBundle = ryokuHyperionNixosBundle;

@@ -138,5 +138,9 @@ assert lib.all (p: !(hasPkg niriOnly.environment.systemPackages p)) [
 # Both Hyperion modes use Hyperion's Ryogami and desktop data.
 assert usesHyperionData hyperion;
 assert usesHyperionData niriOnly;
+assert hyperion.programs.ryomarket.package.outPath == ryokuPackages.ryomarket-hyperion.outPath;
+assert niriOnly.programs.ryomarket.package.outPath == ryokuPackages.ryomarket-hyperion.outPath;
+assert hasPkg hyperion.environment.systemPackages ryokuPackages.ryomarket-hyperion;
+assert hasPkg niriOnly.environment.systemPackages ryokuPackages.ryomarket-hyperion;
 
 pkgs.writeText "ryoku-hyperion-niri-only-check" "ok\n"
