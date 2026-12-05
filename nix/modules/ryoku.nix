@@ -25,7 +25,7 @@ let
         if niriOnly
         then legacyRyokuPkgs.ryoku-hyperion-niri-nixos-bundle
         else legacyRyokuPkgs.ryoku-hyperion-nixos-bundle;
-      ryoku-shell = ryokuHyperion.packages.${system}.ryoku-shell;
+      ryoku-shell = ryokuHyperionPackages.shell;
       ryoku-qml = self.packages.${system}.ryoku-hyperion-qml-runtime;
       ryoku-wm-hyprland = ryokuHyperion.packages.${system}.ryoku-wm-hyprland;
       ryoku-wm-niri = ryokuHyperion.packages.${system}.ryoku-wm-niri;
@@ -973,6 +973,18 @@ EOF
                 ;;
             esac
           done < <(systemctl --user show-environment)
+
+          ${lib.optionalString cfg.hyperionPackages.enable ''
+            if ! ${pkgs.coreutils}/bin/timeout 1s ryoku wm caps 2>/dev/null |
+                ${pkgs.jq}/bin/jq -e '.instance != null and .instance != "" and (.supports | type == "array")' >/dev/null; then
+              if [ "$attempts" -lt 20 ]; then
+                attempts=$((attempts + 1))
+                ${pkgs.coreutils}/bin/sleep 0.1
+                continue
+              fi
+              printf 'ryoku-shell: compositor capabilities not ready; starting with retry enabled\n' >&2
+            fi
+          ''}
 
           # Keep the service tied to the compositor socket it was started
           # against. The systemd user manager survives logout, so without this
@@ -2179,7 +2191,7 @@ in
     };
 
     systemd.user.services.ryoku-shell = {
-      restartTriggers = [ qylockMaterializer ];
+      restartTriggers = [ qylockMaterializer materializer ryokuDesktopData ];
 
       requires = [
         "ryoku-materialize.service"

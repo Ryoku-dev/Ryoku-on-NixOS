@@ -1,0 +1,78 @@
+--- a/mediaisolation.go
++++ b/mediaisolation.go
+@@ -58,6 +58,10 @@
+ // runtimeELF binds individual resolved executables/libraries, never /usr, /etc,
+ // a host root, library directory, home, /run, or the host's loader cache.
+ func runtimeELF(path string, files map[string]string) error {
++	return runtimeELFWithDefaults(path, files, nil)
++}
++
++func runtimeELFWithDefaults(path string, files map[string]string, defaults []string) error {
+ 	if _, exists := files[path]; exists {
+ 		return nil
+ 	}
+@@ -81,7 +85,11 @@
+ 			if e != nil {
+ 				return e
+ 			}
+-			if e = runtimeELF(strings.TrimRight(string(b), "\x00"), files); e != nil {
++			interpreter := strings.TrimRight(string(b), "\x00")
++			// Nix's loader and libc live together outside the FHS library paths.
++			// Use the executable's own interpreter, not the host's libc or environment.
++			defaults = append([]string{filepath.Dir(interpreter)}, defaults...)
++			if e = runtimeELFWithDefaults(interpreter, files, defaults); e != nil {
+ 				return e
+ 			}
+ 		}
+@@ -105,7 +113,9 @@
+ 			}
+ 		}
+ 	}
+-	dirs = append(dirs, filepath.Dir(resolved), "/usr/lib", "/lib", "/lib64", "/usr/lib64", "/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu")
++	dirs = append(dirs, filepath.Dir(resolved))
++	dirs = append(dirs, defaults...)
++	dirs = append(dirs, "/usr/lib", "/lib", "/lib64", "/usr/lib64", "/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu")
+ 	for _, name := range libs {
+ 		if filepath.Base(name) != name {
+ 			return fmt.Errorf("unsafe runtime library name")
+@@ -114,7 +124,7 @@
+ 		for _, dir := range dirs {
+ 			candidate := filepath.Join(dir, name)
+ 			if _, e := os.Stat(candidate); e == nil {
+-				if e = runtimeELF(candidate, files); e != nil {
++				if e = runtimeELFWithDefaults(candidate, files, defaults); e != nil {
+ 					return e
+ 				}
+ 				found = true
+--- /dev/null
++++ b/media_runtime_nixos_test.go
+@@ -0,0 +1,29 @@
++package main
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestMediaRuntimeResolvesOwnExecutable(t *testing.T) {
++	executable, err := os.Executable()
++	if err != nil {
++		t.Fatal(err)
++	}
++	files := map[string]string{}
++	if err := runtimeELF(executable, files); err != nil {
++		t.Fatal(err)
++	}
++	if _, ok := files[executable]; !ok {
++		t.Fatal("worker missing from runtime")
++	}
++	for destination, source := range files {
++		if !filepath.IsAbs(destination) || !filepath.IsAbs(source) {
++			t.Fatalf("non-absolute runtime path: %s -> %s", destination, source)
++		}
++		if info, err := os.Stat(source); err != nil || !info.Mode().IsRegular() {
++			t.Fatalf("runtime must bind individual files: %s", source)
++		}
++	}
++}

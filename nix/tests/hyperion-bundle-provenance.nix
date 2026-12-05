@@ -3,6 +3,7 @@
 {
   pkgs,
   hyperionRyoku,
+  hyperionShell,
   hyperionRyogami,
   hyperionHub,
   hyperionDesktopData,
@@ -52,7 +53,8 @@ let
 
   # Upstream's bundle without the apps RyoMarket manages and retired ones.
   expectedFull = map
-    (p: if out p == out hyperionRyoku.ryogami then hyperionRyogami
+    (p: if out p == out hyperionRyoku.shell then hyperionShell
+        else if out p == out hyperionRyoku.ryogami then hyperionRyogami
         else if out p == out hyperionRyoku.cli then hyperionCli
         else if out p == out hyperionRyoku.ryostore then hyperionRyostore
         else if out p == out hyperionRyoku.hub then hyperionHub
@@ -61,7 +63,6 @@ let
 
   # Core shell, CLI, Hub, Ryogami, Niri and the core v2 apps.
   required = with hyperionRyoku; [
-    shell
     qml
     helpers
     paletteBridge
@@ -69,7 +70,7 @@ let
     ryoget
     livewall
     skwdPaper
-  ] ++ [ hyperionDesktopData ];
+  ] ++ [ hyperionDesktopData hyperionShell ];
 in
 
 assert lib.assertMsg (mismatched == [ ])
@@ -99,6 +100,8 @@ assert has niriComponents hyperionRyogami;
 assert !(has niriComponents hyperionRyoku.ryogami);
 assert has fullComponents hyperionRyogami;
 assert !(has fullComponents hyperionRyoku.ryogami);
+assert has fullComponents hyperionShell && has niriComponents hyperionShell;
+assert !(has fullComponents hyperionRyoku.shell) && !(has niriComponents hyperionRyoku.shell);
 assert has fullComponents hyperionHub && has niriComponents hyperionHub;
 assert !(has fullComponents hyperionRyoku.hub) && !(has niriComponents hyperionRyoku.hub);
 assert has fullComponents hyperionDesktopData && has niriComponents hyperionDesktopData;

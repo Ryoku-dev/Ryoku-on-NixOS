@@ -118,6 +118,13 @@ pkgs.writeShellApplication {
     export RYOKU_CONFIG_BASE="$base"
 
     ${ryoku.cli}/bin/.ryoku-wrapped materialize
+    ${pkgs.lib.optionalString hyperion ''
+      # Run only the retired-widget migration, never the general doctor.
+      if ! PATH="${ryoku.ryostore}/bin:${ryoku.desktopData}/bin:$PATH" \
+        ${ryoku.cli}/bin/.ryoku-wrapped retired-mjw; then
+        printf 'Ryoku: retired MJW widget migration failed; retrying next materialization\n' >&2
+      fi
+    ''}
     ${pkgs.lib.optionalString (!hyperion) ''
       ${ryoku.cli}/bin/ryoku migrate-shell-config
     ''}
