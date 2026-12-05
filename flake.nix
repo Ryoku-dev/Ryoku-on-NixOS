@@ -213,6 +213,7 @@
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-wm-switch-nixos.patch
           ./nix/patches/hyperion-wm-sessions-nixos.patch
+          ./nix/patches/hyperion-retired-mjw.patch
         ];
         doCheck = true;
         checkPhase = ''
@@ -248,6 +249,7 @@
       hyperionHub = hyperionRyoku.hub.overrideAttrs (old: {
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-wm-sessions-nixos.patch
+          ./nix/patches/hyperion-media-runtime.patch
         ];
         postPatch = (old.postPatch or "") + ''
           substituteInPlace lock.go \
@@ -261,7 +263,7 @@
         doCheck = true;
         checkPhase = ''
           runHook preCheck
-          go test -mod=vendor -run '^TestSetLockSkin' .
+          go test -mod=vendor -run '^(TestSetLockSkin|TestMediaRuntimeResolvesOwnExecutable)' .
           RYOKU_TEST_CLI=${hyperionCli}/bin/.ryoku-wrapped \
             RYOKU_TEST_HUB="$PWD/ryoku-hub" \
             bash ${./nix/tests/test-hyperion-wm-switch.sh}
@@ -269,9 +271,18 @@
         '';
       });
 
-      # Card Studio and account integration now live in upstream's Hub.
-      # Do not reapply the retired achievements and Points Shop overlay.
+      # Restore local progression without replacing upstream Card Studio or account routes.
       hyperionDesktopData = hyperionRyoku.desktopData.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./nix/patches/hyperion-december-desktop.patch ];
+        postPatch = (old.postPatch or "") + ''
+          hub=ryoku/hub/quickshell
+          mkdir -p "$hub/assets/ryodecors" "$hub/assets/rewards" "$hub/art/maintainers"
+          cp -r ${./nix/assets/hyperion-progression/ryodecors}/. "$hub/assets/ryodecors/"
+          cp -r ${./nix/assets/hyperion-progression/badges}/. "$hub/assets/badges/"
+          cp ${./nix/assets/hyperion-progression/rewards/black-prism.gif} "$hub/assets/rewards/black-prism.gif"
+          cp ${./nix/assets/hyperion-progression/qml/ArchiveSeal.qml} "$hub/components/about/ArchiveSeal.qml"
+          cp ${./ryoku/hub/quickshell/art/maintainers/key-c418.mp3} "$hub/art/maintainers/key-c418.mp3"
+        '';
         postInstall = (old.postInstall or "") + ''
           cfg="$out/share/ryoku/config"
           mkdir -p "$cfg/starship/layouts"
@@ -279,8 +290,13 @@
         '';
       });
 
+      hyperionShell = hyperionRyoku.shell.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./nix/patches/hyperion-settings-provider.patch ];
+      });
+
       hyperionComponents = map
-        (p: if toString p == toString hyperionRyoku.ryogami then hyperionRyogami
+        (p: if toString p == toString hyperionRyoku.shell then hyperionShell
+            else if toString p == toString hyperionRyoku.ryogami then hyperionRyogami
             else if toString p == toString hyperionRyoku.cli then hyperionCli
             else if toString p == toString hyperionRyoku.ryostore then hyperionRyostore
             else if toString p == toString hyperionRyoku.hub then hyperionHub
@@ -353,6 +369,7 @@
           userQml = hyperionUserQml;
           ryoku = ryoku // {
             cli = hyperionCli;
+            ryostore = hyperionRyostore;
             hub = hyperionHub;
             desktopData = hyperionDesktopData;
             qml = hyperionQmlRuntime;
@@ -385,6 +402,7 @@
           ryokuHyperionNixpkgs = hyperionPkgs;
           ryokuHyperionPackages = hyperionRyoku // {
             desktopData = hyperionDesktopData;
+            shell = hyperionShell;
             ryogami = hyperionRyogami;
             cursorMaterial = hyperionCursorMaterial;
           };
@@ -474,6 +492,7 @@
         ryoku-hyperion-ryogami = hyperionRyogami;
         ryoku-hyperion-cursor-material = hyperionCursorMaterial;
         ryoku-hyperion-hub = hyperionHub;
+        ryoku-hyperion-shell = hyperionShell;
         ryoku-hyperion-desktop-data = hyperionDesktopData;
         ryoku-hyperion-cli = hyperionCli;
         ryoku-hyperion-ryostore = hyperionRyostore;
@@ -846,7 +865,7 @@
         '';
 
         ryoku-hyperion-bundle-provenance = import ./nix/tests/hyperion-bundle-provenance.nix {
-          inherit pkgs hyperionRyoku hyperionRyogami hyperionHub hyperionCli hyperionRyostore hyperionDesktopData hyperionOptionalApps hyperionRetired hyperionModuleApps;
+          inherit pkgs hyperionRyoku hyperionShell hyperionRyogami hyperionHub hyperionCli hyperionRyostore hyperionDesktopData hyperionOptionalApps hyperionRetired hyperionModuleApps;
           hyperionPackages = ryokuHyperion.packages.${system};
           bridges = hyperionNixosBridges;
           fullBundle = ryokuHyperionNixosBundle;
