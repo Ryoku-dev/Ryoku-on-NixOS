@@ -224,11 +224,9 @@
         '';
       });
 
-      # Portable upstream fix: listing products must not wait for a legacy
-      # install to download. Explicit shells-require --install still migrates.
+      # Catalogue migration is handled by upstream. Keep the NixOS license fix.
       hyperionRyostore = hyperionRyoku.ryostore.overrideAttrs (old: {
         patches = (old.patches or [ ]) ++ [
-          ./nix/patches/hyperion-ryostore-catalog-migration.patch
           ./nix/patches/hyperion-ryostore-license.patch
         ];
         postPatch = (old.postPatch or "") + ''
@@ -239,7 +237,7 @@
         doCheck = true;
         checkPhase = ''
           runHook preCheck
-          go test -mod=vendor -run 'Test(ShellCatalog|Legacy|ModifiedLegacy|ShellsRequire|ProductEntry|Unified)' .
+          go test -mod=vendor -run 'Test(ShellCatalog|Legacy|ModifiedLegacy|ShellsRequire|ProductEntry|Unified|ExpiredSnapshot|RetainedLegacy|WarmCannot|ExplicitLegacy)' .
           runHook postCheck
         '';
       });
