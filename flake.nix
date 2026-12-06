@@ -247,7 +247,7 @@
       hyperionHub = hyperionRyoku.hub.overrideAttrs (old: {
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-wm-sessions-nixos.patch
-          ./nix/patches/hyperion-media-runtime.patch
+          ./nix/patches/hyperion-media-runtime-test.patch
         ];
         postPatch = (old.postPatch or "") + ''
           substituteInPlace lock.go \
