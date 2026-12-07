@@ -610,17 +610,17 @@
     "ryostoreUnified": {
       "flake": false,
       "locked": {
-        "lastModified": 1796603618,
-        "narHash": "sha256-+IuXGt3wnDcwmeCJdPezyWT3nz8MX6Rhx/TbDFzjadc=",
+        "lastModified": 1796609924,
+        "narHash": "sha256-37BH78XvLoRlCFLV9eVr2BGIJtdGCv1tHk/g2sNcgp0=",
         "owner": "Ryoku-dev",
         "repo": "ryostore-attempt-3",
-        "rev": "8acb7b84c7fa9d27f6e6e135e30215f555346a9b",
+        "rev": "f6ef7e372c31551db1b1cb842a6ceae115264486",
         "type": "github"
       },
       "original": {
         "owner": "Ryoku-dev",
         "repo": "ryostore-attempt-3",
-        "rev": "8acb7b84c7fa9d27f6e6e135e30215f555346a9b",
+        "rev": "f6ef7e372c31551db1b1cb842a6ceae115264486",
         "type": "github"
       }
     },

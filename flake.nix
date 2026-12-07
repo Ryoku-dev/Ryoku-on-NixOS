@@ -6,7 +6,7 @@
     ryokuHyperion.url = "github:Ryoku-dev/ryoku/hyperion";
     ryomarket.url = "github:Ryoku-dev/ryomarket/feature/hyperion-v2";
     ryostoreUnified = {
-      url = "github:Ryoku-dev/ryostore-attempt-3/8acb7b84c7fa9d27f6e6e135e30215f555346a9b";
+      url = "github:Ryoku-dev/ryostore-attempt-3/f6ef7e372c31551db1b1cb842a6ceae115264486";
       flake = false;
     };
 
@@ -192,6 +192,7 @@
       hyperionRyoMarket = hyperionPkgs.callPackage "${ryostoreUnified}/nix/package.nix" {
         appsFlakeRef = "github:Ryoku-dev/Ryoku-on-NixOS/feature/hyperion-v2-nixos";
         hyperionEdition = true;
+        sourceRevision = ryostoreUnified.rev;
       };
       hyperionRyoportPackage = hyperionRyoport.packages.${system}.default;
 
@@ -853,6 +854,7 @@
           test -f ${hyperionRyoMarket.content}/share/ryostore/media/glasspane/widgets-dark.png
           grep -q '^Name=Ryostore$' ${hyperionRyoMarket}/share/applications/dev.ryoku.Ryomarket.desktop
           grep -q 'RYOSTORE_CONTENT_ROOT' ${hyperionRyoMarket}/bin/ryomarket
+          test "$(${hyperionRyoMarket}/bin/ryomarket --verify-update)" = "${ryostoreUnified.rev}"
           touch "$out"
         '';
 
