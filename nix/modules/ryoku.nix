@@ -1044,7 +1044,10 @@ EOF
               exit 0
             fi
 
-            ${pkgs.coreutils}/bin/sleep 0.1
+            # Every check forks ss and awk, so a 0.1 s period cost about 7 % of
+            # a core for the whole session. Teardown only has to follow logout,
+            # where two seconds of latency is invisible.
+            ${pkgs.coreutils}/bin/sleep 2
           done
 
           status=0
