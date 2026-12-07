@@ -5,6 +5,10 @@
     ryokuUpstream.url = "github:Ryoku-dev/ryoku/unstable-dev";
     ryokuHyperion.url = "github:Ryoku-dev/ryoku/hyperion";
     ryomarket.url = "github:Ryoku-dev/ryomarket/feature/hyperion-v2";
+    ryostoreUnified = {
+      url = "github:Ryoku-dev/ryostore-attempt-3/8acb7b84c7fa9d27f6e6e135e30215f555346a9b";
+      flake = false;
+    };
 
     # Ryotunes 2.0, the Lithic rewrite Hyperion is built around (its window
     # rules and docs/lithic target it). Hyperion's own flake still pins the
@@ -56,7 +60,7 @@
     };
   };
 
-  outputs = { self, ryokuUpstream, ryokuHyperion, ryomarket, hyperionRyotunesSrc, hyperionRyoport, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
+  outputs = { self, ryokuUpstream, ryokuHyperion, ryomarket, ryostoreUnified, hyperionRyotunesSrc, hyperionRyoport, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
     let
       version =
         builtins.replaceStrings
@@ -181,23 +185,14 @@
       # user's Nix profile from the packages below, and
       # ryoku-hyperion-shipped-apps delivers the shipped ones once.
       hyperionOptionalApps = with hyperionRyoku; [ ryotunes ryoport ryomanager waifu2x qmkHid ];
-      # RyoMarket is installed by its NixOS module, using the integrated
-      # Hyperion frontend rather than the standalone legacy package.
+      # Deliver the standalone store through the existing module. The shell
+      # still uses the legacy CLI for its internal runtime commands.
       hyperionRetired = [ hyperionRyoku.ryomotion ];
       hyperionModuleApps = [ hyperionRyoku.ryomarket ];
-      hyperionRyoMarket = hyperionRyoku.ryomarket.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [ ./nix/patches/hyperion-ryomarket-nixos.patch ];
-        installPhase = builtins.replaceStrings
-          [ "--set RYOMARKET_APPS_FLAKE \"github:Ryoku-dev/ryomarket/7ca1aa29283c09af0050492c059364c99ccb517b\"" ]
-          [ "--set RYOMARKET_EDITION hyperion --set RYOMARKET_APPS_FLAKE \"github:Ryoku-dev/Ryoku-on-NixOS/feature/hyperion-v2-nixos\"" ]
-          old.installPhase;
-        doCheck = true;
-        checkPhase = ''
-          runHook preCheck
-          go test -mod=vendor ./internal/catalog ./internal/ryostore ./internal/provider
-          runHook postCheck
-        '';
-      });
+      hyperionRyoMarket = hyperionPkgs.callPackage "${ryostoreUnified}/nix/package.nix" {
+        appsFlakeRef = "github:Ryoku-dev/Ryoku-on-NixOS/feature/hyperion-v2-nixos";
+        hyperionEdition = true;
+      };
       hyperionRyoportPackage = hyperionRyoport.packages.${system}.default;
 
       # Upstream's bundle (Hyperion nix/packages/default.nix) without those.
@@ -285,6 +280,12 @@
           cfg="$out/share/ryoku/config"
           mkdir -p "$cfg/starship/layouts"
           cp ryoku/apps/starship/layouts/*.toml "$cfg/starship/layouts/"
+          # Retain the legacy desktop ID for pinned shortcuts without a duplicate menu item.
+          if [ -f "$out/share/applications/ryostore.desktop" ]; then
+            sed -i '/^Name=/c\Name=Ryostore' "$out/share/applications/ryostore.desktop"
+            sed -i '/^NoDisplay=/d' "$out/share/applications/ryostore.desktop"
+            printf '\nNoDisplay=true\n' >> "$out/share/applications/ryostore.desktop"
+          fi
         '';
       });
 
@@ -499,6 +500,7 @@
         ryoku-hyperion-materialize = hyperionMaterializer;
         ryoku-hyperion-niri-materialize = hyperionNiriMaterializer;
         ryomarket-hyperion = hyperionRyoMarket;
+        ryostore-unified = hyperionRyoMarket;
         ryotunes = hyperionRyotunes;
         ryostore = hyperionRyostore;
         ryoport = hyperionRyoportPackage;
@@ -842,6 +844,17 @@
           pkgs = nixpkgs.legacyPackages.${system};
           module = self.nixosModules.default;
         };
+
+        ryostore-unified-layout = pkgs.runCommand "ryostore-unified-layout" { } ''
+          test -x ${hyperionRyoMarket}/bin/ryomarket
+          test -x ${hyperionRyoMarket}/bin/ryostore-content
+          test -x ${hyperionRyostore}/bin/ryostore
+          test -f ${hyperionRyoMarket.content}/share/ryostore/subshells/registry.json
+          test -f ${hyperionRyoMarket.content}/share/ryostore/media/glasspane/widgets-dark.png
+          grep -q '^Name=Ryostore$' ${hyperionRyoMarket}/share/applications/dev.ryoku.Ryomarket.desktop
+          grep -q 'RYOSTORE_CONTENT_ROOT' ${hyperionRyoMarket}/bin/ryomarket
+          touch "$out"
+        '';
 
         ryoku-hyperion-niri-only = import ./nix/tests/hyperion-niri-only.nix {
           pkgs = nixpkgs.legacyPackages.${system};
