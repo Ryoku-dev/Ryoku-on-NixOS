@@ -2,6 +2,18 @@
 set -euo pipefail
 
 helper=${RYOKU_NIX_UPDATE_TEST_HELPER:?}
+# Exercise the same selector used by both update and channel switch.
+eval "$(awk '/^set_build_limits\(\)/ {show=1} show {print} show && /^}/ {exit}' "$helper")"
+set_build_limits 0
+[ "${build_limits[*]}" = "--max-jobs 1 --cores 1" ]
+set_build_limits 8388608
+[ "${build_limits[*]}" = "--max-jobs 1 --cores 1" ]
+set_build_limits 16777216
+[ "${build_limits[*]}" = "--max-jobs 1 --cores 1" ]
+set_build_limits 20971520
+[ "${build_limits[*]}" = "--max-jobs 2 --cores 2" ]
+set_build_limits 33554432
+[ "${#build_limits[@]}" -eq 0 ]
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/flake" "$work/bin"

@@ -34,3 +34,5 @@ nix/patches/hyperion-december-desktop.patch -whitespace
 nix/patches/hyperion-retired-mjw.patch -whitespace
 nix/patches/hyperion-media-runtime.patch -whitespace
 nix/patches/hyperion-settings-provider.patch -whitespace
+nix/patches/hyperion-release-hub.patch -whitespace
+nix/patches/hyperion-renderer-fallback.patch -whitespace

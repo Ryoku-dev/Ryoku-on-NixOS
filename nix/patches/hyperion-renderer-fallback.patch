@@ -1,0 +1,181 @@
+diff --git a/ryoku/shell/ipc/daemon.go b/ryoku/shell/ipc/daemon.go
+index 76434f54d4..c193d57ba8 100644
+--- a/ryoku/shell/ipc/daemon.go
++++ b/ryoku/shell/ipc/daemon.go
+@@ -1086,6 +1086,20 @@ func (d *daemon) supervise(name string) {
+ 			d.captureShellSnapshot()
+ 		}
+ 		exited := make(chan struct{})
++		graphicsFallback := name == "shell" && desktop != nil && !desktop.runtime && logFile != nil && graphicsFallbackAllowed(cmd.Env)
++		graphicsDetected := make(chan struct{}, 1)
++		graphicsDone := make(chan struct{})
++		if graphicsFallback {
++			go func() {
++				defer close(graphicsDone)
++				watchGraphicsFailure(logPath, exited, d.quit, func() {
++					graphicsDetected <- struct{}{}
++					terminateDesktop(cmd, exited)
++				})
++			}()
++		} else {
++			close(graphicsDone)
++		}
+ 		if desktop != nil && desktop.runtime {
+ 			go d.watchDesktop(cmd, desktop, exited, runtimeReadyTimeout)
+ 		}
+@@ -1101,6 +1115,7 @@ func (d *daemon) supervise(name string) {
+ 		start := time.Now()
+ 		_ = cmd.Wait()
+ 		close(exited)
++		<-graphicsDone
+ 		reapProcessGroup(cmd.Process.Pid)
+ 		if desktop != nil {
+ 			d.restoreAfterDesktop(desktop)
+@@ -1141,6 +1156,13 @@ func (d *daemon) supervise(name string) {
+ 			backoff = time.Second
+ 			continue
+ 		}
++		if graphicsFallback && (len(graphicsDetected) > 0 || graphicsLogFailed(logPath)) {
++			if err := os.Setenv("QT_QUICK_BACKEND", "software"); err == nil {
++				fmt.Fprintln(os.Stderr, "ryoku-shell: graphics initialization failed; retrying with software rendering for this session")
++				backoff = time.Second
++				continue
++			}
++		}
+ 		if killedHolding > 0 {
+ 			why := fmt.Sprintf("killed holding %d MiB, over its %d MiB memory ceiling",
+ 				killedHolding>>20, memoryLimit>>20)
+diff --git a/ryoku/shell/ipc/graphics_fallback.go b/ryoku/shell/ipc/graphics_fallback.go
+new file mode 100644
+index 0000000000..d8bcb78202
+--- /dev/null
++++ b/ryoku/shell/ipc/graphics_fallback.go
+@@ -0,0 +1,79 @@
++package main
++
++import (
++	"io"
++	"os"
++	"strings"
++	"time"
++)
++
++func graphicsFallbackAllowed(env []string) bool {
++	nix := false
++	for _, entry := range env {
++		switch {
++		case entry == "RYOKU_NIX_SYSTEM_BRIDGE=1":
++			nix = true
++		case strings.HasPrefix(entry, "QT_QUICK_BACKEND=") && entry != "QT_QUICK_BACKEND=":
++			return false
++		case strings.HasPrefix(entry, "QSG_RHI_BACKEND=") && entry != "QSG_RHI_BACKEND=":
++			return false
++		}
++	}
++	return nix
++}
++
++func graphicsLogFailed(path string) bool {
++	f, err := os.Open(path)
++	if err != nil {
++		return false
++	}
++	defer f.Close()
++	info, err := f.Stat()
++	if err != nil {
++		return false
++	}
++	const maxTail = 256 << 10
++	if info.Size() > maxTail {
++		if _, err := f.Seek(-maxTail, io.SeekEnd); err != nil {
++			return false
++		}
++	}
++	data, err := io.ReadAll(io.LimitReader(f, maxTail))
++	if err != nil {
++		return false
++	}
++	text := string(data)
++	return strings.Contains(text, "Failed to initialize graphics backend for OpenGL") ||
++		strings.Contains(text, "Failed to create QRhi on the render thread; scenegraph is not functional")
++}
++
++// A resident QML process can stay alive after its renderer has failed. Watch
++// its startup log, not just the exit code, and recover once per daemon.
++func watchGraphicsFailure(path string, exited, quit <-chan struct{}, failed func()) {
++	ticker := time.NewTicker(500 * time.Millisecond)
++	defer ticker.Stop()
++	deadline := time.NewTimer(45 * time.Second)
++	defer deadline.Stop()
++	for {
++		select {
++		case <-exited:
++			return
++		case <-quit:
++			return
++		case <-deadline.C:
++			return
++		case <-ticker.C:
++			if graphicsLogFailed(path) {
++				select {
++				case <-exited:
++					return
++				case <-quit:
++					return
++				default:
++					failed()
++					return
++				}
++			}
++		}
++	}
++}
+diff --git a/ryoku/shell/ipc/graphics_fallback_test.go b/ryoku/shell/ipc/graphics_fallback_test.go
+new file mode 100644
+index 0000000000..1274942876
+--- /dev/null
++++ b/ryoku/shell/ipc/graphics_fallback_test.go
+@@ -0,0 +1,43 @@
++package main
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++func TestNixGraphicsFallback(t *testing.T) {
++	base := []string{"RYOKU_NIX_SYSTEM_BRIDGE=1"}
++	if !graphicsFallbackAllowed(base) || graphicsFallbackAllowed(nil) {
++		t.Fatal("fallback should only run on NixOS")
++	}
++	for _, env := range []string{"QT_QUICK_BACKEND=software", "QSG_RHI_BACKEND=vulkan", "QT_QUICK_BACKEND=rhi"} {
++		if graphicsFallbackAllowed(append(base, env)) {
++			t.Fatalf("explicit renderer ignored: %s", env)
++		}
++	}
++	path := filepath.Join(t.TempDir(), "shell.log")
++	if err := os.WriteFile(path, []byte("WARN EGL not available\nConfiguration Loaded\n"), 0600); err != nil {
++		t.Fatal(err)
++	}
++	if graphicsLogFailed(path) {
++		t.Fatal("nonfatal warning triggered fallback")
++	}
++	for _, fatal := range []string{"Failed to initialize graphics backend for OpenGL.", "Failed to create QRhi on the render thread; scenegraph is not functional"} {
++		if err := os.WriteFile(path, []byte(fatal), 0600); err != nil {
++			t.Fatal(err)
++		}
++		if !graphicsLogFailed(path) {
++			t.Fatal("fatal renderer error missed")
++		}
++	}
++	exited, quit, detected := make(chan struct{}), make(chan struct{}), make(chan struct{})
++	defer close(exited)
++	go watchGraphicsFailure(path, exited, quit, func() { close(detected) })
++	select {
++	case <-detected:
++	case <-time.After(3 * time.Second):
++		t.Fatal("live but invisible renderer was not detected")
++	}
++}

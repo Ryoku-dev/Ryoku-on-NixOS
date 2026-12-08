@@ -6,7 +6,7 @@
     ryokuHyperion.url = "github:Ryoku-dev/ryoku/hyperion";
     ryomarket.url = "github:Ryoku-dev/ryomarket/feature/hyperion-v2";
     ryostoreUnified = {
-      url = "github:Ryoku-dev/ryostore-attempt-3/f6ef7e372c31551db1b1cb842a6ceae115264486";
+      url = "github:Ryoku-dev/ryostore-attempt-3/f2c58e742e4600bc0082f6c24ef9a70ba0a48d26";
       flake = false;
     };
 
@@ -267,7 +267,10 @@
 
       # Restore local progression without replacing upstream Card Studio or account routes.
       hyperionDesktopData = hyperionRyoku.desktopData.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [ ./nix/patches/hyperion-december-desktop.patch ];
+        patches = (old.patches or [ ]) ++ [
+          ./nix/patches/hyperion-december-desktop.patch
+          ./nix/patches/hyperion-release-hub.patch
+        ];
         postPatch = (old.postPatch or "") + ''
           hub=ryoku/hub/quickshell
           mkdir -p "$hub/assets/ryodecors" "$hub/assets/rewards" "$hub/art/maintainers"
@@ -291,7 +294,10 @@
       });
 
       hyperionShell = hyperionRyoku.shell.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [ ./nix/patches/hyperion-settings-provider.patch ];
+        patches = (old.patches or [ ]) ++ [
+          ./nix/patches/hyperion-settings-provider.patch
+          ./nix/patches/hyperion-renderer-fallback.patch
+        ];
       });
 
       hyperionComponents = map

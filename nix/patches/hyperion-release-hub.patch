@@ -1,0 +1,250 @@
+diff --git a/ryoku/hub/quickshell/Singletons/Changes.qml b/ryoku/hub/quickshell/Singletons/Changes.qml
+index 7b83c65bc7..ff81f0605e 100644
+--- a/ryoku/hub/quickshell/Singletons/Changes.qml
++++ b/ryoku/hub/quickshell/Singletons/Changes.qml
+@@ -503,8 +503,12 @@ Singleton {
+             break;
+         default:
+             var h = root.stores[bind.store];
+-            if (!h)
++            if (!h) {
++                root.setError(bind, "The settings store is not ready. Try reopening this page.", v, label, page);
++                if (settled)
++                    settled(false);
+                 break;
++            }
+             h.write(bind.key, v, function (ok, err) {
+                 if (!ok)
+                     root.setError(bind, err || "The change did not apply.", v, label, page);
+diff --git a/ryoku/hub/quickshell/components/about/CardEditor.qml b/ryoku/hub/quickshell/components/about/CardEditor.qml
+index f18a26ce49..8017c7a7fa 100644
+--- a/ryoku/hub/quickshell/components/about/CardEditor.qml
++++ b/ryoku/hub/quickshell/components/about/CardEditor.qml
+@@ -37,6 +37,7 @@ Dialog {
+     readonly property real bodyHeight: Math.max(380, (root.parent ? root.parent.height : 800) - 2 * LithicTokens.size.dialogMargin
+                                                      - root.topPadding - root.bottomPadding - 140)
+     property string imageError: ""
++    readonly property string heroError: Changes.error(root.bind("hero", root.heroFallback))
+     // a tier the Share tab's ladder previews on the card, or -1
+     property int previewTier: -1
+     // Copy and Save send the card still even when it moves: some chats refuse GIFs
+@@ -54,7 +55,10 @@ Dialog {
+     function val(key, fallback) {
+         return Changes.value(root.bind(key, fallback));
+     }
++    Component.onCompleted: Changes.ensureStore("card", Qt.resolvedUrl("CardStore.qml"))
++
+     function put(key, fallback, value, label) {
++        Changes.ensureStore("card", Qt.resolvedUrl("CardStore.qml"));
+         Changes.set(root.bind(key, fallback), value, label, root.pageId);
+     }
+ 
+@@ -511,8 +515,8 @@ Dialog {
+                         }
+                         Label {
+                             width: parent.width
+-                            visible: root.imageError.length > 0 || CardMedia.error !== ""
+-                            text: root.imageError || CardMedia.error
++                            visible: root.imageError.length > 0 || CardMedia.error !== "" || root.heroError !== ""
++                            text: root.imageError || CardMedia.error || root.heroError
+                             typeRole: "detail"
+                             ink: Lithic.jasper
+                             textFormat: Text.PlainText
+diff --git a/ryoku/hub/quickshell/components/shells/ShellCatalog.qml b/ryoku/hub/quickshell/components/shells/ShellCatalog.qml
+index b0c4b51422..4f69ae6c3a 100644
+--- a/ryoku/hub/quickshell/components/shells/ShellCatalog.qml
++++ b/ryoku/hub/quickshell/components/shells/ShellCatalog.qml
+@@ -188,13 +188,17 @@ Item {
+         return null;
+     }
+ 
+-    function screenshots(card) { return Media.screenshots(card, root.mode); }
++    function screenshots(card) { return Media.screenshots(card, card && card.componentsOnly ? "bar" : root.mode); }
+ 
+     // the part a pick here has to install first, "" when it runs as installed
+     function missingPart(c) { return Parts.missingPart(c, root.mode); }
+ 
+     function isCurrent(c) {
+-        if (!c || c.id !== root.active || !root.wearable(c) || root.missingPart(c) !== "")
++        if (!c || !root.wearable(c) || root.missingPart(c) !== "")
++            return false;
++        if (c.componentsOnly)
++            return c.id === root.selectedBar;
++        if (c.id !== root.active)
+             return false;
+         if (root.mode !== "subshells")
+             return true;
+@@ -288,6 +292,8 @@ Item {
+         // a complete desktop says so; its plaque tells installed from offered
+         if (desktop && root.mode === "subshells")
+             return I18n.tr("Complete desktop");
++        if (c.componentsOnly && c.standaloneBar && root.mode === "subshells")
++            return I18n.tr("Standalone bar");
+         return c.installed ? I18n.tr("Installed") : I18n.tr("Available in RyoStore");
+     }
+ 
+diff --git a/ryoku/hub/quickshell/components/shells/ShellDetailDialog.qml b/ryoku/hub/quickshell/components/shells/ShellDetailDialog.qml
+index 78e1c79c7f..96111f80c2 100644
+--- a/ryoku/hub/quickshell/components/shells/ShellDetailDialog.qml
++++ b/ryoku/hub/quickshell/components/shells/ShellDetailDialog.qml
+@@ -116,7 +116,7 @@ PictureDialog {
+         if (card.summary)
+             parts.push(card.summary);
+         if (card.category === "subshells")
+-            parts.push(catalog.mode === "bar"
++            parts.push(catalog.mode === "bar" || card.componentsOnly
+                 ? I18n.tr("The bar from this subshell. Choose its dock and launcher separately.")
+                 : I18n.tr("A complete desktop preset with its supported components"));
+         return parts.join(" ");
+diff --git a/ryoku/hub/quickshell/components/shells/ShellGallery.qml b/ryoku/hub/quickshell/components/shells/ShellGallery.qml
+index b84919718a..16c690a515 100644
+--- a/ryoku/hub/quickshell/components/shells/ShellGallery.qml
++++ b/ryoku/hub/quickshell/components/shells/ShellGallery.qml
+@@ -127,7 +127,7 @@ Column {
+         if (c.summary)
+             parts.push(c.summary);
+         if (c.category === "subshells")
+-            parts.push(I18n.tr("A complete desktop with its own component preset"));
++            parts.push(c.componentsOnly ? I18n.tr("A standalone bar, not a complete desktop") : I18n.tr("A complete desktop with its own component preset"));
+         var blocked = root.catalog.blockedReason(c);
+         if (c.unavailable && c.unavailableReason)
+             parts.push(I18n.tr(c.unavailableReason));
+diff --git a/ryoku/hub/quickshell/components/shells/gallery.js b/ryoku/hub/quickshell/components/shells/gallery.js
+index 41b3fb500e..e62640084a 100644
+--- a/ryoku/hub/quickshell/components/shells/gallery.js
++++ b/ryoku/hub/quickshell/components/shells/gallery.js
+@@ -3,7 +3,7 @@
+ // retired items never reach the cards: the shells index and the catalogue mark them
+ function forMode(cards, mode) {
+     return cards.filter(function (card) {
+-        return mode === "subshells" ? card.category === "subshells" && !card.componentsOnly
++        return mode === "subshells" ? card.category === "subshells" && (!card.componentsOnly || card.standaloneBar === true)
+             : card.standaloneBar === true || card.source === "shipped";
+     });
+ }
+diff --git a/ryoku/hub/quickshell/components/shells/gallery.test.mjs b/ryoku/hub/quickshell/components/shells/gallery.test.mjs
+index c52bdf2257..bdbaf60c9a 100644
+--- a/ryoku/hub/quickshell/components/shells/gallery.test.mjs
++++ b/ryoku/hub/quickshell/components/shells/gallery.test.mjs
+@@ -7,10 +7,10 @@ const ctx = vm.createContext({});
+ const file = new URL("gallery.js", import.meta.url);
+ if (fs.existsSync(file)) vm.runInContext(fs.readFileSync(file, "utf8").replace(/^\.pragma .*$/gm, ""), ctx);
+ 
+-test("only explicitly independent subshell bars appear with bar designs", () => {
+-    const cards = [{ id: "thin", category: "subshells", standaloneBar: true, componentsOnly: true }, { id: "legacy", category: "subshells" }, { id: "modular", category: "subshells", standaloneBar: true }];
++test("independent bars are discoverable without treating component-only collections as desktops", () => {
++    const cards = [{ id: "thin", category: "subshells", standaloneBar: true, componentsOnly: true }, { id: "legacy", category: "subshells" }, { id: "modular", category: "subshells", standaloneBar: true }, { id: "widgets", category: "subshells", componentsOnly: true }];
+     assert.deepEqual(Array.from(ctx.forMode(cards, "bar"), c => c.id), ["thin", "modular"]);
+-    assert.deepEqual(Array.from(ctx.forMode(cards, "subshells"), c => c.id), ["legacy", "modular"]);
++    assert.deepEqual(Array.from(ctx.forMode(cards, "subshells"), c => c.id), ["thin", "legacy", "modular"]);
+ });
+ 
+ test("a mixed launcher is not marked as the complete subshell preset", () => {
+diff --git a/ryoku/hub/quickshell/pages/RyokuAccount.qml b/ryoku/hub/quickshell/pages/RyokuAccount.qml
+index 07cc3ca489..b1478b0e6f 100644
+--- a/ryoku/hub/quickshell/pages/RyokuAccount.qml
++++ b/ryoku/hub/quickshell/pages/RyokuAccount.qml
+@@ -4,7 +4,6 @@ import Ryoku.Ui.Singletons
+ import "../Singletons"
+ import "../components"
+ import "../components/ryoku-account"
+-import "../components/oni"
+ import "../schema/ryoku-account.js" as Schema
+ 
+ // the account owns identity and card linking; Ember status comes from the same signed-in account
+@@ -17,7 +16,6 @@ Item {
+     readonly property string phase: String(root.status.state || "unread")
+     readonly property bool signedIn: CardAccount.signedIn
+     readonly property var creator: root.signedIn ? (root.status.creator || null) : null
+-    OniStore { id: oniStore }
+     // the account and online-card terms both accepted on the website, which linking needs
+     readonly property bool cardTermsAccepted: root.signedIn && !!root.status.consent
+         && !!root.status.consent.account && root.status.consent.account.accepted === true
+@@ -49,16 +47,10 @@ Item {
+     function visit(path) {
+         Spawn.runApp(Schema.visit(path), { label: "browser" });
+     }
+-    function refreshEmber() {
+-        if (root.visible)
+-            oniStore.refresh();
+-    }
+-
+     // refresh after returning from sign-in, billing, or card linking
+     function revisited() {
+         if (root.visible && !CardAccount.busy && !CardAccount.pending)
+             CardAccount.refresh();
+-        root.refreshEmber();
+     }
+     readonly property bool windowActive: root.Window.active
+     onWindowActiveChanged: if (root.windowActive) root.revisited()
+@@ -69,17 +61,6 @@ Item {
+             CardAccount.refresh();
+     }
+     Component.onDestruction: CardAccount.active = false
+-    Connections {
+-        target: CardAccount
+-        function onStatusChanged() { root.refreshEmber(); }
+-    }
+-    Timer {
+-        interval: 15000
+-        repeat: true
+-        running: root.visible && root.signedIn
+-        onTriggered: root.refreshEmber()
+-    }
+-
+     SettingsPage {
+         id: page
+         anchors.fill: parent
+@@ -215,13 +196,7 @@ Item {
+             spacing: LithicTokens.space.s3
+             Label {
+                 anchors.verticalCenter: parent.verticalCenter
+-                text: oniStore.state === "ready" ? I18n.tr("Active · %1% used").arg(Number(oniStore.usage).toFixed(1)) :
+-                      oniStore.state === "limit" ? I18n.tr("Limit reached") :
+-                      oniStore.state === "consent_required" ? I18n.tr("Terms need review") :
+-                      oniStore.state === "account_on_hold" ? I18n.tr("On hold") :
+-                      oniStore.state === "not_entitled" ? I18n.tr("Not active") :
+-                      oniStore.state === "account" ? I18n.tr("Sign in to check") :
+-                      oniStore.state === "unavailable" ? I18n.tr("Unavailable") : I18n.tr("Checking…")
++                text: root.signedIn ? I18n.tr("View subscription on website") : I18n.tr("Sign in to check")
+                 typeRole: "label"
+                 inkRole: "fg2"
+             }
+@@ -230,7 +205,7 @@ Item {
+                 kind: "line"
+                 small: true
+                 glyph: "open_in_new"
+-                text: oniStore.state === "not_entitled" ? I18n.tr("Subscribe") : I18n.tr("Manage")
++                text: I18n.tr("Manage")
+                 onClicked: parent.activate()
+             }
+         }
+diff --git a/ryoku/hub/quickshell/schema/subshells.js b/ryoku/hub/quickshell/schema/subshells.js
+index 02ff87585a..6febdc1787 100644
+--- a/ryoku/hub/quickshell/schema/subshells.js
++++ b/ryoku/hub/quickshell/schema/subshells.js
+@@ -1,9 +1,9 @@
+ .pragma library
+ 
+ var title = "Subshells";
+-var lead = "Choose a complete desktop bundle or one of its presets. Every part it brings can be mixed on its own afterward.";
++var lead = "Choose a complete desktop bundle, a standalone bar or one of the available presets. Every part can be mixed on its own afterward.";
+ var sections = [
+-    { id: "style", title: "Complete desktop" },
++    { id: "style", title: "Desktop bundles & bars" },
+     { id: "displays", title: "Show its bar on" },
+     { id: "presets", title: "Presets" },
+     { id: "options", title: "This subshell's settings" },
+@@ -11,10 +11,10 @@ var sections = [
+ ];
+ var rows = [
+     { id: "style-gallery", section: "style", label: "Subshell", template: true,
+-      detail: "Install and apply a complete desktop bundle",
++      detail: "Install and apply a complete desktop bundle or standalone bar",
+       keywords: ["subshell", "complete desktop", "bundle", "shell", "install"], names: "items" },
+     { id: "browse-store", section: "style", label: "Browse RyoStore",
+-      detail: "Find more complete desktop bundles", control: "handoff",
++      detail: "Find more desktop bundles and bars", control: "handoff",
+       command: ["ryostore", "open", "subshells"], actionText: "Open" },
+     { id: "presets-list", section: "presets", label: "Presets", template: true,
+       detail: "Apply a set of parts and settings a subshell brings",
