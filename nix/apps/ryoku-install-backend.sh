@@ -82,9 +82,9 @@ choose_install_parallelism() {
   # C++ derivations. Keep low-memory installs deliberately conservative so the
   # kernel does not OOM-kill nixos-install halfway through an otherwise valid
   # installation. More capable machines still get modest parallelism.
-  if [ "$mem_kib" -gt 0 ] && [ "$mem_kib" -lt 12582912 ]; then
+  if [ "$mem_kib" -eq 0 ] || [ "$mem_kib" -le 16777216 ]; then
     jobs=1
-    cores=2
+    cores=1
   elif [ "$mem_kib" -gt 0 ] && [ "$mem_kib" -lt 25165824 ]; then
     jobs=2
     cores=2
@@ -1805,8 +1805,13 @@ fi
 
 echo "@@RYOKU_STEP build"
 printf '\nBuilding NixOS generation...\n'
+read -r install_jobs install_cores <<EOF
+$(choose_install_parallelism)
+EOF
+printf 'Ryoku installer: nix build parallelism: %s job(s), %s core(s) per job\n' "$install_jobs" "$install_cores"
 
 if ! run_root "$nixos_rebuild" build \
+  --max-jobs "$install_jobs" --cores "$install_cores" \
   --flake "path:$flake_root#$host"
 then
   abort_transaction "build failed" "files restored"
@@ -1817,6 +1822,7 @@ echo "@@RYOKU_STEP switch"
 printf '\nSwitching generation...\n'
 
 if ! run_root "$nixos_rebuild" switch \
+  --max-jobs "$install_jobs" --cores "$install_cores" \
   --flake "path:$flake_root#$host"
 then
   abort_transaction "switch failed" "configuration files restored"

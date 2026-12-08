@@ -423,10 +423,38 @@ report_activation_failure() {
     done <<< "$failed_units"
 }
 
+# The update path must be as conservative as a fresh install on small laptops.
+# Leave larger machines' configured Nix parallelism alone.
+build_limits=()
+choose_build_limits() {
+    local mem_kib=0 key value rest
+    while read -r key value rest; do
+        if [ "$key" = "MemTotal:" ]; then
+            mem_kib="$value"
+            break
+        fi
+    done < /proc/meminfo
+    case "$mem_kib" in
+        ''|*[!0-9]*) mem_kib=0 ;;
+    esac
+    set_build_limits "$mem_kib"
+}
+
+set_build_limits() {
+    local mem_kib="$1"
+    build_limits=()
+    if [ "$mem_kib" -eq 0 ] || [ "$mem_kib" -le 16777216 ]; then
+        build_limits=(--max-jobs 1 --cores 1)
+    elif [ "$mem_kib" -lt 25165824 ]; then
+        build_limits=(--max-jobs 2 --cores 2)
+    fi
+}
+
 switch_generation() {
     host="$1"
 
     if "$sudo_bin" "$nixos_rebuild_bin" switch \
+        "${build_limits[@]}" \
         --flake "${flake_root}#${host}"; then
         return 0
     else
@@ -634,7 +662,13 @@ update_nix() {
 
     printf 'Building NixOS configuration: %s\n' "$host"
 
+    choose_build_limits
+    if [ "${#build_limits[@]}" -gt 0 ]; then
+        printf 'Ryoku low-memory build: %s\n' "${build_limits[*]}"
+    fi
+
     "$sudo_bin" "$nix_bin" build \
+        "${build_limits[@]}" \
         "${flake_root}#nixosConfigurations.${host}.config.system.build.toplevel" \
         --no-link
 
@@ -839,7 +873,13 @@ track_nix() {
 
     printf 'Building NixOS configuration: %s\n' "$host"
 
+    choose_build_limits
+    if [ "${#build_limits[@]}" -gt 0 ]; then
+        printf 'Ryoku low-memory build: %s\n' "${build_limits[*]}"
+    fi
+
     if ! "$sudo_bin" "$nix_bin" build \
+        "${build_limits[@]}" \
         "${flake_root}#nixosConfigurations.${host}.config.system.build.toplevel" \
         --no-link; then
         die "channel switch build failed; restoring previous flake files"

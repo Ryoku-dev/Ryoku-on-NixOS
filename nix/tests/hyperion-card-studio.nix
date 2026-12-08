@@ -8,6 +8,13 @@ pkgs.runCommand "ryoku-hyperion-card-studio-check" {
   test -s "$hub/studio/shell.qml"
   test -s "$hub/studio/StudioBody.qml"
   test -s "$hub/pages/RyokuAccount.qml"
+  if grep -Fq 'OniStore {' "$hub/pages/RyokuAccount.qml"; then
+    echo "The account page depends on a removed QML type" >&2
+    exit 1
+  fi
+  grep -Fq 'Component.onCompleted: Changes.ensureStore("card", Qt.resolvedUrl("CardStore.qml"))' "$hub/components/about/CardEditor.qml"
+  grep -Fq 'return c.id === root.selectedBar;' "$hub/components/shells/ShellCatalog.qml"
+  node --test "$hub"/components/shells/{gallery,media,components,split-picks}.test.mjs
   test -s "$hub/pages/KeepsakePage.qml"
   test -s "$hub/components/about/TradingCard.qml"
   test -s "$hub/art/maintainers/aethctl.png"

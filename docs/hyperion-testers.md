@@ -74,6 +74,40 @@ available until the updated desktop has been tested after login.
 - If the new desktop does not start, pick the previous generation in the boot
   menu, then run `ryoku-v2 leave`.
 
+## Low-memory updates and graphics recovery
+
+Updates and channel switches limit Nix to one build job and one core per job
+on machines with up to 16 GiB of RAM. Machines below 24 GiB use two jobs
+and two cores. This reduces memory pressure but does not guarantee that every
+individual derivation fits in RAM. Existing swap settings are left unchanged.
+
+The shell tries hardware rendering first. If its startup log reports a fatal
+OpenGL or QRhi initialization failure, it retries with software rendering for
+that daemon session. To explicitly use software rendering for the shell,
+Ryogami and direct Ryoku Qt surfaces, set this in your NixOS configuration:
+
+```nix
+programs.ryoku.softwareRendering = true;
+```
+
+## Battery and suspend
+
+The default UPower thresholds are 25% low, 10% critical and 5% action.
+These defaults respect explicit host configuration. A suspended computer cannot
+run a userspace battery action until it wakes. If battery drains while sleeping,
+collect these diagnostics before changing suspend or hibernation settings:
+
+```bash
+journalctl -b -1 -u systemd-suspend.service -u systemd-logind.service -u upower.service --no-pager
+journalctl -b -1 -k -g 'PM: suspend|PM: resume' --no-pager
+cat /sys/power/mem_sleep
+systemd-inhibit --list
+```
+
+Use `-b` instead of `-b -1` if the incident happened during the current boot.
+Hibernation requires a working resume configuration and sufficient swap.
+Do not change the sleep mode or force power-off without checking these first.
+
 ## Errors
 
 | Message | Meaning |

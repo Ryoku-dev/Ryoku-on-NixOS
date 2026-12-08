@@ -575,6 +575,9 @@ EOF
 
     export QT_PLUGIN_PATH="${qtPkgs.qt6.qtimageformats}/lib/qt-6/plugins:${qtPkgs.qt6.qtbase}/lib/qt-6/plugins''${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
 
+    ${lib.optionalString cfg.softwareRendering ''
+      export QT_QUICK_BACKEND=software
+    ''}
     exec ${ryokuQuickshell}/bin/qs "$@"
   '';
 
@@ -932,7 +935,7 @@ EOF
 
       attempts=0
 
-      while [ "$attempts" -lt 300 ]; do
+      while [ "$attempts" -lt 600 ]; do
         runtime_dir="$(get_manager_env XDG_RUNTIME_DIR)"
         wayland_display="$(get_manager_env WAYLAND_DISPLAY)"
 
@@ -1028,7 +1031,7 @@ EOF
               exit 0
             fi
 
-            ${pkgs.coreutils}/bin/sleep 0.1
+            ${pkgs.coreutils}/bin/sleep 2
           done
 
           status=0
@@ -1060,6 +1063,8 @@ in
 
   options.programs.ryoku = {
     enable = lib.mkEnableOption "Ryoku desktop";
+
+    softwareRendering = lib.mkEnableOption "software rendering for Ryoku's Qt surfaces when EGL is unavailable";
 
     shima.enable = lib.mkEnableOption "the experimental complete upstream Shima runtime";
 
@@ -1259,8 +1264,10 @@ in
     programs.xwayland.enable = lib.mkIf niriOnly true;
 
     hardware.graphics = {
-      package = lib.mkForce ryokuNixpkgs.mesa;
-      package32 = lib.mkForce ryokuNixpkgs.pkgsi686Linux.mesa;
+      enable = lib.mkDefault true;
+      # The EGL driver and its consumers must use the same package universe.
+      package = lib.mkForce qtPkgs.mesa;
+      package32 = lib.mkForce qtPkgs.pkgsi686Linux.mesa;
     };
 
     xdg.portal = {
@@ -1627,7 +1634,13 @@ in
       };
     };
 
-    services.upower.enable = lib.mkDefault true;
+    services.upower = {
+      enable = lib.mkDefault true;
+      usePercentageForPolicy = lib.mkDefault true;
+      percentageLow = lib.mkDefault 25;
+      percentageCritical = lib.mkDefault 10;
+      percentageAction = lib.mkDefault 5;
+    };
     services.power-profiles-daemon.enable = lib.mkDefault true;
 
     boot.kernelModules = lib.mkAfter [
@@ -2156,6 +2169,8 @@ in
       path = runtimePackages;
 
       environment = {
+        QT_QUICK_BACKEND = lib.mkIf cfg.softwareRendering "software";
+
         RYOKU_WAIFU2X_MODELS = lib.mkIf (!cfg.hyperionPackages.enable) waifu2xModels;
 
         MALLOC_CONF =
@@ -2213,6 +2228,8 @@ in
       path = [ ryokuPrivilegePath ] ++ runtimePackages;
 
       environment = {
+        QT_QUICK_BACKEND = lib.mkIf cfg.softwareRendering "software";
+
 
         RYOKU_DOCKER_HOST_MANAGED = "1";
 
