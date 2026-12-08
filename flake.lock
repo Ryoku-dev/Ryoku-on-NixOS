@@ -68,6 +68,23 @@
         "type": "github"
       }
     },
+    "hyperionRyomanagerSrc": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796703581,
+        "narHash": "sha256-DEmmRSFL1fT9pceIvfyXG7hJrIj/79qcZc9WXQuagHk=",
+        "owner": "Ryoku-dev",
+        "repo": "ryomanager",
+        "rev": "2eb028929d4e58e45c780d1db8fcce8653deb38a",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Ryoku-dev",
+        "repo": "ryomanager",
+        "rev": "2eb028929d4e58e45c780d1db8fcce8653deb38a",
+        "type": "github"
+      }
+    },
     "hyperionRyoport": {
       "inputs": {
         "nixpkgs": [
@@ -407,6 +424,7 @@
     "root": {
       "inputs": {
         "bibataMaterialSrc": "bibataMaterialSrc",
+        "hyperionRyomanagerSrc": "hyperionRyomanagerSrc",
         "hyperionRyoport": "hyperionRyoport",
         "hyperionRyotunesSrc": "hyperionRyotunesSrc",
         "hyprglassSrc": "hyprglassSrc",

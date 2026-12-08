@@ -10,6 +10,11 @@
       flake = false;
     };
 
+    hyperionRyomanagerSrc = {
+      url = "github:Ryoku-dev/ryomanager/2eb028929d4e58e45c780d1db8fcce8653deb38a";
+      flake = false;
+    };
+
     # Ryotunes 2.0, the Lithic rewrite Hyperion is built around (its window
     # rules and docs/lithic target it). Hyperion's own flake still pins the
     # retired 1.2.0 Rust/Quickshell app.
@@ -60,7 +65,7 @@
     };
   };
 
-  outputs = { self, ryokuUpstream, ryokuHyperion, ryomarket, ryostoreUnified, hyperionRyotunesSrc, hyperionRyoport, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
+  outputs = { self, ryokuUpstream, ryokuHyperion, ryomarket, ryostoreUnified, hyperionRyomanagerSrc, hyperionRyotunesSrc, hyperionRyoport, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
     let
       version =
         builtins.replaceStrings
@@ -206,7 +211,18 @@
             install -Dm644 "${lithicAppIcons}/${name}-${toString size}.png" "$destination"
           '') sizes;
         };
-      hyperionRyoManager = withLithicIcon hyperionRyoku.ryomanager "ryomanager" "ryomanager" [ 32 64 128 256 512 ];
+      hyperionRyomanager = (import (ryokuHyperion.outPath + "/nix/packages/ryomanager.nix") {
+        pkgs = hyperionPkgs;
+        ryomanagerSrc = hyperionRyomanagerSrc;
+      }).overrideAttrs (old: {
+        version = "0.2.0";
+        __intentionallyOverridingVersion = true;
+        npmDeps = hyperionPkgs.fetchNpmDeps {
+          src = "${hyperionRyomanagerSrc}/frontend";
+          hash = "sha256-8ckiUUOZA9t5M8BDCRO8hXGNFOPmATO5cc9E7p7DMy4=";
+        };
+      });
+      hyperionRyoManager = withLithicIcon hyperionRyomanager "ryomanager" "ryomanager" [ 32 64 128 256 512 ];
       hyperionWaifu2x = withLithicIcon hyperionRyoku.waifu2x "waifu2x-ncnn-vulkan" "waifu2x-ncnn-vulkan" [ ];
       hyperionQmkHid = withLithicIcon hyperionRyoku.qmkHid "qmk-hid" "qmk-hid" [ ];
 
