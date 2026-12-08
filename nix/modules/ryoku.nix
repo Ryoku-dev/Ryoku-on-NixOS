@@ -427,7 +427,13 @@ EOF
     chmod -R u+w "$out/libexec/sddm-host"
     patchShebangs "$out/libexec/sddm-host/install-greeter-theme"
     wrapProgram "$out/libexec/sddm-host/install-greeter-theme" \
-      --prefix PATH : ${lib.makeBinPath [ pkgs.coreutils pkgs.gawk ]}
+      --prefix PATH : ${lib.makeBinPath [ pkgs.bash pkgs.coreutils pkgs.gawk ]}
+
+    # Activation does not provide bash on PATH for Hyperion's env shebang.
+    PATH= "$out/libexec/sddm-host/install-greeter-theme" \
+      ${ryokuDesktopData}/share/ryoku/lockscreen/qylock/themes/clockwork/orbital \
+      "$TMPDIR/orbital" true
+    test -f "$TMPDIR/orbital/theme/Main.qml"
   '';
 
   ryokuSddmThemeApply = pkgs.writeShellScriptBin "ryoku-sddm-theme-apply"
