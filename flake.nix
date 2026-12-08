@@ -10,6 +10,11 @@
       flake = false;
     };
 
+    hyperionRyomanagerSrc = {
+      url = "github:Ryoku-dev/ryomanager/2eb028929d4e58e45c780d1db8fcce8653deb38a";
+      flake = false;
+    };
+
     # Ryotunes 2.0, the Lithic rewrite Hyperion is built around (its window
     # rules and docs/lithic target it). Hyperion's own flake still pins the
     # retired 1.2.0 Rust/Quickshell app.
@@ -60,7 +65,7 @@
     };
   };
 
-  outputs = { self, ryokuUpstream, ryokuHyperion, ryomarket, ryostoreUnified, hyperionRyotunesSrc, hyperionRyoport, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
+  outputs = { self, ryokuUpstream, ryokuHyperion, ryomarket, ryostoreUnified, hyperionRyomanagerSrc, hyperionRyotunesSrc, hyperionRyoport, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
     let
       version =
         builtins.replaceStrings
@@ -194,6 +199,17 @@
         hyperionEdition = true;
         sourceRevision = ryostoreUnified.rev;
       };
+      hyperionRyomanager = (import (ryokuHyperion.outPath + "/nix/packages/ryomanager.nix") {
+        pkgs = hyperionPkgs;
+        ryomanagerSrc = hyperionRyomanagerSrc;
+      }).overrideAttrs (old: {
+        version = "0.2.0";
+        __intentionallyOverridingVersion = true;
+        npmDeps = hyperionPkgs.fetchNpmDeps {
+          src = "${hyperionRyomanagerSrc}/frontend";
+          hash = "sha256-8ckiUUOZA9t5M8BDCRO8hXGNFOPmATO5cc9E7p7DMy4=";
+        };
+      });
       hyperionRyoportPackage = hyperionRyoport.packages.${system}.default;
 
       # Upstream's bundle (Hyperion nix/packages/default.nix) without those.
@@ -511,7 +527,7 @@
         ryotunes = hyperionRyotunes;
         ryostore = hyperionRyostore;
         ryoport = hyperionRyoportPackage;
-        ryomanager = hyperionRyoku.ryomanager;
+        ryomanager = hyperionRyomanager;
         waifu2x-ncnn-vulkan = hyperionRyoku.waifu2x;
         qmk-hid = hyperionRyoku.qmkHid;
         ryoku-hyperion-desktop = ryokuHyperion.packages.${system}.ryoku-desktop;
@@ -1113,7 +1129,7 @@
         ryoku-hyperion-optional-apps = pkgs.runCommand "ryoku-hyperion-optional-apps-check" { } ''
           test -x ${hyperionRyotunes}/bin/ryotunes
           test -x ${hyperionRyoportPackage}/bin/ryoport
-          test -x ${hyperionRyoku.ryomanager}/bin/ryomanager
+          test -x ${hyperionRyomanager}/bin/ryomanager
           test -x ${hyperionRyoku.waifu2x}/bin/waifu2x-ncnn-vulkan
           test -x ${hyperionRyoku.qmkHid}/bin/qmk_hid
           touch "$out"
