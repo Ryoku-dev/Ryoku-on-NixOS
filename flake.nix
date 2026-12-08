@@ -189,12 +189,37 @@
       # still uses the legacy CLI for its internal runtime commands.
       hyperionRetired = [ hyperionRyoku.ryomotion ];
       hyperionModuleApps = [ hyperionRyoku.ryomarket ];
-      hyperionRyoMarket = hyperionPkgs.callPackage "${ryostoreUnified}/nix/package.nix" {
+      lithicAppIcons = ./nix/assets/lithic-app-icons;
+      # Replace package icons without rebuilding or changing the app binaries.
+      withLithicIcon = package: name: iconID: sizes:
+        hyperionPkgs.symlinkJoin {
+          inherit (package) name meta;
+          paths = [ package ];
+          passthru = package.passthru or { };
+          postBuild = ''
+            destination="$out/share/icons/hicolor/scalable/apps/${iconID}.svg"
+            rm -f "$destination"
+            install -Dm644 "${lithicAppIcons}/${name}.svg" "$destination"
+          '' + hyperionPkgs.lib.concatMapStringsSep "\n" (size: ''
+            destination="$out/share/icons/hicolor/${toString size}x${toString size}/apps/${iconID}.png"
+            rm -f "$destination"
+            install -Dm644 "${lithicAppIcons}/${name}-${toString size}.png" "$destination"
+          '') sizes;
+        };
+      hyperionRyoManager = withLithicIcon hyperionRyoku.ryomanager "ryomanager" "ryomanager" [ 32 64 128 256 512 ];
+      hyperionWaifu2x = withLithicIcon hyperionRyoku.waifu2x "waifu2x-ncnn-vulkan" "waifu2x-ncnn-vulkan" [ ];
+      hyperionQmkHid = withLithicIcon hyperionRyoku.qmkHid "qmk-hid" "qmk-hid" [ ];
+
+      hyperionRyoMarket = (hyperionPkgs.callPackage "${ryostoreUnified}/nix/package.nix" {
         appsFlakeRef = "github:Ryoku-dev/Ryoku-on-NixOS/feature/hyperion-v2-nixos";
         hyperionEdition = true;
         sourceRevision = ryostoreUnified.rev;
-      };
-      hyperionRyoportPackage = hyperionRyoport.packages.${system}.default;
+      }).overrideAttrs (old: {
+        postInstall = (old.postInstall or "") + ''
+          install -Dm644 "${lithicAppIcons}/ryostore.svg" "$out/share/icons/hicolor/scalable/apps/dev.ryoku.Ryomarket.svg"
+        '';
+      });
+      hyperionRyoportPackage = withLithicIcon hyperionRyoport.packages.${system}.default "ryoport" "dev.ryoku.ryoport" [ ];
 
       # Upstream's bundle (Hyperion nix/packages/default.nix) without those.
       # The Niri-only bundle also drops wmHyprland.
@@ -284,6 +309,12 @@
           cfg="$out/share/ryoku/config"
           mkdir -p "$cfg/starship/layouts"
           cp ryoku/apps/starship/layouts/*.toml "$cfg/starship/layouts/"
+          iconDir="$out/share/icons/hicolor/scalable/apps"
+          for icon in ryoku-settings ryoku-hub ryostore; do
+            install -Dm644 "${lithicAppIcons}/$icon.svg" "$iconDir/$icon.svg"
+          done
+          sed -i 's/^Icon=.*/Icon=ryoku-settings/' "$out/share/applications/ryoku-hub.desktop"
+
           # Retain the legacy desktop ID for pinned shortcuts without a duplicate menu item.
           if [ -f "$out/share/applications/ryostore.desktop" ]; then
             sed -i '/^Name=/c\Name=Ryostore' "$out/share/applications/ryostore.desktop"
@@ -341,12 +372,12 @@
         lithic = hyperionLithic;
       };
 
-      hyperionRyotunes = import ./nix/packages/hyperion-ryotunes.nix {
+      hyperionRyotunes = withLithicIcon (import ./nix/packages/hyperion-ryotunes.nix {
         inherit pkgs;
         src = hyperionRyotunesSrc;
         version = builtins.replaceStrings [ "\n" ] [ "" ]
           (builtins.readFile (hyperionRyotunesSrc + "/VERSION"));
-      };
+      }) "ryotunes" "ryotunes" [ 32 64 128 256 512 ];
 
       # The QML tree compositor-spawned surfaces see (upstream's binds set
       # QML_IMPORT_PATH to ~/.local/lib/qt6/qml, where Arch also has
@@ -511,9 +542,9 @@
         ryotunes = hyperionRyotunes;
         ryostore = hyperionRyostore;
         ryoport = hyperionRyoportPackage;
-        ryomanager = hyperionRyoku.ryomanager;
-        waifu2x-ncnn-vulkan = hyperionRyoku.waifu2x;
-        qmk-hid = hyperionRyoku.qmkHid;
+        ryomanager = hyperionRyoManager;
+        waifu2x-ncnn-vulkan = hyperionWaifu2x;
+        qmk-hid = hyperionQmkHid;
         ryoku-hyperion-desktop = ryokuHyperion.packages.${system}.ryoku-desktop;
         ryoku-hyperion-nixos-bundle = ryokuHyperionNixosBundle;
         ryoku-hyperion-niri-nixos-bundle = ryokuHyperionNiriNixosBundle;
@@ -1113,9 +1144,18 @@
         ryoku-hyperion-optional-apps = pkgs.runCommand "ryoku-hyperion-optional-apps-check" { } ''
           test -x ${hyperionRyotunes}/bin/ryotunes
           test -x ${hyperionRyoportPackage}/bin/ryoport
-          test -x ${hyperionRyoku.ryomanager}/bin/ryomanager
-          test -x ${hyperionRyoku.waifu2x}/bin/waifu2x-ncnn-vulkan
-          test -x ${hyperionRyoku.qmkHid}/bin/qmk_hid
+          test -x ${hyperionRyoManager}/bin/ryomanager
+          test -x ${hyperionWaifu2x}/bin/waifu2x-ncnn-vulkan
+          test -x ${hyperionQmkHid}/bin/qmk_hid
+          cmp ${lithicAppIcons}/ryotunes.svg ${hyperionRyotunes}/share/icons/hicolor/scalable/apps/ryotunes.svg
+          cmp ${lithicAppIcons}/ryoport.svg ${hyperionRyoportPackage}/share/icons/hicolor/scalable/apps/dev.ryoku.ryoport.svg
+          cmp ${lithicAppIcons}/ryomanager.svg ${hyperionRyoManager}/share/icons/hicolor/scalable/apps/ryomanager.svg
+          cmp ${lithicAppIcons}/waifu2x-ncnn-vulkan.svg ${hyperionWaifu2x}/share/icons/hicolor/scalable/apps/waifu2x-ncnn-vulkan.svg
+          cmp ${lithicAppIcons}/qmk-hid.svg ${hyperionQmkHid}/share/icons/hicolor/scalable/apps/qmk-hid.svg
+          cmp ${lithicAppIcons}/ryoku-settings.svg ${hyperionDesktopData}/share/icons/hicolor/scalable/apps/ryoku-settings.svg
+          cmp ${lithicAppIcons}/ryoku-hub.svg ${hyperionDesktopData}/share/icons/hicolor/scalable/apps/ryoku-hub.svg
+          cmp ${lithicAppIcons}/ryostore.svg ${hyperionRyoMarket}/share/icons/hicolor/scalable/apps/dev.ryoku.Ryomarket.svg
+          grep -Fx 'Icon=ryoku-settings' ${hyperionDesktopData}/share/applications/ryoku-hub.desktop
           touch "$out"
         '';
 
