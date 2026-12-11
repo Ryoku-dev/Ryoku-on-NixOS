@@ -1513,6 +1513,31 @@
             RYOKU_QYLOCK_NIX_MODULE=${./nix/modules/ryoku.nix} \
               python3 ${./nix/tests/test-qylock-pam-materialization.py}
 
+            check_pam() {
+              local qs="$1" pam="$2" libc="$3" ldd="$4"
+              local links
+              links=$("$ldd" "$qs/bin/.quickshell-wrapped")
+              if grep -q 'not found' <<< "$links"; then
+                printf '%s\n' "$links" >&2
+                return 1
+              fi
+              grep -F "libpam.so.0 => $pam/lib/libpam.so.0 " <<< "$links"
+              grep -F "libc.so.6 => $libc/lib/libc.so.6 " <<< "$links"
+              for module in pam_unix pam_deny; do
+                test -f "$pam/lib/security/$module.so"
+                links=$("$ldd" "$pam/lib/security/$module.so")
+                if grep -q 'not found' <<< "$links"; then
+                  printf '%s\n' "$links" >&2
+                  return 1
+                fi
+              done
+              links=$("$ldd" "$pam/lib/security/pam_unix.so")
+              grep -F "libpam.so.0 => $pam/lib/libpam.so.0 " <<< "$links"
+              grep -F "libc.so.6 => $libc/lib/libc.so.6 " <<< "$links"
+            }
+            check_pam ${pkgs.quickshell} ${pkgs.linux-pam} ${pkgs.glibc} ${pkgs.glibc.bin}/bin/ldd
+            check_pam ${hyperionQuickshell} ${hyperionPkgs.linux-pam} ${hyperionPkgs.glibc} ${hyperionPkgs.glibc.bin}/bin/ldd
+
             touch "$out"
           '';
 

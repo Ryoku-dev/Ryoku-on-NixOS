@@ -76,7 +76,7 @@ class QylockPamMaterializationTests(unittest.TestCase):
     def test_pam_modules_follow_quickshell_package_set(self):
         for binding in (
             "qtPkgs = if cfg.hyperionPackages.enable then ryokuHyperionNixpkgs else ryokuNixpkgs;",
-            "ryokuQuickshell = qtPkgs.quickshell;",
+            "ryokuQuickshell = if cfg.hyperionPackages.enable then ryokuHyperionPackages.quickshell else qtPkgs.quickshell;",
             'qylockPamModules = "${qtPkgs.linux-pam}/lib/security";',
         ):
             self.assertTrue(binding in self.source, f"Missing runtime binding: {binding}")
