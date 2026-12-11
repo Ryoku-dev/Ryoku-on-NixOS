@@ -1,0 +1,31 @@
+--- a/wm.go
++++ b/wm.go
+@@ -89,0 +90,7 @@
++func wmPackageStatus(pkg string, deployed bool) (available, installed bool) {
++	if os.Getenv("RYOKU_NIX_SYSTEM_BRIDGE") == "1" {
++		return deployed, deployed
++	}
++	return pkgAvailable(pkg), pkgInstalled(pkg)
++}
++
+@@ -95 +101,0 @@
+-		available := pkgAvailable(pkg)
+@@ -96,0 +103 @@
++		available, installed := wmPackageStatus(pkg, deployed)
+@@ -101 +108 @@
+-			Installed:  pkgInstalled(pkg),
++			Installed:  installed,
+@@ -154 +160,0 @@
+-	available := pkgAvailable(wmPackage(name))
+@@ -155,0 +162 @@
++	available, installed := wmPackageStatus(wmPackage(name), deployed)
+@@ -161 +168 @@
+-		Installed:    pkgInstalled(wmPackage(name)),
++		Installed:    installed,
+@@ -182 +189 @@
+-	if out.Active != "" && out.Active != name {
++	if os.Getenv("RYOKU_NIX_SYSTEM_BRIDGE") != "1" && out.Active != "" && out.Active != name {
+@@ -206,0 +214,3 @@
++	if os.Getenv("RYOKU_NIX_SYSTEM_BRIDGE") == "1" {
++		return "The NixOS generation must include the compositor, its provider and its Ryoku login session."
++	}

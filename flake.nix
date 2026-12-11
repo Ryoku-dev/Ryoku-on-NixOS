@@ -293,6 +293,7 @@
       hyperionHub = hyperionRyoku.hub.overrideAttrs (old: {
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-wm-sessions-nixos.patch
+          ./nix/patches/hyperion-hub-declarative-switch.patch
           ./nix/patches/hyperion-media-runtime-test.patch
         ];
         postPatch = (old.postPatch or "") + ''

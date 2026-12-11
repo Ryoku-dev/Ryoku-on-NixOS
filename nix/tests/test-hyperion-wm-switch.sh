@@ -40,10 +40,12 @@ switch_to() { PATH="$tmp/bin" "$cli" wm use "$1" --keep-previous; }
 for target in hyprland niri umbriel; do
   if [ "$target" = hyprland ]; then export RYOKU_WM=niri; else export RYOKU_WM=hyprland; fi
   printf '[Desktop Entry]\nExec=/nix/store/test-session\n' > "$tmp/sessions/ryoku-$target.desktop"
+  rm -f "$WM_TEST_HOST_LOG"
   if [ -n "${RYOKU_TEST_HUB:-}" ]; then
     PATH="$tmp/bin" "$RYOKU_TEST_HUB" wm preview "$target" > "$tmp/preview" 2>&1 || fail "Hub preview failed"
     grep -Eq '"selectable"[[:space:]]*:[[:space:]]*true' "$tmp/preview" || fail "Hub rejected deployed $target"
     grep -Eq '"deployed"[[:space:]]*:[[:space:]]*true' "$tmp/preview" || fail "Hub did not detect deployed $target"
+    [ ! -s "$WM_TEST_HOST_LOG" ] || fail "Hub consulted the package manager for deployed $target"
   fi
   rm -f "$WM_TEST_HOST_LOG" "$WM_TEST_SESSION_LOG"
   switch_to "$target" > "$tmp/output" 2>&1 || { cat "$tmp/output"; fail "$target switch failed"; }
@@ -56,9 +58,11 @@ for target in hyprland niri umbriel; do
   if switch_to "$target" > "$tmp/output" 2>&1; then fail "missing $target session accepted"; fi
   [ ! -e "$WM_TEST_SESSION_LOG" ] || fail "unavailable session preselected"
   grep -q "cannot switch to $target" "$tmp/output" || fail "missing refusal reason"
+  rm -f "$WM_TEST_HOST_LOG"
   if [ -n "${RYOKU_TEST_HUB:-}" ]; then
     PATH="$tmp/bin" "$RYOKU_TEST_HUB" wm preview "$target" > "$tmp/preview" 2>&1 || fail "Hub unavailable preview failed"
     grep -Eq '"selectable"[[:space:]]*:[[:space:]]*false' "$tmp/preview" || fail "Hub accepted missing $target session"
+    [ ! -s "$WM_TEST_HOST_LOG" ] || fail "Hub consulted the package manager for missing $target"
   fi
 done
 
