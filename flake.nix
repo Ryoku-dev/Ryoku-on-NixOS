@@ -3,6 +3,14 @@
 
   inputs = {
     ryokuUpstream.url = "github:Ryoku-dev/ryoku/unstable-dev";
+    umbriel = {
+      url = "github:noctalia-dev/umbriel/7bf60c5823f2bde80ea5878352dd399c1addbd62";
+      inputs.nixpkgs.follows = "ryokuPackagesNixpkgs";
+    };
+    umbrielRyokuSrc = {
+      url = "github:Ryoku-dev/ryoku/7561099c2c518c8796adaad7f321ff2bd993d270";
+      flake = false;
+    };
     ryokuHyperion.url = "github:Ryoku-dev/ryoku/hyperion";
     ryomarket.url = "github:Ryoku-dev/ryomarket/feature/hyperion-v2";
     ryostoreUnified = {
@@ -65,7 +73,7 @@
     };
   };
 
-  outputs = { self, ryokuUpstream, ryokuHyperion, ryomarket, ryostoreUnified, hyperionRyomanagerSrc, hyperionRyotunesSrc, hyperionRyoport, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
+  outputs = { self, umbriel, umbrielRyokuSrc, ryokuUpstream, ryokuHyperion, ryomarket, ryostoreUnified, hyperionRyomanagerSrc, hyperionRyotunesSrc, hyperionRyoport, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
     let
       version =
         builtins.replaceStrings
@@ -249,6 +257,7 @@
       hyperionCli = hyperionRyoku.cli.overrideAttrs (old: {
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-wm-switch-nixos.patch
+          ./nix/patches/hyperion-wm-declarative-switch.patch
           ./nix/patches/hyperion-wm-sessions-nixos.patch
           ./nix/patches/hyperion-retired-mjw.patch
         ];
@@ -313,6 +322,14 @@
           ./nix/patches/hyperion-release-hub.patch
         ];
         postPatch = (old.postPatch or "") + ''
+          for file in \
+            ryoku/hub/quickshell/pages/WindowBehaviour.qml \
+            ryoku/hub/quickshell/registry/provider-map.js \
+            ryoku/hub/quickshell/schema/window-behaviour.js \
+            ryoku/shell/quickshell/shell/modules/bar/framebars/menus/MenuLayoutSwitcher.qml \
+            ryoku/shell/quickshell/shell/modules/bar/framebars/widgets/LayoutControl.qml; do
+            cp "${umbrielRyokuSrc}/$file" "$file"
+          done
           hub=ryoku/hub/quickshell
           mkdir -p "$hub/assets/ryodecors" "$hub/assets/rewards" "$hub/art/maintainers"
           cp -r ${./nix/assets/hyperion-progression/ryodecors}/. "$hub/assets/ryodecors/"
@@ -418,6 +435,8 @@
       mkHyperionMaterializer = niriOnly:
         import ./nix/apps/ryoku-materialize.nix {
           inherit pkgs niriOnly;
+          umbrielSource = if niriOnly then null else umbrielRyokuSrc;
+          umbrielProvider = self.packages.${system}.ryoku-wm-umbriel;
           hyperion = true;
           userQml = hyperionUserQml;
           ryoku = ryoku // {
@@ -540,6 +559,13 @@
         };
 
       packages.${system} = {
+        umbriel = umbriel.packages.${system}.default;
+        inherit (umbriel.packages.${system}) xdg-desktop-portal-umbriel;
+        ryoku-wm-umbriel = import ./nix/packages/ryoku-wm-provider.nix {
+          pkgs = hyperionPkgs;
+          src = umbrielRyokuSrc;
+          provider = "umbriel";
+        };
         ryoku-shima = ryokuShima;
         ryoku-v2 = ryokuV2;
         ryoku-hyperion-ryogami = hyperionRyogami;
@@ -656,6 +682,13 @@
       };
 
       checks.${system} = {
+        ryoku-hyperion-umbriel = import ./nix/tests/hyperion-umbriel.nix {
+          inherit pkgs;
+          compositor = self.packages.${system}.umbriel;
+          provider = self.packages.${system}.ryoku-wm-umbriel;
+          materializer = hyperionMaterializer;
+        };
+
         ryoku-shima-store-universe = pkgs.runCommand "ryoku-shima-store-universe-check"
           { nativeBuildInputs = [ pkgs.python3 ]; } ''
             python3 ${./nix/tests/test-shima-install-source.py} \

@@ -5,6 +5,7 @@
 {
   programs.ryoku = {
     enable = true;
+    hyperionPackages.enable = install.compositor == "umbriel";
     defaultCompositor = install.compositor;
     browser = install.browser;
     shell = install.shell;

@@ -5,7 +5,7 @@ set -euo pipefail
 cli=${RYOKU_TEST_CLI:?set RYOKU_TEST_CLI to the built Hyperion CLI}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/bin" "$tmp/config/hypr" "$tmp/config/niri" "$tmp/sessions" "$tmp/home"
+mkdir -p "$tmp/bin" "$tmp/config/hypr" "$tmp/config/niri" "$tmp/config/umbriel" "$tmp/sessions" "$tmp/home"
 
 cat > "$tmp/bin/provider" <<STUB
 #!$BASH
@@ -24,6 +24,8 @@ STUB
 chmod +x "$tmp/bin/"*
 cp "$tmp/bin/provider" "$tmp/bin/ryoku-wm-hyprland"
 cp "$tmp/bin/provider" "$tmp/bin/ryoku-wm-niri"
+cp "$tmp/bin/provider" "$tmp/bin/ryoku-wm-umbriel"
+export RYOKU_WM_EXPERIMENTAL=1
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_DIRS="$tmp/data"
 export RYOKU_CONFIG_BASE="$tmp/no-packaged-base" RYOKU_REPO=""
 export RYOKU_NIX_SYSTEM_BRIDGE=1 RYOKU_SDDM_ENABLED=1
@@ -35,7 +37,7 @@ cd "$tmp"
 fail() { printf 'test-hyperion-wm-switch: FAIL: %s\n' "$*" >&2; exit 1; }
 switch_to() { PATH="$tmp/bin" "$cli" wm use "$1" --keep-previous; }
 
-for target in hyprland niri; do
+for target in hyprland niri umbriel; do
   if [ "$target" = hyprland ]; then export RYOKU_WM=niri; else export RYOKU_WM=hyprland; fi
   printf '[Desktop Entry]\nExec=/nix/store/test-session\n' > "$tmp/sessions/ryoku-$target.desktop"
   if [ -n "${RYOKU_TEST_HUB:-}" ]; then
