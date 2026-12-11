@@ -1,15 +1,6 @@
-{ pkgs, ryoku, niriOnly ? false, hyperion ? false, userQml ? null, umbrielSource ? null, umbrielProvider ? null }:
+{ pkgs, ryoku, niriOnly ? false, hyperion ? false, userQml ? null, umbrielProvider ? null }:
 
 let
-  desktopConfig = "${ryoku.desktopData}/share/ryoku/config";
-  configBase = if umbrielSource == null then desktopConfig else
-    pkgs.runCommand "ryoku-hyperion-compositor-config" {} ''
-      mkdir "$out"
-      cp -a ${desktopConfig}/. "$out/"
-      chmod u+w "$out"
-      cp -r ${umbrielSource}/ryoku/umbriel "$out/umbriel"
-    '';
-
   # Ryoku QML modules linked into ~/.local/lib/qt6/qml/Ryoku: every module of
   # the complete user QML tree when there is one, the shell's own otherwise.
   ryokuQmlModules =
@@ -33,7 +24,7 @@ pkgs.writeShellApplication {
   ];
 
   text = ''
-    base="${configBase}"
+    base="${ryoku.desktopData}/share/ryoku/config"
     qml="${if userQml == null then "${ryoku.qml}/lib/qt-6/qml" else "${userQml}/lib/qt-6/qml"}"
 
     config_home="''${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -124,8 +115,8 @@ pkgs.writeShellApplication {
     # Upstream materialization
     # ----------------------------------------------------------
 
-    ${pkgs.lib.optionalString (umbrielSource != null) ''
-      export RYOKU_WM_EXPERIMENTAL=1
+    ${pkgs.lib.optionalString hyperion ''
+      export RYOKU_WM_EXPERIMENTAL=${if umbrielProvider == null then "0" else "1"}
     ''}
     export RYOKU_CONFIG_BASE="$base"
 
@@ -225,18 +216,12 @@ EOF
     ${ryoku.wmNiri}/bin/ryoku-wm-niri apply \
       "$config_home/ryoku/desktop.json" >/dev/null
 
-    ${pkgs.lib.optionalString (umbrielSource != null) ''
+    ${pkgs.lib.optionalString (umbrielProvider != null) ''
       store="$config_home/ryoku/desktop.json"
       if [[ ! -e "$store" && ! -L "$store" ]]; then
         store=${pkgs.writeText "empty-desktop.json" "{}"}
       fi
       ${umbrielProvider}/bin/ryoku-wm-umbriel apply "$store" >/dev/null
-      for leaf in keyboard gpu monitors user; do
-        path="$config_home/umbriel/$leaf.toml"
-        if [[ -f "$path" && ! -L "$path" ]]; then
-          chmod u+w "$path"
-        fi
-      done
     ''}
 
     # Keep persisted Quick Settings state in step with Ryostage.

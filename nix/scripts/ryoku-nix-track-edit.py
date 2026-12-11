@@ -252,7 +252,19 @@ def main() -> int:
 
     try:
         source = sys.argv[2]
-        flake = set_source(path.read_text(), source)
+        original = path.read_text()
+        module_original = module.read_text() if module is not None else ""
+        incompatible = source in (
+            "github:Ryoku-dev/Ryoku-on-NixOS/main",
+            "github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev",
+        ) or (source == HYPERION_SOURCE and os.environ.get("RYOKU_NIX_HYPERION_NIRI_ONLY") == "1")
+        if incompatible:
+            values = path.parent / "install-values.nix"
+            if re.search(r'(?m)^\s*(?:programs\.ryoku\.)?defaultCompositor\s*=\s*"umbriel"\s*;', original + "\n" + module_original) or (
+                values.is_file() and re.search(r'(?m)^\s*compositor\s*=\s*"umbriel"\s*;', values.read_text())
+            ):
+                raise ValueError("select a supported default compositor before leaving full Hyperion")
+        flake = set_source(original, source)
         if source == HYPERION_SOURCE and os.environ.get("RYOKU_NIX_HYPERION_NIRI_ONLY") == "1":
             flake = remove_legacy_ryotunes_input(flake)
 

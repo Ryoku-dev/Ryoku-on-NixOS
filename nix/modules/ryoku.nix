@@ -29,8 +29,8 @@ let
         else legacyRyokuPkgs.ryoku-hyperion-nixos-bundle;
       ryoku-shell = ryokuHyperionPackages.shell;
       ryoku-qml = self.packages.${system}.ryoku-hyperion-qml-runtime;
-      ryoku-wm-hyprland = ryokuHyperion.packages.${system}.ryoku-wm-hyprland;
-      ryoku-wm-niri = ryokuHyperion.packages.${system}.ryoku-wm-niri;
+      ryoku-wm-hyprland = ryokuHyperionPackages.wmHyprland;
+      ryoku-wm-niri = ryokuHyperionPackages.wmNiri;
       # Same derivations as the bundle's, so the services, qylock and the
       # integration file use Hyperion's data and daemon, not the legacy ones.
       #ryoku-desktop-data = ryokuHyperion.packages.${system}.ryoku-desktop-data;
@@ -1842,7 +1842,7 @@ in
     # NixOS uses Ryoku's Nix-only update backend; the Arch transaction stays disabled.
     # Session scope also covers Hub instances launched directly.
     environment.sessionVariables = {
-      RYOKU_WM_EXPERIMENTAL = lib.mkIf withUmbriel "1";
+      RYOKU_WM_EXPERIMENTAL = lib.mkIf cfg.hyperionPackages.enable (if withUmbriel then "1" else "0");
       RYOKU_NIX_SYSTEM_BRIDGE = "1";
       RYOKU_SDDM_ENABLED =
         if config.services.displayManager.sddm.enable then "1" else "0";
@@ -2299,6 +2299,7 @@ in
 
 
         RYOKU_DOCKER_HOST_MANAGED = "1";
+        RYOKU_WM_EXPERIMENTAL = lib.mkIf cfg.hyperionPackages.enable (if withUmbriel then "1" else "0");
 
         RYOKU_NIX_SYSTEM_BRIDGE = "1";
         RYOKU_SDDM_ENABLED = config.environment.sessionVariables.RYOKU_SDDM_ENABLED;

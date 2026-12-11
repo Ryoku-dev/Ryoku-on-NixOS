@@ -94,7 +94,7 @@ class QylockPamMaterializationTests(unittest.TestCase):
             commands.index("${qylockMaterializer}"),
             commands.index("ryoku-qylock-activate"),
         )
-        self.assertIn("restartTriggers = [ qylockMaterializer ];", service_header)
+        self.assertRegex(service_header, r"restartTriggers\s*=\s*\[[^\]]*\bqylockMaterializer\b")
 
 
 if __name__ == "__main__":

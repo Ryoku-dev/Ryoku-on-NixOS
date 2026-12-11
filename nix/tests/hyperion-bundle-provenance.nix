@@ -7,6 +7,9 @@
   hyperionRyogami,
   hyperionHub,
   hyperionDesktopData,
+  hyperionQmlRuntime,
+  hyperionWmHyprland,
+  hyperionWmNiri,
   hyperionCli,
   hyperionRyostore,
   hyperionOptionalApps,
@@ -58,19 +61,20 @@ let
         else if out p == out hyperionRyoku.cli then hyperionCli
         else if out p == out hyperionRyoku.ryostore then hyperionRyostore
         else if out p == out hyperionRyoku.hub then hyperionHub
-        else if out p == out hyperionRyoku.desktopData then hyperionDesktopData else p)
+        else if out p == out hyperionRyoku.desktopData then hyperionDesktopData
+        else if out p == out hyperionRyoku.qml then hyperionQmlRuntime
+        else if out p == out hyperionRyoku.wmHyprland then hyperionWmHyprland
+        else if out p == out hyperionRyoku.wmNiri then hyperionWmNiri else p)
     (without (hyperionOptionalApps ++ hyperionRetired ++ hyperionModuleApps) upstreamPaths);
 
   # Core shell, CLI, Hub, Ryogami, Niri and the core v2 apps.
   required = with hyperionRyoku; [
-    qml
     helpers
     paletteBridge
-    wmNiri
     ryoget
     livewall
     skwdPaper
-  ] ++ [ hyperionDesktopData hyperionShell ];
+  ] ++ [ hyperionDesktopData hyperionShell hyperionQmlRuntime hyperionWmNiri ];
 in
 
 assert lib.assertMsg (mismatched == [ ])
@@ -82,11 +86,14 @@ assert outs (lib.take bridgeCount fullBundle.paths) == outs bridges;
 
 assert lib.assertMsg (sorted fullComponents == sorted expectedFull)
   "full Hyperion bundle no longer matches upstream's bundle without the optional apps";
-assert has fullComponents hyperionRyoku.wmHyprland;
+assert has fullComponents hyperionWmHyprland;
+assert !(has fullComponents hyperionRyoku.wmHyprland);
+assert !(has fullComponents hyperionRyoku.wmNiri);
+assert !(has fullComponents hyperionRyoku.qml);
 
 # Niri-only is exactly that minus wmHyprland.
 assert lib.assertMsg
-  (sorted niriComponents == sorted (without [ hyperionRyoku.wmHyprland ] expectedFull))
+  (sorted niriComponents == sorted (without [ hyperionWmHyprland ] expectedFull))
   "Niri-only Hyperion bundle no longer matches upstream's bundle without wmHyprland";
 
 # Optional and retired apps are never part of the system.
@@ -94,6 +101,7 @@ assert lib.all (p: !(has fullComponents p) && !(has niriComponents p))
   (hyperionOptionalApps ++ hyperionRetired ++ hyperionModuleApps);
 
 assert !(has niriPaths hyperionRyoku.wmHyprland);
+assert !(has niriPaths hyperionWmHyprland);
 assert !(has niriPaths hyperionRyoku.hyprPlugins);
 assert lib.all (has niriComponents) required;
 assert has niriComponents hyperionRyogami;

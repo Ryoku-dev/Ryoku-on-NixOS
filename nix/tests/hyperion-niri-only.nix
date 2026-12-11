@@ -135,6 +135,7 @@ assert hasPkg niriOnly.systemd.user.services.ryoku-shell.path ryokuPackages.ryok
 # No Hyprland provider or plugins reach the Niri-only system, by store path.
 assert lib.all (p: !(hasPkg niriOnly.environment.systemPackages p)) [
   hyperionPackages.ryoku-wm-hyprland
+  ryokuPackages.ryoku-hyperion-wm-hyprland
   ryokuPackages.ryoku-wm-hyprland
   ryokuPackages.ryoku-hypr-plugins
   ryokuPackages.ryoku-hyprland

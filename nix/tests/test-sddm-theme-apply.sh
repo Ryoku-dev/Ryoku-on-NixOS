@@ -23,11 +23,15 @@ STUB
 printf '#!%s\nexit 0\n' "$BASH" > "$tmp/bin/flock"
 chmod +x "$tmp/bin/setpriv" "$tmp/bin/getent" "$tmp/bin/flock"
 
+cp -r "$repo/ryoku/lockscreen/qylock/sddm-host" "$tmp/sddm-host"
+chmod u+w "$tmp/sddm-host" "$tmp/sddm-host/install-greeter-theme"
+sed -i "1c #!$BASH" "$tmp/sddm-host/install-greeter-theme"
+
 sed -e '1d' \
   -e "s|@coreutils@|$cb|" -e "s|@findutils@|$fb|" \
   -e "s|@getent@|$tmp/bin/getent|" -e "s|@flock@|$tmp/bin/flock|" -e "s|@setpriv@|$tmp/bin/setpriv|" \
   -e "s|@stateDir@|$tmp/state/sddm-theme|" \
-  -e "s|@installer@|$repo/ryoku/lockscreen/qylock/sddm-host/install-greeter-theme|" "$script" > "$tmp/apply"
+  -e "s|@installer@|$tmp/sddm-host/install-greeter-theme|" "$script" > "$tmp/apply"
 
 themes=$tmp/home/.local/share/qylock/themes
 secret=$tmp/root-only-secret
