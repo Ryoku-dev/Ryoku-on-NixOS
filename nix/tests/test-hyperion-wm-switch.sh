@@ -35,7 +35,7 @@ export WM_TEST_HOST_LOG="$tmp/host.log" WM_TEST_SESSION_LOG="$tmp/session.log"
 cd "$tmp"
 
 fail() { printf 'test-hyperion-wm-switch: FAIL: %s\n' "$*" >&2; exit 1; }
-switch_to() { PATH="$tmp/bin" "$cli" wm use "$1" --keep-previous; }
+switch_to() { PATH="$tmp/bin" "$cli" wm use "$@"; }
 
 for target in hyprland niri umbriel; do
   if [ "$target" = hyprland ]; then export RYOKU_WM=niri; else export RYOKU_WM=hyprland; fi
@@ -53,11 +53,17 @@ for target in hyprland niri umbriel; do
   grep -q "SDDM will preselect $target" "$tmp/output" || fail "missing SDDM result"
   [ ! -s "$WM_TEST_HOST_LOG" ] || fail "deployed target consulted the package manager"
 
+  rm -f "$WM_TEST_HOST_LOG" "$WM_TEST_SESSION_LOG"
+  switch_to "$target" --remove-previous > "$tmp/output" 2>&1 || fail "$target switch with removal flag failed"
+  grep -qx "$target" "$WM_TEST_SESSION_LOG" || fail "$target was not preselected with removal flag"
+  [ ! -s "$WM_TEST_HOST_LOG" ] || fail "removal flag consulted the package manager"
+
   rm "$tmp/sessions/ryoku-$target.desktop"
   rm -f "$WM_TEST_SESSION_LOG"
   if switch_to "$target" > "$tmp/output" 2>&1; then fail "missing $target session accepted"; fi
   [ ! -e "$WM_TEST_SESSION_LOG" ] || fail "unavailable session preselected"
   grep -q "cannot switch to $target" "$tmp/output" || fail "missing refusal reason"
+  [ ! -s "$WM_TEST_HOST_LOG" ] || fail "missing target consulted the package manager"
   rm -f "$WM_TEST_HOST_LOG"
   if [ -n "${RYOKU_TEST_HUB:-}" ]; then
     PATH="$tmp/bin" "$RYOKU_TEST_HUB" wm preview "$target" > "$tmp/preview" 2>&1 || fail "Hub unavailable preview failed"

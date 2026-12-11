@@ -54,6 +54,7 @@ jobs:
             .#checks.x86_64-linux.ryoku-firstboot-greeter-guard \
             .#checks.x86_64-linux.ryoku-firstboot-qml-imports \
             .#checks.x86_64-linux.ryoku-materialize-session \
+            .#checks.x86_64-linux.ryoku-hyperion-umbriel \
             .#checks.x86_64-linux.ryoku-qylock-pam-materialization \
             .#checks.x86_64-linux.ryoku-sddm-theme-apply \
             .#checks.x86_64-linux.ryoku-install-parser \

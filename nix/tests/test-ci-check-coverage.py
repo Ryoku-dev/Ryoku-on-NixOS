@@ -25,6 +25,7 @@ REQUIRED = {
     "ryoku-nix-update-refresh",
     "ryoku-nix-update-interrupt",
     "ryoku-materialize-session",
+    "ryoku-hyperion-umbriel",
     "ryoku-sddm-theme-apply",
     "ryoku-bridge-command-ownership",
     "ryoku-installer-tui",
