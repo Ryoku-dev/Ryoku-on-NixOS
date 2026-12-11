@@ -5,6 +5,7 @@
   hyperionRyoku,
   hyperionShell,
   hyperionRyogami,
+  hyperionHelpers,
   hyperionHub,
   hyperionDesktopData,
   hyperionQmlRuntime,
@@ -58,6 +59,7 @@ let
   expectedFull = map
     (p: if out p == out hyperionRyoku.shell then hyperionShell
         else if out p == out hyperionRyoku.ryogami then hyperionRyogami
+        else if out p == out hyperionRyoku.helpers then hyperionHelpers
         else if out p == out hyperionRyoku.cli then hyperionCli
         else if out p == out hyperionRyoku.ryostore then hyperionRyostore
         else if out p == out hyperionRyoku.hub then hyperionHub
@@ -69,12 +71,11 @@ let
 
   # Core shell, CLI, Hub, Ryogami, Niri and the core v2 apps.
   required = with hyperionRyoku; [
-    helpers
     paletteBridge
     ryoget
     livewall
     skwdPaper
-  ] ++ [ hyperionDesktopData hyperionShell hyperionQmlRuntime hyperionWmNiri ];
+  ] ++ [ hyperionDesktopData hyperionShell hyperionHelpers hyperionQmlRuntime hyperionWmNiri ];
 in
 
 assert lib.assertMsg (mismatched == [ ])
@@ -108,6 +109,8 @@ assert has niriComponents hyperionRyogami;
 assert !(has niriComponents hyperionRyoku.ryogami);
 assert has fullComponents hyperionRyogami;
 assert !(has fullComponents hyperionRyoku.ryogami);
+assert has fullComponents hyperionHelpers && has niriComponents hyperionHelpers;
+assert !(has fullComponents hyperionRyoku.helpers) && !(has niriComponents hyperionRyoku.helpers);
 assert has fullComponents hyperionShell && has niriComponents hyperionShell;
 assert !(has fullComponents hyperionRyoku.shell) && !(has niriComponents hyperionRyoku.shell);
 assert has fullComponents hyperionHub && has niriComponents hyperionHub;

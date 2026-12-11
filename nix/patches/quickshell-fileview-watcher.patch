@@ -1,0 +1,28 @@
+--- a/src/io/fileview.cpp
++++ b/src/io/fileview.cpp
+@@ -495,6 +495,7 @@
+ 	// If inotify events are sent to the watcher after deletion and deleteLater
+ 	// isn't used, a use after free in the QML engine will occur.
+ 	if (this->watcher) {
++		QObject::disconnect(this->watcher, nullptr, this, nullptr);
+ 		this->watcher->deleteLater();
+ 		this->watcher = nullptr;
+ 	}
+@@ -529,6 +530,8 @@
+ }
+ 
+ void FileView::onWatchedFileChanged() {
++	if (!this->watcher || this->sender() != this->watcher) return;
++
+ 	if (!this->watcher->files().contains(this->targetPath)) {
+ 		this->watcher->addPath(this->targetPath);
+ 	}
+@@ -537,6 +540,8 @@
+ }
+ 
+ void FileView::onWatchedDirectoryChanged() {
++	if (!this->watcher || this->sender() != this->watcher) return;
++
+ 	if (!this->watcher->files().contains(this->targetPath) && QFileInfo(this->targetPath).exists()) {
+ 		// the file was just created
+ 		this->watcher->addPath(this->targetPath);

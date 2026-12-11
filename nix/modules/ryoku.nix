@@ -65,7 +65,7 @@ let
   # desktop's compiled QML plugins were built against: Hyperion's own for
   # Hyperion (its Ryoku.* plugins link that Qt), Ryoku's otherwise.
   qtPkgs = if cfg.hyperionPackages.enable then ryokuHyperionNixpkgs else ryokuNixpkgs;
-  ryokuQuickshell = qtPkgs.quickshell;
+  ryokuQuickshell = if cfg.hyperionPackages.enable then ryokuHyperionPackages.quickshell else qtPkgs.quickshell;
 
   # The in-session lock authenticates inside ryokuQuickshell, so its PAM
   # modules must be built against the same glibc as that binary. The host's
