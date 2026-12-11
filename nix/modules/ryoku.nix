@@ -249,6 +249,15 @@ EOF
     ${pkgs.systemd}/bin/systemctl --user unset-environment "''${keys[@]}"
   '';
 
+  umbrielSessionStart = pkgs.writeShellScriptBin "ryoku-umbriel-session" ''
+    set -eu
+    unset RYOKU_WM WAYLAND_DISPLAY WAYLAND_SOCKET UMBRIEL_SOCKET NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE
+    ${clearCompositorEnvironment}
+    ${materializer}/bin/ryoku-materialize
+    ${legacyRyokuPkgs.umbriel}/bin/umbriel config validate -c "''${XDG_CONFIG_HOME:-$HOME/.config}/umbriel/config.toml"
+    exec ${legacyRyokuPkgs.umbriel}/bin/start-umbriel "$@"
+  '';
+
   ryokuUmbrielSession = pkgs.runCommand "ryoku-umbriel-session" {
     passthru.providedSessions = [ "ryoku-umbriel" ];
   } ''
@@ -256,14 +265,7 @@ EOF
     substitute ${legacyRyokuPkgs.umbriel}/share/wayland-sessions/umbriel.desktop \
       "$out/share/wayland-sessions/ryoku-umbriel.desktop" \
       --replace-fail "Name=Umbriel" "Name=Umbriel (Ryoku)" \
-      --replace-fail "Exec=${legacyRyokuPkgs.umbriel}/bin/start-umbriel" "Exec=${pkgs.writeShellScript "ryoku-start-umbriel" ''
-        set -eu
-        unset RYOKU_WM WAYLAND_DISPLAY WAYLAND_SOCKET UMBRIEL_SOCKET NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE
-        ${clearCompositorEnvironment}
-        ${materializer}/bin/ryoku-materialize
-        ${legacyRyokuPkgs.umbriel}/bin/umbriel config validate -c "''${XDG_CONFIG_HOME:-$HOME/.config}/umbriel/config.toml"
-        exec ${legacyRyokuPkgs.umbriel}/bin/start-umbriel "$@"
-      ''}"
+      --replace-fail "Exec=${legacyRyokuPkgs.umbriel}/bin/start-umbriel" "Exec=${umbrielSessionStart}/bin/ryoku-umbriel-session"
   '';
 
   # Niri's stock display-manager entry can start before Ryoku has ever
@@ -920,7 +922,7 @@ EOF
     libnotify
     xdg-utils
   ]
-  ++ lib.optionals withUmbriel [ legacyRyokuPkgs.ryoku-wm-umbriel legacyRyokuPkgs.umbriel pkgs.wlsunset ]
+  ++ lib.optionals withUmbriel [ umbrielSessionStart legacyRyokuPkgs.ryoku-wm-umbriel legacyRyokuPkgs.umbriel pkgs.wlsunset ]
   ++ lib.optionals (!niriOnly) [ ryokuHyprPlugins ryokuWmHyprland ]
   ++ lib.optional (!niriOnly && ryokuPreviewSharePicker != null) ryokuPreviewSharePicker
   ++ optionalRuntime

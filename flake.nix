@@ -561,10 +561,15 @@
       packages.${system} = {
         umbriel = umbriel.packages.${system}.default;
         inherit (umbriel.packages.${system}) xdg-desktop-portal-umbriel;
-        ryoku-wm-umbriel = import ./nix/packages/ryoku-wm-provider.nix {
+        ryoku-wm-umbriel = (import ./nix/packages/ryoku-wm-provider.nix {
           pkgs = hyperionPkgs;
           src = umbrielRyokuSrc;
           provider = "umbriel";
+        }).overrideAttrs {
+          postPatch = ''
+            substituteInPlace ryoku/wm/umbriel/wayland_session.go \
+              --replace-fail 'Exec=/usr/bin/start-umbriel' 'Exec=ryoku-umbriel-session'
+          '';
         };
         ryoku-shima = ryokuShima;
         ryoku-v2 = ryokuV2;
