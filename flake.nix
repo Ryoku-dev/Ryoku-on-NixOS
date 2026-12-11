@@ -756,6 +756,16 @@
           cli = hyperionCli;
         };
 
+        ryoku-hyperion-runtime-integrity = import ./nix/tests/hyperion-runtime-integrity.nix {
+          inherit pkgs;
+          quickshell = hyperionQuickshell;
+          desktopData = hyperionDesktopData;
+          oldQuickshell = hyperionPkgs.quickshell;
+          oldDesktopData = hyperionRyoku.desktopData;
+          fullBundle = ryokuHyperionNixosBundle;
+          niriBundle = ryokuHyperionNiriNixosBundle;
+        };
+
         ryoku-shima-store-universe = pkgs.runCommand "ryoku-shima-store-universe-check"
           { nativeBuildInputs = [ pkgs.python3 ]; } ''
             python3 ${./nix/tests/test-shima-install-source.py} \
