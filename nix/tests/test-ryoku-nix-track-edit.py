@@ -339,6 +339,21 @@ class InstallerLayoutTests(unittest.TestCase):
         proc, flake, module = edit_pair(flake, module, self.UNSTABLE)
         self.assertEqual(module, ISO_MODULE)
 
+    def test_umbriel_requires_full_hyperion(self):
+        module = ISO_MODULE.replace(
+            "    enable = true;\n",
+            "    enable = true;\n    hyperionPackages.enable = true; # ryoku-v2-switcher\n",
+        ).replace("defaultCompositor = install.compositor;", 'defaultCompositor = "umbriel";')
+        for source, slim in ((self.UNSTABLE, False), (self.HYPERION, True)):
+            proc, flake, unchanged = edit_pair(ISO_FLAKE, module, source, slim=slim)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("select a supported default compositor", proc.stderr)
+            self.assertEqual(flake, ISO_FLAKE)
+            self.assertEqual(unchanged, module)
+        proc, _, unchanged = edit_pair(ISO_FLAKE, module, self.HYPERION)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(unchanged, module)
+
     def test_manual_module_option_is_left_alone(self):
         manual = ISO_MODULE.replace(
             "    enable = true;\n", "    enable = true;\n    hyperionPackages.enable = false;\n"

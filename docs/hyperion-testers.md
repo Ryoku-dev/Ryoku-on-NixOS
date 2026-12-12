@@ -23,6 +23,18 @@ The `?dir=nix/bootstrap` flake evaluates only the onboarding command and one
 pinned nixpkgs, never the desktop. It is the same command as `#ryoku-v2` of
 the main flake.
 
+## Umbriel
+
+Full Hyperion includes the **Umbriel (Ryoku)** login session. Select it in SDDM
+or use the Hub compositor switcher. The Niri-only profile excludes it.
+To preselect Umbriel declaratively, set `programs.ryoku.defaultCompositor`
+to `"umbriel"` with `programs.ryoku.hyperionPackages.enable = true`.
+
+Keep personal overrides in `~/.config/umbriel/user.toml`. Keyboard, GPU and
+monitor files are seeded on first use. The materializer regenerates
+`settings.toml` and `rebinds.toml` from Ryoku preferences. Validate changes
+with `umbriel config validate -c ~/.config/umbriel/config.toml`.
+
 ## Apps
 
 The desktop, Ryogami, Niri, RyoStore and Rashin are part of the system. The

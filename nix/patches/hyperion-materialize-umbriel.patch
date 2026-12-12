@@ -1,0 +1,86 @@
+--- a/vendor/ryoku-wm/detect.go
++++ b/vendor/ryoku-wm/detect.go
+@@ -299,6 +299,10 @@
+ // reshuffle between runs. Umbriel has no published package yet, so it joins
+ // only on a dev box that sets RYOKU_WM_EXPERIMENTAL=1; until then doctor,
+ // materialize, the updater and the Hub switch never offer or repair it.
++func AllProviders() []string {
++	return []string{ProviderHyprland, ProviderNiri, ProviderUmbriel}
++}
++
+ func Providers() []string {
+ 	names := []string{ProviderHyprland, ProviderNiri}
+ 	if os.Getenv("RYOKU_WM_EXPERIMENTAL") == "1" {
+--- a/internal/updater/materialize.go
++++ b/internal/updater/materialize.go
+@@ -99,7 +99,7 @@
+ 	// Every provider's per-machine files are seeded and kept regardless of which
+ 	// compositor is running, so an update under one never prunes another's. The
+ 	// names come from the provider because they are its own config format.
+-	for _, name := range wm.Providers() {
++	for _, name := range wm.AllProviders() {
+ 		for _, rel := range wm.ConfigSeeds(name) {
+ 			seed[rel] = true
+ 		}
+@@ -121,7 +121,7 @@
+ 
+ func generatedRelSet() map[string]bool {
+ 	out := map[string]bool{}
+-	for _, name := range wm.Providers() {
++	for _, name := range wm.AllProviders() {
+ 		dir := wm.ConfigDir(name)
+ 		for _, rel := range wm.GeneratedConfig(name) {
+ 			if d, _, ok := strings.Cut(rel, "/"); ok && d == dir {
+@@ -136,7 +136,7 @@
+ // providers own, asked of the seam so no compositor is named here.
+ func providerConfigDirs() map[string]bool {
+ 	out := map[string]bool{}
+-	for _, name := range wm.Providers() {
++	for _, name := range wm.AllProviders() {
+ 		if dir := wm.ConfigDir(name); dir != "" {
+ 			out[dir] = true
+ 		}
+@@ -266,6 +266,16 @@
+ 		return fmt.Errorf(i18n.T("scan %s: %w"), base, err)
+ 	}
+ 
++	if os.Getenv("RYOKU_WM_EXPERIMENTAL") != "1" {
++		filtered := current[:0]
++		for _, rel := range current {
++			if !strings.HasPrefix(rel, wm.ConfigDir(wm.ProviderUmbriel)+"/") {
++				filtered = append(filtered, rel)
++			}
++		}
++		current = filtered
++	}
++
+ 	// Lay down every shipped file, except seeds: those copy only when absent
+ 	// (fresh install) and never get overwritten, so an update leaves the
+ 	// user's display, GPU pin, and keyboard layout alone. Only clobbered
+@@ -296,6 +306,15 @@
+ 			if !sys.PathPresent(dst) {
+ 				if err := sys.CopyFile(filepath.Join(base, rel), dst); err != nil {
+ 					return fmt.Errorf(i18n.T("seed %s: %w"), rel, err)
++				}
++				if strings.HasPrefix(rel, wm.ConfigDir(wm.ProviderUmbriel)+"/") {
++					info, err := os.Stat(dst)
++					if err != nil {
++						return err
++					}
++					if err := os.Chmod(dst, info.Mode().Perm()|0200); err != nil {
++						return err
++					}
+ 				}
+ 			}
+ 			continue
+--- a/internal/sys/useredits.go
++++ b/internal/sys/useredits.go
+@@ -69,7 +69,7 @@
+ 	// Every provider's files are kept regardless of which one is running, so an
+ 	// update under Hyprland never prunes a niri box's seeds and vice versa. The
+ 	// names come from the provider because they are its own config format.
+-	for _, name := range wm.Providers() {
++	for _, name := range wm.AllProviders() {
+ 		files = append(files, wm.ConfigUserOwned(name)...)
+ 	}
+ 	return files

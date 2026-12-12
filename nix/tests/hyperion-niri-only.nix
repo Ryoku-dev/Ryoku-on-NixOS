@@ -84,6 +84,11 @@ let
     ];
 in
 
+assert lib.elem "ryoku-umbriel-session" (names hyperion.services.displayManager.sessionPackages);
+assert !(lib.elem "ryoku-umbriel-session" (names niriOnly.services.displayManager.sessionPackages));
+assert hasPkg hyperion.systemd.user.services.ryoku-shell.path ryokuPackages.ryoku-wm-umbriel;
+assert !(hasPkg niriOnly.environment.systemPackages ryokuPackages.ryoku-wm-umbriel);
+assert hyperion.xdg.portal.config.umbriel.default == "umbriel;gtk";
 assert switchEnvironment hyperion && switchEnvironment niriOnly;
 assert failedAssertions hyperion == [ ];
 assert failedAssertions niriOnly == [ ];
@@ -130,6 +135,7 @@ assert hasPkg niriOnly.systemd.user.services.ryoku-shell.path ryokuPackages.ryok
 # No Hyprland provider or plugins reach the Niri-only system, by store path.
 assert lib.all (p: !(hasPkg niriOnly.environment.systemPackages p)) [
   hyperionPackages.ryoku-wm-hyprland
+  ryokuPackages.ryoku-hyperion-wm-hyprland
   ryokuPackages.ryoku-wm-hyprland
   ryokuPackages.ryoku-hypr-plugins
   ryokuPackages.ryoku-hyprland

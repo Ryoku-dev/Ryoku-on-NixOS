@@ -6,6 +6,8 @@ let
   cfg = config.programs.ryoku;
   niriOnly = cfg.hyperionNiriOnly.enable;
 
+  withUmbriel = cfg.hyperionPackages.enable && !niriOnly;
+
   system = pkgs.stdenv.hostPlatform.system;
 
   # Keep legacy NixOS customizations available during migration.
@@ -27,8 +29,8 @@ let
         else legacyRyokuPkgs.ryoku-hyperion-nixos-bundle;
       ryoku-shell = ryokuHyperionPackages.shell;
       ryoku-qml = self.packages.${system}.ryoku-hyperion-qml-runtime;
-      ryoku-wm-hyprland = ryokuHyperion.packages.${system}.ryoku-wm-hyprland;
-      ryoku-wm-niri = ryokuHyperion.packages.${system}.ryoku-wm-niri;
+      ryoku-wm-hyprland = ryokuHyperionPackages.wmHyprland;
+      ryoku-wm-niri = ryokuHyperionPackages.wmNiri;
       # Same derivations as the bundle's, so the services, qylock and the
       # integration file use Hyperion's data and daemon, not the legacy ones.
       #ryoku-desktop-data = ryokuHyperion.packages.${system}.ryoku-desktop-data;
@@ -63,7 +65,7 @@ let
   # desktop's compiled QML plugins were built against: Hyperion's own for
   # Hyperion (its Ryoku.* plugins link that Qt), Ryoku's otherwise.
   qtPkgs = if cfg.hyperionPackages.enable then ryokuHyperionNixpkgs else ryokuNixpkgs;
-  ryokuQuickshell = qtPkgs.quickshell;
+  ryokuQuickshell = if cfg.hyperionPackages.enable then ryokuHyperionPackages.quickshell else qtPkgs.quickshell;
 
   # The in-session lock authenticates inside ryokuQuickshell, so its PAM
   # modules must be built against the same glibc as that binary. The host's
@@ -207,6 +209,10 @@ let
     cat > "$out/bin/ryoku-hyprland-session" <<'EOF'
 #!${pkgs.runtimeShell}
 set -eu
+${lib.optionalString withUmbriel ''
+unset RYOKU_WM WAYLAND_DISPLAY WAYLAND_SOCKET UMBRIEL_SOCKET NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE
+${clearCompositorEnvironment}
+''}
 
 ${materializeBestEffort}
 
@@ -235,6 +241,33 @@ DesktopNames=Hyprland
 EOF
   '';
 
+  clearCompositorEnvironment = pkgs.writeShellScript "ryoku-clear-compositor-environment" ''
+    keys=(RYOKU_WM WAYLAND_DISPLAY WAYLAND_SOCKET UMBRIEL_SOCKET NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE)
+    for key in "''${keys[@]}"; do
+      ${pkgs.dbus}/bin/dbus-update-activation-environment "$key="
+    done
+    ${pkgs.systemd}/bin/systemctl --user unset-environment "''${keys[@]}"
+  '';
+
+  umbrielSessionStart = pkgs.writeShellScriptBin "ryoku-umbriel-session" ''
+    set -eu
+    unset RYOKU_WM WAYLAND_DISPLAY WAYLAND_SOCKET UMBRIEL_SOCKET NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE
+    ${clearCompositorEnvironment}
+    ${materializer}/bin/ryoku-materialize
+    ${legacyRyokuPkgs.umbriel}/bin/umbriel config validate -c "''${XDG_CONFIG_HOME:-$HOME/.config}/umbriel/config.toml"
+    exec ${legacyRyokuPkgs.umbriel}/bin/start-umbriel "$@"
+  '';
+
+  ryokuUmbrielSession = pkgs.runCommand "ryoku-umbriel-session" {
+    passthru.providedSessions = [ "ryoku-umbriel" ];
+  } ''
+    mkdir -p "$out/share/wayland-sessions"
+    substitute ${legacyRyokuPkgs.umbriel}/share/wayland-sessions/umbriel.desktop \
+      "$out/share/wayland-sessions/ryoku-umbriel.desktop" \
+      --replace-fail "Name=Umbriel" "Name=Umbriel (Ryoku)" \
+      --replace-fail "Exec=${legacyRyokuPkgs.umbriel}/bin/start-umbriel" "Exec=${umbrielSessionStart}/bin/ryoku-umbriel-session"
+  '';
+
   # Niri's stock display-manager entry can start before Ryoku has ever
   # materialized ~/.config/niri. In that state Niri falls back to its bare
   # default config, which also means the Ryoku session bootstrap is absent and
@@ -248,6 +281,10 @@ EOF
     cat > "$out/bin/ryoku-niri-session" <<'EOF'
 #!${pkgs.runtimeShell}
 set -eu
+${lib.optionalString withUmbriel ''
+unset RYOKU_WM WAYLAND_DISPLAY WAYLAND_SOCKET UMBRIEL_SOCKET NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE
+${clearCompositorEnvironment}
+''}
 
 # config.kdl and autostart.kdl are generation-owned entrypoints. Refresh them
 # before Niri parses either file so a branch/generation switch cannot boot with
@@ -599,6 +636,7 @@ EOF
   compositorSession = {
     hyprland = "ryoku-hyprland";
     niri = "ryoku-niri";
+    umbriel = "ryoku-umbriel";
   };
 
   optionalAppIds = [
@@ -884,6 +922,7 @@ EOF
     libnotify
     xdg-utils
   ]
+  ++ lib.optionals withUmbriel [ umbrielSessionStart legacyRyokuPkgs.ryoku-wm-umbriel legacyRyokuPkgs.umbriel pkgs.wlsunset ]
   ++ lib.optionals (!niriOnly) [ ryokuHyprPlugins ryokuWmHyprland ]
   ++ lib.optional (!niriOnly && ryokuPreviewSharePicker != null) ryokuPreviewSharePicker
   ++ optionalRuntime
@@ -1115,6 +1154,7 @@ in
       type = lib.types.nullOr (lib.types.enum [
         "hyprland"
         "niri"
+        "umbriel"
       ]);
       default = null;
 
@@ -1190,6 +1230,10 @@ in
 
   config = lib.mkIf cfg.enable {
     assertions = [
+      {
+        assertion = cfg.defaultCompositor == "umbriel" -> withUmbriel;
+        message = "Umbriel requires the full Hyperion desktop.";
+      }
       {
         assertion = !(cfg.upstreamPackages.enable && cfg.hyperionPackages.enable);
         message = "Ryoku upstream and Hyperion package previews cannot be enabled together.";
@@ -1283,7 +1327,12 @@ in
         pkgs.xdg-desktop-portal-gtk
         pkgs.xdg-desktop-portal-gnome
         pkgs.xdg-desktop-portal-wlr
-      ];
+      ] ++ lib.optional withUmbriel legacyRyokuPkgs.xdg-desktop-portal-umbriel;
+
+      config.umbriel = lib.mkIf withUmbriel {
+        default = [ "umbriel" "gtk" ];
+        "org.freedesktop.impl.portal.FileChooser" = [ "gtk" ];
+      };
 
       config.hyprland = lib.mkIf (!niriOnly) {
         default = [
@@ -1523,8 +1572,18 @@ in
     ];
 
     systemd.packages = lib.mkAfter (
-      [ pkgs.iwd ]
+      ([ pkgs.iwd ] ++ lib.optional withUmbriel legacyRyokuPkgs.umbriel)
     );
+
+    environment.pathsToLink = lib.mkIf withUmbriel [ "/share/umbriel/effects" ];
+
+    systemd.user.services.umbriel = lib.mkIf withUmbriel {
+      restartIfChanged = false;
+      enableDefaultPath = false;
+      overrideStrategy = "asDropin";
+      wants = [ "ryoku-session.target" ];
+      serviceConfig.UnsetEnvironment = [ "RYOKU_WM" ];
+    };
 
     # Re-apply a persisted regulatory domain before networking.
     # With no configured country this is intentionally a no-op.
@@ -1706,7 +1765,8 @@ in
 
     # Supply a greeter on No Desktop installs, preserving another login manager.
     services.displayManager.sessionPackages =
-      lib.optional (!niriOnly) ryokuHyprlandSession ++ [ ryokuNiriSession ];
+      lib.optional (!niriOnly) ryokuHyprlandSession ++ [ ryokuNiriSession ]
+      ++ lib.optional withUmbriel ryokuUmbrielSession;
 
     services.displayManager.sddm = {
       # Only a host without Xserver is a No Desktop install. With Xserver,
@@ -1782,6 +1842,7 @@ in
     # NixOS uses Ryoku's Nix-only update backend; the Arch transaction stays disabled.
     # Session scope also covers Hub instances launched directly.
     environment.sessionVariables = {
+      RYOKU_WM_EXPERIMENTAL = lib.mkIf cfg.hyperionPackages.enable (if withUmbriel then "1" else "0");
       RYOKU_NIX_SYSTEM_BRIDGE = "1";
       RYOKU_SDDM_ENABLED =
         if config.services.displayManager.sddm.enable then "1" else "0";
@@ -2238,6 +2299,7 @@ in
 
 
         RYOKU_DOCKER_HOST_MANAGED = "1";
+        RYOKU_WM_EXPERIMENTAL = lib.mkIf cfg.hyperionPackages.enable (if withUmbriel then "1" else "0");
 
         RYOKU_NIX_SYSTEM_BRIDGE = "1";
         RYOKU_SDDM_ENABLED = config.environment.sessionVariables.RYOKU_SDDM_ENABLED;

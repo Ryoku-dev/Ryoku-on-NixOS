@@ -38,10 +38,14 @@ let
           migrate-shell-config)
             [ -z "''${RYOKU_STUB_HYPERION:-}" ] || exit 2
             ;;
+          retired-mjw) ;;
           *) exit 2 ;;
         esac
       '')
     ];
+    postBuild = ''
+      ln -s ryoku "$out/bin/.ryoku-wrapped"
+    '';
   };
 
   wm = name: pkgs.symlinkJoin {
@@ -55,6 +59,7 @@ let
     ryoku = {
       inherit desktopData qml cli;
       hub = pkgs.emptyDirectory;
+      ryostore = pkgs.emptyDirectory;
       wmHyprland = wm "ryoku-wm-hyprland";
       wmNiri = wm "ryoku-wm-niri";
     };

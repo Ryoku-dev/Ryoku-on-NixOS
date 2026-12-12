@@ -3,6 +3,7 @@
 
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -21,6 +22,9 @@ shell = match.group(1).replace("''${", "${").replace("${files}", "/mock-nix-file
 assert '${files}' not in shell
 with tempfile.TemporaryDirectory(prefix="ryoku-v2-recovery-") as tmp:
     base = Path(tmp)
+    marker = base / "NIXOS"
+    marker.touch()
+    shell = shell.replace("/etc/NIXOS", str(marker))
     runner = base / "ryoku-v2"
     runner.write_text("#!/usr/bin/env bash\nset -euo pipefail\n" + shell + "\n")
     runner.chmod(0o755)
@@ -41,6 +45,7 @@ case "${1:-}" in
   *) printf '%s\\n' "$*" >> "${MOCK_LOG:?}" ;;
 esac
 """)
+    stub.write_text(stub.read_text().replace("#!/usr/bin/env bash", "#!" + shutil.which("bash"), 1))
     stub.chmod(0o755)
 
     flake = base / "flake"
@@ -59,7 +64,7 @@ esac
         e = env.copy()
         if channel:
             e["MOCK_CHANNEL"] = channel
-        result = subprocess.run([str(runner), command], text=True, capture_output=True, env=e)
+        result = subprocess.run(["bash", str(runner), command], text=True, capture_output=True, env=e)
         calls = log.read_text().splitlines() if log.exists() else []
         return result, calls
 

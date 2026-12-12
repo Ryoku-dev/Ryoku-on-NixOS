@@ -5,6 +5,9 @@ for finer detail.
 
 ## Unreleased
 
+### Added
+- Full Hyperion installations can select a Ryoku Umbriel session at login.
+
 ### Fixed
 - Users on filtered networks can route `ryoku update` and pacman through a
   local HTTP proxy without weakening package signature checks.

@@ -6,9 +6,9 @@ export PATH="/run/wrappers/bin:@RYOKU_RUNTIME_PATH@"
 name="${1:-}"
 
 case "$name" in
-    hyprland|niri|mango) ;;
+    hyprland|niri|umbriel|mango) ;;
     *)
-        echo "usage: ryoku-sddm-session <hyprland|niri|mango>" >&2
+        echo "usage: ryoku-sddm-session <hyprland|niri|umbriel|mango>" >&2
         exit 2
         ;;
 esac
@@ -33,6 +33,7 @@ name = sys.argv[1]
 
 sessions = {
     "hyprland": "ryoku-hyprland.desktop",
+    "umbriel": "ryoku-umbriel.desktop",
     "niri": "ryoku-niri.desktop",
     "mango": "ryoku-mango.desktop",
 }

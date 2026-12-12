@@ -3,6 +3,14 @@
 
   inputs = {
     ryokuUpstream.url = "github:Ryoku-dev/ryoku/unstable-dev";
+    umbriel = {
+      url = "github:noctalia-dev/umbriel/7bf60c5823f2bde80ea5878352dd399c1addbd62";
+      inputs.nixpkgs.follows = "ryokuPackagesNixpkgs";
+    };
+    umbrielRyokuSrc = {
+      url = "github:Ryoku-dev/ryoku/7561099c2c518c8796adaad7f321ff2bd993d270";
+      flake = false;
+    };
     ryokuHyperion.url = "github:Ryoku-dev/ryoku/hyperion";
     ryomarket.url = "github:Ryoku-dev/ryomarket/feature/hyperion-v2";
     ryostoreUnified = {
@@ -65,7 +73,7 @@
     };
   };
 
-  outputs = { self, ryokuUpstream, ryokuHyperion, ryomarket, ryostoreUnified, hyperionRyomanagerSrc, hyperionRyotunesSrc, hyperionRyoport, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
+  outputs = { self, umbriel, umbrielRyokuSrc, ryokuUpstream, ryokuHyperion, ryomarket, ryostoreUnified, hyperionRyomanagerSrc, hyperionRyotunesSrc, hyperionRyoport, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
     let
       version =
         builtins.replaceStrings
@@ -165,10 +173,35 @@
         pkgs = hyperionPkgs;
       };
 
+      # Backport the provider capability contract without moving the rest of Hyperion.
+      hyperionWmContract = target: ''
+        for file in action.go caps.go state.go; do
+          cp "${umbrielRyokuSrc}/ryoku/wm/$file" "${target}/$file"
+        done
+      '';
+      hyperionWmProvider = name: package: package.overrideAttrs (old: {
+        postPatch = (old.postPatch or "") + hyperionWmContract "ryoku/wm" + ''
+          substituteInPlace ryoku/wm/${name}/caps.go \
+            --replace-fail 'wm.CapWindowFloat,' $'wm.CapWindowFloat,\n\twm.CapWindowPlace,'
+        '';
+      });
+      hyperionWmHyprland = hyperionWmProvider "hyprland" hyperionRyoku.wmHyprland;
+      hyperionWmNiri = hyperionWmProvider "niri" hyperionRyoku.wmNiri;
+
+      # Ignore callbacks from retired FileView watchers without changing Qt versions.
+      hyperionQuickshell = hyperionPkgs.quickshell.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./nix/patches/quickshell-fileview-watcher.patch ];
+      });
+      hyperionQuickshellPath = builtins.replaceStrings
+        [ (toString hyperionPkgs.quickshell) ] [ (toString hyperionQuickshell) ];
+      hyperionHelpers = hyperionRyoku.helpers.overrideAttrs (old: {
+        installPhase = hyperionQuickshellPath old.installPhase;
+      });
       # Keep Ryogami's normal Go unit tests, but do not gate a system build on
       # ImageMagick/FFmpeg subprocesses and wall-clock watcher assertions.
       # Those integration tests must run on a host with real media tooling.
       hyperionRyogami = hyperionRyoku.ryogami.overrideAttrs (old: {
+        installPhase = hyperionQuickshellPath old.installPhase;
         postPatch = (old.postPatch or "") + ''
           substituteInPlace daemon/library_import_test.go \
             --replace-fail 'filepath.Join("..", "..", "..", "apps", "dolphin"' \
@@ -247,10 +280,17 @@
       # Port af621bd5's deployed-provider switch and NixOS session discovery
       # into the pinned Hyperion binaries, including their vendored WM seam.
       hyperionCli = hyperionRyoku.cli.overrideAttrs (old: {
+        postPatch = (old.postPatch or "") + hyperionWmContract "vendor/ryoku-wm";
+        installPhase = builtins.replaceStrings
+          [ (toString hyperionRyoku.desktopData) ]
+          [ (toString hyperionDesktopData) ]
+          old.installPhase;
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-wm-switch-nixos.patch
+          ./nix/patches/hyperion-wm-declarative-switch.patch
           ./nix/patches/hyperion-wm-sessions-nixos.patch
           ./nix/patches/hyperion-retired-mjw.patch
+          ./nix/patches/hyperion-materialize-umbriel.patch
         ];
         doCheck = true;
         checkPhase = ''
@@ -282,11 +322,16 @@
       # Keep Hyperion's prompt/cancellation behavior, but activate SDDM through
       # the NixOS helper instead of re-executing the mutable-host installer.
       hyperionHub = hyperionRyoku.hub.overrideAttrs (old: {
+        installPhase = builtins.replaceStrings
+          [ (toString hyperionRyoku.desktopData) ]
+          [ (toString hyperionDesktopData) ]
+          old.installPhase;
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-wm-sessions-nixos.patch
+          ./nix/patches/hyperion-hub-declarative-switch.patch
           ./nix/patches/hyperion-media-runtime-test.patch
         ];
-        postPatch = (old.postPatch or "") + ''
+        postPatch = (old.postPatch or "") + hyperionWmContract "vendor/ryoku-wm" + ''
           substituteInPlace lock.go \
             --replace-fail 'exec.Command("pkexec", selfExe(), "lock", "apply-greeter", slug, strconv.FormatBool(clock24h))' \
               'exec.Command("pkexec", "/run/current-system/sw/bin/ryoku-sddm-theme-apply", slug, strconv.FormatBool(clock24h))'
@@ -313,6 +358,14 @@
           ./nix/patches/hyperion-release-hub.patch
         ];
         postPatch = (old.postPatch or "") + ''
+          for file in \
+            ryoku/hub/quickshell/pages/WindowBehaviour.qml \
+            ryoku/hub/quickshell/registry/provider-map.js \
+            ryoku/hub/quickshell/schema/window-behaviour.js \
+            ryoku/shell/quickshell/shell/modules/bar/framebars/menus/MenuLayoutSwitcher.qml \
+            ryoku/shell/quickshell/shell/modules/bar/framebars/widgets/LayoutControl.qml; do
+            cp "${umbrielRyokuSrc}/$file" "$file"
+          done
           hub=ryoku/hub/quickshell
           mkdir -p "$hub/assets/ryodecors" "$hub/assets/rewards" "$hub/art/maintainers"
           cp -r ${./nix/assets/hyperion-progression/ryodecors}/. "$hub/assets/ryodecors/"
@@ -323,6 +376,7 @@
         '';
         postInstall = (old.postInstall or "") + ''
           cfg="$out/share/ryoku/config"
+          cp -r ${umbrielRyokuSrc}/ryoku/umbriel "$cfg/umbriel"
           mkdir -p "$cfg/starship/layouts"
           cp ryoku/apps/starship/layouts/*.toml "$cfg/starship/layouts/"
           iconDir="$out/share/icons/hicolor/scalable/apps"
@@ -341,6 +395,10 @@
       });
 
       hyperionShell = hyperionRyoku.shell.overrideAttrs (old: {
+        buildPhase = builtins.replaceStrings
+          [ (toString hyperionRyoku.desktopData) ] [ (toString hyperionDesktopData) ]
+          old.buildPhase;
+        postPatch = (old.postPatch or "") + hyperionWmContract "ryoku/shell/ipc/vendor/ryoku-wm";
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-settings-provider.patch
           ./nix/patches/hyperion-renderer-fallback.patch
@@ -350,13 +408,17 @@
       hyperionComponents = map
         (p: if toString p == toString hyperionRyoku.shell then hyperionShell
             else if toString p == toString hyperionRyoku.ryogami then hyperionRyogami
+            else if toString p == toString hyperionRyoku.helpers then hyperionHelpers
             else if toString p == toString hyperionRyoku.cli then hyperionCli
             else if toString p == toString hyperionRyoku.ryostore then hyperionRyostore
             else if toString p == toString hyperionRyoku.hub then hyperionHub
-            else if toString p == toString hyperionRyoku.desktopData then hyperionDesktopData else p)
+            else if toString p == toString hyperionRyoku.desktopData then hyperionDesktopData
+            else if toString p == toString hyperionRyoku.qml then hyperionQmlRuntime
+            else if toString p == toString hyperionRyoku.wmHyprland then hyperionWmHyprland
+            else if toString p == toString hyperionRyoku.wmNiri then hyperionWmNiri else p)
         (withoutPaths (hyperionOptionalApps ++ hyperionRetired ++ hyperionModuleApps) hyperionRyoku.bundle.paths);
       hyperionNiriOnlyComponents =
-        withoutPaths [ hyperionRyoku.wmHyprland ] hyperionComponents;
+        withoutPaths [ hyperionWmHyprland ] hyperionComponents;
 
       # Keep the compositor-free cursor recipe on Hyperion's sources too.
       hyperionCursorMaterial = import ./nix/packages/ryoku-cursor-material.nix {
@@ -381,11 +443,18 @@
         '';
       });
 
+      hyperionUi = hyperionRyoku.ui.overrideAttrs (old: {
+        postPatch = (old.postPatch or "") + ''
+          cp "${umbrielRyokuSrc}/ryoku/ui/Singletons/Wm.qml" Singletons/Wm.qml
+        '';
+      });
+
       hyperionQmlRuntime = import ./nix/packages/hyperion-qml-runtime.nix {
         pkgs = hyperionPkgs;
         src = ryokuHyperion;
         upstreamQml = ryokuHyperion.packages.${system}.ryoku-qml;
         lithic = hyperionLithic;
+        ui = hyperionUi;
       };
 
       hyperionRyotunes = withLithicIcon (import ./nix/packages/hyperion-ryotunes.nix {
@@ -418,6 +487,7 @@
       mkHyperionMaterializer = niriOnly:
         import ./nix/apps/ryoku-materialize.nix {
           inherit pkgs niriOnly;
+          umbrielProvider = if niriOnly then null else self.packages.${system}.ryoku-wm-umbriel;
           hyperion = true;
           userQml = hyperionUserQml;
           ryoku = ryoku // {
@@ -426,8 +496,8 @@
             hub = hyperionHub;
             desktopData = hyperionDesktopData;
             qml = hyperionQmlRuntime;
-            wmNiri = hyperionRyoku.wmNiri;
-            wmHyprland = hyperionRyoku.wmHyprland;
+            wmNiri = hyperionWmNiri;
+            wmHyprland = hyperionWmHyprland;
           };
         };
 
@@ -457,7 +527,11 @@
             desktopData = hyperionDesktopData;
             shell = hyperionShell;
             ryogami = hyperionRyogami;
+            helpers = hyperionHelpers;
+            quickshell = hyperionQuickshell;
             cursorMaterial = hyperionCursorMaterial;
+            wmHyprland = hyperionWmHyprland;
+            wmNiri = hyperionWmNiri;
           };
         };
 
@@ -540,12 +614,27 @@
         };
 
       packages.${system} = {
+        umbriel = umbriel.packages.${system}.default;
+        inherit (umbriel.packages.${system}) xdg-desktop-portal-umbriel;
+        ryoku-wm-umbriel = (import ./nix/packages/ryoku-wm-provider.nix {
+          pkgs = hyperionPkgs;
+          src = umbrielRyokuSrc;
+          provider = "umbriel";
+        }).overrideAttrs {
+          postPatch = ''
+            substituteInPlace ryoku/wm/umbriel/wayland_session.go \
+              --replace-fail 'Exec=/usr/bin/start-umbriel' 'Exec=ryoku-umbriel-session'
+          '';
+        };
         ryoku-shima = ryokuShima;
         ryoku-v2 = ryokuV2;
         ryoku-hyperion-ryogami = hyperionRyogami;
+        ryoku-hyperion-quickshell = hyperionQuickshell;
         ryoku-hyperion-cursor-material = hyperionCursorMaterial;
         ryoku-hyperion-hub = hyperionHub;
         ryoku-hyperion-shell = hyperionShell;
+        ryoku-hyperion-wm-hyprland = hyperionWmHyprland;
+        ryoku-hyperion-wm-niri = hyperionWmNiri;
         ryoku-hyperion-desktop-data = hyperionDesktopData;
         ryoku-hyperion-cli = hyperionCli;
         ryoku-hyperion-ryostore = hyperionRyostore;
@@ -656,6 +745,27 @@
       };
 
       checks.${system} = {
+        ryoku-hyperion-umbriel = import ./nix/tests/hyperion-umbriel.nix {
+          inherit pkgs;
+          compositor = self.packages.${system}.umbriel;
+          provider = self.packages.${system}.ryoku-wm-umbriel;
+          materializer = hyperionMaterializer;
+          slimMaterializer = hyperionNiriMaterializer;
+          hyprlandProvider = hyperionWmHyprland;
+          niriProvider = hyperionWmNiri;
+          cli = hyperionCli;
+        };
+
+        ryoku-hyperion-runtime-integrity = import ./nix/tests/hyperion-runtime-integrity.nix {
+          inherit pkgs;
+          quickshell = hyperionQuickshell;
+          desktopData = hyperionDesktopData;
+          oldQuickshell = hyperionPkgs.quickshell;
+          oldDesktopData = hyperionRyoku.desktopData;
+          fullBundle = ryokuHyperionNixosBundle;
+          niriBundle = ryokuHyperionNiriNixosBundle;
+        };
+
         ryoku-shima-store-universe = pkgs.runCommand "ryoku-shima-store-universe-check"
           { nativeBuildInputs = [ pkgs.python3 ]; } ''
             python3 ${./nix/tests/test-shima-install-source.py} \
@@ -931,7 +1041,7 @@
         '';
 
         ryoku-hyperion-bundle-provenance = import ./nix/tests/hyperion-bundle-provenance.nix {
-          inherit pkgs hyperionRyoku hyperionShell hyperionRyogami hyperionHub hyperionCli hyperionRyostore hyperionDesktopData hyperionOptionalApps hyperionRetired hyperionModuleApps;
+          inherit pkgs hyperionRyoku hyperionShell hyperionRyogami hyperionHelpers hyperionHub hyperionCli hyperionRyostore hyperionDesktopData hyperionOptionalApps hyperionRetired hyperionModuleApps hyperionQmlRuntime hyperionWmHyprland hyperionWmNiri;
           hyperionPackages = ryokuHyperion.packages.${system};
           bridges = hyperionNixosBridges;
           fullBundle = ryokuHyperionNixosBundle;
@@ -1402,6 +1512,31 @@
           ''
             RYOKU_QYLOCK_NIX_MODULE=${./nix/modules/ryoku.nix} \
               python3 ${./nix/tests/test-qylock-pam-materialization.py}
+
+            check_pam() {
+              local qs="$1" pam="$2" libc="$3" ldd="$4"
+              local links
+              links=$("$ldd" "$qs/bin/.quickshell-wrapped")
+              if grep -q 'not found' <<< "$links"; then
+                printf '%s\n' "$links" >&2
+                return 1
+              fi
+              grep -F "libpam.so.0 => $pam/lib/libpam.so.0 " <<< "$links"
+              grep -F "libc.so.6 => $libc/lib/libc.so.6 " <<< "$links"
+              for module in pam_unix pam_deny; do
+                test -f "$pam/lib/security/$module.so"
+                links=$("$ldd" "$pam/lib/security/$module.so")
+                if grep -q 'not found' <<< "$links"; then
+                  printf '%s\n' "$links" >&2
+                  return 1
+                fi
+              done
+              links=$("$ldd" "$pam/lib/security/pam_unix.so")
+              grep -F "libpam.so.0 => $pam/lib/libpam.so.0 " <<< "$links"
+              grep -F "libc.so.6 => $libc/lib/libc.so.6 " <<< "$links"
+            }
+            check_pam ${pkgs.quickshell} ${pkgs.linux-pam} ${pkgs.glibc} ${pkgs.glibc.bin}/bin/ldd
+            check_pam ${hyperionQuickshell} ${hyperionPkgs.linux-pam} ${hyperionPkgs.glibc} ${hyperionPkgs.glibc.bin}/bin/ldd
 
             touch "$out"
           '';

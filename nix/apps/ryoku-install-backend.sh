@@ -136,6 +136,12 @@ target_source_ref_for_install() {
 target_track_ref_for_install() {
   if [ "$(target_source_ref_for_install)" = "path:./ryoku-source" ]; then
     printf '%s\n' 'path:./ryoku-source'
+  elif [ "$compositor" = umbriel ]; then
+    if [ "$source_explicit" -eq 1 ]; then
+      printf '%s\n' "$source_ref"
+    else
+      printf '%s\n' 'github:Ryoku-dev/Ryoku-on-NixOS/feature/hyperion-v2-nixos'
+    fi
   else
     printf '%s\n' "${RYOKU_INSTALL_TARGET_TRACK:-github:Ryoku-dev/Ryoku-on-NixOS/main}"
   fi
@@ -489,6 +495,9 @@ render_iso_target() {
   mkdir -p "$outdir"
   cp -a "$iso_config_templates/." "$outdir/"
   chmod -R u+w "$outdir"
+  if [ "$compositor" = umbriel ]; then
+    sed -i '/^    enable = true;$/a\    hyperionPackages.enable = true; # ryoku-v2-switcher' "$outdir/ryoku.nix"
+  fi
 
   # Keep a moving branch URL in the installed flake so `nix flake update` can
   # advance it later; the lock step below pins the tested revision.
@@ -1071,7 +1080,7 @@ Usage:
 Options:
   --flake PATH[#HOST]   NixOS flake to configure (default: /etc/nixos)
   --source REF          Ryoku flake reference
-  --compositor NAME     Initial compositor: hyprland or niri
+  --compositor NAME     Initial compositor: hyprland, niri or umbriel
   --browser NAME        Browser: chromium or firefox
   --shell NAME          Interactive shell: fish or zsh
   --apps CSV            Optional app IDs, comma-separated; use none for empty
@@ -1248,7 +1257,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "$compositor" in
-  ""|hyprland|niri) ;;
+  ""|hyprland|niri|umbriel) ;;
   *)
     echo "ryoku-install: invalid compositor: $compositor" >&2
     exit 2
@@ -1268,9 +1277,11 @@ if [ -z "$compositor" ]; then
     printf '\nInitial compositor\n'
     printf '  1) Hyprland  (Ryoku default)\n'
     printf '  2) niri      (scrollable tiling)\n'
+    printf '  3) Umbriel   (Hyperion)\n'
     printf 'Choose [1]: '
     read -r answer
     case "$answer" in
+      3) compositor="umbriel" ;;
       2) compositor="niri" ;;
       ""|1) compositor="hyprland" ;;
       *)
@@ -1281,6 +1292,10 @@ if [ -z "$compositor" ]; then
   else
     compositor="hyprland"
   fi
+fi
+
+if [[ "$compositor" == umbriel && "$source_explicit" == 0 && -z "${RYOKU_INSTALL_SOURCE:-}" && -z "${RYOKU_INSTALL_TARGET_SOURCE:-}" ]]; then
+  source_ref="github:Ryoku-dev/Ryoku-on-NixOS/feature/hyperion-v2-nixos"
 fi
 
 if [ -z "$browser" ]; then
@@ -1669,6 +1684,7 @@ cat > "$work_module" <<EOF
   programs.ryoku = {
 enable = true;
 defaultCompositor = "$compositor";
+$(if [[ "$compositor" == umbriel ]]; then echo 'hyperionPackages.enable = true; # ryoku-v2-switcher'; fi)
 browser = "$browser";
 shell = "$shell_choice";
 optionalApps = [
