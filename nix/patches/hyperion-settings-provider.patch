@@ -1,0 +1,49 @@
+--- a/ryoku/shell/ipc/settings.go
++++ b/ryoku/shell/ipc/settings.go
+@@ -1777,6 +1777,7 @@
+ 	// The Hub gates its settings surface off this frame, so the gating state
+ 	// rides with it. Both are fixed for the daemon's life, so the providers are
+ 	// probed once here, not on every emission.
++	_, providerErr := d.wmc.Caps()
+ 	caps := d.capsMap()
+ 	dead := d.deadSettingKeys()
+ 	wra, aof := d.ruleLists()
+@@ -1839,6 +1840,38 @@
+ 	})
+ 
+ 	go store.watch(d.quit, nil)
++	if providerErr != nil {
++		go d.retrySettingsProvider(store)
++	}
++}
++
++// A cold provider can fail the initial probe while the compositor is starting.
++// Re-publish real capabilities once it answers instead of hiding settings
++// for the lifetime of this daemon. Never fabricate support for a capability.
++func (d *daemon) retrySettingsProvider(store *settingsStore) {
++	ticker := time.NewTicker(time.Second)
++	defer ticker.Stop()
++	for attempt := 0; attempt < 30; attempt++ {
++		select {
++		case <-d.quit:
++			return
++		case <-ticker.C:
++		}
++		if _, err := d.wmc.Caps(); err != nil {
++			continue
++		}
++		caps := d.capsMap()
++		dead := d.deadSettingKeys()
++		wra, aof := d.ruleLists()
++		store.mu.Lock()
++		store.caps = caps
++		store.deadKeys = dead
++		store.windowRuleActions = wra
++		store.appOverrideFields = aof
++		store.notify(store.frameLocked())
++		store.mu.Unlock()
++		return
++	}
+ }
+ 
+ // capsMap is every capability with an explicit boolean for the active provider,

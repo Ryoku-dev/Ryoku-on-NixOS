@@ -117,7 +117,7 @@ func NixTrack(args []string) error {
 	switch channel {
 	case "stable", "main":
 		channel = "stable"
-	case "unstable", "unstable-dev":
+	case "unstable", "unstable-dev", "hyperion":
 		channel = "unstable"
 	default:
 		return fmt.Errorf(

@@ -1,5 +1,11 @@
 set -euo pipefail
 
+# Nix, nixos-rebuild, systemctl and pkill are the host's. A second Nix client
+# of another version acting on the same store and daemon (as root, for the
+# build and switch) is unsafe, and the host's systemctl matches the running
+# init. Appending keeps any caller-provided tools first.
+PATH="$PATH:/run/wrappers/bin:/run/current-system/sw/bin"
+
 flake_root="${RYOKU_NIX_FLAKE:-/etc/nixos}"
 input="${RYOKU_NIX_INPUT:-ryoku}"
 installed="${RYOKU_NIX_VERSION:-}"
@@ -417,10 +423,38 @@ report_activation_failure() {
     done <<< "$failed_units"
 }
 
+# The update path must be as conservative as a fresh install on small laptops.
+# Leave larger machines' configured Nix parallelism alone.
+build_limits=()
+choose_build_limits() {
+    local mem_kib=0 key value rest
+    while read -r key value rest; do
+        if [ "$key" = "MemTotal:" ]; then
+            mem_kib="$value"
+            break
+        fi
+    done < /proc/meminfo
+    case "$mem_kib" in
+        ''|*[!0-9]*) mem_kib=0 ;;
+    esac
+    set_build_limits "$mem_kib"
+}
+
+set_build_limits() {
+    local mem_kib="$1"
+    build_limits=()
+    if [ "$mem_kib" -eq 0 ] || [ "$mem_kib" -le 16777216 ]; then
+        build_limits=(--max-jobs 1 --cores 1)
+    elif [ "$mem_kib" -lt 25165824 ]; then
+        build_limits=(--max-jobs 2 --cores 2)
+    fi
+}
+
 switch_generation() {
     host="$1"
 
     if "$sudo_bin" "$nixos_rebuild_bin" switch \
+        "${build_limits[@]}" \
         --flake "${flake_root}#${host}"; then
         return 0
     else
@@ -476,6 +510,12 @@ resolve_host() {
 
 update_nix() {
     load_source
+
+    if [ "$source_type" = github ] && [ "$slug" = Ryoku-dev/Ryoku-on-NixOS ] &&
+        [ "$channel" = feature/hyperion-v2-nixos ]; then
+        track_nix unstable
+        return
+    fi
 
     local_checkout=false
     local_moved=false
@@ -628,7 +668,13 @@ update_nix() {
 
     printf 'Building NixOS configuration: %s\n' "$host"
 
+    choose_build_limits
+    if [ "${#build_limits[@]}" -gt 0 ]; then
+        printf 'Ryoku low-memory build: %s\n' "${build_limits[*]}"
+    fi
+
     "$sudo_bin" "$nix_bin" build \
+        "${build_limits[@]}" \
         "${flake_root}#nixosConfigurations.${host}.config.system.build.toplevel" \
         --no-link
 
@@ -710,7 +756,7 @@ track_nix() {
             branch="main"
             label="stable"
             ;;
-        unstable|unstable-dev)
+        unstable|unstable-dev|hyperion)
             branch="unstable-dev"
             label="unstable"
             ;;
@@ -749,6 +795,18 @@ track_nix() {
     cp "$flake_file" "$old_flake"
     cp "$flake_file" "$new_flake"
 
+    # Installer-generated systems declare programs.ryoku in ryoku.nix; the
+    # editor switches Hyperion there when flake.nix does not enable Ryoku.
+    module_file="$flake_root/ryoku.nix"
+    old_module="$work/ryoku.nix"
+    new_module="$work/ryoku.new"
+    module_args=()
+    if [ -f "$module_file" ]; then
+        cp "$module_file" "$old_module"
+        cp "$module_file" "$new_module"
+        module_args=("$new_module")
+    fi
+
     had_lock=false
 
     if [ -f "$lock" ]; then
@@ -756,13 +814,16 @@ track_nix() {
         had_lock=true
     fi
 
-    if ! python3 "$flake_editor" "$new_flake" "$source"; then
+    if ! RYOKU_NIX_HOST="$host" python3 "$flake_editor" "$new_flake" "$source" "${module_args[@]}"; then
         rm -rf "$work"
         return 1
     fi
 
     restore_track_files() {
         "$sudo_bin" "$cp_bin" "$old_flake" "$flake_file" || true
+        if [ "${#module_args[@]}" -gt 0 ]; then
+            "$sudo_bin" "$cp_bin" "$old_module" "$module_file" || true
+        fi
 
         if [ "$had_lock" = true ]; then
             "$sudo_bin" "$cp_bin" "$old_lock" "$lock" || true
@@ -798,26 +859,32 @@ track_nix() {
 
     track_restore=true
     if ! "$sudo_bin" "$cp_bin" "$new_flake" "$flake_file"; then
-        rm -rf "$work"
-        return 1
+        die "channel switch failed while installing the new flake; restoring previous files"
+    fi
+    if [ "${#module_args[@]}" -gt 0 ] &&
+       ! cmp -s "$old_module" "$new_module" &&
+       ! "$sudo_bin" "$cp_bin" "$new_module" "$module_file"; then
+        die "channel switch failed while updating the Ryoku module; restoring previous files"
     fi
 
     if ! "$sudo_bin" "$nix_bin" flake update \
         "$input" \
         --flake "$flake_root"; then
-        restore_track_files
-        rm -rf "$work"
         die "channel switch failed while updating the Ryoku flake input"
     fi
 
     printf 'Building NixOS configuration: %s\n' "$host"
 
+    choose_build_limits
+    if [ "${#build_limits[@]}" -gt 0 ]; then
+        printf 'Ryoku low-memory build: %s\n' "${build_limits[*]}"
+    fi
+
     if ! "$sudo_bin" "$nix_bin" build \
+        "${build_limits[@]}" \
         "${flake_root}#nixosConfigurations.${host}.config.system.build.toplevel" \
         --no-link; then
-        restore_track_files
-        rm -rf "$work"
-        die "channel switch build failed; previous flake files restored"
+        die "channel switch build failed; restoring previous flake files"
     fi
 
     previous_system="$(readlink -f /run/current-system 2>/dev/null || true)"
@@ -830,16 +897,7 @@ track_nix() {
 
     track_activating=true
     if ! switch_generation "$host"; then
-        track_activating=false
-        restore_track_files
-        if [ -n "$previous_system" ]; then
-            printf 'Restoring the previous NixOS runtime generation.\n' >&2
-            if ! rollback_activation "$previous_system"; then
-                printf 'ryoku-nix-update: warning: the failed activation could not be switched back automatically; select the previous NixOS generation if the live system is inconsistent.\n' >&2
-            fi
-        fi
-        rm -rf "$work"
-        die "channel switch activation failed; previous flake files restored"
+        die "channel switch activation failed; restoring previous system and flake files"
     fi
 
     # The new generation is live: nothing left to undo on exit.

@@ -25,3 +25,14 @@ ryoku/**/*.zst binary
 ryoku/**/*.pdf binary
 ryoku/**/*.qmlc binary
 ryoku/**/*.jsc binary
+# Unified diffs require a leading space on empty context lines.
+nix/patches/hyperion-card-progression.patch -whitespace
+nix/patches/hyperion-ryostore-catalog-migration.patch -whitespace
+nix/patches/hyperion-ryostore-license.patch -whitespace
+nix/patches/hyperion-ryomarket-nixos.patch -whitespace
+nix/patches/hyperion-december-desktop.patch -whitespace
+nix/patches/hyperion-retired-mjw.patch -whitespace
+nix/patches/hyperion-media-runtime.patch -whitespace
+nix/patches/hyperion-settings-provider.patch -whitespace
+nix/patches/hyperion-release-hub.patch -whitespace
+nix/patches/hyperion-renderer-fallback.patch -whitespace
