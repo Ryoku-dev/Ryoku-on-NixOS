@@ -185,6 +185,26 @@ One desktop, very different identities.
   </tr>
 </table>
 
+<table>
+  <tr>
+    <td width="50%" valign="top">
+     <img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/f2bae9c8-c189-4134-8f68-43b004520cb1" />
+      <br /><b>Tansu</b><br />
+      <sub>Vibrant, SekaiPop and Anime themed</sub>
+    </td>
+    <td width="50%" valign="top">
+    <img width="2560" height="1437" alt="image" src="https://github.com/user-attachments/assets/d3bc2ca4-21b7-448a-8a09-bfaea97598a9" />
+      <br /><b>Python</b><br />
+      <sub>Based off Serpantanium with extra tweaks</sub>
+    </td>
+  </tr>
+</table>
+
+
+<img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/f2bae9c8-c189-4134-8f68-43b004520cb1" />
+
+
+
 <div align="center"><sub>Select an image to view its original resolution.</sub></div>
 
 <details>
