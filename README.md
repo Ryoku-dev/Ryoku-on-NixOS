@@ -134,7 +134,7 @@ The Hub is where desktop settings, system information, personalisation, card sys
       <sub>Build a personal card with artwork, frames, decorations and identity.</sub>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/readme/assets/showcase/hub-profile.webp" alt="Ryoku profile showing a personalized card" width="100%" />
+      <img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/1d09f244-5ff5-4767-b452-9e64aecd5d4a" />
       <br /><b>Your profile</b><br />
       <sub>A personal space for your card, progression and collected rewards.</sub>
     </td>
