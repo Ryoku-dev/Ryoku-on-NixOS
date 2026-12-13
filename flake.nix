@@ -403,6 +403,9 @@
         postInstall = (old.postInstall or "") + ''
           cfg="$out/share/ryoku/config"
           cp -r ${umbrielRyokuSrc}/ryoku/umbriel "$cfg/umbriel"
+          install -Dm644 ${./ryoku/apps/xfce4/helpers.rc} "$cfg/xfce4/helpers.rc"
+          install -Dm644 ${./ryoku/apps/xfce4/helpers/ryoku-terminal.desktop} \
+            "$out/share/xfce4/helpers/ryoku-terminal.desktop"
           mkdir -p "$cfg/starship/layouts"
           cp ryoku/apps/starship/layouts/*.toml "$cfg/starship/layouts/"
           iconDir="$out/share/icons/hicolor/scalable/apps"

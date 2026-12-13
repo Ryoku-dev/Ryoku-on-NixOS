@@ -28,6 +28,12 @@ let
 
   sessionNames = lib.concatMap (p: p.providedSessions or [ ]) ryokuSessions;
 
+  expectedSessions =
+    lib.optional (!config.programs.ryoku.hyperionNiriOnly.enable) "ryoku-hyprland"
+    ++ [ "ryoku-niri" ]
+    ++ lib.optional (config.programs.ryoku.hyperionPackages.enable
+      && !config.programs.ryoku.hyperionNiriOnly.enable) "ryoku-umbriel";
+
   hyprlandLaunchProblems = pkg:
     lib.optional
       (builtins.elem "ryoku-hyprland" (pkg.providedSessions or [ ])
@@ -38,7 +44,7 @@ let
     lib.concatMap execProblems ryokuSessions
     ++ lib.concatMap hyprlandLaunchProblems ryokuSessions
     ++ lib.optional
-      (sessionNames != [ "ryoku-hyprland" "ryoku-niri" ])
+      (sessionNames != expectedSessions)
       "Ryoku session entries changed: ${builtins.toJSON sessionNames}"
     ++ lib.optional (!(builtins.elem dm.defaultSession sessionNames))
       "default session ${builtins.toJSON dm.defaultSession} is not a Ryoku session";

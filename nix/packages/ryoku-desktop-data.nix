@@ -294,6 +294,10 @@ pkgs.stdenv.mkDerivation {
     cp ryoku/assets/brand/ryoku-nixos.png \
       "$cfg/fastfetch/ryoku-nixos.png"
 
+    install -Dm644 ryoku/apps/xfce4/helpers.rc "$cfg/xfce4/helpers.rc"
+    install -Dm644 ryoku/apps/xfce4/helpers/ryoku-terminal.desktop \
+      "$out/share/xfce4/helpers/ryoku-terminal.desktop"
+
     mkdir -p "$cfg/kitty"
     cp -a ryoku/apps/kitty/. "$cfg/kitty/"
 

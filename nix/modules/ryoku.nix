@@ -262,10 +262,14 @@ EOF
     passthru.providedSessions = [ "ryoku-umbriel" ];
   } ''
     mkdir -p "$out/share/wayland-sessions"
-    substitute ${legacyRyokuPkgs.umbriel}/share/wayland-sessions/umbriel.desktop \
-      "$out/share/wayland-sessions/ryoku-umbriel.desktop" \
-      --replace-fail "Name=Umbriel" "Name=Umbriel (Ryoku)" \
-      --replace-fail "Exec=${legacyRyokuPkgs.umbriel}/bin/start-umbriel" "Exec=${umbrielSessionStart}/bin/ryoku-umbriel-session"
+    cat > "$out/share/wayland-sessions/ryoku-umbriel.desktop" <<EOF
+[Desktop Entry]
+Name=Umbriel (Ryoku)
+Comment=Umbriel Wayland Compositor
+Exec=${umbrielSessionStart}/bin/ryoku-umbriel-session
+Type=Application
+DesktopNames=Umbriel
+EOF
   '';
 
   # Niri's stock display-manager entry can start before Ryoku has ever
@@ -1579,7 +1583,7 @@ in
       ([ pkgs.iwd ] ++ lib.optional withUmbriel legacyRyokuPkgs.umbriel)
     );
 
-    environment.pathsToLink = lib.mkIf withUmbriel [ "/share/umbriel/effects" ];
+    environment.pathsToLink = [ "/share/xfce4/helpers" ] ++ lib.optional withUmbriel "/share/umbriel/effects";
 
     systemd.user.services.umbriel = lib.mkIf withUmbriel {
       restartIfChanged = false;

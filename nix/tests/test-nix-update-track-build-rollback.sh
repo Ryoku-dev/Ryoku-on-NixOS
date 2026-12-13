@@ -4,6 +4,7 @@ set -euo pipefail
 helper=${RYOKU_NIX_UPDATE_TEST_HELPER:?}
 # Exercise the same selector used by both update and channel switch.
 eval "$(awk '/^set_build_limits\(\)/ {show=1} show {print} show && /^}/ {exit}' "$helper")"
+build_limits=()
 set_build_limits 0
 [ "${build_limits[*]}" = "--max-jobs 1 --cores 1" ]
 set_build_limits 8388608
