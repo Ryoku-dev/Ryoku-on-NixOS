@@ -6,7 +6,15 @@ additional implementation detail.
 
 ## Unreleased
 
+### Fixed
+
+- NixOS updates and channel switches resolve the remote Git commit and verify
+  the resulting lockfile before building. Cached or unverifiable revisions
+  no longer trigger a false successful update.
+
 ### Changed
+
+- Refined CLI typography, compact headings and verified update status.
 
 - The NixOS CLI gains a compact Lithic terminal layout, live palette accents,
   grouped help and styled update milestones. Raw, JSON and piped output remain

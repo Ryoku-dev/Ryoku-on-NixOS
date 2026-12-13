@@ -49,7 +49,7 @@ func nixUsage() {
 	} {
 		fmt.Println("  " + s.Heading(group.name))
 		for _, row := range group.rows {
-			s.Field(os.Stdout, row[0], row[1])
+			s.Command(os.Stdout, row[0], row[1])
 		}
 		fmt.Println()
 	}
@@ -59,7 +59,11 @@ func nixUsage() {
 
 func nixRollbackHelp() {
 	s := sys.Lithic()
-	s.Header(os.Stdout, "Rollback", "NixOS generations")
+	name := updater.ReleaseName()
+	if name == "" {
+		name = "Ryoku"
+	}
+	s.Header(os.Stdout, name, "Rollback · NixOS generations")
 	s.Field(os.Stdout, "List", "nixos-rebuild list-generations")
 	s.Field(os.Stdout, "Restore", "sudo nixos-rebuild switch --rollback")
 	fmt.Println()

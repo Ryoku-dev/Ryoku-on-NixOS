@@ -403,6 +403,8 @@ How the merge works:
 CLI output:
 
 - Interactive NixOS status, version and help use the active desktop palette.
+- Updates resolve the branch via Git and lock the exact commit with Nix.
+  A failed revision check stops the update before building or activating.
 - `ryoku status --verbose` shows the full source and configuration path.
 - `ryoku version --raw` returns the machine-readable version in a terminal.
 - `NO_COLOR=1` disables colour, and `RYOKU_CLI_PLAIN=1` restores the

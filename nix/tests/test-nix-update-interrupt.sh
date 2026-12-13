@@ -51,6 +51,15 @@ printf '#!%s\n' "$bash_bin" >"$bin/sudo"
 cat >>"$bin/sudo" <<'SH'
 exec "$@"
 SH
+printf '#!%s\n' "$bash_bin" >"$bin/git"
+real_git=$(command -v git)
+cat >>"$bin/git" <<SH
+if [ "\${1:-}" = ls-remote ]; then
+    printf 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\trefs/heads/unstable-dev\\n'
+    exit 0
+fi
+exec '$real_git' "\$@"
+SH
 printf '#!%s\n' "$bash_bin" >"$bin/nix"
 cat >>"$bin/nix" <<'SH'
 if [ "${1:-}" = eval ]; then
@@ -58,6 +67,12 @@ if [ "${1:-}" = eval ]; then
     exit 0
 fi
 if [ "${1:-} ${2:-}" = 'flake update' ]; then
+    exit 0
+fi
+if [ "${1:-} ${2:-}" = 'flake lock' ]; then
+    [ "$4" = --override-input ] && [ "$5" = ryoku ] && [ "$6" = github:Ryoku-dev/Ryoku-on-NixOS/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ] || exit 8
+    [ "$7" = --output-lock-file ] || exit 9
+    printf '%s\n' '{"root":"root","nodes":{"root":{"inputs":{"ryoku":"ryoku"}},"ryoku":{"original":{"type":"github","owner":"Ryoku-dev","repo":"Ryoku-on-NixOS","ref":"unstable-dev"},"locked":{"type":"github","owner":"Ryoku-dev","repo":"Ryoku-on-NixOS","rev":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","narHash":"sha256-test"}}}}' > "$8"
     exit 0
 fi
 if [ "${1:-}" = build ]; then

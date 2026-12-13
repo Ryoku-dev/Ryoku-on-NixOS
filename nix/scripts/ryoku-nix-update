@@ -150,7 +150,7 @@ input_node() {
     jq -r \
         --arg input "$input" \
         '
-            .nodes.root.inputs[$input] as $value
+            .nodes[.root // "root"].inputs[$input] as $value
             | if ($value | type) == "string" then
                 $value
               elif ($value | type) == "array" then
@@ -160,6 +160,62 @@ input_node() {
               end
         ' \
         "$lock"
+}
+
+resolve_github_revision() {
+    local repo_slug="$1" branch_ref="$2" target revision
+    target="refs/heads/$branch_ref"
+    if [ "$branch_ref" = HEAD ]; then
+        target=HEAD
+    fi
+    revision="$(timeout 25s git ls-remote "https://github.com/$repo_slug.git" "$target" 2>/dev/null |
+        cut -f 1)" || return 1
+    [[ $revision =~ ^[0-9a-f]{40}$ ]] || return 1
+    printf '%s\n' "$revision"
+}
+
+refresh_github_lock() {
+    local repo_slug="$1" branch_ref="$2" revision="$3" candidate_dir candidate
+    local owner="${repo_slug%%/*}" repo="${repo_slug#*/}"
+    [[ $revision =~ ^[0-9a-f]{40}$ ]] || {
+        die "could not verify the remote Ryoku revision"
+        return 1
+    }
+    candidate_dir="$(mktemp -d)" || return 1
+    candidate="$candidate_dir/flake.lock"
+    if ! "$sudo_bin" "$nix_bin" flake lock "$flake_root" \
+        --override-input "$input" "github:$repo_slug/$revision" \
+        --output-lock-file "$candidate"; then
+        rm -rf "$candidate_dir"
+        die "could not lock the verified Ryoku revision"
+        return 1
+    fi
+    if ! jq -e --arg input "$input" --arg rev "$revision" \
+        --arg owner "$owner" --arg repo "$repo" --arg ref "$branch_ref" '
+        .nodes as $nodes
+        | $nodes[.root // "root"].inputs[$input] as $key
+        | $nodes[$key] as $node
+        | $node.locked.type == "github"
+          and $node.locked.owner == $owner
+          and $node.locked.repo == $repo
+          and $node.locked.rev == $rev
+          and ($node.locked.narHash | type == "string" and length > 0)
+          and $node.original.type == "github"
+          and $node.original.owner == $owner
+          and $node.original.repo == $repo
+          and ($node.original.ref // "HEAD") == $ref
+          and ($node.original.rev // "") == ""
+    ' "$candidate" >/dev/null; then
+        rm -rf "$candidate_dir"
+        die "Nix did not lock the verified Ryoku revision; refusing to build a cached or mismatched release"
+        return 1
+    fi
+    if ! "$sudo_bin" "$cp_bin" "$candidate" "$lock"; then
+        rm -rf "$candidate_dir"
+        return 1
+    fi
+    rm -rf "$candidate_dir"
+    nix_cli_line step 'Verified Ryoku revision: %s\n' "${revision:0:9}"
 }
 
 source_type=""
@@ -172,6 +228,17 @@ latest="$installed"
 can_update=false
 locked_rev=""
 remote_rev=""
+active_rev=""
+
+read_active_revision() {
+    local manifest="${RYOKU_NIX_INTEGRATION:-/etc/ryoku/nix-integration.json}" revision
+    [ -r "$manifest" ] || return 1
+    revision="$(jq -r --arg flake "$flake_root" --arg input "$input" '
+        select(.flake == $flake and .input == $input) | .portRevision // empty
+    ' "$manifest")" || return 1
+    [[ $revision =~ ^[0-9a-f]{40}$ ]] || return 1
+    printf '%s\n' "$revision"
+}
 
 load_source() {
     [ -f "$lock" ] ||
@@ -210,28 +277,25 @@ load_source() {
             channel="$ref"
             source_ref="github:$slug"
 
-            refspec="refs/heads/$ref"
-
-            if [ "$ref" = "HEAD" ]; then
-                refspec="HEAD"
+            if [ "$(jq -r '.rev // empty' <<< "$original")" != "" ]; then
+                source_ref="$source_ref/$(jq -r '.rev' <<< "$original")"
+                channel="pinned"
+                can_update=false
+                return 0
             fi
 
-            remote_rev="$(
-                git ls-remote                     "https://github.com/$slug.git"                     "$refspec"                     2>/dev/null |
-                    head -n 1 |
-                    cut -f 1 ||
-                    true
-            )"
+            remote_rev="$(resolve_github_revision "$slug" "$ref" || true)"
+            active_rev="$(read_active_revision || true)"
 
-            if [ "$ref" != "HEAD" ]; then
+            if [ "$ref" != HEAD ]; then
                 source_ref="$source_ref/$ref"
             fi
 
             can_update=true
-
-            remote_version="$(
-                fetch_github_version "$slug" "$ref" || true
-            )"
+            remote_version=""
+            if [ -n "$remote_rev" ]; then
+                remote_version="$(fetch_github_version "$slug" "$remote_rev" || true)"
+            fi
 
             if [ -n "$remote_version" ]; then
                 latest="$remote_version"
@@ -317,7 +381,8 @@ github_source_changed() {
     [ "$source_type" = "github" ] &&
         [ -n "$locked_rev" ] &&
         [ -n "$remote_rev" ] &&
-        [ "$locked_rev" != "$remote_rev" ]
+        { [ "$locked_rev" != "$remote_rev" ] ||
+          { [ -n "$active_rev" ] && [ "$active_rev" != "$remote_rev" ]; }; }
 }
 
 status_json() {
@@ -327,8 +392,13 @@ status_json() {
     pending=0
     updates='[]'
     recent='[]'
+    revision_verified=false
+    if [ "$source_type" = github ] && [ -n "$remote_rev" ] && [ "$remote_rev" = "$locked_rev" ] &&
+        { [ -z "$active_rev" ] || [ "$active_rev" = "$remote_rev" ]; }; then
+        revision_verified=true
+    fi
 
-    if github_source_changed || version_is_newer "$installed" "$latest"; then
+    if github_source_changed || { [ "$source_type" != github ] && version_is_newer "$installed" "$latest"; } || { [ "$revision_verified" = true ] && version_is_newer "$installed" "$latest"; }; then
         available=true
         pending=1
 
@@ -372,6 +442,7 @@ status_json() {
         --argjson available "$available" \
         --argjson pendingUpdates "$pending" \
         --argjson canUpdate "$can_update" \
+        --argjson revisionVerified "$revision_verified" \
         --argjson updates "$updates" \
         --argjson recent "$recent" \
         '{
@@ -386,6 +457,7 @@ status_json() {
             packages: [],
             backend: "nix",
             canUpdate: $canUpdate,
+            revisionVerified: $revisionVerified,
             source: $source
         }'
 }
@@ -543,6 +615,11 @@ update_nix() {
         return
     fi
 
+    if [ "$source_type" = github ]; then
+        [ "$can_update" = true ] || die "Ryoku is pinned to a commit; use ryoku track to select a channel"
+        [ -n "$remote_rev" ] || die "could not verify the remote Ryoku revision; check your connection and retry"
+    fi
+
     local_checkout=false
     local_moved=false
     local_before=""
@@ -688,9 +765,11 @@ update_nix() {
         nix_cli_line step 'Updating flake input: %s\n' "$input"
     fi
 
-    "$sudo_bin" "$nix_bin" flake update \
-        "$input" \
-        --flake "$flake_root"
+    if [ "$source_type" = github ]; then
+        refresh_github_lock "$slug" "$ref" "$remote_rev"
+    else
+        "$sudo_bin" "$nix_bin" flake update "$input" --flake "$flake_root"
+    fi
 
     nix_cli_line step 'Building NixOS configuration: %s\n' "$host"
 
@@ -801,6 +880,8 @@ track_nix() {
 
     host="$(resolve_host)"
     source="github:Ryoku-dev/Ryoku-on-NixOS/$branch"
+    target_revision="$(resolve_github_revision Ryoku-dev/Ryoku-on-NixOS "$branch")" ||
+        die "could not verify the target Ryoku channel revision"
 
     nix_bin="$(command -v nix)"
     nixos_rebuild_bin="$(command -v nixos-rebuild)"
@@ -893,9 +974,7 @@ track_nix() {
         die "channel switch failed while updating the Ryoku module; restoring previous files"
     fi
 
-    if ! "$sudo_bin" "$nix_bin" flake update \
-        "$input" \
-        --flake "$flake_root"; then
+    if ! refresh_github_lock Ryoku-dev/Ryoku-on-NixOS "$branch" "$target_revision"; then
         die "channel switch failed while updating the Ryoku flake input"
     fi
 

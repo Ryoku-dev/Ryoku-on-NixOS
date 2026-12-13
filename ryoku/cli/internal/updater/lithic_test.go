@@ -15,9 +15,10 @@ func TestLithicStatusStates(t *testing.T) {
 		report       statusReport
 		want, absent string
 	}{
-		{statusReport{Installed: "2.0.0", Channel: "unstable-dev", CanUpdate: true}, "No updates reported", "Update available"},
-		{statusReport{Installed: "2.0.0", Latest: "2.0.1", Available: true, CanUpdate: true}, "2.0.1", "No updates reported"},
-		{statusReport{Installed: "2.0.0"}, "Local or unavailable update source", "No updates reported"},
+		{statusReport{Installed: "2.0.0", Channel: "unstable-dev", CanUpdate: true, RevisionVerified: true}, "You're up to date", "Update available"},
+		{statusReport{Installed: "2.0.0", Latest: "2.0.1", Available: true, CanUpdate: true}, "2.0.1", "You're up to date"},
+		{statusReport{Installed: "2.0.0", CanUpdate: true}, "Remote revision not verified", "You're up to date"},
+		{statusReport{Installed: "2.0.0"}, "Local or unavailable update source", "You're up to date"},
 	} {
 		var b bytes.Buffer
 		printLithicStatus(&b, sys.LithicStyle{}, tc.report, "Hyperion")
