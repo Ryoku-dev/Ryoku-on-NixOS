@@ -306,7 +306,9 @@
             --replace-fail '@hyperion@' "$out/bin/.ryoku-hyperion-entry"
           chmod +x "$out/bin/ryoku"
         '';
-        postPatch = (old.postPatch or "") + hyperionWmContract "vendor/ryoku-wm";
+        postPatch = (old.postPatch or "") + hyperionWmContract "vendor/ryoku-wm" + ''
+          cp ${./ryoku/cli/internal/sys/lithic.go} internal/sys/lithic.go
+        '';
         installPhase = builtins.replaceStrings
           [ (toString hyperionRyoku.desktopData) ]
           [ (toString hyperionDesktopData) ]
@@ -317,6 +319,7 @@
           ./nix/patches/hyperion-wm-sessions-nixos.patch
           ./nix/patches/hyperion-retired-mjw.patch
           ./nix/patches/hyperion-materialize-umbriel.patch
+          ./nix/patches/hyperion-cli-lithic.patch
         ];
         doCheck = true;
         checkPhase = ''
@@ -1076,6 +1079,12 @@
           fullBundle = ryokuHyperionNixosBundle;
           niriBundle = ryokuHyperionNiriNixosBundle;
         };
+
+        ryoku-hyperion-cli-lithic = pkgs.runCommand "ryoku-hyperion-cli-lithic-check"
+          { nativeBuildInputs = [ pkgs.python3 pkgs.bash ]; } ''
+            python3 ${./nix/tests/test-hyperion-cli-lithic.py} ${hyperionCli}/bin/ryoku
+            touch "$out"
+          '';
 
         ryoku-hyperion-card-studio = import ./nix/tests/hyperion-card-studio.nix {
           pkgs = hyperionPkgs;

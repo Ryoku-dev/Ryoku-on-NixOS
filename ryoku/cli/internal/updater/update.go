@@ -2128,6 +2128,11 @@ func Status(args []string) error {
 		return nil
 	}
 
+	if r.Backend == "nix" && sys.LithicTerminal() && !hasStatusDetail(args) {
+		printLithicStatus(os.Stdout, sys.Lithic(), r, ReleaseName())
+		return nil
+	}
+
 	fmt.Printf(i18n.T("config base:   %s\n"), sys.BaseConfigDir())
 	fmt.Printf(i18n.T("channel:       %s\n"), orDash(r.Channel))
 	if build := r.ChannelBuild; build != nil {

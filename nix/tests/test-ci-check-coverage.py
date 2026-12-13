@@ -32,6 +32,7 @@ REQUIRED = {
     "ryoku-materialize-session",
     "ryoku-hyperion-umbriel",
     "ryoku-hyperion-runtime-integrity",
+    "ryoku-hyperion-cli-lithic",
     "ryoku-sddm-theme-apply",
     "ryoku-bridge-command-ownership",
     "ryoku-installer-tui",
