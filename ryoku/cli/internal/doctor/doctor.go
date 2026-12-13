@@ -634,7 +634,11 @@ func Run(args []string) error {
 		return emitFindingsJSON(findings)
 	}
 	if sys.LithicTerminal() {
-		sys.Lithic().Header(os.Stdout, "Doctor", "Desktop health")
+		name := sys.ReadRelease().Name
+		if name == "" {
+			name = "Ryoku"
+		}
+		sys.Lithic().Header(os.Stdout, name, "Doctor · Desktop health")
 	}
 	warns, fails := printFindings(findings, showAll)
 

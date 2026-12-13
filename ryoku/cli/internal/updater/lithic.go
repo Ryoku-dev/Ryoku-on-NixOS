@@ -23,8 +23,6 @@ func hasStatusDetail(args []string) bool {
 func printLithicStatus(w io.Writer, style sys.LithicStyle, r statusReport, name string) {
 	if name == "" {
 		name = "Ryoku"
-	} else {
-		name = "Ryoku " + name
 	}
 	style.Header(w, name, "NixOS edition")
 	style.Field(w, "Version", orDash(r.Installed))
@@ -44,8 +42,10 @@ func printLithicStatus(w io.Writer, style sys.LithicStyle, r statusReport, name 
 		fmt.Fprintln(w, "     "+style.Quiet("ryoku update"))
 	case !r.CanUpdate:
 		fmt.Fprintln(w, "  "+style.Quiet("·")+"  Local or unavailable update source")
+	case r.RevisionVerified:
+		fmt.Fprintln(w, "  "+style.Good("✓")+"  You're up to date")
 	default:
-		fmt.Fprintln(w, "  "+style.Good("✓")+"  No updates reported")
+		fmt.Fprintln(w, "  "+style.Warn("!")+"  Remote revision not verified")
 	}
 	fmt.Fprintln(w, "     "+style.Quiet("Details: ryoku status --verbose"))
 	fmt.Fprintln(w)

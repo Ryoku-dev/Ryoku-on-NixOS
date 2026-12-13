@@ -1897,6 +1897,7 @@ in
     environment.etc."ryoku/nix-integration.json".text = builtins.toJSON {
       schema = 1;
       version = self.lib.version;
+      portRevision = self.rev or "";
       flake = cfg.updateFlake;
       host = config.networking.hostName;
       input = cfg.updateInput;

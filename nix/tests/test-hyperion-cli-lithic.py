@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory() as temp:
     helper = home / "bin/ryoku-nix-update"
     helper.write_text(f"#!{shutil.which('bash')}\n" + r'''
 case "$1" in
-    status) printf '%s\n' '{"installedVersion":"2.0.0","latestVersion":"2.0.0","channel":"unstable-dev","backend":"nix","canUpdate":true,"available":false,"pendingUpdates":0,"source":"github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev","updates":[],"recent":[],"packages":[]}' ;;
+    status) printf '%s\n' '{"installedVersion":"2.0.0","latestVersion":"2.0.0","channel":"unstable-dev","backend":"nix","canUpdate":true,"revisionVerified":true,"available":false,"pendingUpdates":0,"source":"github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev","updates":[],"recent":[],"packages":[]}' ;;
     update|track) printf '%s\n' "$*" >> "$RYOKU_TEST_LOG"; printf 'mock transaction completed\n' ;;
     *) exit 99 ;;
 esac
@@ -93,7 +93,7 @@ esac
     assert "Usage:" in piped(["help"], env)
     rc, output = terminal(["status"], env)
     assert rc == 0 and "\x1b[38;2;18;52;86m" in output, output
-    assert "No updates reported" in output and "config base:" not in output
+    assert "You're up to date" in output and "config base:" not in output
     rc, output = terminal(["version"], env)
     assert rc == 0 and "v2.0.0" in output and "unstable-dev" in output, output
     rc, output = terminal(["version", "--raw"], env)
@@ -103,7 +103,7 @@ esac
     rc, output = terminal(["status", "--verbose"], env)
     assert rc == 0 and "config base:" in output, output
     rc, output = terminal(["status"], dict(env, NO_COLOR=""))
-    assert rc == 0 and "No updates reported" in output and not ansi.search(output), output
+    assert rc == 0 and "You're up to date" in output and not ansi.search(output), output
     rc, output = terminal(["status"], dict(env, RYOKU_CLI_PLAIN="1"))
     assert rc == 0 and "config base:" in output and not ansi.search(output), output
     rc, output = terminal(["help"], env, width=44)

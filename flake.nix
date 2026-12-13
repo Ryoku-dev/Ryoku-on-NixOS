@@ -1333,10 +1333,11 @@
 
         ryoku-nix-update-track-build-rollback = pkgs.runCommand
           "ryoku-nix-update-track-build-rollback-check"
-          { nativeBuildInputs = with pkgs; [ bash coreutils gnugrep python3 util-linux ]; }
+          { nativeBuildInputs = with pkgs; [ bash coreutils gnugrep gnused jq python3 util-linux ]; }
           ''
-            RYOKU_NIX_UPDATE_TEST_HELPER=${./nix/scripts/ryoku-nix-update} \
-              bash ${./nix/tests/test-nix-update-track-build-rollback.sh}
+            export RYOKU_NIX_UPDATE_TEST_HELPER=${./nix/scripts/ryoku-nix-update}
+            bash ${./nix/tests/test-nix-update-track-build-rollback.sh}
+            bash ${./nix/tests/test-nix-update-verified-revision.sh}
             touch "$out"
           '';
 

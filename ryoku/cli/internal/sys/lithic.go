@@ -13,8 +13,8 @@ import (
 )
 
 type LithicStyle struct {
-	Color                bool
-	Accent, Muted, Error string
+	Color                     bool
+	Accent, Muted, Error, Ink string
 }
 
 func LithicTerminal() bool {
@@ -63,7 +63,7 @@ func LoadLithicStyle(color bool) LithicStyle {
 		}
 		return fallback
 	}
-	return LithicStyle{Color: color, Accent: role("primary", "#b9d4bc"), Muted: role("onSurfaceVariant", "#a1a8a1"), Error: role("error", "#e06c75")}
+	return LithicStyle{Color: color, Accent: role("primary", "#b9d4bc"), Muted: role("onSurfaceVariant", "#a1a8a1"), Error: role("error", "#e06c75"), Ink: role("onSurface", "#e2e2e2")}
 }
 
 func Lithic() LithicStyle {
@@ -87,10 +87,15 @@ func (s LithicStyle) Bold(text string) string {
 }
 
 func (s LithicStyle) Heading(text string) string { return s.Bold(s.Paint(s.Accent, text)) }
-func (s LithicStyle) Quiet(text string) string   { return s.Paint(s.Muted, text) }
-func (s LithicStyle) Good(text string) string    { return s.Paint("#98c379", text) }
-func (s LithicStyle) Warn(text string) string    { return s.Paint("#e5b567", text) }
-func (s LithicStyle) Bad(text string) string     { return s.Paint(s.Error, text) }
+func (s LithicStyle) Quiet(text string) string {
+	if !s.Color {
+		return text
+	}
+	return s.Paint(s.Muted, "\x1b[2m"+text)
+}
+func (s LithicStyle) Good(text string) string { return s.Paint("#98c379", text) }
+func (s LithicStyle) Warn(text string) string { return s.Paint("#e5b567", text) }
+func (s LithicStyle) Bad(text string) string  { return s.Paint(s.Error, text) }
 
 func CleanTerminalText(text string) string {
 	return strings.Map(func(r rune) rune {
@@ -107,7 +112,6 @@ func (s LithicStyle) Header(w io.Writer, name, detail string) {
 	if detail != "" {
 		fmt.Fprintln(w, "      "+s.Quiet(CleanTerminalText(detail)))
 	}
-	fmt.Fprintln(w)
 }
 
 func (s LithicStyle) Field(w io.Writer, label, value string) {
@@ -115,7 +119,14 @@ func (s LithicStyle) Field(w io.Writer, label, value string) {
 	gap := max(1, 14-utf8.RuneCountInString(label))
 	indent := "  " + strings.Repeat(" ", utf8.RuneCountInString(label)+gap)
 	wrapped := Wrap(value, TermWidth()-1, indent)
-	fmt.Fprintln(w, "  "+s.Quiet(label)+strings.Repeat(" ", gap)+strings.TrimPrefix(wrapped, indent))
+	fmt.Fprintln(w, "  "+s.Quiet(label)+strings.Repeat(" ", gap)+s.Paint(s.Ink, strings.TrimPrefix(wrapped, indent)))
+}
+
+func (s LithicStyle) Command(w io.Writer, name, description string) {
+	gap := max(1, 14-utf8.RuneCountInString(name))
+	indent := "  " + strings.Repeat(" ", utf8.RuneCountInString(name)+gap)
+	wrapped := Wrap(CleanTerminalText(description), TermWidth()-1, indent)
+	fmt.Fprintln(w, "  "+s.Paint(s.Ink, CleanTerminalText(name))+strings.Repeat(" ", gap)+s.Quiet(strings.TrimPrefix(wrapped, indent)))
 }
 
 func (s LithicStyle) Step(w io.Writer, text string) {

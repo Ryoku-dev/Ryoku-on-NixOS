@@ -2166,6 +2166,8 @@ func Status(args []string) error {
 		if r.Available {
 			fmt.Printf("available:     %s\n", orDash(r.Latest))
 			fmt.Printf("behind:        %d commit(s)\n", r.Behind)
+		} else if strings.HasPrefix(r.Source, "github:") && !r.RevisionVerified {
+			fmt.Println("behind:        remote revision unverified")
 		} else {
 			fmt.Println("behind:        up to date")
 		}
@@ -2249,11 +2251,12 @@ type statusReport struct {
 	// waiting, kernel included. `sudo pacman -Syu` takes those; `ryoku update`
 	// deliberately does not, so Available stays about the Ryoku lane alone and
 	// the update button never offers a run that would move none of them.
-	Packages      []updateItem `json:"packages"`
-	SystemPending int          `json:"systemUpdates"`
-	Backend       string       `json:"backend,omitempty"`
-	CanUpdate     bool         `json:"canUpdate"`
-	Source        string       `json:"source,omitempty"`
+	Packages         []updateItem `json:"packages"`
+	SystemPending    int          `json:"systemUpdates"`
+	Backend          string       `json:"backend,omitempty"`
+	CanUpdate        bool         `json:"canUpdate"`
+	RevisionVerified bool         `json:"revisionVerified,omitempty"`
+	Source           string       `json:"source,omitempty"`
 	// packaged boxes: the release this box runs (/etc/ryoku-release) and the
 	// one its channel serves now (release.json beside the channel's db), so
 	// the island and the Hub can say "v0.55.7 -> v0.55.9" instead of a sha.

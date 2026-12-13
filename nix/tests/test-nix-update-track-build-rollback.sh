@@ -39,14 +39,21 @@ cat > "$bin/sudo" <<'SH'
 #!/usr/bin/env bash
 exec "$@"
 SH
+cat > "$bin/git" <<'SH'
+#!/usr/bin/env bash
+[ "$1" = ls-remote ] || exit 1
+printf 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\trefs/heads/unstable-dev\n'
+SH
 cat > "$bin/nix" <<'SH'
 #!/usr/bin/env bash
 if [ "${1:-}" = eval ]; then
     printf '["testhost"]\n'
     exit 0
 fi
-if [ "${1:-} ${2:-}" = 'flake update' ]; then
-    printf '{ "updated": true }\n' > "$RYOKU_NIX_FLAKE/flake.lock"
+if [ "${1:-} ${2:-}" = 'flake lock' ]; then
+    [ "$4" = --override-input ] && [ "$5" = ryoku ] && [ "$6" = github:Ryoku-dev/Ryoku-on-NixOS/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ] || exit 8
+    [ "$7" = --output-lock-file ] || exit 9
+    printf '%s\n' '{"root":"root","nodes":{"root":{"inputs":{"ryoku":"ryoku"}},"ryoku":{"original":{"type":"github","owner":"Ryoku-dev","repo":"Ryoku-on-NixOS","ref":"unstable-dev"},"locked":{"type":"github","owner":"Ryoku-dev","repo":"Ryoku-on-NixOS","rev":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","narHash":"sha256-test"}}}}' > "$8"
     exit 0
 fi
 if [ "${1:-}" = build ]; then
@@ -59,7 +66,7 @@ cat > "$bin/nixos-rebuild" <<'SH'
 #!/usr/bin/env bash
 exit 99
 SH
-sed -i "1c#!$(command -v bash)" "$bin/sudo" "$bin/nix" "$bin/nixos-rebuild"
+sed -i "1c#!$(command -v bash)" "$bin/sudo" "$bin/git" "$bin/nix" "$bin/nixos-rebuild"
 chmod +x "$bin"/*
 
 if PATH="$bin:$PATH" \
