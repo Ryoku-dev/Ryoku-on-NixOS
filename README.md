@@ -8,8 +8,7 @@
 
 **For the sake of power and beauty.**
 
-A complete, expressive Linux desktop on a declarative foundation.<br />
-The freedom to shape your desktop. The confidence to rebuild it.
+A complete, polished and expressive "shellstro" built for NixOS<br />
 
 [![NixOS](https://img.shields.io/badge/NixOS-5277C3?style=flat-square&logo=nixos&logoColor=white)](https://nixos.org)
 [![Quickshell](https://img.shields.io/badge/Quickshell-242424?style=flat-square)](https://quickshell.org)
@@ -31,11 +30,11 @@ The freedom to shape your desktop. The confidence to rebuild it.
 
 ## A desktop with its own identity
 
-Ryoku on NixOS is the maintained NixOS implementation of [Ryoku](https://github.com/Ryoku-dev/ryoku). It brings the shared desktop, its applications and visual language to NixOS without asking you to give up the system you have built.
+Ryoku on NixOS is the maintained NixOS implementation of [Ryoku](https://github.com/Ryoku-dev/ryoku) created by [aethctl](https://github.com/aethctl). It brings the entire desktop, applications and visual language to NixOS declaritively. 
 
-The desktop is more than a collection of dotfiles. Quickshell brings its bars, panels, launcher, widgets and session controls together, while Ryoku's compositor providers connect the interface to the window manager underneath. Colours, typography, motion and wallpaper integration are part of the same experience. You can change the way the desktop looks and works without replacing the entire system.
+Ryoku is more than a dotfile installer. The main desktop components are made with Quickshell while Ryoku's first party apps are made with Go + Gio. Ryoku's compositor providers connect the interface to the window manager underneath. Colours, typography, motion and wallpaper integration are part of the same experience. You can change the way the desktop looks and works without replacing the entire system.
 
-Two generations of Ryoku are available today: **Amaterasu**, the established stable desktop, and **Hyperion**, the next generation currently available on the unstable channel.
+Two generations of Ryoku are currently avaliable: **Amaterasu**, the established stable desktop, and **Hyperion**, the next generation currently available on the unstable channel.
 
 <table>
   <tr>
@@ -54,7 +53,7 @@ Two generations of Ryoku are available today: **Amaterasu**, the established sta
 
 ## The desktop
 
-Everything from opening an application to changing the appearance of your desktop is designed around the same shell. The stock Ryoku experience provides a foundation, not a restriction.
+Everything from opening an application to changing the appearance of your desktop is designed around the same shell. 
 
 <table>
   <tr>
@@ -95,14 +94,12 @@ Hyperion takes this further with downloadable subshells. A subshell can change t
 
 | Compositor | Desktop experience |
 | :--- | :--- |
-| **[Hyprland](https://hypr.land)** | Dynamic tiling, expressive animations and extensive window customization. |
-| **[niri](https://github.com/YaLTeR/niri)** | Scrollable tiling with a continuous horizontal workspace. |
-| **Umbriel** | An additional compositor integrated into full Hyperion on NixOS. |
-| **MangoWM** | Available on Amaterasu, but not included in Hyperion. |
+| **[Hyprland](https://hypr.land)** | Dynamic tiling, animations and extensive window customization. |
+| **[Niri](https://github.com/YaLTeR/niri)** | Scrollable tiling with a continuous horizontal workspace. |
+| **[Umbriel](https://github.com/noctalia-dev/umbriel)** | An additional compositor integrated into Hyperion. |
 
-Amaterasu currently ships Hyprland, niri and MangoWM. MangoWM is not part of Hyperion. Full Hyperion adds Umbriel and provides a compositor switcher in the Hub. Deployed sessions can also be selected at login. A separate niri-only Hyperion profile is available for those who prefer to install only one compositor.
-
-Ryoku uses its own provider interface so that desktop components can work across compositors, while settings that depend on a particular compositor remain specific to it. Not every compositor offers identical capabilities.
+Amaterasu currently ships Hyprland and Niri. Hyperion adds Umbriel and provides a compositor switcher in the Hub. Deployed sessions can also be selected at login. A separate niri only Hyperion profile is available for those who prefer to install only one compositor.
+Ryoku uses its own provider interface so that desktop components can work across compositors.
 
 ---
 
@@ -110,23 +107,22 @@ Ryoku uses its own provider interface so that desktop components can work across
 
 <h2>H Y P E R I O N</h2>
 
-**第二世代 · The second generation**
+**第二世代 · Ryoku v2**
 
 <img src="docs/readme/assets/showcase/hyperion-desktop.webp" alt="Hyperion desktop with a monochrome landscape, clock, widgets and desktop lyrics" width="100%" />
 
-<sub>Ryoku on NixOS 2.0 · Unstable development channel</sub>
+<sub>Ryoku on NixOS 2.0 · Unstable channel</sub>
 
 </div>
 
 ## Hyperion
 
-Hyperion is the next generation of Ryoku on NixOS. It is now the default desktop on `unstable-dev`, rather than a separate invitation-only preview. Its changes reach beyond the appearance of the shell: the Hub, application ecosystem, personalization and NixOS integration have all evolved.
+Hyperion is the next generation of Ryoku on NixOS. It is now the default desktop on `unstable-dev`. Its changes are more than just the appearance of the shell, the Hub, application ecosystem, personalization and NixOS integration have all evolved.
 
 ### Lithic
 
-Lithic introduces a new visual language for Hyperion. A redesigned Hub, more cohesive application icons and a refined command-line interface bring the desktop and its supporting tools closer together.
-
-The Hub is where desktop settings, system information, window behaviour and the personal side of Ryoku meet. Hyperion's NixOS CLI also adopts compact typography, grouped commands and palette-aware accents while retaining machine-readable output for scripts.
+Lithic is the new visual language for Hyperion. Every single Ryoku application was rebuilt from the ground up around the Lithic design language this meand there is more cohesion between applications, cli tools and its ecosystem.
+The Hub is where desktop settings, system information, personalisation, card system and the window behaviour are kept. 
 
 ### Card Studio and progression
 
@@ -145,15 +141,15 @@ The Hub is where desktop settings, system information, window behaviour and the 
   </tr>
 </table>
 
-Hyperion brings collectible achievements, rarity-based progression, keepsakes and an archive into the desktop. Card Studio gives that progression a visual identity, letting you create and customize a card that represents your experience with Ryoku. The NixOS implementation includes its own restored progression assets and Hub integration.
+Hyperion brings collectible achievements, badges and "points" which can be spent on cosmetic items in the "points shop" (all items are purely cosmetic and just change the appearance of your Ryoku profile). Card Studio gives that progression a visual identity, letting you create and customize a card that can be shared with others and traded like pokemon cards.
 
-These are desktop features, not a requirement for using NixOS. The underlying system continues to work independently of the personal collection.
+These are all just features, not a requirement for using Ryoku. 
 
 ### The unified Ryostore
 
 <img src="docs/readme/assets/showcase/ryostore.webp" alt="Unified Ryostore discovery page with featured subshells" width="100%" />
 
-The new Ryostore brings desktop customization and optional applications into one experience. Discover new subshells and themes, browse community work, explore creator pages and install supported content directly from the store. The Hyperion edition also includes application update integration.
+The new Ryostore brings desktop customization and optional applications into one experience using the nix package manager. Browse through new subshells and themes, browse community work and install supported content directly from the store. The Hyperion edition also includes application update integration.
 
 <table>
   <tr>
