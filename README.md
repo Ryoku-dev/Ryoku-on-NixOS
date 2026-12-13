@@ -175,24 +175,20 @@ One desktop, very different identities.
     <td width="50%" valign="top">
       <a href="docs/readme/assets/showroom/hyperion-arcane.png"><img src="docs/readme/assets/showroom/hyperion-arcane.png" alt="Arcane, a tarot-inspired subshell with desktop lyrics and media controls" width="400" /></a>
       <br /><b>Arcane</b><br />
-      <sub>Tarot cards, antiquity art, muted palette.</sub>
     </td>
     <td width="50%" valign="top">
       <a href="docs/readme/assets/showroom/hyperion-windows.png"><img src="docs/readme/assets/showroom/hyperion-windows.png" alt="A Windows-inspired Ryoku desktop with a centred taskbar and depth-aware wallpaper" width="400" /></a>
       <br /><b>Glasspane</b><br />
-      <sub>A W11 style taskbar and controls, with Ryoku's own desktop surfaces built for beginners</sub>
     </td>
   </tr>
 <tr>
     <td width="50%" valign="top">
      <a href="docs/readme/assets/showroom/hyperion-tansu.png"><img src="docs/readme/assets/showroom/hyperion-tansu.png" alt="Tansu desktop" width="400" /></a>
       <br /><b>Tansu</b><br />
-      <sub>Vibrant, SekaiPop and Anime themed</sub>
     </td>
     <td width="50%" valign="top">
     <a href="docs/readme/assets/showroom/hyperion-python.png"><img src="docs/readme/assets/showroom/hyperion-python.png" alt="Python desktop" width="400" /></a>
       <br /><b>Python</b><br />
-      <sub>Based off Serpantanium with extra tweaks</sub>
     </td>
   </tr>
 </table>
