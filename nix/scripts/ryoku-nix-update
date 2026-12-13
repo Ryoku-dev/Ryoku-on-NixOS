@@ -30,6 +30,32 @@ fi
 
 lock="$flake_root/flake.lock"
 
+nix_cli_line() {
+    local kind="$1" format="$2" prefix color hex
+    shift 2
+    if [[ ${RYOKU_CLI_LITHIC:-} != 1 || ! -t 1 || ${TERM:-} == dumb || ${RYOKU_CLI_PLAIN:-} == 1 ]]; then
+        # shellcheck disable=SC2059
+        printf "$format" "$@"
+        return
+    fi
+    prefix='  ›  '
+    color=''
+    if [[ $kind == ok ]]; then
+        prefix='  ✓  '
+        color='38;2;152;195;121'
+    elif [[ ${RYOKU_CLI_ACCENT:-} =~ ^#[0-9a-fA-F]{6}$ ]]; then
+        hex=${RYOKU_CLI_ACCENT#\#}
+        printf -v color '38;2;%d;%d;%d' "0x${hex:0:2}" "0x${hex:2:2}" "0x${hex:4:2}"
+    fi
+    if [[ ! ${NO_COLOR+x} && -n $color ]]; then
+        printf '\033[%sm%s\033[0m' "$color" "$prefix"
+    else
+        printf '%s' "$prefix"
+    fi
+    # shellcheck disable=SC2059
+    printf "$format" "$@"
+}
+
 die() {
     printf 'ryoku-nix-update: %s\n' "$*" >&2
     return 1
@@ -580,7 +606,7 @@ update_nix() {
 
         if ! github_source_changed; then
             if [ "$installed" = "$latest" ]; then
-                printf 'Ryoku for NixOS is already %s.\n' "$installed"
+                nix_cli_line ok 'Ryoku for NixOS is already %s.\n' "$installed"
                 return 0
             fi
 
@@ -654,19 +680,19 @@ update_nix() {
     trap 'exit 143' TERM
 
     if [ "$local_checkout" = true ]; then
-        printf 'Refreshing Ryoku local flake input: %s\n' "$input"
+        nix_cli_line step 'Refreshing Ryoku local flake input: %s\n' "$input"
     else
-        printf 'Ryoku for NixOS: %s -> %s\n' \
+        nix_cli_line step 'Ryoku for NixOS: %s -> %s\n' \
             "$installed" \
             "$latest"
-        printf 'Updating flake input: %s\n' "$input"
+        nix_cli_line step 'Updating flake input: %s\n' "$input"
     fi
 
     "$sudo_bin" "$nix_bin" flake update \
         "$input" \
         --flake "$flake_root"
 
-    printf 'Building NixOS configuration: %s\n' "$host"
+    nix_cli_line step 'Building NixOS configuration: %s\n' "$host"
 
     choose_build_limits
     if [ "${#build_limits[@]}" -gt 0 ]; then
@@ -679,7 +705,7 @@ update_nix() {
         --no-link
 
     previous_system="$(readlink -f /run/current-system 2>/dev/null || true)"
-    printf 'Switching to the new NixOS generation.\n'
+    nix_cli_line step 'Switching to the new NixOS generation.\n'
 
     shell_expected=false
     if systemctl --user is-active --quiet ryoku-shell.service >/dev/null 2>&1; then
@@ -699,7 +725,7 @@ update_nix() {
         return 1
     fi
 
-    printf 'Ryoku for NixOS update complete.\n'
+    nix_cli_line ok 'Ryoku for NixOS update complete.\n'
 }
 
 
@@ -853,7 +879,7 @@ track_nix() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
 
-    printf 'Ryoku for NixOS: switching to %s (%s).\n' \
+    nix_cli_line step 'Ryoku for NixOS: switching to %s (%s).\n' \
         "$label" \
         "$branch"
 
@@ -873,7 +899,7 @@ track_nix() {
         die "channel switch failed while updating the Ryoku flake input"
     fi
 
-    printf 'Building NixOS configuration: %s\n' "$host"
+    nix_cli_line step 'Building NixOS configuration: %s\n' "$host"
 
     choose_build_limits
     if [ "${#build_limits[@]}" -gt 0 ]; then
@@ -888,7 +914,7 @@ track_nix() {
     fi
 
     previous_system="$(readlink -f /run/current-system 2>/dev/null || true)"
-    printf 'Switching to the new NixOS generation.\n'
+    nix_cli_line step 'Switching to the new NixOS generation.\n'
 
     shell_expected=false
     if systemctl --user is-active --quiet ryoku-shell.service >/dev/null 2>&1; then
@@ -911,7 +937,7 @@ track_nix() {
         return 1
     fi
 
-    printf 'Now tracking Ryoku %s (%s).\n' \
+    nix_cli_line ok 'Now tracking Ryoku %s (%s).\n' \
         "$label" \
         "$branch"
 

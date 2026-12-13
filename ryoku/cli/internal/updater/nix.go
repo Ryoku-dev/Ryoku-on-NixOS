@@ -77,6 +77,7 @@ func nixStatus() statusReport {
 }
 
 func nixUpdate() error {
+	defer nixLithic("Update")()
 	progress.begin(nixSteps)
 
 	progress.at("resolve")
@@ -126,6 +127,7 @@ func NixTrack(args []string) error {
 		)
 	}
 
+	defer nixLithic("Switch channel")()
 	return sys.Run(
 		"ryoku-nix-update",
 		"track",

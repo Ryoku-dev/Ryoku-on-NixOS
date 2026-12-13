@@ -15,23 +15,36 @@ import (
 // checkout reads git, a packaged box parses the local pacman version. Any
 // unknown piece degrades gracefully rather than erroring.
 func Version(args []string) error {
-	branch, pretty := false, false
+	branch, pretty, raw := false, false, false
 	for _, a := range args {
 		switch a {
 		case "--branch":
 			branch = true
 		case "--pretty":
 			pretty = true
+		case "--raw":
+			raw = true
 		}
 	}
 	base, sha := versionParts()
+	if nixBackend() && sys.LithicTerminal() && !branch && !raw {
+		version := "dev"
+		if base != "" {
+			version = "v" + base
+		}
+		printLithicVersion(os.Stdout, sys.Lithic(), ReleaseName(), version, localNixChannel())
+		return nil
+	}
+	if raw {
+		pretty = false
+	}
 	// --pretty: the line's name in front ("Onogoro v0.56.0-beta.19"); on a
 	// terminal the line's art above it. fastfetch and scripts read a pipe, so
 	// they get the one line.
 	if pretty {
 		name := ReleaseName()
 		if name != "" {
-			if sys.StdoutIsTTY() {
+			if sys.StdoutIsTTY() && (!nixBackend() || sys.LithicTerminal()) {
 				fmt.Print(sys.Brand(releaseArt(name)))
 				fmt.Println()
 			}

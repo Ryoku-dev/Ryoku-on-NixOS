@@ -633,6 +633,9 @@ func Run(args []string) error {
 	if wantJSON {
 		return emitFindingsJSON(findings)
 	}
+	if sys.LithicTerminal() {
+		sys.Lithic().Header(os.Stdout, "Doctor", "Desktop health")
+	}
 	warns, fails := printFindings(findings, showAll)
 
 	if wantExplain {

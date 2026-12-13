@@ -6,6 +6,12 @@ additional implementation detail.
 
 ## Unreleased
 
+### Changed
+
+- The NixOS CLI gains a compact Lithic terminal layout, live palette accents,
+  grouped help and styled update milestones. Raw, JSON and piped output remain
+  compatible. `ryoku status --verbose` retains the full configuration details.
+
 ## 2.0.0 - Hyperion (2026-12-13)
 
 Hyperion is now the default desktop on `unstable-dev`. The separate preview

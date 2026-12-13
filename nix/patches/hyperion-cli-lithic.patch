@@ -1,0 +1,18 @@
+--- a/internal/doctor/doctor.go
++++ b/internal/doctor/doctor.go
+@@ -587 +587,4 @@
+-	warns, fails := printFindings(findings, showAll)
++	if sys.LithicTerminal() {
++		sys.Lithic().Header(os.Stdout, "Doctor", "Desktop health")
++	}
++	warns, fails := printFindings(findings, showAll)
+--- a/internal/sys/term.go
++++ b/internal/sys/term.go
+@@ -19,5 +19,2 @@
+-	if os.Getenv("NO_COLOR") != "" {
+-		return false
+-	}
+-	fi, err := os.Stdout.Stat()
+-	return err == nil && fi.Mode()&os.ModeCharDevice != 0
++	_, noColor := os.LookupEnv("NO_COLOR")
++	return !noColor && LithicTerminal()

@@ -1,5 +1,11 @@
 #!@bash@
 case "${1:-}" in
+    ""|help|-h|--help)
+        if [[ -t 1 && ${TERM:-} != dumb && ${RYOKU_CLI_PLAIN:-} != 1 ]]; then
+            exec @native@ "$@"
+        fi
+        exec @hyperion@ "$@"
+        ;;
     update|status|track|rollback|recovery|snapshots|boot-guard|boot-menu|version|--version|-v)
         exec @native@ "$@"
         ;;

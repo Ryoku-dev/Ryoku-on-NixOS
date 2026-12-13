@@ -400,6 +400,14 @@ How the merge works:
 - Anything else that both sides changed is committed with conflict markers and
   listed in the pull request.
 
+CLI output:
+
+- Interactive NixOS status, version and help use the active desktop palette.
+- `ryoku status --verbose` shows the full source and configuration path.
+- `ryoku version --raw` returns the machine-readable version in a terminal.
+- `NO_COLOR=1` disables colour, and `RYOKU_CLI_PLAIN=1` restores the
+  traditional layout. Pipes and JSON retain the original output format.
+
 Maintaining release notes:
 
 - Add user-facing changes to the root changelog's Unreleased section as they

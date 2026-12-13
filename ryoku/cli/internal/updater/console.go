@@ -846,7 +846,11 @@ func (c *console) snapshot(id string) {
 // note keeps a line under the running step (deduplicated, capped).
 func (c *console) note(kind noteKind, text string) {
 	if c == nil {
-		fmt.Println(sys.Brand("▸") + " " + text)
+		if os.Getenv("RYOKU_CLI_LITHIC") == "1" && sys.LithicTerminal() {
+			sys.Lithic().Step(os.Stdout, text)
+		} else {
+			fmt.Println(sys.Brand("▸") + " " + text)
+		}
 		return
 	}
 	c.mu.Lock()
