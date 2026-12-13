@@ -64,7 +64,7 @@ esac
         e = env.copy()
         if channel:
             e["MOCK_CHANNEL"] = channel
-        result = subprocess.run([str(runner), command], text=True, capture_output=True, env=e)
+        result = subprocess.run(["bash", str(runner), command], text=True, capture_output=True, env=e)
         calls = log.read_text().splitlines() if log.exists() else []
         return result, calls
 

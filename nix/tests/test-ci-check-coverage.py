@@ -30,6 +30,8 @@ REQUIRED = {
     "ryoku-hyperion-niri-only",
     "ryoku-hyperion-bundle-provenance",
     "ryoku-materialize-session",
+    "ryoku-hyperion-umbriel",
+    "ryoku-hyperion-runtime-integrity",
     "ryoku-sddm-theme-apply",
     "ryoku-bridge-command-ownership",
     "ryoku-installer-tui",

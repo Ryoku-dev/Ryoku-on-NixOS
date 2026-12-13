@@ -1,4 +1,4 @@
-{ pkgs, src, upstreamQml, lithic }:
+{ pkgs, src, upstreamQml, lithic, ui }:
 
 let
   qmlRoot = "lib/qt-6/qml";
@@ -18,7 +18,11 @@ pkgs.runCommand "ryoku-hyperion-qml-runtime" { } ''
   chmod -R u+w "$out/${qmlRoot}/Lithic"
   rm -rf "$out/${qmlRoot}/Lithic"
   cp -a ${lithic}/${qmlRoot}/Lithic "$out/${qmlRoot}/Lithic"
-  chmod u+w "$out/${qmlRoot}/Ryoku" "$out/${qmlRoot}/Ryoku/Ui" "$out/${qmlRoot}/Ryoku/Ui/Singletons"
+  chmod -R u+w "$out/${qmlRoot}/Ryoku/Ui"
+  chmod u+w "$out/${qmlRoot}/Ryoku"
+  rm -rf "$out/${qmlRoot}/Ryoku/Ui"
+  cp -a ${ui}/${qmlRoot}/Ryoku/Ui "$out/${qmlRoot}/Ryoku/Ui"
+  chmod u+w "$out/${qmlRoot}/Ryoku/Ui" "$out/${qmlRoot}/Ryoku/Ui/Singletons"
 
   mkdir -p "$out/${qmlRoot}/Ryoku/Ui/lib"
   cp -a ${src}/ryoku/ui/lib/*.js "$out/${qmlRoot}/Ryoku/Ui/lib/"

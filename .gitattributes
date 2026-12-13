@@ -36,3 +36,5 @@ nix/patches/hyperion-media-runtime.patch -whitespace
 nix/patches/hyperion-settings-provider.patch -whitespace
 nix/patches/hyperion-release-hub.patch -whitespace
 nix/patches/hyperion-renderer-fallback.patch -whitespace
+nix/patches/hyperion-materialize-umbriel.patch -whitespace
+nix/patches/quickshell-fileview-watcher.patch -whitespace

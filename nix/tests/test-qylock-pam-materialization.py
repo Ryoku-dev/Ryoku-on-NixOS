@@ -76,7 +76,7 @@ class QylockPamMaterializationTests(unittest.TestCase):
     def test_pam_modules_follow_quickshell_package_set(self):
         for binding in (
             "qtPkgs = if cfg.hyperionPackages.enable then ryokuHyperionNixpkgs else ryokuNixpkgs;",
-            "ryokuQuickshell = qtPkgs.quickshell;",
+            "ryokuQuickshell = if cfg.hyperionPackages.enable then ryokuHyperionPackages.quickshell else qtPkgs.quickshell;",
             'qylockPamModules = "${qtPkgs.linux-pam}/lib/security";',
         ):
             self.assertTrue(binding in self.source, f"Missing runtime binding: {binding}")
@@ -94,7 +94,7 @@ class QylockPamMaterializationTests(unittest.TestCase):
             commands.index("${qylockMaterializer}"),
             commands.index("ryoku-qylock-activate"),
         )
-        self.assertIn("restartTriggers = [ qylockMaterializer ];", service_header)
+        self.assertRegex(service_header, r"restartTriggers\s*=\s*\[[^\]]*\bqylockMaterializer\b")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-{ pkgs, ryoku, niriOnly ? false, hyperion ? false, userQml ? null }:
+{ pkgs, ryoku, niriOnly ? false, hyperion ? false, userQml ? null, umbrielProvider ? null }:
 
 let
   # Ryoku QML modules linked into ~/.local/lib/qt6/qml/Ryoku: every module of
@@ -115,6 +115,9 @@ pkgs.writeShellApplication {
     # Upstream materialization
     # ----------------------------------------------------------
 
+    ${pkgs.lib.optionalString hyperion ''
+      export RYOKU_WM_EXPERIMENTAL=${if umbrielProvider == null then "0" else "1"}
+    ''}
     export RYOKU_CONFIG_BASE="$base"
 
     ${ryoku.cli}/bin/.ryoku-wrapped materialize
@@ -212,6 +215,14 @@ EOF
 
     ${ryoku.wmNiri}/bin/ryoku-wm-niri apply \
       "$config_home/ryoku/desktop.json" >/dev/null
+
+    ${pkgs.lib.optionalString (umbrielProvider != null) ''
+      store="$config_home/ryoku/desktop.json"
+      if [[ ! -e "$store" && ! -L "$store" ]]; then
+        store=${pkgs.writeText "empty-desktop.json" "{}"}
+      fi
+      ${umbrielProvider}/bin/ryoku-wm-umbriel apply "$store" >/dev/null
+    ''}
 
     # Keep persisted Quick Settings state in step with Ryostage.
     #
