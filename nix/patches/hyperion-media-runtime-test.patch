@@ -1,0 +1,32 @@
+--- /dev/null
++++ b/media_runtime_nixos_test.go
+@@ -0,0 +1,29 @@
++package main
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestMediaRuntimeResolvesOwnExecutable(t *testing.T) {
++	executable, err := os.Executable()
++	if err != nil {
++		t.Fatal(err)
++	}
++	files := map[string]string{}
++	if err := runtimeELF(executable, files); err != nil {
++		t.Fatal(err)
++	}
++	if _, ok := files[executable]; !ok {
++		t.Fatal("worker missing from runtime")
++	}
++	for destination, source := range files {
++		if !filepath.IsAbs(destination) || !filepath.IsAbs(source) {
++			t.Fatalf("non-absolute runtime path: %s -> %s", destination, source)
++		}
++		if info, err := os.Stat(source); err != nil || !info.Mode().IsRegular() {
++			t.Fatalf("runtime must bind individual files: %s", source)
++		}
++	}
++}

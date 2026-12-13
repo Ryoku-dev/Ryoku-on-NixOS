@@ -98,6 +98,7 @@ var flow = []step{
 	{key: "compositor", title: "Window manager", desc: "Choose the session Ryoku preselects. All Ryoku providers stay installed.", choices: []choice{
   	{"niri", "niri", "scrollable tiling · clean columns"},
 		{"hyprland", "Hyprland", "dynamic tiling · effects · broad plugin ecosystem"},
+		{"umbriel", "Umbriel", "Hyperion · scrolling, tiling and stacking"},
 	}},
 	{key: "browser", title: "Web browser", desc: "Installed declaratively and used by Ryoku's browser role.", choices: []choice{
 		{"chromium", "Chromium", "Chromium engine · current NixOS default"},

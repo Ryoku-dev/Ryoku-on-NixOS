@@ -52,6 +52,8 @@ jobs:
             .#checks.x86_64-linux.ryoku-firstboot-greeter-guard \
             .#checks.x86_64-linux.ryoku-firstboot-qml-imports \
             .#checks.x86_64-linux.ryoku-materialize-session \
+            .#checks.x86_64-linux.ryoku-hyperion-umbriel \
+            .#checks.x86_64-linux.ryoku-hyperion-runtime-integrity \
             .#checks.x86_64-linux.ryoku-qylock-pam-materialization \
             .#checks.x86_64-linux.ryoku-sddm-theme-apply \
             .#checks.x86_64-linux.ryoku-install-parser \
@@ -60,6 +62,11 @@ jobs:
             .#checks.x86_64-linux.ryoku-nix-update-activation-rollback \
             .#checks.x86_64-linux.ryoku-nix-update-refresh \
             .#checks.x86_64-linux.ryoku-nix-update-interrupt \
+            .#checks.x86_64-linux.ryoku-nix-track-edit \
+            .#checks.x86_64-linux.ryoku-v2-bootstrap \
+            .#checks.x86_64-linux.ryoku-nix-update-track-build-rollback \
+            .#checks.x86_64-linux.ryoku-hyperion-niri-only \
+            .#checks.x86_64-linux.ryoku-hyperion-bundle-provenance \
             .#checks.x86_64-linux.ryoku-ci-check-coverage \
             .#checks.x86_64-linux.ryoku-iso-configs
 

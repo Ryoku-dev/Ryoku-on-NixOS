@@ -27,6 +27,12 @@ on:
       - 'nix/tests/test-sddm-theme-apply.sh'
       - 'nix/scripts/ryoku-sddm-theme-apply'
       - 'nix/scripts/ryoku-nix-update'
+      - 'nix/scripts/ryoku-nix-track-edit.py'
+      - 'nix/scripts/ryoku-hyperion-cli'
+      - 'nix/bootstrap/**'
+      - 'nix/tests/test-hyperion-*'
+      - 'nix/tests/test-ryoku-nix-track-edit.py'
+      - 'nix/tests/hyperion-*.nix'
       - 'nix/tests/test-nix-update-*'
       - 'nix/tests/test-ryoku-install-edit.py'
       - 'nix/tests/test-ci-check-coverage.py'
@@ -55,6 +61,12 @@ on:
       - 'nix/tests/test-sddm-theme-apply.sh'
       - 'nix/scripts/ryoku-sddm-theme-apply'
       - 'nix/scripts/ryoku-nix-update'
+      - 'nix/scripts/ryoku-nix-track-edit.py'
+      - 'nix/scripts/ryoku-hyperion-cli'
+      - 'nix/bootstrap/**'
+      - 'nix/tests/test-hyperion-*'
+      - 'nix/tests/test-ryoku-nix-track-edit.py'
+      - 'nix/tests/hyperion-*.nix'
       - 'nix/tests/test-nix-update-*'
       - 'nix/tests/test-ryoku-install-edit.py'
       - 'nix/tests/test-ci-check-coverage.py'
@@ -102,6 +114,8 @@ jobs:
             .#checks.x86_64-linux.ryoku-firstboot-greeter-guard \
             .#checks.x86_64-linux.ryoku-firstboot-qml-imports \
             .#checks.x86_64-linux.ryoku-materialize-session \
+            .#checks.x86_64-linux.ryoku-hyperion-umbriel \
+            .#checks.x86_64-linux.ryoku-hyperion-runtime-integrity \
             .#checks.x86_64-linux.ryoku-qylock-pam-materialization \
             .#checks.x86_64-linux.ryoku-sddm-theme-apply \
             .#checks.x86_64-linux.ryoku-install-parser \
@@ -110,6 +124,11 @@ jobs:
             .#checks.x86_64-linux.ryoku-nix-update-activation-rollback \
             .#checks.x86_64-linux.ryoku-nix-update-refresh \
             .#checks.x86_64-linux.ryoku-nix-update-interrupt \
+            .#checks.x86_64-linux.ryoku-nix-track-edit \
+            .#checks.x86_64-linux.ryoku-v2-bootstrap \
+            .#checks.x86_64-linux.ryoku-nix-update-track-build-rollback \
+            .#checks.x86_64-linux.ryoku-hyperion-niri-only \
+            .#checks.x86_64-linux.ryoku-hyperion-bundle-provenance \
             .#checks.x86_64-linux.ryoku-ci-check-coverage \
             .#checks.x86_64-linux.ryoku-iso-configs
 

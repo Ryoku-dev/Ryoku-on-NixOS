@@ -1,0 +1,9 @@
+#!@bash@
+case "${1:-}" in
+    update|status|track|rollback|recovery|snapshots|boot-guard|boot-menu|version|--version|-v)
+        exec @native@ "$@"
+        ;;
+    *)
+        exec @hyperion@ "$@"
+        ;;
+esac

@@ -1,0 +1,33 @@
+diff --git a/internal/doctor/reconcile_retired_mjw.go b/internal/doctor/reconcile_retired_mjw.go
+index 3c84b76..2ac07a9 100644
+--- a/internal/doctor/reconcile_retired_mjw.go
++++ b/internal/doctor/reconcile_retired_mjw.go
+@@ -142,3 +142,15 @@ func reconcileRetiredMjw(checkOnly bool) recResult {
+ 	}
+ 	return fixedRes(i18n.T("removed %d retired MJW widgets"), len(installed))
+ }
++
++// ReconcileRetiredMjw runs only the retired-widget migration on declarative hosts.
++func ReconcileRetiredMjw() error {
++	result := reconcileRetiredMjw(false)
++	if result.status == recWarn || result.status == recFailed {
++		return errors.New(result.detail)
++	}
++	if result.status == recFixed {
++		fmt.Println(result.detail)
++	}
++	return nil
++}
+diff --git a/main.go b/main.go
+index 5ff9b68..d2d38f8 100644
+--- a/main.go
++++ b/main.go
+@@ -62,6 +62,8 @@ func main() {
+ 		err = updater.Update(os.Args[2:])
+ 	case "materialize":
+ 		err = updater.MaterializeCommand()
++	case "retired-mjw":
++		err = doctor.ReconcileRetiredMjw()
+ 	case "reset":
+ 		err = updater.Reset(os.Args[2:])
+ 	case "owner":

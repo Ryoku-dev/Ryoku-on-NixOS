@@ -442,7 +442,7 @@ func isoChoices(key string) []choice {
 			{"zen", "Zen", "desktop-focused tuning from linuxPackages_zen"},
 		}
 	case "compositor":
-		return []choice{{"niri", "niri", "scrollable tiling · clean columns"}, {"hyprland", "Hyprland", "dynamic tiling · effects · broad ecosystem"}}
+		return []choice{{"niri", "niri", "scrollable tiling · clean columns"}, {"hyprland", "Hyprland", "dynamic tiling · effects · broad ecosystem"}, {"umbriel", "Umbriel", "Hyperion · scrolling, tiling and stacking"}}
 	case "browser":
 		return []choice{{"chromium", "Chromium", "Chromium engine · Ryoku NixOS default"}, {"firefox", "Firefox", "Gecko engine · Mozilla browser"}}
 	case "shell":
