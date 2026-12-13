@@ -58,24 +58,24 @@ Everything from opening an application to changing the appearance of your deskto
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/readme/assets/ui/launcher.webp" alt="Amaterasu application launcher" width="100%" />
+      <img src="docs/readme/assets/ui/launcher.webp" alt="Amaterasu application launcher" width="400" />
       <br /><b>One place to search</b><br />
       <sub>Open applications, run commands, find files and use integrated launcher tools without leaving your desktop.</sub>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/readme/assets/ui/controls.webp" alt="Amaterasu control sidebar" width="100%" />
+      <img src="docs/readme/assets/ui/controls.webp" alt="Amaterasu control sidebar" width="400" />
       <br /><b>System controls</b><br />
       <sub>Connectivity, volume, brightness, playback, session controls and power management in one interface.</sub>
     </td>
   </tr>
   <tr>
     <td valign="top">
-      <img src="docs/readme/assets/showcase/wallpaper.webp" alt="Hyperion wallpaper discovery interface" width="100%" />
+      <img src="docs/readme/assets/showcase/wallpaper.webp" alt="Hyperion wallpaper discovery interface" width="400" />
       <br /><b>Wallpaper and colour</b><br />
       <sub>Explore wallpaper sources, browse your collection and let the visual palette follow your chosen background.</sub>
     </td>
     <td valign="top">
-      <img src="docs/readme/assets/showcase/profile.webp" alt="Hyperion Hub profile alongside a NixOS terminal" width="100%" />
+      <img src="docs/readme/assets/showcase/profile.webp" alt="Hyperion Hub profile alongside a NixOS terminal" width="400" />
       <br /><b>Ryoku Hub</b><br />
       <sub>Desktop preferences, system information, personalization and profile features in a dedicated control centre.</sub>
     </td>
@@ -129,12 +129,12 @@ The Hub is where desktop settings, system information, personalisation, card sys
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/readme/assets/showcase/card-studio.webp" alt="Card Studio with a customized collectible profile card" width="100%" />
+      <img src="docs/readme/assets/showcase/card-studio.webp" alt="Card Studio with a customized collectible profile card" width="400" />
       <br /><b>Card Studio</b><br />
       <sub>Build a personal card with artwork, frames, decorations and identity.</sub>
     </td>
     <td width="50%" valign="top">
-      <img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/1d09f244-5ff5-4767-b452-9e64aecd5d4a" />
+      <a href="docs/readme/assets/showcase/profile-custom.png"><img src="docs/readme/assets/showcase/profile-custom.png" alt="Hyperion profile and collectible card" width="400" /></a>
       <br /><b>Your profile</b><br />
       <sub>A personal space for your card, progression and collected rewards.</sub>
     </td>
@@ -173,37 +173,29 @@ One desktop, very different identities.
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/readme/assets/showroom/hyperion-arcane.png"><img src="docs/readme/assets/showroom/hyperion-arcane.png" alt="Arcane, a tarot-inspired subshell with desktop lyrics and media controls" width="100%" /></a>
+      <a href="docs/readme/assets/showroom/hyperion-arcane.png"><img src="docs/readme/assets/showroom/hyperion-arcane.png" alt="Arcane, a tarot-inspired subshell with desktop lyrics and media controls" width="400" /></a>
       <br /><b>Arcane</b><br />
       <sub>Tarot cards, antiquity art, muted palette.</sub>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/readme/assets/showroom/hyperion-windows.png"><img src="docs/readme/assets/showroom/hyperion-windows.png" alt="A Windows-inspired Ryoku desktop with a centred taskbar and depth-aware wallpaper" width="100%" /></a>
+      <a href="docs/readme/assets/showroom/hyperion-windows.png"><img src="docs/readme/assets/showroom/hyperion-windows.png" alt="A Windows-inspired Ryoku desktop with a centred taskbar and depth-aware wallpaper" width="400" /></a>
       <br /><b>Glasspane</b><br />
       <sub>A W11 style taskbar and controls, with Ryoku's own desktop surfaces built for beginners</sub>
     </td>
   </tr>
-</table>
-
-<table>
-  <tr>
+<tr>
     <td width="50%" valign="top">
-     <img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/f2bae9c8-c189-4134-8f68-43b004520cb1" />
+     <a href="docs/readme/assets/showroom/hyperion-tansu.png"><img src="docs/readme/assets/showroom/hyperion-tansu.png" alt="Tansu desktop" width="400" /></a>
       <br /><b>Tansu</b><br />
       <sub>Vibrant, SekaiPop and Anime themed</sub>
     </td>
     <td width="50%" valign="top">
-    <img width="2560" height="1437" alt="image" src="https://github.com/user-attachments/assets/d3bc2ca4-21b7-448a-8a09-bfaea97598a9" />
+    <a href="docs/readme/assets/showroom/hyperion-python.png"><img src="docs/readme/assets/showroom/hyperion-python.png" alt="Python desktop" width="400" /></a>
       <br /><b>Python</b><br />
       <sub>Based off Serpantanium with extra tweaks</sub>
     </td>
   </tr>
 </table>
-
-
-<img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/f2bae9c8-c189-4134-8f68-43b004520cb1" />
-
-
 
 <div align="center"><sub>Select an image to view its original resolution.</sub></div>
 
@@ -212,14 +204,14 @@ One desktop, very different identities.
 <br />
 <table>
   <tr>
-    <td width="33%"><img src="docs/readme/assets/showroom/blue-hour.webp" alt="Blue Hour" width="100%" /><br /><sub>Blue Hour</sub></td>
-    <td width="33%"><img src="docs/readme/assets/showroom/chrome.webp" alt="Chrome" width="100%" /><br /><sub>Chrome</sub></td>
-    <td width="33%"><img src="docs/readme/assets/showroom/forest.webp" alt="Forest" width="100%" /><br /><sub>Forest</sub></td>
+    <td width="33%"><img src="docs/readme/assets/showroom/blue-hour.webp" alt="Blue Hour" width="250" /><br /><sub>Blue Hour</sub></td>
+    <td width="33%"><img src="docs/readme/assets/showroom/chrome.webp" alt="Chrome" width="250" /><br /><sub>Chrome</sub></td>
+    <td width="33%"><img src="docs/readme/assets/showroom/forest.webp" alt="Forest" width="250" /><br /><sub>Forest</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/readme/assets/showroom/red-august.webp" alt="Red August" width="100%" /><br /><sub>Red August</sub></td>
-    <td><img src="docs/readme/assets/showroom/rose.webp" alt="Rose" width="100%" /><br /><sub>Rose</sub></td>
-    <td><img src="docs/readme/assets/showroom/teal.webp" alt="Teal" width="100%" /><br /><sub>Teal</sub></td>
+    <td><img src="docs/readme/assets/showroom/red-august.webp" alt="Red August" width="250" /><br /><sub>Red August</sub></td>
+    <td><img src="docs/readme/assets/showroom/rose.webp" alt="Rose" width="250" /><br /><sub>Rose</sub></td>
+    <td><img src="docs/readme/assets/showroom/teal.webp" alt="Teal" width="250" /><br /><sub>Teal</sub></td>
   </tr>
 </table>
 </details>
