@@ -390,13 +390,24 @@ How the merge works:
   The bot runs a three-way merge from there, so only upstream's new changes come in.
 - `nix/`, `flake.nix`, `flake.lock`, `.github/`, `website/`, `README.md` and
   this file belong to the port. Upstream edits to them never come in.
-- Paths listed in `nix/sync/upstream-wins` take upstream's version: the Arch
-  installer, PKGBUILDs, changelogs, upstream docs and tests. Edit that file when
-  the port starts or stops carrying a change somewhere.
+- On unstable-dev, the port also owns `VERSION`, `CODENAME` and the root
+  `CHANGELOG.md`. Upstream syncs never replace the NixOS release identity.
+  The stable sync continues to use the upstream stable version.
+- Paths listed in `nix/sync/upstream-wins` take upstream's copy. Paths in
+  `nix/sync/ignore` retain the port's copy, including most Markdown docs.
 - A file that is still byte-identical to an older upstream version takes
   upstream's newest version. Folders the port deleted stay deleted.
 - Anything else that both sides changed is committed with conflict markers and
   listed in the pull request.
+
+Maintaining release notes:
+
+- Add user-facing changes to the root changelog's Unreleased section as they
+  land. Keep component-specific implementation details in their own changelogs.
+- Include `Note: New:`, `Note: Fixed:` or `Note: Removed:` commit trailers
+  for notable changes so the rolling GitHub release can publish them.
+- When cutting a release, move Unreleased notes into a dated version section
+  and update VERSION in the same change. Keep previous release entries.
 
 Merging a sync:
 

@@ -28,8 +28,8 @@ in
     #
     # Upstream packages publish this as /etc/ryoku-release. On NixOS the
     # system generation owns the same marker declaratively so `ryoku version
-    # --pretty`, Hub and other release-aware surfaces identify the Nix port as
-    # Musubi rather than inheriting the Arch release codename.
+    # --pretty`, Hub and other release-aware surfaces use the NixOS release
+    # identity rather than the pinned upstream package version.
     environment.etc."ryoku-release".text = ''
       RELEASE="v${version}"
       NAME="${codename}"

@@ -21,3 +21,7 @@ that ground: the first releases with a name, a channel, and a way back.
 Once the land was made, Izanagi washed the world from his eyes and the sun
 was born: Amaterasu, the light everything after runs under. The 1.0 line: a
 power release, the system made whole.
+
+## Hyperion
+
+The 2.0 NixOS line brings the Hyperion desktop to the public unstable channel.

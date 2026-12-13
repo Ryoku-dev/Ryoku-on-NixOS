@@ -90,6 +90,7 @@ git rev-parse --git-dir >/dev/null 2>&1 || die "run this from a Ryoku-on-NixOS c
 
 if [[ $lane == unstable ]]; then
   base_branch=unstable-dev
+  FORK_OWNED_PATHS+=(VERSION CODENAME CHANGELOG.md)
 else
   base_branch=main
 fi
@@ -822,7 +823,9 @@ rm -f "$index"
 GIT_INDEX_FILE=$index git read-tree "$merged_tree"
 remove_index_paths "$index" "${FORK_OWNED_PATHS[@]}"
 restore_index_paths "$index" "$ours" "${FORK_OWNED_PATHS[@]}"
-set_index_file "$index" "$target" VERSION
+if [[ $lane == stable ]]; then
+  set_index_file "$index" "$target" VERSION
+fi
 for path in "${stale_copies[@]}"; do
   set_index_file "$index" "$target" "$path"
 done

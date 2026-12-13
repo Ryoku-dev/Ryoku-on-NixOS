@@ -143,6 +143,8 @@ mkdir -p "$upstream/nix" "$upstream/.github" "$upstream/gone" "$upstream/elsewhe
   "$upstream/installation/recovery" "$upstream/component" "$upstream/ryoku/rashin/wiki" \
   "$upstream/retiring"
 printf '1.0.0\n' >"$upstream/VERSION"
+printf 'Upstream\n' >"$upstream/CODENAME"
+printf 'upstream changelog\n' >"$upstream/CHANGELOG.md"
 printf 'base\n' >"$upstream/shared.txt"
 printf 'base conflict\n' >"$upstream/conflict.txt"
 printf 'base deleted\n' >"$upstream/remove-me.txt"
@@ -173,6 +175,9 @@ git -C "$fork_seed" switch -q -c main
 mkdir -p "$fork_seed/nix/sync"
 printf '%s\n' "$base" >"$fork_seed/nix/sync/ryoku-commit"
 printf 'fork nix\n' >"$fork_seed/nix/upstream.txt"
+printf '2.0.0\n' >"$fork_seed/VERSION"
+printf 'Hyperion\n' >"$fork_seed/CODENAME"
+printf 'NixOS release notes\n' >"$fork_seed/CHANGELOG.md"
 printf 'fork flake\n' >"$fork_seed/flake.nix"
 printf 'fork workflow\n' >"$fork_seed/.github/workflow.yml"
 printf 'fork only\n' >"$fork_seed/fork.txt"
@@ -196,6 +201,8 @@ git -C "$runner" config merge.conflictStyle diff3
 
 # A clean target exercises owned paths, VERSION, deletes and upstream additions.
 printf '1.1.0\n' >"$upstream/VERSION"
+printf 'Upstream next\n' >"$upstream/CODENAME"
+printf 'new upstream changelog\n' >"$upstream/CHANGELOG.md"
 printf 'upstream changed\n' >"$upstream/shared.txt"
 printf 'upstream changed deleted file\n' >"$upstream/remove-me.txt"
 printf 'upstream nix changed\n' >"$upstream/nix/upstream.txt"
@@ -226,7 +233,9 @@ assert_file_at "$runner" "$clean_sync" .github/workflow.yml 'fork workflow'
   || fail 'upstream changes to port-owned files missing from pull request body'
 [[ $(<"$gh_state/unstable.body") == '**What to do:** merge once the ryoku-sync/checks status is green.'* ]] \
   || fail 'clean pull request body has no maintainer action'
-assert_file_at "$runner" "$clean_sync" VERSION '1.1.0'
+assert_file_at "$runner" "$clean_sync" VERSION '2.0.0'
+assert_file_at "$runner" "$clean_sync" CODENAME Hyperion
+assert_file_at "$runner" "$clean_sync" CHANGELOG.md 'NixOS release notes'
 assert_file_at "$runner" "$clean_sync" elsewhere/new.txt 'new elsewhere'
 assert_file_at "$runner" "$clean_sync" tests/fork-only-helper.py 'fork-only test helper'
 assert_absent_at "$runner" "$clean_sync" remove-me.txt
@@ -394,6 +403,7 @@ assert_eq "$fork_base" "$(git -C "$runner" show -s --format=%P "$stable_sync")" 
   'stable sync parent must be current main'
 assert_file_at "$runner" "$stable_sync" adaptation.txt 'stable-compatible adaptation'
 assert_file_at "$runner" "$stable_sync" nix/sync/ryoku-commit "$target_clean"
+assert_file_at "$runner" "$stable_sync" VERSION '1.1.0'
 [[ $stable_compatible != "$(git -C "$fork_seed" rev-parse unstable-dev)" ]] \
   || fail 'stable fixture did not include a newer fork state'
 
