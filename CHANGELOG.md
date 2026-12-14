@@ -8,6 +8,9 @@ additional implementation detail.
 
 ### Fixed
 
+- On NixOS 26.05, the idle service starts with Ryoku's generated power policy
+  even on accounts without a personal Hyprland idle configuration.
+
 - NixOS updates and channel switches resolve the remote Git commit and verify
   the resulting lockfile before building. Cached or unverifiable revisions
   no longer trigger a false successful update.

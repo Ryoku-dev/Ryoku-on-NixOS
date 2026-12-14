@@ -190,7 +190,8 @@ let
     ${materializeBestEffort}
     ${pkgs.systemd}/bin/systemctl --user daemon-reload
 
-    ${pkgs.systemd}/bin/systemctl --user reset-failed       ryoku-shell.service       ryogami.service       hypridle.service       >/dev/null 2>&1 || true
+    ${pkgs.systemd}/bin/systemctl --user reset-failed \
+      ryoku-shell.service ryogami.service ryoku-idle.service >/dev/null 2>&1 || true
 
     ${pkgs.systemd}/bin/systemctl --user restart ryoku-session.target
 
@@ -1981,7 +1982,7 @@ in
         "ryoku-materialize.service"
       ];
 
-      path = runtimePackages;
+      path = [ (pkgs.callPackage ../packages/ryoku-hypridle.nix { }) ] ++ runtimePackages;
 
       restartTriggers = [
         materializer
