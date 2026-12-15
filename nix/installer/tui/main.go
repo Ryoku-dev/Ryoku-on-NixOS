@@ -14,22 +14,32 @@ import (
 	"github.com/charmbracelet/colorprofile"
 )
 
+// Choose console slots explicitly. Quantizing the warm RGB grays to ANSI
+// otherwise turns secondary text yellow and rules red on the Linux console.
 var (
-	cBg    = lipgloss.Color("#060607")
-	cText  = lipgloss.Color("#eae2d5")
-	cSub   = lipgloss.Color("#ada498")
-	cDim   = lipgloss.Color("#776f65")
-	cBrand = lipgloss.Complete(
-		colorprofile.Detect(os.Stdout, os.Environ()),
-	)(
-		lipgloss.Color("3"),       // ANSI
-		lipgloss.Color("202"),     // ANSI256
-		lipgloss.Color("#ec9164"), // TrueColor
-	)
-	cGreen = lipgloss.Color("#88a57d")
-	cYell  = lipgloss.Color("#c79a5b")
-	cRed   = lipgloss.Color("#b24a38")
+	profile = installerProfile()
+	cBg     = installerColor("0", "232", "#060607")
+	cText   = installerColor("15", "230", "#eae2d5")
+	cSub    = installerColor("7", "248", "#ada498")
+	cDim    = installerColor("8", "243", "#776f65")
+	cBrand  = installerColor("11", "209", "#ec9164")
+	cGreen  = installerColor("10", "108", "#88a57d")
+	cYell   = installerColor("3", "179", "#c79a5b")
+	cRed    = installerColor("9", "167", "#b24a38")
 )
+
+func installerProfile() colorprofile.Profile {
+	p := colorprofile.Detect(os.Stdout, os.Environ())
+	// A truecolor COLORTERM can survive a switch to a virtual console.
+	if os.Getenv("TERM") == "linux" {
+		return min(p, colorprofile.ANSI)
+	}
+	return p
+}
+
+func installerColor(console, indexed, rgb string) color.Color {
+	return lipgloss.Complete(profile)(lipgloss.Color(console), lipgloss.Color(indexed), lipgloss.Color(rgb))
+}
 
 func sty() lipgloss.Style                 { return lipgloss.NewStyle() }
 func fg(c color.Color, s string) string   { return sty().Foreground(c).Render(s) }
@@ -411,9 +421,11 @@ func logoBlock(iso bool) string {
 	return lipgloss.JoinVertical(lipgloss.Center, art, "", tag)
 }
 
+func panelWidth(w int) int { return clamp(w-4, 1, 112) }
+
 // installerScreen keeps the title and actions visible even on a live console.
 func installerScreen(w, h, page int, mode, status, body, actions, rail string) (string, int) {
-	width := clamp(w-4, 1, 112)
+	width := panelWidth(w)
 	contentWidth := width
 	if rail != "" && width >= 96 {
 		contentWidth -= 23
@@ -658,11 +670,15 @@ func (m model) layout() (string, int) {
 	}
 	return installerScreen(m.w, m.h, m.page, "Desktop setup", status, body, foot, rail)
 }
-func (m model) View() tea.View {
-	v := tea.NewView(m.render())
+func (m model) View() tea.View { return installerView(m.render()) }
+
+func installerView(screen string) tea.View {
+	v := tea.NewView(screen)
 	v.AltScreen = true
-	v.BackgroundColor = cBg
-	v.ForegroundColor = cText
+	if profile > colorprofile.ANSI {
+		v.BackgroundColor = cBg
+		v.ForegroundColor = cText
+	}
 	v.WindowTitle = "Ryoku NixOS installer"
 	return v
 }

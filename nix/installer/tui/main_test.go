@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"charm.land/lipgloss/v2"
 )
 
 func TestFreshInstallerSelectsSupportedApps(t *testing.T) {
@@ -436,5 +438,29 @@ func TestInstallerJournalRecordsFailureAndPreservesCLIOutput(t *testing.T) {
 	}
 	if strings.ContainsAny(string(data), "\x1b\r") || strings.Contains(string(data), "private-input") {
 		t.Fatal("journal contains terminal codes or input")
+	}
+}
+
+func TestISOProgressFitsConsole(t *testing.T) {
+	for _, size := range [][2]int{{76, 24}, {80, 25}, {128, 60}} {
+		m := isoModel{w: size[0], h: size[1], installing: true, installAt: 2,
+			installLogPath: "/home/nixos/.local/state/ryoku/installer/ryoku-iso-20261215-172654-2650749654.log"}
+		for range 40 {
+			m.installLog = append(m.installLog, "17:26:54  "+strings.Repeat("界", 100))
+		}
+		m.installLog = append(m.installLog, "17:26:55  latest output")
+		screen, pages := m.layout()
+		if pages != 0 || lipgloss.Height(screen) != m.h || lipgloss.Width(screen) != m.w {
+			t.Fatalf("%v console rendered %dx%d, last page %d", size, lipgloss.Width(screen), lipgloss.Height(screen), pages)
+		}
+		for _, want := range []string{"Stage 3 / 7", "Partition disk", "latest output", "Full log", "abort installation"} {
+			if !strings.Contains(screen, want) {
+				t.Errorf("%v console missing %q", size, want)
+			}
+		}
+		m.opts.dryRun = true
+		if preview := m.render(); strings.Contains(preview, "Partition disk") || !strings.Contains(preview, "Preview configuration") {
+			t.Errorf("%v preview shows incorrect stage", size)
+		}
 	}
 }

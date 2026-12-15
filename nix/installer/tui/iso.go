@@ -17,6 +17,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 const minISODiskBytes = int64(16 * 1024 * 1024 * 1024)
@@ -1323,30 +1324,36 @@ func isoInstallSteps() []string {
 	return []string{"Resolve flake inputs", "Validate target config", "Partition disk", "Create filesystems", "Write configuration", "Install NixOS", "Finalize"}
 }
 
-func (m isoModel) installBody() string {
+func (m isoModel) installScreen() (string, int) {
+	// Keep the actions close to the output even on a tall framebuffer.
+	w, h := panelWidth(m.w), min(m.h, 32)
 	steps := isoInstallSteps()
-	var b strings.Builder
-	stage := steps[clamp(m.installAt, 0, len(steps)-1)]
+	at := clamp(m.installAt, 0, len(steps)-1)
+	status := fmt.Sprintf("Stage %d / %d", at+1, len(steps))
+	heading := bold(cBrand, steps[at]) + "\n" + progressBar(at, len(steps), w)
 	if m.opts.dryRun {
-		stage = "Preview configuration"
+		status = "Preview"
+		heading = bold(cBrand, "Preview configuration")
 	}
-	b.WriteString(bold(cBrand, stage) + "\n" + fg(cSub, logLocation(m.installLogPath, m.logNotice)) + "\n\n")
-	b.WriteString(bold(cText, "Live output") + "\n")
-	log := m.installLog
-	max := 8
-	if m.h > 38 {
-		max = 12
-	}
-	if len(log) > max {
-		log = log[len(log)-max:]
-	}
+	heading += "\n\n" + bold(cText, "Live output")
+	location := sty().Width(w).Foreground(cSub).Render(logLocation(m.installLogPath, m.logNotice))
+	// Reserve the frame, headings, and a blank line before the full log path.
+	rows := max(1, h-6-lipgloss.Height(heading)-1-lipgloss.Height(location))
+	log := m.installLog[max(0, len(m.installLog)-rows):]
+	lines := make([]string, 0, len(log))
 	for _, line := range log {
-		if len([]rune(line)) > 96 {
-			line = string([]rune(line)[:96]) + "…"
+		line = ansi.Truncate(strings.ReplaceAll(line, "\t", "    "), w, "...")
+		if len(line) >= 10 && line[2] == ':' && line[5] == ':' && line[8:10] == "  " {
+			line = fg(cDim, line[:10]) + fg(cText, line[10:])
+		} else {
+			line = fg(cText, line)
 		}
-		b.WriteString(fg(cSub, line) + "\n")
+		lines = append(lines, line)
 	}
-	return strings.TrimRight(b.String(), "\n")
+	output := sty().Height(rows).Render(strings.Join(lines, "\n"))
+	body := heading + "\n" + output + "\n\n" + location
+	panel, pages := installerScreen(m.w, h, m.page, "Live ISO", status, body, m.footer(), "")
+	return lipgloss.Place(m.w, m.h, lipgloss.Center, lipgloss.Center, panel), pages
 }
 
 func (m isoModel) failedBody() string {
@@ -1464,7 +1471,7 @@ func (m isoModel) layout() (string, int) {
 	}
 	var body string
 	if m.installing {
-		body = m.installBody()
+		return m.installScreen()
 	} else if m.failed {
 		body = m.failedBody()
 	} else if m.done {
@@ -1478,7 +1485,7 @@ func (m isoModel) layout() (string, int) {
 	}
 	rail := ""
 	status := "Installation"
-	if !m.installing && !m.failed && !m.done {
+	if !m.failed && !m.done {
 		section := 0
 		switch m.current().key {
 		case "username", "hostname", "password", "timezone":
@@ -1512,11 +1519,4 @@ func (m isoModel) layout() (string, int) {
 	return installerScreen(m.w, m.h, m.page, "Live ISO", status, body, m.footer(), rail)
 }
 
-func (m isoModel) View() tea.View {
-	v := tea.NewView(m.render())
-	v.AltScreen = true
-	v.BackgroundColor = cBg
-	v.ForegroundColor = cText
-	v.WindowTitle = "Ryoku NixOS installer"
-	return v
-}
+func (m isoModel) View() tea.View { return installerView(m.render()) }
