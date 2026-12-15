@@ -70,6 +70,9 @@ nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install -- \
 A dry run prints the proposed `flake.nix` changes and generated `ryoku.nix`
 without modifying the system.
 
+The live ISO offers **Wipe entire disk** and **Manual partitioning**. See the
+[partitioning guide](../nix/iso/README.md#partitioning) for GPT types and sizes.
+
 The ISO and existing-system installers set Nix build parallelism automatically.
 They read the available logical CPUs and available RAM at startup, reserve
 1 GiB for the session, and budget about 2 GiB per compiler worker. Smaller

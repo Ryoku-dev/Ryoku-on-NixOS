@@ -33,7 +33,10 @@ type isoStep struct {
 
 var isoFlow = []isoStep{
 	{key: "network", title: "Network", desc: "Ryoku verifies HTTPS access to the Nix binary cache before installation."},
-	{key: "disk", title: "Installation disk", desc: "Choose the whole disk Ryoku will erase and partition."},
+	{key: "disk", title: "Installation disk", desc: "Choose the disk to install on. You will choose how to partition it next."},
+	{key: "partitioning", title: "Partitioning", desc: "Choose how to use the selected disk."},
+	{key: "root", title: "Root partition", desc: "Choose the partition to format for Ryoku (/)."},
+	{key: "boot", title: "Boot partition", desc: "Choose the boot partition on the same disk."},
 	{key: "filesystem", title: "Filesystem", desc: "Choose the filesystem for the new NixOS root."},
 	{key: "username", title: "Username", desc: "Create the primary Ryoku user."},
 	{key: "hostname", title: "Hostname", desc: "Name this machine on your local network."},
@@ -47,8 +50,8 @@ var isoFlow = []isoStep{
 	{key: "configuration", title: "Configuration", desc: "Use Ryoku's generated configuration or import an existing NixOS flake."},
 	{key: "import-path", title: "Import flake", desc: "Advanced mode: enter the directory containing the existing flake.nix."},
 	{key: "import-host", title: "Import host", desc: "Optional when the imported flake exposes exactly one nixosConfiguration."},
-	{key: "review", title: "Review", desc: "Nothing has been written yet. Check every destructive and declarative choice."},
-	{key: "confirm", title: "Final confirmation", desc: "Type the exact target disk path. This is the final destructive gate."},
+	{key: "review", title: "Review", desc: "Check the selected devices and installation settings."},
+	{key: "confirm", title: "Final confirmation", desc: "Check the target before continuing."},
 }
 
 type isoDisk struct {
@@ -69,6 +72,8 @@ type isoModel struct {
 	picks map[string]string
 	keep  map[string]bool
 
+	inventory     partitionInventory
+	editorErr     error
 	disks         []isoDisk
 	diskLoading   bool
 	syntheticDisk bool
@@ -166,6 +171,7 @@ func newISOModel(opts options) isoModel {
 	return isoModel{
 		opts: opts,
 		picks: map[string]string{
+			"partitioning":  "wipe",
 			"filesystem":    "ext4",
 			"kernel":        "default",
 			"compositor":    "niri",
@@ -396,7 +402,7 @@ func (m *isoModel) gotoKey(key string) {
 
 func (m *isoModel) next() {
 	key := m.current().key
-	if key == "network" && m.opts.dryRun && m.syntheticDisk {
+	if (key == "network" && m.opts.dryRun && m.syntheticDisk) || (key == "partitioning" && m.picks[key] == "wipe") {
 		m.gotoKey("filesystem")
 		return
 	}
@@ -424,6 +430,10 @@ func (m *isoModel) back() {
 		m.gotoKey("network")
 		return
 	}
+	if key == "filesystem" && m.picks["partitioning"] == "wipe" {
+		m.gotoKey("partitioning")
+		return
+	}
 	if key == "review" && m.picks["configuration"] == "ryoku" {
 		m.gotoKey("configuration")
 		return
@@ -440,6 +450,8 @@ func (m *isoModel) back() {
 
 func isoChoices(key string) []choice {
 	switch key {
+	case "partitioning":
+		return []choice{{"wipe", "Wipe entire disk", "Erase all partitions and create a new layout automatically."}, {"manual", "Manual partitioning", "Create or select GPT partitions. Keep other partitions intact."}}
 	case "filesystem":
 		return []choice{{"ext4", "ext4", "mature · simple · conservative default"}, {"btrfs", "Btrfs", "checksums · snapshots capable"}}
 	case "kernel":
@@ -537,6 +549,15 @@ func appendInput(value, k string) string {
 }
 
 func (m *isoModel) setChoiceCursor(key string) {
+	if key == "root" || key == "boot" {
+		m.cursor = 0
+		for i, p := range m.candidates(key) {
+			if p.Path == m.picks[key] {
+				m.cursor = i
+			}
+		}
+		return
+	}
 	choices := isoChoices(key)
 	for i, c := range choices {
 		if c.key == m.picks[key] {
@@ -591,7 +612,6 @@ func (m isoModel) backendArgs() []string {
 	}
 	args = append(args,
 		"--disk", m.picks["disk"],
-		"--confirm-disk", m.picks["disk"],
 		"--filesystem", m.picks["filesystem"],
 		"--hostname", strings.TrimSpace(m.text["hostname"]),
 		"--username", strings.TrimSpace(m.text["username"]),
@@ -607,6 +627,11 @@ func (m isoModel) backendArgs() []string {
 		"--apps", appArg,
 		"--config-mode", m.picks["configuration"],
 	)
+	if m.picks["partitioning"] == "manual" {
+		args = append(args, "--partitioning", "manual", "--root-partition", m.picks["root"], "--boot-partition", m.picks["boot"], "--boot-action", m.picks["boot-action"], "--partition-snapshot", m.inventory.Snapshot, "--confirm-root", m.picks["root"])
+	} else {
+		args = append(args, "--confirm-disk", m.picks["disk"])
+	}
 	if m.picks["configuration"] == "import" {
 		args = append(args, "--import-flake", strings.TrimSpace(m.text["import-path"]))
 		if host := strings.TrimSpace(m.text["import-host"]); host != "" {
@@ -738,6 +763,20 @@ func (m isoModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.err = msg.err
 		}
 		return m, isoCheckNetworkCmd()
+	case editorDoneMsg:
+		m.gotoKey("root")
+		m.editorErr = msg.err
+		cmd := m.scanPartitions()
+		return m, cmd
+	case partitionsMsg:
+		m.busy = false
+		m.err = msg.err
+		m.inventory = msg.inventory
+		if m.err == nil && m.editorErr != nil {
+			m.err = fmt.Errorf("partition editor failed: %v", m.editorErr)
+		}
+		m.editorErr = nil
+		return m, nil
 	case isoDisksMsg:
 		m.diskLoading = false
 		if m.opts.dryRun && (msg.err != nil || len(msg.disks) == 0) {
@@ -899,6 +938,8 @@ func (m isoModel) onKey(k string) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, nil
+	case "root", "boot":
+		return m.partitionKey(k)
 	case "disk":
 		if len(m.disks) == 0 {
 			if k == "r" {
@@ -912,6 +953,9 @@ func (m isoModel) onKey(k string) (tea.Model, tea.Cmd) {
 		} else if k == "down" || k == "j" {
 			m.cursor = clamp(m.cursor+1, 0, len(m.disks)-1)
 		} else if k == "enter" || k == "tab" {
+			if m.picks["disk"] != m.selectedDisk() {
+				m.picks["partitioning"] = "wipe"
+			}
 			m.picks["disk"] = m.selectedDisk()
 			m.next()
 			m.setChoiceCursor(m.current().key)
@@ -991,7 +1035,7 @@ func (m isoModel) onKey(k string) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "confirm":
 		if k == "enter" {
-			if m.opts.dryRun || m.text["disk-confirm"] == m.picks["disk"] {
+			if m.opts.dryRun || (m.confirmationTarget() != "" && m.text["disk-confirm"] == m.confirmationTarget()) {
 				m.installing = true
 				m.installAt = 0
 				m.installLog = nil
@@ -999,7 +1043,7 @@ func (m isoModel) onKey(k string) (tea.Model, tea.Cmd) {
 				m.err = nil
 				return m, m.startInstall()
 			}
-			m.err = fmt.Errorf("confirmation must exactly match %s", m.picks["disk"])
+			m.err = fmt.Errorf("confirmation must exactly match %s", m.confirmationTarget())
 			return m, nil
 		}
 		m.text["disk-confirm"] = appendInput(m.text["disk-confirm"], k)
@@ -1015,6 +1059,10 @@ func (m isoModel) onKey(k string) (tea.Model, tea.Cmd) {
 		} else if k == "enter" || k == "tab" {
 			m.picks[key] = choices[m.cursor].key
 			m.next()
+			if key == "partitioning" && m.picks[key] == "manual" {
+				cmd := m.scanPartitions()
+				return m, cmd
+			}
 			m.setChoiceCursor(m.current().key)
 		}
 	}
@@ -1071,7 +1119,7 @@ func (m isoModel) diskBody() string {
 		}
 		b.WriteString(prefix + name + "  " + fg(cSub, humanBytes(disk.Size)+" · "+model) + "\n")
 	}
-	b.WriteString("\n" + bold(cYell, "The selected whole disk will be erased after the final exact-path confirmation."))
+	b.WriteString("\n" + bold(cYell, "Next, choose Wipe entire disk or Manual partitioning."))
 	return b.String()
 }
 
@@ -1278,6 +1326,9 @@ func (m isoModel) reviewBody() string {
 	row := func(k, v string) string { return fg(cSub, fmt.Sprintf("%-13s", k)) + fg(cText, v) }
 	apps := m.selectedApps()
 	notice := bold(cRed, "ALL DATA ON "+m.picks["disk"]+" WILL BE ERASED.")
+	if m.picks["partitioning"] == "manual" {
+		notice = m.manualWarning()
+	}
 	if m.opts.dryRun {
 		notice = bold(cYell, "Dry run   The disk and its files are preserved.")
 	}
@@ -1316,8 +1367,12 @@ func (m isoModel) confirmBody() string {
 	if m.opts.dryRun {
 		return bold(cGreen, "Dry run confirmation") + "\n\n" + fg(cSub, "Press Enter to validate the complete backend plan. No disk will be touched.")
 	}
-	return bold(cRed, "Final destructive confirmation") + "\n\n" +
-		fg(cText, "Type exactly: ") + bold(cYell, m.picks["disk"]) + "\n\n" +
+	warning := bold(cRed, "ALL DATA ON "+m.picks["disk"]+" WILL BE ERASED.")
+	if m.picks["partitioning"] == "manual" {
+		warning = m.manualWarning()
+	}
+	return warning + "\n\n" +
+		fg(cText, "Type exactly: ") + bold(cYell, m.confirmationTarget()) + "\n\n" +
 		inputLine("Confirm", m.text["disk-confirm"], true, false) + "\n\n" +
 		fg(cSub, "Press Esc to review your choices before starting.")
 }
@@ -1330,6 +1385,9 @@ func (m isoModel) installScreen() (string, int) {
 	// Keep the actions close to the output even on a tall framebuffer.
 	w, h := panelWidth(m.w), min(m.h, 32)
 	steps := isoInstallSteps()
+	if m.picks["partitioning"] == "manual" {
+		steps[2] = "Use selected partitions"
+	}
 	at := clamp(m.installAt, 0, len(steps)-1)
 	status := fmt.Sprintf("Stage %d / %d", at+1, len(steps))
 	heading := bold(cBrand, steps[at]) + "\n" + progressBar(at, len(steps), w)
@@ -1363,6 +1421,9 @@ func (m isoModel) failedBody() string {
 	b.WriteString(bold(cRed, "Ryoku installation failed") + "\n\n")
 	b.WriteString(fg(cText, fmt.Sprint(m.err)) + "\n\n")
 	steps := isoInstallSteps()
+	if m.picks["partitioning"] == "manual" {
+		steps[2] = "Use selected partitions"
+	}
 	if m.installAt >= 0 && m.installAt < len(steps) {
 		b.WriteString(fg(cSub, "Last stage: ") + fg(cText, steps[m.installAt]) + "\n")
 	}
@@ -1399,6 +1460,8 @@ func (m isoModel) wizardBody() string {
 		body = m.networkBody()
 	case "disk":
 		body = m.diskBody()
+	case "root", "boot":
+		body = m.partitionBody(step.key)
 	case "password":
 		body = m.passwordBody()
 	case "apps":
@@ -1433,6 +1496,8 @@ func (m isoModel) footer() string {
 	}
 	key := m.current().key
 	switch key {
+	case "root", "boot":
+		return keyHint("↑↓", "move") + "   " + keyHint("enter", "select") + "   " + keyHint("r", "rescan") + "   " + keyHint("esc", "back")
 	case "network":
 		if m.netOnline {
 			return keyHint("enter", "continue") + fg(cDim, "  ·  ") + keyHint("q", "quit")
@@ -1505,7 +1570,10 @@ func (m isoModel) layout() (string, int) {
 			if (step.key == "import-path" || step.key == "import-host") && m.picks["configuration"] != "import" {
 				continue
 			}
-			if step.key == "disk" && m.opts.dryRun && m.syntheticDisk {
+			if (step.key == "root" || step.key == "boot") && m.picks["partitioning"] != "manual" {
+				continue
+			}
+			if (step.key == "disk" || step.key == "partitioning") && m.opts.dryRun && m.syntheticDisk {
 				continue
 			}
 			total++

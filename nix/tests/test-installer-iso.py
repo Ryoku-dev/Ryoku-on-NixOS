@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -464,6 +465,12 @@ exit 0
 """,
     "lsblk": r"""
 case "$*" in
+  *PARTUUID*)
+    if [ -n "$STUB_CHANGED" ] && grep -q 'nix build' "$STUB_LOG"; then
+      echo "$STUB_CHANGED"
+    else
+      echo "$STUB_LAYOUT"
+    fi ;;
   *NAME,PARTN*) printf '%s1 1\n%s2 2\n' "${@: -1}" "${@: -1}" ;;
   *TYPE*) echo disk ;;
   *RO*) echo 0 ;;
@@ -480,7 +487,9 @@ esac
     "id": "echo 0\n",
     # Reaching any of these means the disk would have been modified. They
     # fail unless a test lets the install continue past the erase.
-    "wipefs": 'printf "wipefs %s\\n" "$*" >> "$STUB_LOG"; exit "${STUB_DISK_RC:-1}"\n',
+    "sfdisk": 'echo "sfdisk $*" >> "$STUB_LOG"; test "$1" = --verify',
+    "mkfs.btrfs": 'echo "mkfs.btrfs $*" >> "$STUB_LOG"',
+    "wipefs": 'if [ "$1" = --all ]; then echo "wipefs $*" >> "$STUB_LOG"; exit 0; fi; if [ "$1" = --noheadings ]; then echo "$STUB_SIGNATURE"; exit 0; fi; printf "wipefs %s\\n" "$*" >> "$STUB_LOG"; exit "${STUB_DISK_RC:-1}"\n',
     "parted": 'printf "parted %s\\n" "$*" >> "$STUB_LOG"; exit "${STUB_DISK_RC:-1}"\n',
     "sgdisk": 'printf "sgdisk %s\\n" "$*" >> "$STUB_LOG"; exit 1\n',
     "partprobe": "exit 0\n",
@@ -540,6 +549,72 @@ class ISOPreflightPlanTests(unittest.TestCase):
             env=dict(self.env, **env), capture_output=True, text=True, timeout=60,
         )
         return result.stdout + result.stderr, self.log.read_text()
+
+    def manual(self, fs="vfat", action="reuse", root="/dev/fakedisk3",
+               confirm="/dev/fakedisk3", size=45, **env):
+        self.plan.write_text(plan_text(["etc"], "10.0 GiB"))
+        part = dict(type="part", pkname="fakedisk", ro=False)
+        devices = [
+            dict(type="disk", path="/dev/fakedisk", pttype="gpt"),
+            dict(part, path="/dev/fakedisk1", size=GIB, partuuid="efi", fstype=fs,
+                 parttype="c12a7328-f81f-11d2-ba4b-00a0c93ec93b"),
+            dict(part, path="/dev/fakedisk2", size=50 * GIB, partuuid="other", fstype="ntfs",
+                 parttype="ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"),
+            dict(part, path="/dev/fakedisk3", size=size * GIB, partuuid="root", fstype=None,
+                 parttype="0fc63daf-8483-4772-8e79-3d69d8477de4"),
+        ]
+        settings = dict(self.env, STUB_LAYOUT=json.dumps(dict(blockdevices=devices)),
+                        STUB_DISK_BYTES=str(100 * GIB), **env)
+        args = [shutil.which("bash"), str(self.script), "--iso", "--disk", "/dev/fakedisk",
+                "--firmware", "uefi"]
+        scan = subprocess.run(args + ["--list-partitions"], env=settings,
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(scan.returncode, 0, scan.stderr)
+        inventory = json.loads(scan.stdout)
+        self.assertNotIn("/dev/fakedisk2", str(inventory))
+        result = subprocess.run(args + [
+            "--yes", "--gpu", "none", "--apps", "none", "--partitioning", "manual",
+            "--root-partition", root, "--boot-partition", "/dev/fakedisk1",
+            "--boot-action", action, "--confirm-root", confirm,
+            "--partition-snapshot", inventory["snapshot"],
+        ], env=settings, capture_output=True, text=True, timeout=60)
+        calls = self.log.read_text()
+        for line in calls.splitlines():
+            if line.startswith("wipefs "):
+                self.assertEqual(line, "wipefs --all /dev/fakedisk3")
+        for unexpected in ("parted", "sgdisk", "/dev/fakedisk2"):
+            self.assertNotIn(unexpected, calls)
+        return result.stdout + result.stderr, calls
+
+    def test_manual_reuses_efi_and_formats_only_root(self):
+        output, calls = self.manual()
+        self.assertIn("wipefs --all /dev/fakedisk3", calls, output)
+        self.assertIn("sfdisk --verify /dev/fakedisk", calls, output)
+        self.assertIn("mkfs.ext4", calls, output)
+        self.assertIn("mount -t ext4 /dev/fakedisk3 ", calls)
+        self.assertNotIn("mkfs.fat", calls)
+        self.assertIn("-o umask=077 /dev/fakedisk1 ", calls, output)
+
+    def test_manual_formats_blank_efi(self):
+        output, calls = self.manual(fs=None, action="format")
+        self.assertIn("mkfs.fat", calls, output)
+        self.assertIn("mkfs.ext4", calls, output)
+
+    def test_manual_rejects_unsafe_selections_before_format(self):
+        for kwargs, reason in [
+            (dict(action="format"), "must be reused"),
+            (dict(fs=None, action="format", STUB_SIGNATURE="vfat"), "existing signatures"),
+            (dict(confirm="/dev/fakedisk"), "--confirm-root"),
+            (dict(root="/dev/fakeother3"), "not an eligible root"),
+            (dict(size=20), "not an eligible root"),
+            (dict(STUB_CHANGED='{"blockdevices":[]}'), "partition layout changed"),
+        ]:
+            with self.subTest(kwargs=kwargs):
+                self.log.write_text("")
+                output, calls = self.manual(**kwargs)
+                self.assertIn(reason, output)
+                self.assertNotIn("mkfs", calls)
+                self.assertNotIn("wipefs", calls)
 
     def assertDiskUntouched(self, calls, output):
         for command in ("wipefs", "parted", "sgdisk"):

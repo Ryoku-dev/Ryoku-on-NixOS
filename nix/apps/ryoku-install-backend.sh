@@ -15,6 +15,13 @@ default_apps="prompt,fastfetch,yazi,cli-tools,pavucontrol,songrec,openrgb,upscal
 
 iso_mode=0
 install_disk=""
+partitioning=wipe
+partition_tool=""
+partition_snapshot=""
+manual_root=""
+manual_boot=""
+boot_action=""
+confirm_root=""
 validated_disk_identity=""
 filesystem=""
 target_hostname=""
@@ -447,6 +454,75 @@ choose_install_disk() {
   done
 }
 
+resolve_firmware() {
+  case "$firmware_choice" in
+    auto)
+      if [ -d /sys/firmware/efi ]; then firmware="uefi"; else firmware="bios"; fi
+      ;;
+    uefi|bios) firmware="$firmware_choice" ;;
+    *) die "invalid firmware mode: $firmware_choice" ;;
+  esac
+}
+
+# The wizard and the last pre-format check use exactly the same inventory.
+# Bind the choices to the disk identity, partition UUIDs, extents and signatures.
+partition_inventory() {
+  local disk="$1" firmware="$2" identity layout snapshot
+  identity="$(disk_identity "$disk")" || die "cannot identify $disk"
+  layout="$(lsblk -Jbl -o PATH,TYPE,PKNAME,PARTUUID,PARTTYPE,SIZE,FSTYPE,RO,START,PTTYPE,UUID "$disk")" ||
+    die "cannot read partitions on $disk"
+  snapshot="$(printf '%s\n' "$identity" "$firmware" "$layout" | sha256sum | cut -d' ' -f1)"
+  jq -ce --arg parent "${disk##*/}" --arg firmware "$firmware" --arg snapshot "$snapshot" '
+    if any(.blockdevices[]; .type != "disk" and .type != "part") then
+      error("Close active encrypted, RAID or volume mappings before partitioning")
+    else
+      {snapshot: $snapshot, firmware: $firmware, partitions: [
+        select(any(.blockdevices[]; .type == "disk" and .pttype == "gpt"))
+        | .blockdevices[]
+        | select(.type == "part" and .pkname == $parent
+                 and .partuuid and (.ro == false or .ro == 0))
+        | (.parttype // "" | ascii_downcase) as $id
+        | (.size | tonumber) as $size
+        | (.fstype // "") as $fs
+        | {path, size: $size, fs: $fs, role:
+            (if ($id == "0fc63daf-8483-4772-8e79-3d69d8477de4" or
+                 $id == "4f68bce3-e8cd-4db1-96e7-fbcaf984b709") and $size >= (38 * 1024 * 1024 * 1024)
+                 and (["", "ext4", "ext3", "ext2", "btrfs", "xfs", "f2fs"] | index($fs)) then "root"
+             elif $firmware == "uefi" and $id == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+                 and $size >= (512 * 1024 * 1024) and ($fs == "vfat" or $fs == "") then "boot"
+             elif $firmware == "bios" and $id == "21686148-6449-6e6f-744e-656564454649"
+                 and $size >= 1048576 and $fs == "" then "boot"
+             else empty end)}
+      ]}
+    end' <<< "$layout"
+}
+
+validate_manual_layout() {
+  local inventory role dev
+  inventory="$(partition_inventory "$install_disk" "$firmware")" || die "cannot verify partition layout"
+  [ "$(jq -r .snapshot <<< "$inventory")" = "$partition_snapshot" ] ||
+    die "partition layout changed on $install_disk; rescan and select partitions again"
+  for role in root boot; do
+    dev="$manual_root"
+    [ "$role" != boot ] || dev="$manual_boot"
+    [ -b "$dev" ] || die "invalid partition: $dev"
+    jq -e --arg dev "$dev" --arg role "$role" \
+      'any(.partitions[]; .path == $dev and .role == $role)' <<< "$inventory" >/dev/null ||
+      die "$dev is not an eligible $role partition on $install_disk"
+  done
+  manual_root_bytes="$(jq -r --arg dev "$manual_root" '.partitions[] | select(.path == $dev) | .size' <<< "$inventory")"
+  if [ "$firmware" = uefi ]; then
+    boot_fs="$(jq -r --arg dev "$manual_boot" '.partitions[] | select(.path == $dev) | .fs' <<< "$inventory")"
+    if [ "$boot_fs" = vfat ]; then
+      [ "$boot_action" = reuse ] || die "an existing EFI partition must be reused without formatting"
+    else
+      [ "$boot_action" = format ] || die "a blank EFI partition requires explicit FAT32 formatting"
+    fi
+  else
+    [ "$boot_action" = bios ] || die "BIOS mode requires a BIOS boot partition"
+  fi
+}
+
 partition_by_number() {
   local disk="$1" number="$2" part attempt
   for ((attempt = 0; attempt < 50; attempt++)); do
@@ -635,7 +711,10 @@ plan_target_install() {
 
   esp_mib=3
   [ "$firmware" = "uefi" ] && esp_mib=1025
-  if [ -b "$install_disk" ]; then
+  if [ "$partitioning" = manual ]; then
+    esp_mib=0
+    disk_bytes="$manual_root_bytes"
+  elif [ -b "$install_disk" ]; then
     disk_bytes="$(lsblk -bdnro SIZE "$install_disk" 2>/dev/null || true)"
   else
     disk_bytes=""
@@ -666,7 +745,7 @@ plan_target_install() {
 
 install_iso() {
   local firmware password_hash typed
-  local root_part boot_part
+  local root_part boot_part manual_root_bytes boot_fs
   local target_source_ref target_nixpkgs_ref
 
   if [ -z "$install_disk" ]; then
@@ -675,10 +754,17 @@ install_iso() {
     fi
     choose_install_disk
   fi
+  resolve_firmware
+
   validate_install_disk "$install_disk"
   if [ "$dry_run" -eq 0 ]; then
     validated_disk_identity="$(disk_identity "$install_disk" || true)"
     [ -n "$validated_disk_identity" ] || die "could not identify $install_disk for destructive-install safety"
+  fi
+
+  if [ "$partitioning" = manual ]; then
+    [ "$manual_root" != "$manual_boot" ] || die "choose distinct root and boot partitions"
+    validate_manual_layout
   fi
 
   if [ -z "$filesystem" ]; then
@@ -776,14 +862,6 @@ install_iso() {
     fi
   done
 
-  case "$firmware_choice" in
-    auto)
-      if [ -d /sys/firmware/efi ]; then firmware="uefi"; else firmware="bios"; fi
-      ;;
-    uefi|bios) firmware="$firmware_choice" ;;
-    *) die "invalid firmware mode: $firmware_choice" ;;
-  esac
-
   if [ "$config_mode" = "import" ]; then
     # Input-only import mode owns its users and authentication policy.
     password_hash="*"
@@ -820,8 +898,12 @@ install_iso() {
     local status=$?
     trap - EXIT INT TERM
     if [ "$status" -ne 0 ] && [ "${disk_modified:-0}" -eq 1 ]; then
-      printf 'ryoku-install: INSTALLATION DID NOT COMPLETE. %s was already repartitioned and is not a bootable system.\n' "$install_disk" >&2
-      printf 'ryoku-install: Do not reboot into it. Fix the error above and run the installer again; the disk contents before this run cannot be recovered by the installer.\n' >&2
+      if [ "$partitioning" = manual ]; then
+        printf 'ryoku-install: INSTALLATION DID NOT COMPLETE. %s may have been formatted. Check the log before retrying.\n' "$manual_root" >&2
+      else
+        printf 'ryoku-install: INSTALLATION DID NOT COMPLETE. %s was already repartitioned and is not a bootable system.\n' "$install_disk" >&2
+        printf 'ryoku-install: Do not reboot into it. Fix the error above and run the installer again; the disk contents before this run cannot be recovered by the installer.\n' >&2
+      fi
     fi
     if findmnt -rn --mountpoint "$target_root" >/dev/null 2>&1; then
       if ! run_root umount -R "$target_root"; then
@@ -851,6 +933,9 @@ install_iso() {
   printf '\nRyoku NixOS full installation\n'
   printf '%s\n' '────────────────────────────────────────'
   printf 'Disk       %s\n' "$install_disk"
+  if [ "$partitioning" = manual ]; then
+    printf 'Root       %s (format)\nBoot       %s (%s)\n' "$manual_root" "$manual_boot" "$boot_action"
+  fi
   printf 'Filesystem %s\n' "$filesystem"
   printf 'Firmware   %s\n' "$firmware"
   printf 'Hostname   %s\n' "$target_hostname"
@@ -954,21 +1039,31 @@ install_iso() {
   check_substituters
   plan_target_install "$target_drv" "$firmware"
 
-  printf '\n%s\n' "WARNING: ALL DATA ON $install_disk WILL BE PERMANENTLY ERASED."
-  if [ "$assume_yes" -eq 1 ]; then
-    [ "$confirm_disk" = "$install_disk" ] || {
-      die "--iso --yes requires --confirm-disk $install_disk"
-    }
-  else
-    printf 'Type the exact disk path (%s) to continue: ' "$install_disk"
-    read -r typed
-    if [ "$typed" != "$install_disk" ]; then
-      trap - EXIT INT TERM
-      rm -rf "$iso_work"
-      iso_work=""
-      printf 'Cancelled. Nothing was changed.\n'
-      return 0
+  if [ "$partitioning" = manual ]; then
+    printf 'WARNING: Formatting %s as %s. Boot partition: %s (%s).\n' "$manual_root" "$filesystem" "$manual_boot" "$boot_action"
+    if [ "$assume_yes" -eq 0 ]; then
+      printf 'Type the exact root partition path (%s) to continue: ' "$manual_root"
+      read -r confirm_root
     fi
+    [ "$confirm_root" = "$manual_root" ] || die "manual installation requires --confirm-root $manual_root"
+  else
+    printf '\n%s\n' "WARNING: ALL DATA ON $install_disk WILL BE PERMANENTLY ERASED."
+    if [ "$assume_yes" -eq 1 ]; then
+      [ "$confirm_disk" = "$install_disk" ] || {
+        die "--iso --yes requires --confirm-disk $install_disk"
+      }
+    else
+      printf 'Type the exact disk path (%s) to continue: ' "$install_disk"
+      read -r typed
+      if [ "$typed" != "$install_disk" ]; then
+        trap - EXIT INT TERM
+        rm -rf "$iso_work"
+        iso_work=""
+        printf 'Cancelled. Nothing was changed.\n'
+        return 0
+      fi
+    fi
+
   fi
 
   # Re-run every disk safety check after the destructive confirmation and
@@ -976,52 +1071,78 @@ install_iso() {
   # never let a reused /dev path point wipefs at a different disk.
   revalidate_install_disk "$install_disk" "$validated_disk_identity"
 
+  if [ "$partitioning" = manual ]; then
+    validate_manual_layout
+    run_root sfdisk --verify "$install_disk" || die "invalid partition table on $install_disk"
+    if [ "$boot_action" = format ]; then
+      # A missing udev filesystem property alone is not proof of an empty ESP.
+      signatures="$(run_root wipefs --noheadings --output TYPE "$manual_boot")" || die "cannot inspect $manual_boot"
+      [ -z "$signatures" ] || die "refusing to format an EFI partition with existing signatures"
+    fi
+  fi
+
   # Global on purpose: the EXIT trap reads it after this function's frame.
   # From here on the disk is no longer in its original state: failures must
   # say so (see iso_cleanup).
   disk_modified=1
   echo "@@RYOKU_STEP partition"
-  printf 'Writing a GPT partition table to %s for %s boot.\n' "$install_disk" "$firmware"
-  run_root wipefs -af "$install_disk"
-  run_root parted -s "$install_disk" mklabel gpt
-
-  if [ "$firmware" = "uefi" ]; then
-    run_root parted -s -a optimal "$install_disk" mkpart ESP fat32 1MiB 1025MiB
-    run_root parted -s "$install_disk" set 1 esp on
-    run_root parted -s -a optimal "$install_disk" mkpart primary 1025MiB 100%
+  if [ "$partitioning" = manual ]; then
+    root_part="$manual_root"
+    boot_part="$manual_boot"
+    printf 'Using the selected partitions on %s without rewriting the partition table.\n' "$install_disk"
   else
-    run_root parted -s -a optimal "$install_disk" mkpart BIOSBOOT 1MiB 3MiB
-    run_root parted -s "$install_disk" set 1 bios_grub on
-    run_root parted -s -a optimal "$install_disk" mkpart primary 3MiB 100%
+    printf 'Writing a GPT partition table to %s for %s boot.\n' "$install_disk" "$firmware"
+    run_root wipefs -af "$install_disk"
+    run_root parted -s "$install_disk" mklabel gpt
+
+    if [ "$firmware" = "uefi" ]; then
+      run_root parted -s -a optimal "$install_disk" mkpart ESP fat32 1MiB 1025MiB
+      run_root parted -s "$install_disk" set 1 esp on
+      run_root parted -s -a optimal "$install_disk" mkpart primary 1025MiB 100%
+    else
+      run_root parted -s -a optimal "$install_disk" mkpart BIOSBOOT 1MiB 3MiB
+      run_root parted -s "$install_disk" set 1 bios_grub on
+      run_root parted -s -a optimal "$install_disk" mkpart primary 3MiB 100%
+    fi
+
+    run_root partprobe "$install_disk"
+    run_root udevadm settle
+
+    boot_part="$(partition_by_number "$install_disk" 1 || true)"
+    root_part="$(partition_by_number "$install_disk" 2 || true)"
+    [ -n "$root_part" ] || die "root partition did not appear after partitioning"
+    [ -n "$boot_part" ] || die "boot partition did not appear after partitioning"
+
   fi
-
-  run_root partprobe "$install_disk"
-  run_root udevadm settle
-
-  boot_part="$(partition_by_number "$install_disk" 1 || true)"
-  root_part="$(partition_by_number "$install_disk" 2 || true)"
-  [ -n "$root_part" ] || die "root partition did not appear after partitioning"
-  [ -n "$boot_part" ] || die "boot partition did not appear after partitioning"
 
   echo "@@RYOKU_STEP filesystems"
   printf 'Creating the %s root filesystem on %s.\n' "$filesystem" "$root_part"
+  # On reused partitions mkfs can leave a second, conflicting signature.
+  # Clear only the selected root before creating its new filesystem.
+  if [ "$partitioning" = manual ]; then
+    run_root wipefs --all "$root_part"
+  fi
   if [ "$filesystem" = "ext4" ]; then
     run_root mkfs.ext4 -F -L nixos "$root_part"
   else
     run_root mkfs.btrfs -f -L nixos "$root_part"
   fi
 
-  if [ "$firmware" = "uefi" ]; then
+  if [ "$firmware" = "uefi" ] && [ "$boot_action" != reuse ]; then
     run_root mkfs.fat -F 32 -n EFI "$boot_part"
   fi
 
   run_root mkdir -p "$target_root"
-  run_root mount "$root_part" "$target_root"
+  # Refresh the filesystem UUID before hardware configuration is generated.
+  # Reformatting can leave stale udev metadata from the previous filesystem.
+  run_root udevadm trigger --action=change --settle "$root_part"
+  run_root mount -t "$filesystem" "$root_part" "$target_root"
   if [ "$firmware" = "uefi" ]; then
     run_root mkdir -p "$target_root/boot"
     # nixos-generate-config copies these options into hardware-configuration.
     # The default vfat umask leaves the ESP, and systemd-boot's random seed on
     # it, world-readable; bootctl reports that as a security hole.
+    run_root udevadm trigger --action=change --settle "$boot_part"
     run_root mount -o umask=077 "$boot_part" "$target_root/boot"
   fi
 
@@ -1083,6 +1204,13 @@ Options:
   --apps CSV            Optional app IDs, comma-separated; use none for empty
   --iso                 Install a fresh NixOS + Ryoku system to a disk
   --disk DEVICE         Whole target disk for --iso
+  --partitioning MODE   wipe (default) or manual
+  --list-partitions     Show eligible GPT partitions and snapshot for --iso --disk
+  --root-partition DEV  Manual root (will be formatted)
+  --boot-partition DEV  EFI System or BIOS boot partition on the same disk
+  --boot-action ACTION  reuse existing FAT EFI, format blank EFI, or bios
+  --partition-snapshot HASH  From --list-partitions
+  --confirm-root DEV     Manual confirmation with --yes instead of --confirm-disk
   --filesystem TYPE     ext4 or btrfs (default: ext4)
   --hostname NAME       Target hostname for --iso (default: ryoku)
   --username NAME       Target user for --iso (default: ryoku)
@@ -1095,7 +1223,7 @@ Options:
   --import-host NAME    NixOS host from imported flake; auto when exactly one exists
   --gpu VENDORS         auto, none, or comma-separated nvidia,amd,intel
   --firmware MODE       auto, uefi, or bios (default: auto)
-  --confirm-disk DEVICE Required with --iso --yes; must exactly match --disk
+  --confirm-disk DEVICE Required for wipe with --yes; must exactly match --disk
   --dry-run             Show proposed changes without writing them
   --manual-recovery     Continue after restoring a failed install's backup by hand
   -y, --yes             Skip non-destructive prompts; disk confirmation still required
@@ -1162,6 +1290,40 @@ while [ "$#" -gt 0 ]; do
     --disk)
       [ "$#" -ge 2 ] || die "--disk requires a value"
       install_disk="$2"
+      shift 2
+      ;;
+    --list-partitions|--edit-partitions)
+      partition_tool="$1"
+      shift
+      ;;
+    --partitioning)
+      [ "$#" -ge 2 ] && [ -n "$2" ] || die "--partitioning requires a value"
+      partitioning="$2"
+      shift 2
+      ;;
+    --root-partition)
+      [ "$#" -ge 2 ] && [ -n "$2" ] || die "--root-partition requires a value"
+      manual_root="$2"
+      shift 2
+      ;;
+    --boot-partition)
+      [ "$#" -ge 2 ] && [ -n "$2" ] || die "--boot-partition requires a value"
+      manual_boot="$2"
+      shift 2
+      ;;
+    --boot-action)
+      [ "$#" -ge 2 ] && [ -n "$2" ] || die "--boot-action requires a value"
+      boot_action="$2"
+      shift 2
+      ;;
+    --partition-snapshot)
+      [ "$#" -ge 2 ] && [ -n "$2" ] || die "--partition-snapshot requires a value"
+      partition_snapshot="$2"
+      shift 2
+      ;;
+    --confirm-root)
+      [ "$#" -ge 2 ] && [ -n "$2" ] || die "--confirm-root requires a value"
+      confirm_root="$2"
       shift 2
       ;;
     --filesystem)
@@ -1252,6 +1414,33 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+
+if [ -n "$partition_tool" ]; then
+  [ "$iso_mode" = 1 ] && [ -n "$install_disk" ] || die "partition tools require --iso --disk DEVICE"
+  validate_install_disk "$install_disk"
+  resolve_firmware
+  if [ "$partition_tool" = --list-partitions ]; then
+    partition_inventory "$install_disk" "$firmware"
+  else
+    [ "$dry_run" = 0 ] && [ -t 0 ] || die "partition editing requires an interactive live session"
+    current="$(partition_inventory "$install_disk" "$firmware")"
+    [ "$(jq -r .snapshot <<< "$current")" = "$partition_snapshot" ] || die "disk changed; rescan before editing"
+    run_root cfdisk --lock=nonblock "$install_disk"
+    run_root udevadm settle
+  fi
+  exit 0
+fi
+
+case "$partitioning" in
+  wipe) [ -z "$manual_root$manual_boot$partition_snapshot$boot_action$confirm_root" ] ||
+          die "partition options require --partitioning manual" ;;
+  manual)
+    [ "$iso_mode" = 1 ] && [ -n "$install_disk" ] && [ -n "$manual_root" ] && [ -n "$manual_boot" ] &&
+      [ -n "$partition_snapshot" ] && [ -n "$boot_action" ] && [ -z "$confirm_disk" ] ||
+      die "manual installation requires --iso, --disk, root and boot partitions, boot action and partition snapshot"
+    ;;
+  *) die "invalid partitioning mode: $partitioning" ;;
+esac
 
 case "$compositor" in
   ""|hyprland|niri|umbriel) ;;

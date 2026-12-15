@@ -43,7 +43,7 @@ the live image; use Ethernet or USB tethering for them.
 
 ## Guided installation
 
-The ISO uses one continuous Bubble Tea wizard for the complete whole-disk flow.
+The ISO uses one continuous Bubble Tea wizard for installation.
 The backend receives a fully validated non-interactive install plan; it does not
 fall back to shell prompts halfway through the installation. The wizard covers:
 
@@ -56,16 +56,40 @@ fall back to shell prompts halfway through the installation. The wizard covers:
 - browser, shell and optional Ryoku apps/tools;
 - generated Ryoku configuration, or advanced input-only import of an existing
   NixOS flake;
-- final review and exact target-disk confirmation.
+- final review and exact disk or root partition confirmation.
 
 GPU vendors and UEFI/BIOS mode are still detected by the backend. Password
 plaintext never enters backend argv, a temporary file, or installer logs: the
 TUI sends only its yescrypt hash through the backend environment.
 
-Before partitioning, the user must type the exact target disk path. The backend
-validates the same path again before `wipefs`. Unattended installs require both
-`--disk` and a matching `--confirm-disk`. The installer refuses the disk backing
-the live medium and writable targets smaller than 40 GiB. The live image also
+### Partitioning
+
+Select an unmounted writable disk of at least 40 GiB. The live medium is
+excluded. Back up important files first.
+
+- **Wipe entire disk** creates a new GPT layout and erases all partitions.
+  Confirm the full disk path. Unattended wipes require matching `--disk` and
+  `--confirm-disk` arguments.
+- **Manual partitioning** lets you select existing GPT partitions or press
+  **E** to open `cfdisk`. On an empty disk choose GPT. Use **New** on free
+  space and **Type** to assign the types below. **Write** saves immediately,
+  even if you cancel the wizard later. **Quit** returns to partition selection.
+  Changing partition boundaries does not resize the filesystem inside them.
+
+Select a Linux filesystem partition of at least 38 GiB for `/`. The installer
+formats it as ext4 or Btrfs after you confirm its full partition path. Choose
+a boot partition on the same disk according to the live system's boot mode.
+
+- UEFI requires an EFI System partition of at least 512 MiB (1 GiB recommended).
+  The installer adds boot files to an existing FAT filesystem or formats a
+  blank EFI partition as FAT32. Leave space for kernels and future updates.
+- BIOS requires an unformatted BIOS boot partition of at least 1 MiB. GRUB
+  writes to this partition and the disk boot sector.
+
+The installer rechecks the layout before formatting. It leaves other partitions
+alone. It does not configure other operating systems in the boot menu.
+
+The live image also
 enables compressed zram and automatically limits Nix build parallelism on
 lower-memory machines; 8 GiB RAM is the tested minimum for the default full
 desktop installation.
@@ -83,10 +107,6 @@ configuration generated for the new machine. Filesystem/disk declarations
 outside that file are rejected instead of guessing whether old UUIDs are safe.
 If the flake exposes more than one `nixosConfiguration`, the host must be chosen
 explicitly.
-
-**Guided dual boot / preserve-existing-partitions is not implemented yet.** The
-selected installation disk is erased. Advanced users can leave the installer
-and use the normal NixOS live shell for manual partitioning.
 
 ## Installed `/etc/nixos`
 

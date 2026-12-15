@@ -476,3 +476,58 @@ func TestInstallerCompositors(t *testing.T) {
 		}
 	}
 }
+
+func TestISOPartitioning(t *testing.T) {
+	m := newISOModel(options{iso: true})
+	m.disks = []isoDisk{{Path: "/dev/vda", Size: minISODiskBytes}}
+	m.gotoKey("disk")
+	key := func(k string) {
+		next, _ := m.onKey(k)
+		m = next.(isoModel)
+	}
+	key("enter")
+	if m.current().key != "partitioning" || len(isoChoices("partitioning")) != 2 {
+		t.Fatal("missing partitioning choices")
+	}
+	key("enter")
+	if m.current().key != "filesystem" {
+		t.Fatal("wipe must skip individual partitions")
+	}
+	key("esc")
+	key("down")
+	key("enter")
+	if !m.busy || m.current().key != "root" {
+		t.Fatal("manual choice must scan disk")
+	}
+	next, _ := m.Update(partitionsMsg{inventory: partitionInventory{Firmware: "uefi", Snapshot: "layout", Partitions: []isoPartition{
+		{Role: "root", Path: "/dev/vda3"}, {Role: "boot", Path: "/dev/vda1", FS: "vfat"},
+	}}})
+	m = next.(isoModel)
+	key("enter")
+	key("enter")
+	args := strings.Join(m.backendArgs(), " ")
+	if m.current().key != "filesystem" || strings.Contains(args, "--confirm-disk") {
+		t.Fatal(args)
+	}
+	for _, want := range []string{"--partitioning manual", "--root-partition /dev/vda3", "--boot-partition /dev/vda1", "--boot-action reuse", "--partition-snapshot layout", "--confirm-root /dev/vda3"} {
+		if !strings.Contains(args, want) {
+			t.Fatal(args)
+		}
+	}
+	m.gotoKey("confirm")
+	m.text["disk-confirm"] = "/dev/vda"
+	key("enter")
+	if m.err == nil || m.installing {
+		t.Fatal("whole disk confirmation accepted for manual install")
+	}
+	m.gotoKey("boot")
+	key("e")
+	if !m.busy {
+		t.Fatal("editor did not launch")
+	}
+	next, _ = m.Update(editorDoneMsg{})
+	m = next.(isoModel)
+	if m.current().key != "root" || m.inventory.Snapshot != "" || m.picks["root"] != "" || m.picks["boot"] != "" {
+		t.Fatal("stale selection after editing")
+	}
+}
