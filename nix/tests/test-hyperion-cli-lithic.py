@@ -61,13 +61,13 @@ with tempfile.TemporaryDirectory() as temp:
     (home / "flake/flake.lock").write_text(json.dumps({
         "root": "root", "nodes": {
             "root": {"inputs": {"ryoku": "ryoku"}},
-            "ryoku": {"original": {"ref": "unstable-dev", "type": "github"}}
+            "ryoku": {"original": {"ref": "main", "type": "github"}}
         }
     }))
     helper = home / "bin/ryoku-nix-update"
     helper.write_text(f"#!{shutil.which('bash')}\n" + r'''
 case "$1" in
-    status) printf '%s\n' '{"installedVersion":"2.0.0","latestVersion":"2.0.0","channel":"unstable-dev","backend":"nix","canUpdate":true,"revisionVerified":true,"available":false,"pendingUpdates":0,"source":"github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev","updates":[],"recent":[],"packages":[]}' ;;
+    status) printf '%s\n' '{"installedVersion":"2.0.0","latestVersion":"2.0.0","channel":"main","backend":"nix","canUpdate":true,"revisionVerified":true,"available":false,"pendingUpdates":0,"source":"github:Ryoku-dev/Ryoku-on-NixOS/main","updates":[],"recent":[],"packages":[]}' ;;
     update|track) printf '%s\n' "$*" >> "$RYOKU_TEST_LOG"; printf 'mock transaction completed\n' ;;
     *) exit 99 ;;
 esac
@@ -95,7 +95,7 @@ esac
     assert rc == 0 and "\x1b[38;2;18;52;86m" in output, output
     assert "You're up to date" in output and "config base:" not in output
     rc, output = terminal(["version"], env)
-    assert rc == 0 and "v2.0.0" in output and "unstable-dev" in output, output
+    assert rc == 0 and "v2.0.0" in output and "main" in output, output
     rc, output = terminal(["version", "--raw"], env)
     assert rc == 0 and output.strip() == "v2.0.0", output
     rc, output = terminal(["status", "--json"], env)
@@ -113,10 +113,10 @@ esac
     assert rc != 0 and "No changes have been made." in output, output
     assert not (home / "transactions").exists()
     rc, output = terminal(["track", "unstable"], env)
-    assert rc == 0 and "Switch channel" in output and "mock transaction completed" in output, output
+    assert rc == 0 and "Switch channel" not in output and "mock transaction completed" in output, output
     rc, output = terminal(["update"], env)
     assert rc == 0 and "Update · NixOS" in output and "mock transaction completed" in output, output
     rc, output = terminal(["update", "--verbose"], env)
     assert rc == 0 and "Update · NixOS" not in output and "mock transaction completed" in output, output
-    assert (home / "transactions").read_text().splitlines() == ["track unstable", "update", "update"]
+    assert (home / "transactions").read_text().splitlines() == ["update", "update", "update"]
     print("Hyperion CLI terminal and machine-output contract: PASS")

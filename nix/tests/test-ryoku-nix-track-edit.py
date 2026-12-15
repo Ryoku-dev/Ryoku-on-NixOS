@@ -92,7 +92,7 @@ class TrackEditorTests(unittest.TestCase):
         )
 
 
-    def test_hyperion_enables_preview_and_restores_cleanly(self):
+    def test_hyperion_enable_is_idempotent(self):
         original = """{
   inputs.ryoku.url = "github:Ryoku-dev/Ryoku-on-NixOS/main";
   outputs = { self, ryoku, ... }: {
@@ -102,12 +102,12 @@ class TrackEditorTests(unittest.TestCase):
 """
         hyperion = edit(
             original,
-            "github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev",
+            "github:Ryoku-dev/Ryoku-on-NixOS/main",
         )
         self.assertIn("programs.ryoku.hyperionPackages.enable = true;", hyperion)
         self.assertEqual(
             edit(hyperion, "github:Ryoku-dev/Ryoku-on-NixOS/main"),
-            original,
+            hyperion,
         )
 
     def test_hyperion_slim_keeps_niri_and_removes_legacy_input(self):
@@ -121,20 +121,17 @@ class TrackEditorTests(unittest.TestCase):
 """
         hyperion = edit(
             original,
-            "github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev",
+            "github:Ryoku-dev/Ryoku-on-NixOS/main",
             slim=True,
         )
         self.assertIn("programs.ryoku.hyperionNiriOnly.enable = true;", hyperion)
         self.assertNotIn("inputs.ryotunesNix.url", hyperion)
         self.assertEqual(
-            edit(hyperion, "github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev"),
+            edit(hyperion, "github:Ryoku-dev/Ryoku-on-NixOS/main"),
             hyperion,
         )
-        reverted = edit(hyperion, "github:Ryoku-dev/Ryoku-on-NixOS/main")
-        self.assertNotIn("hyperionNiriOnly", reverted)
-        self.assertNotIn("hyperionPackages.enable", reverted)
 
-    def test_imported_ryoku_module_uses_reversible_host_override(self):
+    def test_imported_ryoku_module_preserves_host_override(self):
         original = """{
   inputs.ryoku.url = "github:Ryoku-dev/Ryoku-on-NixOS/main";
   outputs = { nixpkgs, ryoku, ... }: {
@@ -144,12 +141,12 @@ class TrackEditorTests(unittest.TestCase):
   };
 }
 """
-        hyperion = edit(original, "github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev", slim=True)
+        hyperion = edit(original, "github:Ryoku-dev/Ryoku-on-NixOS/main", slim=True)
         self.assertIn("programs.ryoku.hyperionPackages.enable = true;", hyperion)
         self.assertIn("programs.ryoku.hyperionNiriOnly.enable = true;", hyperion)
         self.assertEqual(hyperion.count("# ryoku-v2-host-override"), 1)
-        self.assertEqual(edit(hyperion, "github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev", slim=True), hyperion)
-        self.assertEqual(edit(hyperion, "github:Ryoku-dev/Ryoku-on-NixOS/main"), original)
+        self.assertEqual(edit(hyperion, "github:Ryoku-dev/Ryoku-on-NixOS/main", slim=True), hyperion)
+        self.assertEqual(edit(hyperion, "github:Ryoku-dev/Ryoku-on-NixOS/main"), hyperion)
 
     def test_imported_ryoku_module_full_mode(self):
         original = """{
@@ -161,10 +158,10 @@ class TrackEditorTests(unittest.TestCase):
   };
 }
 """
-        hyperion = edit(original, "github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev")
+        hyperion = edit(original, "github:Ryoku-dev/Ryoku-on-NixOS/main")
         self.assertIn("hyperionPackages.enable = true;", hyperion)
         self.assertNotIn("hyperionNiriOnly.enable = true;", hyperion)
-        self.assertEqual(edit(hyperion, "github:Ryoku-dev/Ryoku-on-NixOS/main"), original)
+        self.assertEqual(edit(hyperion, "github:Ryoku-dev/Ryoku-on-NixOS/main"), hyperion)
 
     def test_two_hosts_only_edit_selected_host(self):
         original = """{
@@ -186,7 +183,7 @@ class TrackEditorTests(unittest.TestCase):
             env["RYOKU_NIX_HOST"] = "beta"
             proc = subprocess.run(
                 [sys.executable, str(EDITOR), str(path),
-                 "github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev"],
+                 "github:Ryoku-dev/Ryoku-on-NixOS/main"],
                 text=True, capture_output=True, env=env,
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -201,7 +198,7 @@ class TrackEditorTests(unittest.TestCase):
                 text=True, capture_output=True, env=env,
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            self.assertEqual(path.read_text(), original)
+            self.assertEqual(path.read_text(), text)
 
     def test_two_hosts_do_not_put_overrides_on_another_host(self):
         original = """{
@@ -223,7 +220,7 @@ class TrackEditorTests(unittest.TestCase):
             env["RYOKU_NIX_HOST"] = "beta"
             proc = subprocess.run(
                 [sys.executable, str(EDITOR), str(path),
-                 "github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev"],
+                 "github:Ryoku-dev/Ryoku-on-NixOS/main"],
                 text=True, capture_output=True, env=env,
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -247,7 +244,7 @@ class TrackEditorTests(unittest.TestCase):
             env["RYOKU_NIX_HOST"] = "other"
             proc = subprocess.run(
                 [sys.executable, str(EDITOR), str(path),
-                 "github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev"],
+                 "github:Ryoku-dev/Ryoku-on-NixOS/main"],
                 text=True, capture_output=True, env=env,
             )
             self.assertNotEqual(proc.returncode, 0)
@@ -270,7 +267,7 @@ class TrackEditorTests(unittest.TestCase):
                     sys.executable,
                     str(EDITOR),
                     str(path),
-                    "github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev",
+                    "github:Ryoku-dev/Ryoku-on-NixOS/main",
                 ],
                 text=True,
                 capture_output=True,
@@ -315,20 +312,20 @@ def edit_pair(flake, module, source, slim=False):
 
 
 class InstallerLayoutTests(unittest.TestCase):
-    HYPERION = "github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev"
-    UNSTABLE = "github:Ryoku-dev/Ryoku-on-NixOS/main"
+    HYPERION = "github:Ryoku-dev/Ryoku-on-NixOS/main"
 
-    def test_enter_and_leave_round_trip(self):
+    def test_repeat_migration_preserves_module(self):
         proc, flake, module = edit_pair(ISO_FLAKE, ISO_MODULE, self.HYPERION)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn(f'ryoku.url = "{self.HYPERION}";', flake)
         self.assertIn("    hyperionPackages.enable = true; # ryoku-v2-switcher\n", module)
         self.assertNotIn("hyperionPackages", flake)
 
-        proc, flake, module = edit_pair(flake, module, self.UNSTABLE)
+        before = module
+        proc, flake, module = edit_pair(flake, module, self.HYPERION)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(flake, ISO_FLAKE)
-        self.assertEqual(module, ISO_MODULE)
+        self.assertEqual(module, before)
 
     def test_legacy_channel_migrates_without_losing_slim(self):
         legacy = "github:Ryoku-dev/Ryoku-on-NixOS/feature/hyperion-v2-nixos"
@@ -345,20 +342,20 @@ class InstallerLayoutTests(unittest.TestCase):
         self.assertIn("    hyperionNiriOnly.enable = true; # ryoku-v2-slim\n", module)
         again = edit_pair(flake, module, self.HYPERION, slim=True)
         self.assertEqual(again[1:], (flake, module))
-        proc, flake, module = edit_pair(flake, module, self.UNSTABLE)
-        self.assertEqual(module, ISO_MODULE)
+        before = module
+        proc, flake, module = edit_pair(flake, module, self.HYPERION)
+        self.assertEqual(module, before)
 
     def test_umbriel_requires_full_hyperion(self):
         module = ISO_MODULE.replace(
             "    enable = true;\n",
             "    enable = true;\n    hyperionPackages.enable = true; # ryoku-v2-switcher\n",
         ).replace("defaultCompositor = install.compositor;", 'defaultCompositor = "umbriel";')
-        for source, slim in ((self.UNSTABLE, False), (self.HYPERION, True)):
-            proc, flake, unchanged = edit_pair(ISO_FLAKE, module, source, slim=slim)
-            self.assertNotEqual(proc.returncode, 0)
-            self.assertIn("select a supported default compositor", proc.stderr)
-            self.assertEqual(flake, ISO_FLAKE)
-            self.assertEqual(unchanged, module)
+        proc, flake, unchanged = edit_pair(ISO_FLAKE, module, self.HYPERION, slim=True)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("select a supported default compositor", proc.stderr)
+        self.assertEqual(flake, ISO_FLAKE)
+        self.assertEqual(unchanged, module)
         proc, _, unchanged = edit_pair(ISO_FLAKE, module, self.HYPERION)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(unchanged, module)

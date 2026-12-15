@@ -63,7 +63,6 @@ on:
   push:
     branches:
       - main
-      - unstable-dev
     paths:
       - 'installation/backend/**'
       - 'installation/tui/**'

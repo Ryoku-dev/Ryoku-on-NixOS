@@ -5,7 +5,7 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=nix/sync/lib-markers.sh
 source "$script_dir/lib-markers.sh"
 
-base=origin/unstable-dev
+base=origin/main
 annotate=0
 
 usage() {

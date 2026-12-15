@@ -15,7 +15,6 @@ on:
   push:
     branches:
       - beta-18
-      - unstable-dev
     paths:
       - '**/*.qml'
       - 'ryoku/hub/quickshell/schema/*.js'

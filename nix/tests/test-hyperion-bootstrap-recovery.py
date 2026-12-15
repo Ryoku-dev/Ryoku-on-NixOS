@@ -41,7 +41,7 @@ case "${1:-}" in
     case "${MOCK_CHANNEL:-}" in
       ERROR) exit 1 ;;
       INVALID) printf '%s\\n' 'not JSON' ;;
-      *) printf '{"channel":"%s","available":true}\\n' "${MOCK_CHANNEL:-unstable-dev}" ;;
+      *) printf '{"channel":"%s","available":true}\\n' "${MOCK_CHANNEL:-main}" ;;
     esac ;;
   *) printf '%s\\n' "$*" >> "${MOCK_LOG:?}" ;;
 esac
@@ -80,7 +80,7 @@ esac
     result, calls = run("update")
     assert result.returncode == 0 and calls == ["update"]
 
-    result, calls = run("update", channel="main")
+    result, calls = run("update", channel="pinned")
     assert result.returncode == 1 and not calls and "not tracking Hyperion" in result.stderr
 
     result, calls = run("update", channel="feature/hyperion-v2-nixos")
@@ -92,14 +92,14 @@ esac
             assert result.returncode != 0 and not calls
             assert "cannot determine the current channel" in result.stderr
 
-    result, calls = run("enter", channel="main")
-    assert result.returncode == 0 and calls == ["track unstable"]
+    result, calls = run("enter", channel="unstable-dev")
+    assert result.returncode == 0 and calls == ["track main"]
 
     result, calls = run("slim", channel="unstable-dev")
-    assert result.returncode == 0 and calls == ["track unstable"]
+    assert result.returncode == 0 and calls == ["track main"]
 
     result, calls = run("leave")
-    assert result.returncode == 0 and calls == ["track stable"]
+    assert result.returncode == 1 and not calls and "previous NixOS generation" in result.stderr
 
     result, calls = run("status")
     assert result.returncode == 0 and '"channel"' in result.stdout

@@ -1,6 +1,13 @@
 { lib, ... }:
 
 {
+  # Normal and bright ANSI slots for the live console only. Keep the grays
+  # and peach accent aligned with the installer in nix/installer/tui/main.go.
+  console.colors = [
+    "060607" "c66a59" "88a57d" "c79a5b" "809aba" "b68ba4" "83aaa5" "ada498"
+    "898076" "ed806e" "a5c398" "ec9164" "abc3e0" "d7abc3" "a1ccc6" "eae2d5"
+  ];
+
   # Ryoku ISO live-session / installer profile.
   #
   # The first console login launches the same guided terminal installer used

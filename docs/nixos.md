@@ -70,6 +70,25 @@ nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install -- \
 A dry run prints the proposed `flake.nix` changes and generated `ryoku.nix`
 without modifying the system.
 
+The ISO and existing-system installers set Nix build parallelism automatically.
+They read the available logical CPUs and available RAM at startup, reserve
+1 GiB for the session, and budget about 2 GiB per compiler worker. Smaller
+machines build one package at a time. For example, with 6 GiB available and
+eight logical CPUs, the installer requests one job with two cores. The build
+plan appears in the backend output and applies only to the installation.
+
+### Installer logs
+
+Both interactive installers show live backend output. The result screen gives
+the full log path. The CLI prints that path to stderr. Each installation or
+dry run gets a separate, owner-readable log under
+`$XDG_STATE_HOME/ryoku/installer/` (normally `~/.local/state/ryoku/installer/`).
+If that directory is unavailable, the installer uses the temporary directory.
+
+The log includes timestamps, build limits, backend stages, command output and
+the outcome. It can include configuration diffs and local paths. On the live
+ISO, copy the log to persistent storage before rebooting if you need it later.
+
 ### Custom flake path or host
 
 The installer defaults to `/etc/nixos` and automatically selects the current
@@ -259,6 +278,10 @@ manages `ryoku-shell.service`.
 
 ## Updating
 
+Systems following the retired `unstable-dev` or `feature/hyperion-v2-nixos`
+branches can use the [public migration command](hyperion-testers.md#update-an-existing-hyperion-installation)
+even when their installed updater predates the branch change.
+
 ### Binary cache
 
 Ryoku enables `https://ryotunes.cachix.org` alongside the host's existing
@@ -370,19 +393,17 @@ the conventions of the host platform.
 
 ## Syncing with Ryoku
 
-This port follows upstream Ryoku on the same two lanes as every other edition:
+The NixOS port ships one rolling branch, `main`. Every 20 minutes, **Sync Ryoku**
+checks the latest successful Testing gate on upstream `unstable-dev`. The bot
+opens or refreshes a single `sync/unstable` pull request against NixOS `main`.
+A maintainer reviews and merges it. The cache workflow then builds the system
+closure for users running `ryoku update`.
 
-| Lane | Port branch | Follows | Moves when |
-|---|---|---|---|
-| unstable | `unstable-dev` | Ryoku `unstable-dev` commits that passed the Testing gate (`channels/testing/checked.json`) | Every upstream push that passes |
-| stable | `main` | The newest Ryoku `v*` tag | A maintainer fast-forwards Ryoku `main` and dispatches Stable Release |
-
-Every 20 minutes the **Sync Ryoku** workflow (`.github/workflows/sync-ryoku.yml`)
-looks for a newer upstream target on each lane. When there is one, it pushes a
-single commit to `sync/unstable` or `sync/stable` and opens or updates the pull
-request for that lane. Nothing lands on a lane branch until a maintainer merges
-that pull request. After a merge, `nix-cache.yml` pushes the new system closure
-to the binary cache, and users get the change on their next `ryoku update`.
+The shared source tree and the packaged Hyperion desktop have separate pins.
+Review the `ryokuHyperion` input in `flake.nix` when syncing. To advance it,
+set its revision to the reviewed upstream commit, run `nix flake lock`, rebase
+the port patches and test the resulting desktop. A source sync alone does
+not advance that input.
 
 How the merge works:
 
@@ -390,9 +411,8 @@ How the merge works:
   The bot runs a three-way merge from there, so only upstream's new changes come in.
 - `nix/`, `flake.nix`, `flake.lock`, `.github/`, `website/`, `README.md` and
   this file belong to the port. Upstream edits to them never come in.
-- On unstable-dev, the port also owns `VERSION`, `CODENAME` and the root
+- The port also owns `VERSION`, `CODENAME` and the root
   `CHANGELOG.md`. Upstream syncs never replace the NixOS release identity.
-  The stable sync continues to use the upstream stable version.
 - Paths listed in `nix/sync/upstream-wins` take upstream's copy. Paths in
   `nix/sync/ignore` retain the port's copy, including most Markdown docs.
 - A file that is still byte-identical to an older upstream version takes
@@ -426,21 +446,21 @@ Merging a sync:
 - Conflicts appear under **Needs a decision**, one file at a time, with the
   marked line ranges and recent changes from Ryoku and the port. The same
   ranges have red marks in **Files changed**.
-- For a conflict, check out `sync/<lane>`, fix every marked range, commit and
+- For a conflict, check out `sync/unstable`, fix every marked range, commit and
   push. The bot then leaves that branch alone.
 - Merge only when no markers remain and the Nix checks are green. Clean bot
   syncs report `ryoku-sync/checks`; maintainer pushes report
   **Sync PR: no conflict markers left** and **Sync PR: Nix checks**.
 
-Run it by hand from **Actions > Sync Ryoku > Run workflow** (choose a lane), or
+Run it by hand from **Actions > Sync Ryoku > Run workflow**, or
 from a checkout:
 
 ```bash
-nix/sync/ryoku-sync --lane unstable --dry-run
+nix/sync/ryoku-sync --dry-run
 ```
 
 `--dry-run` prints the target, the conflicts and the pull request body without
-pushing or calling GitHub.
+pushing. It still queries GitHub for the gate result.
 
 ## Development
 

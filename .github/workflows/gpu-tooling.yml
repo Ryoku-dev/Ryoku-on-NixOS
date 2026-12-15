@@ -22,7 +22,6 @@ on:
   push:
     branches:
       - main
-      - unstable-dev
     paths:
       - 'system/hardware/gpu/**'
       - 'installation/backend/lib/drivers.sh'

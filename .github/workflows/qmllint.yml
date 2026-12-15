@@ -16,7 +16,6 @@ on:
   push:
     branches:
       - main
-      - unstable-dev
     paths:
       - '**/*.qml'
       - '**/qmldir'

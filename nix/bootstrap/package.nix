@@ -23,7 +23,7 @@ pkgs.writeShellApplication {
 
   text = ''
     editor="${files}/scripts/ryoku-nix-track-edit.py"
-    hyperion_source="github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev"
+    hyperion_source="github:Ryoku-dev/Ryoku-on-NixOS/main"
 
     require_nixos() {
       if [ ! -e /etc/NIXOS ]; then
@@ -55,11 +55,11 @@ pkgs.writeShellApplication {
           printf '%s\n' 'ryoku-v2: cannot determine the current channel. No changes made.' >&2
           exit 1
         }
-        if [ "$channel" = "unstable-dev" ]; then
+        if [ "$channel" = "main" ]; then
           printf '%s\n' 'Already tracking Hyperion. Run ryoku-v2 update to install newer revisions.'
           exit 0
         fi
-        exec ryoku-nix-update track unstable
+        exec ryoku-nix-update track main
         ;;
       update)
         require_nixos
@@ -67,7 +67,7 @@ pkgs.writeShellApplication {
           printf '%s\n' 'ryoku-v2: cannot determine the current channel. No changes made.' >&2
           exit 1
         }
-        if [ "$channel" != "unstable-dev" ] && [ "$channel" != "feature/hyperion-v2-nixos" ]; then
+        if [ "$channel" != "main" ] && [ "$channel" != "unstable-dev" ] && [ "$channel" != "feature/hyperion-v2-nixos" ]; then
           printf '%s\n' 'ryoku-v2: not tracking Hyperion. Use ryoku-v2 enter (or slim) first.' >&2
           exit 1
         fi
@@ -76,11 +76,11 @@ pkgs.writeShellApplication {
       slim)
         require_nixos
         export RYOKU_NIX_HYPERION_NIRI_ONLY=1
-        exec ryoku-nix-update track unstable
+        exec ryoku-nix-update track main
         ;;
       leave)
-        require_nixos
-        exec ryoku-nix-update track stable
+        printf '%s\n' 'To roll back, select the previous NixOS generation at boot.' >&2
+        exit 1
         ;;
       status)
         exec ryoku-nix-update status
@@ -109,7 +109,6 @@ pkgs.writeShellApplication {
           '  enter      switch this NixOS system to Hyperion' \
           '  update     update an existing Hyperion installation' \
           '  slim       switch to Hyperion with the Niri-only desktop' \
-          '  leave      switch back to the stable channel' \
           '  status     show the tracked channel' >&2
         exit 2
         ;;

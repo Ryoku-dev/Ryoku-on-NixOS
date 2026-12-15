@@ -9,8 +9,6 @@ name: Go unit tests
 # package in CI. The store, hub and rashin backends carry 46 test files
 # between them that nothing ran, which is the same hole one step later:
 # ryoku-hub and ryoku-rashin ship as packages, so a break there reaches users.
-# unstable-dev is in the push triggers for the same reason: that is the branch
-# integration happens on.
 
 on:
   pull_request:
@@ -25,7 +23,6 @@ on:
   push:
     branches:
       - main
-      - unstable-dev
     paths:
       - 'ryoku/cli/**'
       - 'ryoku/shell/ipc/**'

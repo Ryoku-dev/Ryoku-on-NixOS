@@ -38,7 +38,7 @@ def default_signals():
 class TransactionTests(unittest.TestCase):
     def install(self, root, host, failure="", baseline_valid=True, gpu="none",
                 flake_arg=None, generated_flake=False, restore="", answer=None,
-                extra_args=()):
+                extra_args=(), cpus=8, available_mib=6144, limits=(1, 2)):
         """Run the existing-NixOS install path against fake Nix tools.
 
         Returns (result, calls, rebuild_args, tmpdir). `generated_flake`
@@ -61,13 +61,18 @@ class TransactionTests(unittest.TestCase):
             path.chmod(0o755)
             return path
 
+        script("nproc", f"echo {cpus}\n")
+        meminfo = root / "meminfo"
+        meminfo.write_text(f"MemAvailable: {available_mib * 1024} kB\n")
+        backend = backend.replace("/proc/meminfo", str(meminfo))
+        check_limits = '[[ " $* " == *" --max-jobs $TEST_JOBS --cores $TEST_CORES "* ]] || exit 90'
         script(
             "nix",
             'while [ "$#" -gt 0 ]; do\n'
             '  case "$1" in\n'
             '    --extra-experimental-features) shift 2 ;;\n'
             '    eval) echo validate >> "$TEST_CALLS"; [ "$TEST_BASELINE_VALID" = 1 ]; exit $? ;;\n'
-            '    build) echo nvidia-preflight >> "$TEST_CALLS"; [ "$TEST_FAILURE" != nvidia-preflight ]; exit $? ;;\n'
+            '    build) ' + check_limits + '; echo nvidia-preflight >> "$TEST_CALLS"; [ "$TEST_FAILURE" != nvidia-preflight ]; exit $? ;;\n'
             '    flake)\n'
             '      if [ "$2" = show ]; then\n'
             '        echo show >> "$TEST_CALLS"\n'
@@ -82,6 +87,7 @@ class TransactionTests(unittest.TestCase):
         )
         script(
             "nixos-rebuild",
+            check_limits + "\n" +
             'echo "$1" >> "$TEST_CALLS"\n'
             'echo "$*" >> "$TEST_REBUILD_ARGS"\n'
             'case "$TEST_FAILURE" in\n'
@@ -135,6 +141,8 @@ class TransactionTests(unittest.TestCase):
         env = dict(
             os.environ,
             TMPDIR=str(tmpdir),
+            TEST_JOBS=str(limits[0]),
+            TEST_CORES=str(limits[1]),
             TEST_CALLS=str(calls),
             TEST_REBUILD_ARGS=str(rebuild_args),
             TEST_FAILURE=failure,
@@ -158,7 +166,7 @@ class TransactionTests(unittest.TestCase):
     def snapshot(self, host):
         return {p.name: (p.read_bytes(), p.stat().st_mode) for p in host.iterdir()}
 
-    def run_case(self, failure, existing=False, baseline_valid=True, gpu="none"):
+    def run_case(self, failure, existing=False, baseline_valid=True, gpu="none", **resources):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             host = root / "host"
@@ -170,7 +178,7 @@ class TransactionTests(unittest.TestCase):
                 (host / "ryoku.nix").write_text("# Managed by ryoku-install.\n{}\n")
             before = {p.name: p.read_bytes() for p in host.iterdir()}
             result, calls, _, tmpdir = self.install(
-                root, host, failure, baseline_valid=baseline_valid, gpu=gpu)
+                root, host, failure, baseline_valid=baseline_valid, gpu=gpu, **resources)
             output = result.stdout + result.stderr
             self.assertEqual(list(tmpdir.iterdir()), [], output)
             if not baseline_valid:
@@ -227,6 +235,14 @@ class TransactionTests(unittest.TestCase):
             with self.subTest(existing=existing):
                 self.run_case("materialize", existing)
 
+    def test_automatic_build_limits(self):
+        for cpus, available, limits in [
+            (16, 512, (1, 1)), (16, 7168, (1, 3)),
+            (2, 32768, (1, 2)), (32, 51200, (4, 6)),
+        ]:
+            with self.subTest(cpus=cpus, available=available):
+                self.run_case("", cpus=cpus, available_mib=available, limits=limits)
+
     def test_failures_restore_new_and_existing_configs(self):
         for failure in ("lock", "build", "switch", "interrupt", "hangup"):
             for existing in (False, True):
@@ -256,7 +272,7 @@ class TransactionTests(unittest.TestCase):
                 self.assertEqual(self.snapshot(host), before, output)
                 self.assertEqual(calls, ["validate", "lock", "build"])
                 self.assertEqual(len(rebuild_args), 1)
-                self.assertRegex(rebuild_args[0], r"^build --max-jobs [1-4] --cores [0-2] --flake path:"
+                self.assertRegex(rebuild_args[0], r"^build --max-jobs 1 --cores 2 --flake path:"
                                  + re.escape(str(host.resolve())) + "#host"
                                  + r" --option extra-substituters https://ryotunes\.cachix\.org"
                                  + r" --option extra-trusted-public-keys ryotunes\.cachix\.org-1:QNocajCsVm/IAMb8LPOWJi72XwqiexW9ec0UqeXLpGs=$")

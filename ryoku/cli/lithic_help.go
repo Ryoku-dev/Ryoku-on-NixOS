@@ -25,7 +25,6 @@ func nixUsage() {
 			{"status", "Installed release and updates"},
 			{"version", "Release identity (--raw, --branch)"},
 			{"update", "Update the Ryoku flake input"},
-			{"track", "Switch stable or unstable"},
 			{"rollback", "NixOS recovery guidance"},
 			{"doctor", "Check desktop and system health"},
 		}},

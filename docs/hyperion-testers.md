@@ -1,17 +1,14 @@
 # Hyperion on NixOS
 
-Hyperion is the desktop on the unstable-dev channel for flake-based Ryoku on NixOS.
-No invitation code, GitHub account, or organisation membership is needed.
+Hyperion is the default desktop on `main`. See the [installation guide](nixos.md)
+for a new installation.
 
-## Enter
-
-For an existing Ryoku system, `ryoku track unstable` selects Hyperion.
-Systems already tracking unstable-dev receive Hyperion with their next update.
+## Desktop profiles
 
 For the Niri-only desktop, run this single command as your normal user:
 
 ```bash
-nix run 'github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev?dir=nix/bootstrap' -- slim
+nix run 'github:Ryoku-dev/Ryoku-on-NixOS/main?dir=nix/bootstrap' -- slim
 ```
 
 Use `-- enter` instead of `-- slim` to keep the other compositors. The command
@@ -51,47 +48,32 @@ your library, settings and sign-ins carry over.
 
 ## Update an existing Hyperion installation
 
-For installations still tracking the old Hyperion branch, use
-the **public bootstrap** command. This also works when an older installation
-still has an invitation-gated `ryoku-v2` or lacks the `update` subcommand:
+If your system already follows `main`, run `ryoku update`. For older installations
+following `unstable-dev` or `feature/hyperion-v2-nixos`, run the current updater
+directly from `main` once. This works even after the old branch disappears.
 
 ```bash
-nix run 'github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev?dir=nix/bootstrap' -- update
+nix run 'github:Ryoku-dev/Ryoku-on-NixOS/main?dir=nix/bootstrap' -- update
 ```
 
 After migration, use `ryoku update` or `ryoku-v2 update` as usual.
 `ryoku-nix-update update` also works if it is already installed.
 
-`update` refuses to switch channels. On a machine not yet tracking Hyperion,
-use `enter` or `slim` instead. `enter` does nothing when the system already
-tracks Hyperion, rather than rebuilding the current configuration.
+The updater moves the official GitHub input to `main`, preserves your desktop
+profile and verifies the target revision before building. Local and pinned
+inputs are outside this migration. For a custom flake directory, set
+`RYOKU_NIX_FLAKE` to that directory.
 
-**Old invitation error:** No invitation or organisation membership is needed.
-If an old `ryoku-v2 enter` prints an `authorize` instruction, use the public
-bootstrap command above to update your existing Hyperion installation. Running
-the current bootstrap with `-- authorize` prints migration guidance instead
-of prompting for a code. Check the tracked channel with `ryoku-v2 status`.
+## Recovery
 
-If `ryoku update` on an older Hyperion build still launches the Arch updater,
-use the explicit public bootstrap command above.
-
-This migrates the old Hyperion branch to unstable-dev, preserving the Niri-only
-choice and building the NixOS generation transactionally. On subsequent updates
-it follows unstable-dev. The previous configuration and active generation are
-restored if activation fails. Keep the previous NixOS boot generation
-available until the updated desktop has been tested after login.
-
-## Leave or recover
-
-- `ryoku-v2 leave` (installed with Hyperion) switches back to stable (main).
-- If a build or switch fails, the previous `flake.nix`, `flake.lock` and
-  `ryoku.nix` are restored automatically and the running system is unchanged.
-- If the new desktop does not start, pick the previous generation in the boot
-  menu, then run `ryoku-v2 leave`.
+Keep the previous boot generation until you have tested the desktop. If the
+new session fails, select that generation at boot. A failed migration build or
+activation triggers restoration of the previous flake files. Check the command
+output for any restoration errors.
 
 ## Low-memory updates and graphics recovery
 
-Updates and channel switches limit Nix to one build job and one core per job
+Updates and migrations limit Nix to one build job and one core per job
 on machines with up to 16 GiB of RAM. Machines below 24 GiB use two jobs
 and two cores. This reduces memory pressure but does not guarantee that every
 individual derivation fits in RAM. Existing swap settings are left unchanged.

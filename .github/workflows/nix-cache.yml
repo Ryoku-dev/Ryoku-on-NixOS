@@ -1,12 +1,11 @@
 name: Nix binary cache
 
-# After the checks pass on a lane branch, build the default install's system
+# After the checks pass on main, build the default install's system
 # closure and push it to the public cache trusted by the NixOS module.
 # CACHIX_AUTH_TOKEN must have write access to the ryotunes cache.
 on:
   push:
     branches:
-      - unstable-dev
       - main
   workflow_dispatch:
 

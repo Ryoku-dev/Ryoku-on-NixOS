@@ -2191,7 +2191,7 @@ in
         Type = "oneshot";
         ExecStart = "${pkgs.bash}/bin/bash ${../scripts/ryoku-hyperion-shipped-apps} "
           + lib.escapeShellArgs [
-            "github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev"
+            "github:Ryoku-dev/Ryoku-on-NixOS/main"
             "ryotunes"
             "ryoport"
             "ryomanager"

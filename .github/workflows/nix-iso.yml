@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - unstable-dev
     paths:
       - flake.nix
       - flake.lock
@@ -139,3 +138,16 @@ jobs:
           set -euo pipefail
           nix build --dry-run --no-link .#ryoku-iso
           nix eval --raw .#nixosConfigurations.ryoku-iso-stable.config.system.build.isoImage.drvPath >/dev/null
+
+      - name: Build VM test image
+        if: github.event_name == 'workflow_dispatch'
+        run: nix build .#ryoku-iso
+
+      - name: Upload VM test image
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ryoku-nixos-${{ github.sha }}
+          path: result/iso/*.iso
+          compression-level: 0
+          if-no-files-found: error

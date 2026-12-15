@@ -2,366 +2,320 @@
 
 <img src="docs/readme/assets/brand/ryoku-logo.png" alt="Ryoku" width="220" />
 
-<br />
-
 # Ryoku on NixOS
 
 ### 力と美のために
+
 **For the sake of power and beauty.**
 
-Ryoku on NixOS is the maintained NixOS port of [**Ryoku**](https://github.com/Ryoku-dev/ryoku), a Hyprland + Quickshell desktop.
-The shared desktop stays close to upstream; NixOS-specific packaging, modules, installer behavior, system bridges and update integration live under `nix/`.
+A complete, polished and expressive "shellstro" built for NixOS<br />
+
+[![NixOS](https://img.shields.io/badge/NixOS-5277C3?style=flat-square&logo=nixos&logoColor=white)](https://nixos.org)
+[![Quickshell](https://img.shields.io/badge/Quickshell-242424?style=flat-square)](https://quickshell.org)
+[![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)](LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/8KjBmUEyKA)
+
+[![Hyperion](https://img.shields.io/badge/Rolling-Hyperion_2.0-A68A63?style=flat-square)](https://github.com/Ryoku-dev/Ryoku-on-NixOS/tree/main)
+
+[**Install**](#install) · [**The desktop**](#the-desktop) · [**Hyperion**](#hyperion) · [**Showroom**](#showroom) · [**Documentation**](#documentation)
 
 <br />
 
-[**Install**](#install) · [**Explore the desktop**](#the-desktop) · [**Documentation**](docs/README.md) · [**Maintainer notes**](docs/maintenance.md) · [**Upstream Ryoku**](https://github.com/Ryoku-dev/ryoku)
+<a href="docs/readme/assets/showcase/hyperion-tour.mp4"><img src="docs/readme/assets/showcase/hyperion-preview.gif" alt="Animated preview of Hyperion, from the wallpaper carousel to Card Studio and Ryostore" width="100%" /></a>
 
-<br />
-
-```bash
-nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install
-```
-
-<sub>Existing flake-based NixOS system required.</sub>
+<sub>Hyperion on NixOS · <a href="docs/readme/assets/showcase/hyperion-tour.mp4">Watch the complete desktop tour (2:52)</a></sub>
 
 </div>
 
----
+## A desktop with its own identity
 
-## What this port owns
+Ryoku on NixOS is the maintained NixOS implementation of [Ryoku](https://github.com/Ryoku-dev/ryoku) created by [aethctl](https://github.com/aethctl). It brings the entire desktop, applications and visual language to NixOS declaratively.
 
-Ryoku's desktop code and interaction model remain shared with upstream. This
-repository owns the NixOS boundary: packaging, module integration, installer and
-update behavior, service wiring, compatibility fixes and Nix-specific runtime
-bridges.
+Ryoku is more than a dotfile installer. The main desktop components are made with Quickshell while Ryoku's first party apps are made with Go + Gio. Ryoku's compositor providers connect the interface to the window manager underneath. Colours, typography, motion and wallpaper integration are part of the same experience. You can change the way the desktop looks and works without replacing the entire system.
 
-That gives the same desktop two different system foundations:
+**Hyperion** is the default desktop. Ryoku on NixOS has one rolling branch, `main`. Maintainers review changes from upstream Ryoku’s `unstable-dev` after they pass its Testing gate.
 
 <table>
   <tr>
-    <td width="50%" valign="top">
-      <b>Ryoku on Arch</b><br /><br />
-      Pacman and AUR integration<br />
-      Arch-native services and system tooling<br />
-      Arch update and recovery flow
+    <td width="50%" valign="top" align="center">
+      <img src="docs/readme/assets/art/power.png" alt="Ryoku Power artwork" width="72%" />
+      <h3>Power</h3>
+      <p>Declarative modules, pinned dependencies, default system services and easy generation rollback.</p>
     </td>
-    <td width="50%" valign="top">
-      <b>Ryoku on NixOS</b><br /><br />
-      Nix packages and NixOS modules<br />
-      Declarative packaging and integration<br />
-      NixOS generations and rollback
+    <td width="50%" valign="top" align="center">
+      <img src="docs/readme/assets/art/beauty.png" alt="Ryoku Beauty artwork" width="72%" />
+      <h3>Beauty</h3>
+      <p>Wallpaper palettes, expressive widgets, fluid surfaces and interchangeable desktop components.</p>
     </td>
   </tr>
 </table>
-
-The shell, Hub, Ryostore, launcher, theming, lockscreen and bar styles are kept
-in sync with upstream wherever the host operating system does not require a
-different implementation.
-
----
-
-<div align="center">
-
-<img src="docs/readme/assets/art/power.png" alt="Power" width="70%" />
-
-</div>
-
-## Power
-
-Ryoku on NixOS is packaged as a normal Nix flake and integrates into the system
-you already own.
-
-<table>
-  <tr>
-    <td width="33%" valign="top">
-      <h3>Declarative</h3>
-      Packages, services and desktop integration are expressed through NixOS rather
-      than copied into mutable system locations.
-    </td>
-    <td width="33%" valign="top">
-      <h3>Reproducible</h3>
-      The public flake exposes the Ryoku module, packages, installer, development
-      environment and checks from one source of truth.
-    </td>
-    <td width="33%" valign="top">
-      <h3>Recoverable</h3>
-      Updates produce ordinary NixOS generations, so the normal NixOS rollback model
-      remains available.
-    </td>
-  </tr>
-</table>
-
-Ryoku does not repartition disks, replace your bootloader, change your kernel, or
-take ownership of hardware-specific graphics configuration.
-
----
-
-<div align="center">
-
-<img src="docs/readme/assets/art/beauty.png" alt="Beauty" width="70%" />
-
-</div>
-
-## Beauty
-
-The NixOS port does not reinterpret Ryoku. It preserves it.
-
-Wallpaper-driven colour, quiet typography, animated surfaces and the surrounding
-frame all belong to the same visual system. The desktop is designed to feel like
-one product rather than a collection of unrelated widgets or amalgamation of config files.
-
----
 
 ## The desktop
 
+Everything from opening an application to changing the appearance of your desktop is designed around the same shell.
+
 <table>
   <tr>
-    <td width="50%">
-      <img src="docs/readme/assets/ui/desktop.png" alt="Ryoku desktop" width="100%" />
-      <br />
-      <sub><b>Desktop.</b> Aesthetic by default and heavily customisable.</sub>
+    <td width="50%" valign="top">
+      <img src="docs/readme/assets/ui/launcher.webp" alt="Amaterasu application launcher" width="400" />
+      <br /><b>One place to search</b><br />
+      <sub>Open applications, run commands, find files and use integrated launcher tools without leaving your desktop.</sub>
     </td>
-    <td width="50%">
-      <img src="docs/readme/assets/ui/launcher.webp" alt="Ryoku launcher" width="100%" />
-      <br />
-      <sub><b>App Launcher.</b> Apps, commands, files, packages, calculator and more in one launcher.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <img src="docs/readme/assets/ui/controls.webp" alt="Ryoku controls" width="100%" />
-      <br />
-      <sub><b>Controls.</b> Session, connectivity, sound, brightness, media and power in one sidebar.</sub>
-    </td>
-    <td width="50%">
-      <img src="docs/readme/assets/ui/profile.webp" alt="Ryoku profile page" width="100%" />
-      <br />
-      <sub><b>Profile.</b> User-facing customizable configuration bundled in one sleek page.</sub>
+    <td width="50%" valign="top">
+      <img src="docs/readme/assets/ui/controls.webp" alt="Amaterasu control sidebar" width="400" />
+      <br /><b>System controls</b><br />
+      <sub>Connectivity, volume, brightness, playback, session controls and power management in one interface.</sub>
     </td>
   </tr>
   <tr>
-    <td width="50%">
-      <img src="docs/readme/assets/ui/hub-page.webp" alt="Ryoku Hub" width="100%" />
-      <br />
-      <sub><b>Ryoku Hub.</b> System information, settings and Ryoku-specific control in one place.</sub>
+    <td valign="top">
+      <img src="docs/readme/assets/showcase/wallpaper.webp" alt="Hyperion wallpaper discovery interface" width="400" />
+      <br /><b>Wallpaper and colour</b><br />
+      <sub>Explore wallpaper sources, browse your collection and let the visual palette follow your chosen background.</sub>
     </td>
-    <td width="50%">
-      <img src="docs/readme/assets/ui/batgirl.webp" alt="Ryoku themed desktop" width="100%" />
-      <br />
-      <sub><b>Matugen.</b> No matter the wallpaper, components recolour themselves around it.</sub>
+    <td valign="top">
+      <img src="docs/readme/assets/showcase/profile.webp" alt="Hyperion Hub profile alongside a NixOS terminal" width="400" />
+      <br /><b>Ryoku Hub</b><br />
+      <sub>Desktop preferences, system information, personalization and profile features in a dedicated control centre.</sub>
     </td>
   </tr>
 </table>
+
+<sub>Examples from Amaterasu and Hyperion. Individual surfaces and available settings differ between desktop versions and subshells.</sub>
+
+### Make it your own
+
+Ryoku separates the appearance and interaction of its desktop from the operating system beneath it. Choose a bar style, arrange desktop widgets, select a wallpaper, install a new launcher or dock, and personalize your lockscreen and terminal. Community-created content extends those choices through Ryostore.
+
+Hyperion takes this further with downloadable subshells. A subshell can change the visual identity and interaction of the desktop rather than simply recolouring the stock shell. From a tarot-inspired desktop to a familiar Windows-style layout, each can provide its own arrangement of surfaces while remaining part of Ryoku.
+
+### Choose how windows behave
+
+| Compositor | Desktop experience |
+| :--- | :--- |
+| **[Hyprland](https://hypr.land)** | Dynamic tiling, animations and extensive window customization. |
+| **[Niri](https://github.com/YaLTeR/niri)** | Scrollable tiling with a continuous horizontal workspace. |
+| **[Umbriel](https://github.com/noctalia-dev/umbriel)** | An additional compositor integrated into Hyperion. |
+
+Amaterasu currently ships Hyprland and Niri. Hyperion adds Umbriel and provides a compositor switcher in the Hub. Deployed sessions can also be selected at login. A separate niri only Hyperion profile is available for those who prefer to install only one compositor.
+Ryoku uses its own provider interface so that desktop components can work across compositors.
+
+---
+
+<div align="center">
+
+<h2>H Y P E R I O N</h2>
+
+**第二世代 · Ryoku v2**
+
+<img src="docs/readme/assets/showcase/hyperion-desktop.webp" alt="Hyperion desktop with a monochrome landscape, clock, widgets and desktop lyrics" width="100%" />
+
+<sub>Ryoku on NixOS 2.0 · Rolling release</sub>
+
+</div>
+
+## Hyperion
+
+Hyperion brings a redesigned shell, Hub, applications and personalisation tools to NixOS.
+
+### Lithic
+
+Lithic is the new visual language for Hyperion. Every single Ryoku application was rebuilt from the ground up around the Lithic design language this meand there is more cohesion between applications, cli tools and its ecosystem.
+The Hub is where desktop settings, system information, personalisation, card system and the window behaviour are kept.
+
+### Card Studio and progression
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/readme/assets/showcase/card-studio.webp" alt="Card Studio with a customized collectible profile card" width="400" />
+      <br /><b>Card Studio</b><br />
+      <sub>Build a personal card with artwork, frames, decorations and identity.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/readme/assets/showcase/profile-custom.png"><img src="docs/readme/assets/showcase/profile-custom.png" alt="Hyperion profile and collectible card" width="400" /></a>
+      <br /><b>Your profile</b><br />
+      <sub>A personal space for your card, progression and collected rewards.</sub>
+    </td>
+  </tr>
+</table>
+
+Hyperion brings collectible achievements, badges and "points" which can be spent on cosmetic items in the "points shop" (all items are purely cosmetic and just change the appearance of your Ryoku profile). Card Studio gives that progression a visual identity, letting you create and customize a card that can be shared with others and traded like pokemon cards.
+
+These are all just features, not a requirement for using Ryoku.
+
+### The unified Ryostore
+
+<img src="docs/readme/assets/showcase/ryostore.webp" alt="Unified Ryostore discovery page with featured subshells" width="100%" />
+
+The new Ryostore brings desktop customization and optional applications into one experience using the nix package manager. Browse through new subshells and themes, browse community work and install supported content directly from the store. The Hyperion edition also includes application update integration.
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><b>Desktop content</b><br /><br />Subshells, themes, docks, bar styles, launchers, widgets and other supported visual content.</td>
+    <td width="50%" valign="top"><b>Applications</b><br /><br />Optional Ryoku applications are managed through the store.</td>
+  </tr>
+  <tr>
+    <td valign="top"><b>Community creators</b><br /><br />Discover catalogues and filter through creators and see other peoples work.</td>
+    <td valign="top"><b>NixOS integration</b><br /><br />Supported application packages use Nix profiles + Nix flakes. System level packages and services remain the responsibility of configuration.nix</td>
+  </tr>
+</table>
+
+[Explore Ryostore](https://github.com/Ryoku-dev/ryostore-app)
 
 ---
 
 ## Showroom
 
-Ryoku is designed to change character without changing identity.
+One desktop, very different identities.
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/readme/assets/showroom/blue-hour.webp" alt="Blue Hour" width="100%" /></td>
-    <td width="33%"><img src="docs/readme/assets/showroom/chrome.webp" alt="Chrome" width="100%" /></td>
-    <td width="33%"><img src="docs/readme/assets/showroom/forest.webp" alt="Forest" width="100%" /></td>
+    <td width="50%" valign="top">
+      <a href="docs/readme/assets/showroom/hyperion-arcane.png"><img src="docs/readme/assets/showroom/hyperion-arcane.png" alt="Arcane, a tarot-inspired subshell with desktop lyrics and media controls" width="400" /></a>
+      <br /><b>Arcane</b><br />
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/readme/assets/showroom/hyperion-windows.png"><img src="docs/readme/assets/showroom/hyperion-windows.png" alt="A Windows-inspired Ryoku desktop with a centred taskbar and depth-aware wallpaper" width="400" /></a>
+      <br /><b>Glasspane</b><br />
+    </td>
   </tr>
-  <tr>
-    <td align="center"><sub>BLUE HOUR</sub></td>
-    <td align="center"><sub>CHROME</sub></td>
-    <td align="center"><sub>FOREST</sub></td>
-  </tr>
-  <tr>
-    <td width="33%"><img src="docs/readme/assets/showroom/red-august.webp" alt="Red August" width="100%" /></td>
-    <td width="33%"><img src="docs/readme/assets/showroom/rose.webp" alt="Rose" width="100%" /></td>
-    <td width="33%"><img src="docs/readme/assets/showroom/teal.webp" alt="Teal" width="100%" /></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>RED AUGUST</sub></td>
-    <td align="center"><sub>ROSE</sub></td>
-    <td align="center"><sub>TEAL</sub></td>
+<tr>
+    <td width="50%" valign="top">
+     <a href="docs/readme/assets/showroom/hyperion-tansu.png"><img src="docs/readme/assets/showroom/hyperion-tansu.png" alt="Tansu desktop" width="400" /></a>
+      <br /><b>Tansu</b><br />
+    </td>
+    <td width="50%" valign="top">
+    <a href="docs/readme/assets/showroom/hyperion-python.png"><img src="docs/readme/assets/showroom/hyperion-python.png" alt="Python desktop" width="400" /></a>
+      <br /><b>Python</b><br />
+    </td>
   </tr>
 </table>
+
+<div align="center"><sub>Select an image to view its original resolution.</sub></div>
+
+<details>
+<summary><b>Amaterasu (v1) era showroom</b></summary>
+<br />
+<table>
+  <tr>
+    <td width="33%"><img src="docs/readme/assets/showroom/blue-hour.webp" alt="Blue Hour" width="250" /><br /><sub>Blue Hour</sub></td>
+    <td width="33%"><img src="docs/readme/assets/showroom/chrome.webp" alt="Chrome" width="250" /><br /><sub>Chrome</sub></td>
+    <td width="33%"><img src="docs/readme/assets/showroom/forest.webp" alt="Forest" width="250" /><br /><sub>Forest</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/readme/assets/showroom/red-august.webp" alt="Red August" width="250" /><br /><sub>Red August</sub></td>
+    <td><img src="docs/readme/assets/showroom/rose.webp" alt="Rose" width="250" /><br /><sub>Rose</sub></td>
+    <td><img src="docs/readme/assets/showroom/teal.webp" alt="Teal" width="250" /><br /><sub>Teal</sub></td>
+  </tr>
+</table>
+</details>
 
 ---
 
 <div align="center">
 
-<img src="docs/readme/assets/art/torii.png" alt="Ryoku ecosystem" width="100%" />
+<img src="docs/readme/assets/art/torii.png" alt="Ryoku ecosystem artwork" width="100%" />
 
 </div>
 
 ## The Ryoku ecosystem
 
-Ryoku is more than the shell. The desktop is built from a set of focused tools
-that share the same visual and interaction language.
+Ryoku extends beyond the shell with a collection of independent applications and tools. Each has a distinct purpose and can evolve alongside the desktop.
+
+<img src="docs/readme/assets/showcase/applications.webp" alt="Ryotunes beside a game library on Hyperion" width="100%" />
 
 <table>
   <tr>
     <td width="33%" valign="top">
-      <b>Ryostore</b><br />
-      Themes, bar styles, Fastfetch presets, lockscreens, plugins and decor all available from one shared catalogue.
+      <h3>Ryostore</h3>
+      Discover community created desktop content, install supported applications and manage application updates.
     </td>
     <td width="33%" valign="top">
-      <b>Ryotunes</b><br />
-      Native playback and music integration designed around the Ryoku desktop.
+      <h3>Ryotunes</h3>
+      Ryokus music player app with its own playlists, music downloader, playback integration and daemon in Hyperion.
     </td>
     <td width="33%" valign="top">
-      <b>RyoMotion</b><br />
-      Screen recording and editing integrated with Ryoku's capture workflow.
+      <h3>Ryogami</h3>
+      Wallpaper browsing, visual customization and palette integration for the desktop now with Wallpaper Engine support.
     </td>
   </tr>
   <tr>
-    <td width="33%" valign="top">
-      <b>Ryogami</b><br />
-      Wallpaper and visual tooling that feeds the wider Ryoku theme system.
+    <td valign="top">
+      <h3>RyoManager</h3>
+      System monitoring and resource information, available as an optional Hyperion application.
     </td>
-    <td width="33%" valign="top">
-      <b>Rashin</b><br />
-      Ryoku's assistant and terminal-facing intelligence layer.
+    <td valign="top">
+      <h3>Ryoport</h3>
+      A fleet dashboard for virtual machines, SSH servers and remote consoles, packaged as an optional Hyperion application.
     </td>
-    <td width="33%" valign="top">
-      <b>Ryoku Hub</b><br />
-      System dossier, settings and desktop control from one integrated surface.
+    <td valign="top">
+      <h3>Rashin</h3>
+      Ryoku's assistant and terminal facing intelligence tools (also entirely optional).
     </td>
   </tr>
 </table>
 
-Ryostore is shared across Arch and NixOS for desktop-level content. Package and
-app bundles are the main area that still needs Nix-native adaptation.
+Hyperion keeps optional applications separate from its base system packages. Its first login installs selected applications once. Removing them through the marketplace does not require removing the desktop.
 
 ---
 
-<div align="center">
-
-<img src="docs/readme/assets/art/hero.png" alt="Ryoku on NixOS" width="50%" />
-
-</div>
-
 ## Install
 
-Ryoku on NixOS installs on top of an existing **flake-based NixOS system**.
+<div align="center">
+  <img src="docs/readme/assets/art/hero.png" alt="Ryoku installation artwork" width="38%" />
+</div>
 
-Run the installer as your normal user:
+On an existing flake-based **x86_64-linux** NixOS system, run the installer as your normal user. For a fresh installation, see the [ISO guide](nix/iso/README.md).
 
 ```bash
 nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install
 ```
 
-The installer:
+The installer integrates Ryoku into your existing flake, generates its managed module configuration, backs up affected files, updates the lockfile and builds the new NixOS generation before switching.
 
-- adds Ryoku to your existing flake,
-- creates the installer-managed ryoku.nix,
-- updates the flake lock,
-- builds the new NixOS generation,
-- switches only after the build succeeds,
-- restores the previous configuration files if the integration fails.
-
-For custom flake paths, multi-host setups and manual integration, see the
-[**NixOS guide**](docs/nixos.md).
-
----
-
-## What ships
-
-| Area | What it contains |
-| --- | --- |
-| `ryoku/` | Shared Ryoku desktop, shell, applications, Hyprland integration and assets |
-| `nix/` | Nix packages, NixOS module, installer, system bridge and Nix-specific integration |
-| `flake.nix` | Public Nix entry point for modules, packages, apps, checks and development |
-| `docs/` | Shared desktop docs, NixOS docs and upstream Arch reference material |
-| `tests/` | Focused validation for the port and shared desktop behavior |
-
-The repository is intentionally split at the platform boundary. Shared desktop
-features stay shared. Nix-specific behavior lives under `nix/`.
-
-The Nix layer packages the major Ryoku components independently rather than
-treating the desktop as one opaque wrapper. The root flake exposes the shell,
-Hub, CLI, Ryostore, Ryotunes, Ryogami, RyoMotion, helper packages, compositor
-integration and the combined bundle as separate outputs.
-
----
-
-## How the port is maintained
-
-This is a maintained platform port, not a one-time source translation. Upstream
-changes are reviewed at the operating-system boundary:
-
-1. Shared desktop and application changes stay in `ryoku/` whenever possible.
-2. Arch-specific package, service and filesystem assumptions are replaced with
-   Nix packages, NixOS modules or narrow runtime bridges.
-3. Bugs that also affect upstream Ryoku are fixed upstream when practical; fixes
-   that only exist because of NixOS semantics stay in this repository.
-4. User-visible runtime changes are tested on NixOS before they are released.
-
-The detailed ownership rules and sync workflow live in
-[**docs/maintenance.md**](docs/maintenance.md).
-
----
-
-## Validation
-
-The public flake makes the core port buildable through one entry point:
+For a custom flake path or host:
 
 ```bash
-nix flake check
+nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install -- --flake /path/to/nixos#hostname
 ```
 
-Its checks build the main runtime packages, QML modules, desktop integration,
-installer and materializer, and run focused installer/parser checks. CI adds
-shell linting, QML linting, Go tests, installer safety checks and targeted
-integration guards.
+See the [NixOS installation guide](docs/nixos.md) for manual integration and configuration options.
 
-For compositor, display, audio, GPU or installer behavior, a green CI run is not
-treated as runtime proof. Pull requests should record the machine/runtime test
-that was actually performed.
+### Updates and recovery
 
----
+Run `ryoku update` to update your system. Keep your previous boot generation until you have tested the new desktop.
 
-## Development
+If your flake still follows `unstable-dev` or the old Hyperion branch, use the [one-time migration command](docs/hyperion-testers.md#update-an-existing-hyperion-installation) before updating normally.
 
-Clone the repository and enter the development shell:
+## Documentation
 
-```bash
-nix develop
-```
+| Guide | Description |
+| :--- | :--- |
+| [NixOS integration](docs/nixos.md) | Installer, module options, updates and system ownership. |
+| [Hyperion](docs/hyperion-testers.md) | Branch migration, Umbriel, niri only installations and recovery. |
+| [Changelog](CHANGELOG.md) | Release notes and changes. |
+| [Compositors](docs/compositors.md) · [Bar styles](docs/barstyles.md) | Shared window manager and bar architecture. |
+| [Launcher](docs/launcher.md) · [Plugins](docs/plugins.md) | Shared desktop extensibility. |
+| [Maintenance](docs/maintenance.md) · [Structure](docs/structure.md) | Upstream synchronization, development and repository ownership. |
+| [Documentation index](docs/README.md) | All guides and platform specific reference material. |
 
-Run Ryoku directly from a development checkout:
+Some inherited documentation describes Arch-specific tooling. Follow the NixOS guides for system-level operations.
 
-```bash
-nix run .#ryoku-dev
-```
+## Credits
 
-Useful public flake outputs include:
+Ryoku was created by [**Neur0map**](https://github.com/neur0map) and is developed alongside its community. Ryoku on NixOS maintains the desktop on a declarative foundation, with platform-specific integration and ongoing compatibility work.
 
-```text
-.#install
-.#ryoku-dev
-.#ryoku-materialize
-```
-
-See [**docs/README.md**](docs/README.md) for the documentation map and
-[**docs/structure.md**](docs/structure.md) for the repository layout.
-
----
-
-## Upstream and credits
-
-Ryoku on NixOS is the NixOS port of
-[**Ryoku**](https://github.com/Ryoku-dev/ryoku).
-
-Ryoku was created by [**Neur0map**](https://github.com/neur0map). The NixOS port
-keeps upstream desktop behavior close while adapting system integration to NixOS.
-
-Full attribution is available in [`NOTICE`](NOTICE).
-
-**Ryoku is released under the [GNU GPL v3](LICENSE).**
-
----
+Full attribution is available in [NOTICE](NOTICE). Ryoku is released under the [GNU GPL v3](LICENSE).
 
 <div align="center">
+
+<br />
 
 ### 力と美のために
 
 **Power in the system. Beauty in the surface.**
+
+[ryoku.dev](https://ryoku.dev) · [Upstream Ryoku](https://github.com/Ryoku-dev/ryoku) · [Discord](https://discord.gg/8KjBmUEyKA) · [Reddit](https://www.reddit.com/r/RyokuArch/)
 
 </div>

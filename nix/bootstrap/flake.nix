@@ -3,7 +3,7 @@
 
   # One input, pinned to the package set the main Ryoku flake builds with, so
   # this evaluates to the same ryoku-v2 derivation as
-  # github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev#ryoku-v2 without
+  # github:Ryoku-dev/Ryoku-on-NixOS/main#ryoku-v2 without
   # evaluating the desktop, Hyperion or RyoMarket inputs.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/1c89083e451e891152365b799595cf7790a43325";
 

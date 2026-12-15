@@ -4,7 +4,7 @@
   lib,
   modulesPath,
   ryokuRepo,
-  ryokuIsoChannel ? "unstable-dev",
+  ryokuIsoChannel ? "main",
   ryokuIsoNixpkgsRev ? "",
   ryokuIsoRyokuRev ? "",
   ...
@@ -69,8 +69,7 @@ in
       then "${ryokuRepo}/${ryokuIsoRyokuRev}"
       else "path:/etc/ryoku/source";
 
-    # The installed flake follows the branch this image was built from, so
-    # `nix flake update` on an unstable-dev install stays on unstable-dev.
+    # Release images pin the tested revision and follow main for updates.
     RYOKU_INSTALL_TARGET_TRACK = "${ryokuRepo}/${ryokuIsoChannel}";
 
     RYOKU_INSTALL_NIXPKGS_SOURCE =

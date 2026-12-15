@@ -46,6 +46,9 @@ class ISOInstallerTests(unittest.TestCase):
         self.assertLess(modules, wipe)
 
         preflight = backend[validate:wipe]
+        self.assertIn('"${build_limits[@]}"', preflight)
+        install = backend.split("run_root nixos-install", 1)[1].split("\n\n", 1)[0]
+        self.assertIn('"${build_limits[@]}"', install)
         self.assertIn("--no-link", preflight)
         self.assertIn("--no-write-lock-file", preflight)
         self.assertIn(

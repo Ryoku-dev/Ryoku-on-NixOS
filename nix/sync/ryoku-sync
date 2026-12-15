@@ -10,6 +10,12 @@ FORK_OWNED_PATHS=(
   .github
   README.md
   docs/nixos.md
+  docs/readme
+  docs/hyperion-testers.md
+  docs/maintenance.md
+  VERSION
+  CODENAME
+  CHANGELOG.md
   website
 )
 
@@ -25,7 +31,7 @@ for rules_file in "$upstream_wins_file" "$ignore_file"; do
   }
 done
 
-lane=""
+lane=unstable
 dry_run=0
 upstream="https://github.com/Ryoku-dev/ryoku.git"
 fork_remote="origin"
@@ -36,10 +42,10 @@ body_cap=${RYOKU_SYNC_BODY_CAP:-60000}
 
 usage() {
   cat <<'USAGE'
-Usage: nix/sync/ryoku-sync --lane unstable|stable [options]
+Usage: nix/sync/ryoku-sync [options]
 
 Options:
-  --lane LANE          Sync unstable or stable
+  --lane LANE          Only unstable is supported
   --dry-run            Compute and print the result without pushing or changing GitHub
   --upstream URL       Ryoku git URL or local repository path
   --fork-remote NAME   Remote for Ryoku-on-NixOS (default: origin)
@@ -83,22 +89,14 @@ while (($#)); do
   esac
 done
 
-[[ $lane == unstable || $lane == stable ]] || die "--lane must be unstable or stable"
+[[ $lane == unstable ]] || die "--lane must be unstable"
 [[ $body_cap =~ ^[0-9]+$ ]] && ((body_cap > 0)) \
   || die "RYOKU_SYNC_BODY_CAP must be a positive integer"
 git rev-parse --git-dir >/dev/null 2>&1 || die "run this from a Ryoku-on-NixOS checkout"
 
-if [[ $lane == unstable ]]; then
-  base_branch=unstable-dev
-  FORK_OWNED_PATHS+=(VERSION CODENAME CHANGELOG.md)
-else
-  base_branch=main
-fi
+base_branch=main
 upstream_ref="refs/ryoku-sync/upstream/unstable-dev"
-upstream_tags="refs/ryoku-sync/tags"
-upstream_main_ref="refs/ryoku-sync/upstream/main"
 fork_base_ref="refs/remotes/$fork_remote/$base_branch"
-fork_unstable_ref="refs/remotes/$fork_remote/unstable-dev"
 sync_ref="refs/remotes/$fork_remote/sync/$lane"
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/ryoku-sync.XXXXXX")
 trap 'rm -rf "$tmp_dir"' EXIT
@@ -128,18 +126,6 @@ fetch_upstream_branch() {
   git ls-remote --exit-code "$upstream" "$source_ref" >/dev/null 2>&1 \
     || die "upstream has no unstable-dev branch or origin/unstable-dev remote ref"
   git fetch --quiet --no-tags "$upstream" "+$source_ref:$upstream_ref"
-}
-
-# The stable lane needs upstream main and the tags on it.
-fetch_upstream_main_and_tags() {
-  local source_ref="refs/heads/main"
-  if ! git ls-remote --exit-code "$upstream" "$source_ref" >/dev/null 2>&1; then
-    source_ref="refs/remotes/origin/main"
-  fi
-  git ls-remote --exit-code "$upstream" "$source_ref" >/dev/null 2>&1 \
-    || die "upstream has no main branch or origin/main remote ref"
-  git fetch --quiet --no-tags "$upstream" \
-    "+$source_ref:$upstream_main_ref" "+refs/tags/v*:$upstream_tags/v*"
 }
 
 read_sync_commit() {
@@ -178,8 +164,7 @@ upstream_target_unstable() {
 
   tip=$(git rev-parse "$upstream_ref^{commit}")
   if ! git merge-base --is-ancestor "$passed" "$tip"; then
-    printf '%s\n' "$passed"
-    return
+    die "passed commit is no longer on upstream unstable-dev"
   fi
   while IFS= read -r sha; do
     [[ -n $sha ]] || continue
@@ -192,33 +177,6 @@ upstream_target_unstable() {
   done < <(git rev-list "$passed..$tip")
   printf '%s\n' "$tip"
 }
-
-# The release Stable Release last tagged on upstream main. Main only moves by a
-# maintainer's fast-forward plus that workflow, so this is the stable lane;
-# tags off main (old hotfix or test tags) never qualify.
-upstream_target_stable() {
-  local tag_ref
-  tag_ref=$(git for-each-ref --merged="$upstream_main_ref" --sort=-creatordate \
-    --count=1 --format='%(refname)' "$upstream_tags/v[0-9]*")
-  [[ -n $tag_ref ]] || die "upstream main has no v* release tag"
-  git rev-parse "$tag_ref^{commit}"
-}
-
-find_stable_fork_state() {
-  local target=$1 commit recorded
-  while IFS= read -r commit; do
-    if ! recorded=$(read_sync_commit "$commit" 2>/dev/null); then
-      continue
-    fi
-    if git cat-file -e "$recorded^{commit}" 2>/dev/null \
-      && git merge-base --is-ancestor "$recorded" "$target"; then
-      printf '%s %s\n' "$commit" "$recorded"
-      return 0
-    fi
-  done < <(git rev-list --first-parent "$fork_unstable_ref")
-  return 1
-}
-
 
 extract_sync_marker() {
   local body=$1 line value marker=""
@@ -450,7 +408,7 @@ upstream_history_markdown() {
   local path=$1 item index total shown=5 result=""
   local -a entries
   mapfile -t entries \
-    < <(git log --format='%H%x09%s' "$previous_recorded..$target" -- "$path")
+    < <(git log --format='%H%x09%s' "$merge_base..$target" -- "$path")
   total=${#entries[@]}
   if ((total == 0)); then
     printf '%s' 'none found in this sync range'
@@ -474,7 +432,7 @@ upstream_subjects() {
   while IFS= read -r subject; do
     [[ -z $result ]] || result+="; "
     result+=$subject
-  done < <(git log -n 5 --format='%s' "$previous_recorded..$target" -- "$path")
+  done < <(git log -n 5 --format='%s' "$merge_base..$target" -- "$path")
   printf '%s' "${result:-No upstream subject found}"
 }
 
@@ -541,6 +499,9 @@ build_pr_body_variant() {
   fi
   pr_body+=$(printf '\n\nSyncs Ryoku `%s...%s`.\n\nUpstream: https://github.com/%s/compare/%s...%s\n' \
     "$previous" "$target" "$upstream_repo" "$previous" "$target")
+  if git show "$ours:flake.nix" 2>/dev/null | grep -F 'ryokuHyperion.url' >/dev/null; then
+    pr_body+=$'\n\nThe packaged Hyperion desktop has a separate pin. Review `ryokuHyperion` and the NixOS patches before shipping this revision. See `docs/nixos.md` for the sync procedure.\n'
+  fi
   if ((${#conflicts[@]})); then
     pr_body+=$'\n### Needs a decision: '
     pr_body+="${#conflicts[@]} files"$'\n\n'
@@ -743,35 +704,13 @@ fetch_fork_branch "$base_branch"
 fetch_optional_fork_branch "sync/$lane" || true
 fetch_upstream_branch
 
-if [[ $lane == stable ]]; then
-  fetch_fork_branch unstable-dev
-  fetch_upstream_main_and_tags
-  target=$(upstream_target_stable)
-  if ! stable_state=$(find_stable_fork_state "$target"); then
-    printf 'no fork state matches the stable release yet\n'
-    emit_output created false
-    emit_output conflicts 0
-    exit 0
-  fi
-  read -r ours merge_base <<<"$stable_state"
-  parent=$(git rev-parse "$fork_base_ref^{commit}")
-  # A main that predates the sync bot records nothing; its first stable sync
-  # is measured from the unstable state it is built on.
-  if ! previous_recorded=$(read_sync_commit "$parent" 2>/dev/null); then
-    previous_recorded=$merge_base
-  fi
-else
-  target=$(upstream_target_unstable)
-  ours=$(git rev-parse "$fork_base_ref^{commit}")
-  parent=$ours
-  merge_base=$(read_sync_commit "$ours")
-  previous_recorded=$merge_base
-fi
+target=$(upstream_target_unstable)
+ours=$(git rev-parse "$fork_base_ref^{commit}")
+parent=$ours
+merge_base=$(read_sync_commit "$ours")
 
 git cat-file -e "$merge_base^{commit}" 2>/dev/null || die "recorded upstream commit is unavailable: $merge_base"
-git cat-file -e "$previous_recorded^{commit}" 2>/dev/null \
-  || die "base branch upstream commit is unavailable: $previous_recorded"
-if git merge-base --is-ancestor "$target" "$previous_recorded"; then
+if git merge-base --is-ancestor "$target" "$merge_base"; then
   printf 'Ryoku %s already includes target %s\n' "$lane" "$target"
   emit_output created false
   emit_output conflicts 0
@@ -823,9 +762,6 @@ rm -f "$index"
 GIT_INDEX_FILE=$index git read-tree "$merged_tree"
 remove_index_paths "$index" "${FORK_OWNED_PATHS[@]}"
 restore_index_paths "$index" "$ours" "${FORK_OWNED_PATHS[@]}"
-if [[ $lane == stable ]]; then
-  set_index_file "$index" "$target" VERSION
-fi
 for path in "${stale_copies[@]}"; do
   set_index_file "$index" "$target" "$path"
 done
@@ -912,8 +848,6 @@ sync_commit=$(printf '%s' "$commit_message" \
     git commit-tree "$final_tree" -p "$parent")
 
 mapfile -d '' -t changed_paths < <(git diff-tree --no-commit-id --name-only -r -z "$parent" "$sync_commit")
-# Measured from the fork state that was merged, not the parent: on stable the
-# parent is the older main, and its differences are already-reviewed port work.
 removed_paths=()
 while IFS= read -r -d '' path; do
   is_upstream_wins "$path" || removed_paths+=("$path")
@@ -924,8 +858,8 @@ owned_upstream_changes=()
 while IFS= read -r -d '' path; do
   is_fork_owned "$path" && owned_upstream_changes+=("$path")
 done < <(git diff-tree --no-commit-id --name-only -r -z "$merge_base" "$target" -- "${FORK_OWNED_PATHS[@]}")
-collect_notes "$previous_recorded..$target"
-build_pr_body "$previous_recorded" "$target"
+collect_notes "$merge_base..$target"
+build_pr_body "$merge_base" "$target"
 
 printf 'Target: %s\n' "$target"
 printf 'Tree: %s\n' "$final_tree"

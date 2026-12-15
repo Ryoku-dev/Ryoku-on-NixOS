@@ -87,11 +87,11 @@ func TestNixTrackAliases(t *testing.T) {
 		input string
 		want  string
 	}{
-		{"stable", "track stable"},
-		{"main", "track stable"},
-		{"unstable", "track unstable"},
-		{"unstable-dev", "track unstable"},
-		{"hyperion", "track unstable"},
+		{"stable", "update"},
+		{"main", "update"},
+		{"unstable", "update"},
+		{"unstable-dev", "update"},
+		{"hyperion", "update"},
 	}
 
 	for _, test := range tests {

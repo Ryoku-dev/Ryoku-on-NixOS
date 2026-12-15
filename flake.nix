@@ -271,7 +271,7 @@
       hyperionQmkHid = withLithicIcon hyperionRyoku.qmkHid "qmk-hid" "qmk-hid" [ ];
 
       hyperionRyoMarket = (hyperionPkgs.callPackage "${ryostoreUnified}/nix/package.nix" {
-        appsFlakeRef = "github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev";
+        appsFlakeRef = "github:Ryoku-dev/Ryoku-on-NixOS/main";
         hyperionEdition = true;
         sourceRevision = ryostoreUnified.rev;
       }).overrideAttrs (old: {
@@ -536,7 +536,7 @@
       hyperionMaterializer = mkHyperionMaterializer false;
       hyperionNiriMaterializer = mkHyperionMaterializer true;
 
-      # Hyperion is the default desktop on unstable-dev.
+      # Hyperion is the default desktop on main.
       ryokuHyperionNixosBundle = pkgs.symlinkJoin {
         name = "ryoku-hyperion-nixos-bundle";
         paths = hyperionNixosBridges ++ hyperionComponents;
@@ -609,7 +609,7 @@
               browser = "chromium";
               shell = "fish";
               optionalApps = [ "prompt" ];
-              ryokuSource = "${ryokuRepo}/unstable-dev";
+              ryokuSource = "${ryokuRepo}/main";
               nixpkgsSource = "github:NixOS/nixpkgs/nixos-unstable";
             };
           };
@@ -625,9 +625,9 @@
 
       nixosModules.default = ryokuNixosModule;
 
-      # Installs follow unstable-dev; ryoku-iso-stable is for images built from main.
-      nixosConfigurations.ryoku-iso = mkRyokuIso "unstable-dev";
-      nixosConfigurations.ryoku-iso-stable = mkRyokuIso "main";
+      # Keep the previous ISO output as an alias for existing build scripts.
+      nixosConfigurations.ryoku-iso = mkRyokuIso "main";
+      nixosConfigurations.ryoku-iso-stable = self.nixosConfigurations.ryoku-iso;
 
       # Evaluation-only configuration: never activated by the installer.
       nixosConfigurations.ryoku-iso-upstream-validation =
@@ -958,8 +958,8 @@
             grep -Fq -- '--override-input nixpkgs "$target_nixpkgs_ref"' "$backend"
             grep -Fq -- '--override-input ryoku "$target_source_ref"' "$backend"
             grep -Fq 'choose_install_parallelism' "$backend"
-            grep -Fq -- '--max-jobs "$install_jobs"' "$backend"
-            grep -Fq -- '--cores "$install_cores"' "$backend"
+            grep -Fq -- '--max-jobs "$jobs"' "$backend"
+            grep -Fq -- '--cores "$cores"' "$backend"
             touch "$out"
           '';
 
@@ -1337,6 +1337,7 @@
           ''
             export RYOKU_NIX_UPDATE_TEST_HELPER=${./nix/scripts/ryoku-nix-update}
             bash ${./nix/tests/test-nix-update-track-build-rollback.sh}
+            export RYOKU_NIX_FLAKE_EDITOR=${./nix/scripts/ryoku-nix-track-edit.py}
             bash ${./nix/tests/test-nix-update-verified-revision.sh}
             touch "$out"
           '';

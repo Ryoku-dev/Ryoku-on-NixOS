@@ -10,8 +10,8 @@
 +const (
 +	EditionDefault   = "default"
 +	EditionHyperion  = "hyperion"
-+	HyperionFlakeRef = "github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev"
-+	hyperionHomepage = "https://github.com/Ryoku-dev/Ryoku-on-NixOS/tree/unstable-dev"
++	HyperionFlakeRef = "github:Ryoku-dev/Ryoku-on-NixOS/main"
++	hyperionHomepage = "https://github.com/Ryoku-dev/Ryoku-on-NixOS/tree/main"
 +)
 +
 +// Edition reports the runtime edition selected by RYOMARKET_EDITION.

@@ -3,11 +3,11 @@
 
   inputs = {
     # Keep normal moving branch URLs here. The installer points ryoku.url at
-    # the branch the ISO was built from and writes a lock file pinned to the
+    # main and writes a lock file pinned to the
     # exact revisions tested by the ISO, so future `nix flake update` calls can
     # advance normally instead of pinning users forever.
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    ryoku.url = "github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev";
+    ryoku.url = "github:Ryoku-dev/Ryoku-on-NixOS/main";
   };
 
   outputs = { nixpkgs, ryoku, ... }@inputs:

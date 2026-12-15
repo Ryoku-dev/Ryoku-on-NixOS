@@ -14,7 +14,6 @@ on:
   push:
     branches:
       - main
-      - unstable-dev
 
 permissions:
   contents: write # advance the refs/notify/commits/* pointer
@@ -144,16 +143,9 @@ jobs:
             description+=$'\n'
           done
 
-          # Branch identity: colour + label clearly separate main from unstable-dev.
-          if [[ "$BRANCH" == "main" ]]; then
-            color=3066993            # green
-            title="🟢 main · ${count} new commits"
-            branch_kind="Stable branch"
-          else
-            color=15105570           # amber
-            title="🟠 ${BRANCH} · ${count} new commits"
-            branch_kind="Development branch"
-          fi
+          color=3066993
+          title="🟢 main · ${count} new commits"
+          branch_kind="NixOS rolling release"
 
           compare_url="${server}/${repo}/compare/${last}...${AFTER}"
           range_display="\`${last:0:7}\` → \`${AFTER:0:7}\`"

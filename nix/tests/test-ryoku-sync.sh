@@ -181,7 +181,10 @@ printf 'NixOS release notes\n' >"$fork_seed/CHANGELOG.md"
 printf 'fork flake\n' >"$fork_seed/flake.nix"
 printf 'fork workflow\n' >"$fork_seed/.github/workflow.yml"
 printf 'fork only\n' >"$fork_seed/fork.txt"
-mkdir -p "$fork_seed/tests"
+mkdir -p "$fork_seed/docs/readme/assets" "$fork_seed/tests"
+echo showcase > "$fork_seed/docs/readme/assets/hero.png"
+echo installer > "$fork_seed/nix/installer.sh"
+echo overview > "$fork_seed/README.md"
 printf 'fork-only test helper\n' >"$fork_seed/tests/fork-only-helper.py"
 printf 'old upstream copy\n' >"$fork_seed/stale-copy.txt"
 printf 'fork custom copy\n' >"$fork_seed/custom-copy.txt"
@@ -189,10 +192,9 @@ printf 'retired upstream provider\n' >"$fork_seed/retired.txt"
 rm "$fork_seed/remove-me.txt" "$fork_seed/gone/existing.txt"
 commit_all "$fork_seed" 'feat(nix): initial port'
 fork_base=$(git -C "$fork_seed" rev-parse HEAD)
-git -C "$fork_seed" branch -f unstable-dev
 git init -q --bare "$fork_bare"
 git -C "$fork_seed" remote add fork "$fork_bare"
-git -C "$fork_seed" push -q fork main unstable-dev
+git -C "$fork_seed" push -q fork main
 git --git-dir="$fork_bare" symbolic-ref HEAD refs/heads/main
 git clone -q "$fork_bare" "$runner"
 git -C "$runner" config user.name 'Test Maintainer'
@@ -215,6 +217,10 @@ printf 'new upstream doc\n' >"$upstream/elsewhere/new.md"
 printf 'upstream wiki\n' >"$upstream/ryoku/rashin/wiki/page.md"
 git -C "$upstream" rm -q -r retiring
 git -C "$upstream" rm -q upstream-drops.txt
+mkdir -p "$upstream/docs/readme/assets"
+echo changed > "$upstream/docs/readme/assets/hero.png"
+echo changed > "$upstream/nix/installer.sh"
+echo changed > "$upstream/README.md"
 commit_all "$upstream" 'feat: clean upstream changes'
 target_clean=$(git -C "$upstream" rev-parse HEAD)
 write_checked "$target_clean"
@@ -224,6 +230,9 @@ git -C "$runner" fetch -q origin
 clean_sync=$(git -C "$runner" rev-parse origin/sync/unstable)
 clean_parents=$(git -C "$runner" show -s --format=%P "$clean_sync")
 assert_eq "$fork_base" "$clean_parents" 'clean sync must have one fork parent'
+assert_file_at "$runner" "$clean_sync" docs/readme/assets/hero.png showcase
+assert_file_at "$runner" "$clean_sync" nix/installer.sh installer
+assert_file_at "$runner" "$clean_sync" README.md overview
 assert_file_at "$runner" "$clean_sync" shared.txt 'upstream changed'
 assert_file_at "$runner" "$clean_sync" nix/sync/ryoku-commit "$target_clean"
 assert_file_at "$runner" "$clean_sync" nix/upstream.txt 'fork nix'
@@ -274,7 +283,7 @@ assert_eq "$clean_sync" "$(git --git-dir="$fork_bare" rev-parse refs/heads/sync/
 [[ $(<"$output") == *'already up to date'* ]] || fail 'idempotent run notice missing'
 
 # A real content conflict remains marked in the generated commit and is listed.
-git -C "$fork_seed" switch -q unstable-dev
+git -C "$fork_seed" switch -q main
 printf 'fork conflict\n' >"$fork_seed/conflict.txt"
 chmod 755 "$fork_seed/conflict.txt"
 printf 'fork stale installer\n' >"$fork_seed/installation/stale.txt"
@@ -282,7 +291,7 @@ printf 'fork recovery\n' >"$fork_seed/installation/recovery/keep.txt"
 printf 'fork component changelog\n' >"$fork_seed/component/CHANGELOG.md"
 commit_all "$fork_seed" 'fix(nix): adapt conflicting file'
 fork_conflict_base=$(git -C "$fork_seed" rev-parse HEAD)
-git -C "$fork_seed" push -q fork unstable-dev
+git -C "$fork_seed" push -q fork main
 printf 'upstream conflict\n' >"$upstream/conflict.txt"
 printf 'upstream stale installer\n' >"$upstream/installation/stale.txt"
 printf 'upstream recovery\n' >"$upstream/installation/recovery/keep.txt"
@@ -298,7 +307,7 @@ assert_eq "$fork_conflict_base" "$(git -C "$runner" show -s --format=%P "$confli
 read -r conflict_mode _ < <(git -C "$runner" ls-tree "$conflict_sync" -- conflict.txt)
 assert_eq 100755 "$conflict_mode" 'conflict marker rewrite changed the file mode'
 conflict_text=$(git -C "$runner" show "$conflict_sync:conflict.txt")
-[[ $conflict_text == *'<<<<<<< port (unstable-dev)'* \
+[[ $conflict_text == *'<<<<<<< port (main)'* \
   && $conflict_text == *"||||||| last sync (${base:0:7})"* \
   && $conflict_text == *'======='* \
   && $conflict_text == *">>>>>>> upstream Ryoku 1.1.0 (${target_conflict:0:7})"* ]] \
@@ -380,55 +389,19 @@ commit_all "$upstream" 'fix: human change'
 run_sync unstable --dry-run
 [[ $(<"$output") == *"Target: $target_conflict"* ]] || fail 'human range did not keep passed target'
 
-# Stable follows the release tagged on upstream main, and uses the newest
-# compatible unstable fork state, not a newer incompatible one. A tag that is
-# not on main (an old hotfix or test tag) never becomes the stable target, even
-# when it sorts above the real release.
-git -C "$upstream" branch -f main "$target_clean"
-git -C "$upstream" tag v1.1.0 "$target_clean"
-git -C "$upstream" tag v2026.05.11-decoy "$target_conflict"
-git -C "$fork_seed" switch -q unstable-dev
-printf '%s\n' "$target_clean" >"$fork_seed/nix/sync/ryoku-commit"
-printf 'stable-compatible adaptation\n' >"$fork_seed/adaptation.txt"
-commit_all "$fork_seed" 'sync: record clean target'
-stable_compatible=$(git -C "$fork_seed" rev-parse HEAD)
-printf '%s\n' "$target_conflict" >"$fork_seed/nix/sync/ryoku-commit"
-printf 'newer incompatible state\n' >"$fork_seed/adaptation.txt"
-commit_all "$fork_seed" 'sync: record newer target'
-git -C "$fork_seed" push -q fork unstable-dev
-run_sync stable
-git -C "$runner" fetch -q origin
-stable_sync=$(git -C "$runner" rev-parse origin/sync/stable)
-assert_eq "$fork_base" "$(git -C "$runner" show -s --format=%P "$stable_sync")" \
-  'stable sync parent must be current main'
-assert_file_at "$runner" "$stable_sync" adaptation.txt 'stable-compatible adaptation'
-assert_file_at "$runner" "$stable_sync" nix/sync/ryoku-commit "$target_clean"
-assert_file_at "$runner" "$stable_sync" VERSION '1.1.0'
-[[ $stable_compatible != "$(git -C "$fork_seed" rev-parse unstable-dev)" ]] \
-  || fail 'stable fixture did not include a newer fork state'
-
-# A release on main that no recorded fork state reaches is a clean no-op.
-git -C "$upstream" switch -q --orphan unrelated-release
-git -C "$upstream" rm -q -r --ignore-unmatch .
-printf '9.0.0\n' >"$upstream/VERSION"
-printf 'unrelated\n' >"$upstream/unrelated.txt"
-commit_all "$upstream" 'release: unrelated'
-git -C "$upstream" tag v9.0.0
-git -C "$upstream" branch -f main unrelated-release
-run_sync stable --dry-run
-[[ $(<"$output") == *'no fork state matches the stable release yet'* ]] \
-  || fail 'stable no-match notice missing'
-git -C "$upstream" branch -f main "$target_clean"
-git -C "$upstream" switch -q unstable-dev
+# The port has no stable lane or secondary base branch.
+if run_sync stable --dry-run 2>/dev/null; then
+  fail 'retired stable lane was accepted'
+fi
 
 # A bot branch without an open PR is reusable after its head was merged.
-current_base=$(git --git-dir="$fork_bare" rev-parse refs/heads/unstable-dev)
+current_base=$(git --git-dir="$fork_bare" rev-parse refs/heads/main)
 sync_tree=$(git --git-dir="$fork_bare" show -s --format=%T "$conflict_sync")
 merged_base=$(printf 'merge sync fixture\n' \
   | GIT_AUTHOR_NAME='Test Maintainer' GIT_AUTHOR_EMAIL=test@example.com \
     GIT_COMMITTER_NAME='Test Maintainer' GIT_COMMITTER_EMAIL=test@example.com \
     git --git-dir="$fork_bare" commit-tree "$sync_tree" -p "$current_base" -p "$conflict_sync")
-git --git-dir="$fork_bare" update-ref refs/heads/unstable-dev "$merged_base" "$current_base"
+git --git-dir="$fork_bare" update-ref refs/heads/main "$merged_base" "$current_base"
 rm "$gh_state/unstable.number" "$gh_state/unstable.body"
 printf 'later upstream\n' >"$upstream/later.txt"
 commit_all "$upstream" 'fix: later upstream change'

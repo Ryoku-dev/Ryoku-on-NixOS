@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -18,10 +17,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
-// Keep in sync with min_install_disk_gib in ryoku-install-backend.sh, which
-// enforces it again before erasing the disk.
+// Match the backend minimum checked before partitioning.
 const minISODiskGiB = 40
 const minISODiskBytes = int64(minISODiskGiB * 1024 * 1024 * 1024)
 const dryRunDiskPath = "/dev/vda"
@@ -59,8 +58,8 @@ type isoDisk struct {
 }
 
 type isoModel struct {
-	w, h int
-	opts options
+	w, h, page int
+	opts       options
 
 	idx       int
 	cursor    int
@@ -93,7 +92,8 @@ type isoModel struct {
 	installAt      int
 	installLog     []string
 	installLogPath string
-	installError   string
+	logNotice      string
+	errorTail      []string
 	istream        *isoInstallStream
 	done           bool
 	failed         bool
@@ -114,21 +114,22 @@ type isoPasswordHashMsg struct {
 	err  error
 }
 type isoTimezonesMsg struct {
-    zones []string
-    err   error
+	zones []string
+	err   error
 }
 type isoInstallLineMsg string
 type isoInstallStepMsg int
 type isoInstallDoneMsg struct {
-    err    error
-    stderr string
+	err       error
+	notice    string
+	errorTail []string
 }
 
 type isoInstallStream struct {
 	ch       chan tea.Msg
 	cmd      *exec.Cmd
 	procDone chan struct{}
-	logFile  *os.File
+	stop     chan struct{}
 }
 
 func (s *isoInstallStream) wait() tea.Cmd { return func() tea.Msg { return <-s.ch } }
@@ -136,6 +137,12 @@ func (s *isoInstallStream) wait() tea.Cmd { return func() tea.Msg { return <-s.c
 func (s *isoInstallStream) kill() {
 	if s == nil || s.cmd == nil || s.cmd.Process == nil {
 		return
+	}
+	close(s.stop)
+	select {
+	case <-s.procDone:
+		return
+	default:
 	}
 	if err := syscall.Kill(-s.cmd.Process.Pid, syscall.SIGTERM); err != nil {
 		_ = s.cmd.Process.Signal(syscall.SIGTERM)
@@ -148,6 +155,7 @@ func (s *isoInstallStream) kill() {
 		}
 	}
 	_ = syscall.Kill(-s.cmd.Process.Pid, syscall.SIGKILL)
+	<-s.procDone
 }
 
 func newISOModel(opts options) isoModel {
@@ -167,7 +175,7 @@ func newISOModel(opts options) isoModel {
 		},
 		keep: keep,
 		text: map[string]string{
-	  	"username":     "user",
+			"username":     "user",
 			"hostname":     "ryoku",
 			"password":     "",
 			"confirm":      "",
@@ -182,13 +190,12 @@ func newISOModel(opts options) isoModel {
 }
 
 func (m isoModel) Init() tea.Cmd {
-    return tea.Batch(
-        isoCheckNetworkCmd(),
-        isoLoadDisksCmd(),
-        isoLoadTimezonesCmd(),
-    )
+	return tea.Batch(
+		isoCheckNetworkCmd(),
+		isoLoadDisksCmd(),
+		isoLoadTimezonesCmd(),
+	)
 }
-
 
 func isoCheckNetworkCmd() tea.Cmd {
 	return func() tea.Msg {
@@ -238,14 +245,14 @@ func isoCheckNetworkCmd() tea.Cmd {
 }
 
 func isoLoadTimezonesCmd() tea.Cmd {
-    return func() tea.Msg {
-        zones, err := loadTimezones(os.Getenv("RYOKU_ZONEINFO_DIR"))
+	return func() tea.Msg {
+		zones, err := loadTimezones(os.Getenv("RYOKU_ZONEINFO_DIR"))
 
-        return isoTimezonesMsg{
-            zones: zones,
-            err:   err,
-        }
-    }
+		return isoTimezonesMsg{
+			zones: zones,
+			err:   err,
+		}
+	}
 }
 
 func isoConfigureNetworkCmd() tea.Cmd {
@@ -442,7 +449,7 @@ func isoChoices(key string) []choice {
 			{"zen", "Zen", "desktop-focused tuning from linuxPackages_zen"},
 		}
 	case "compositor":
-		return []choice{{"niri", "niri", "scrollable tiling · clean columns"}, {"hyprland", "Hyprland", "dynamic tiling · effects · broad ecosystem"}, {"umbriel", "Umbriel", "Hyperion · scrolling, tiling and stacking"}}
+		return compositorChoices
 	case "browser":
 		return []choice{{"chromium", "Chromium", "Chromium engine · Ryoku NixOS default"}, {"firefox", "Firefox", "Gecko engine · Mozilla browser"}}
 	case "shell":
@@ -559,10 +566,7 @@ func (m isoModel) selectedDisk() string {
 }
 
 func (m *isoModel) fixAppScroll() {
-	visible := 9
-	if m.h > 38 {
-		visible = 13
-	}
+	visible := appRows(m.h)
 	apps := optionalApps()
 	m.appCursor = clamp(m.appCursor, 0, len(apps)-1)
 	if m.appCursor < m.appOffset {
@@ -628,6 +632,7 @@ func isoInstallStepIndex(id string) (int, bool) {
 var isoANSI = regexp.MustCompile("\\x1b\\[[0-9;?]*[ -/]*[@-~]")
 
 func isoSanitizeLine(s string) string {
+	s = strings.TrimRight(s, "\r")
 	if i := strings.LastIndexByte(s, '\r'); i >= 0 {
 		s = s[i+1:]
 	}
@@ -643,84 +648,66 @@ func isoSanitizeLine(s string) string {
 	}, s)
 }
 
-func isoSanitizeOutput(output string) string {
-    lines := strings.Split(output, "\n")
-
-    for i := range lines {
-        lines[i] = strings.TrimSpace(isoSanitizeLine(lines[i]))
-    }
-
-    return strings.TrimSpace(strings.Join(lines, "\n"))
-}
-
 func (m *isoModel) startInstall() tea.Cmd {
-	stream := &isoInstallStream{ch: make(chan tea.Msg, 128), procDone: make(chan struct{})}
+	stream := &isoInstallStream{ch: make(chan tea.Msg, 128), procDone: make(chan struct{}), stop: make(chan struct{})}
 	m.istream = stream
-	logFile, err := os.CreateTemp(os.TempDir(), "ryoku-iso-install-*.log")
+	log, err := openInstallLog(m.opts)
 	if err != nil {
-		return func() tea.Msg { return isoInstallDoneMsg{err: fmt.Errorf("cannot create installer log: %w", err)} }
+		return func() tea.Msg { return isoInstallDoneMsg{err: err} }
 	}
-	stream.logFile = logFile
-	m.installLogPath = logFile.Name()
+	m.installLogPath = log.file.Name()
 	cmd := exec.Command(backendPath(), m.backendArgs()...)
 	cmd.Env = os.Environ()
 	if m.picks["configuration"] == "ryoku" && !m.opts.dryRun {
 		cmd.Env = append(cmd.Env, "RYOKU_INSTALL_PASSWORD_HASH="+m.passwordHash)
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	pr, pw := io.Pipe()
-	var stderr bytes.Buffer
-	cmd.Stdout = pw
-	cmd.Stderr = io.MultiWriter(pw, &stderr)
+	cmd.WaitDelay = 3 * time.Second
+	send := func(msg tea.Msg) {
+		select {
+		case stream.ch <- msg:
+		case <-stream.stop:
+		}
+	}
+	var errors []string
+	out := &logOutput{screen: io.Discard, log: log, source: "stdout", onLine: func(line, display string) {
+		if id, ok := strings.CutPrefix(line, "@@RYOKU_STEP "); ok {
+			if idx, ok := isoInstallStepIndex(strings.TrimSpace(id)); ok {
+				send(isoInstallStepMsg(idx))
+				return
+			}
+		}
+		if display != "" {
+			send(isoInstallLineMsg(display))
+		}
+	}}
+	errOut := &logOutput{screen: io.Discard, log: log, source: "stderr", onLine: func(_, display string) {
+		if display == "" {
+			return
+		}
+		errors = append(errors, display)
+		if len(errors) > 8 {
+			errors = errors[len(errors)-8:]
+		}
+		send(isoInstallLineMsg(display))
+	}}
+	cmd.Stdout, cmd.Stderr = out, errOut
 	stream.cmd = cmd
 	if err := cmd.Start(); err != nil {
-		_ = logFile.Close()
-		_ = pw.Close()
-		_ = pr.Close()
+		notice := log.finish(err)
 		close(stream.procDone)
-		stream.ch <- isoInstallDoneMsg{err: err}
-		return stream.wait()
+		return func() tea.Msg { return isoInstallDoneMsg{err: err, notice: notice} }
 	}
 	go func() {
-		defer pr.Close()
-		defer logFile.Close()
-		done := make(chan error, 1)
-		go func() {
-			done <- cmd.Wait()
-			_ = pw.Close()
-			close(stream.procDone)
-		}()
-		scanner := bufio.NewScanner(pr)
-		scanner.Buffer(make([]byte, 64*1024), 1024*1024)
-		for scanner.Scan() {
-			line := scanner.Text()
-			if _, err := fmt.Fprintln(logFile, isoSanitizeLine(line)); err != nil {
-				stream.ch <- isoInstallLineMsg("Could not write installer log: " + err.Error())
-			}
-			if id, ok := strings.CutPrefix(line, "@@RYOKU_STEP "); ok {
-				if idx, ok := isoInstallStepIndex(strings.TrimSpace(id)); ok {
-					stream.ch <- isoInstallStepMsg(idx)
-					continue
-				}
-			}
-			if line == "@@RYOKU_DONE" {
-				continue
-			}
-			if clean := strings.TrimSpace(isoSanitizeLine(line)); clean != "" {
-				stream.ch <- isoInstallLineMsg(clean)
-			}
+		defer close(stream.procDone)
+		err := cmd.Wait()
+		if len(out.partial) > 0 {
+			out.flush()
 		}
-		if err := scanner.Err(); err != nil {
-      stream.ch <- isoInstallDoneMsg{err: err}
-      return
+		if len(errOut.partial) > 0 {
+			errOut.flush()
 		}
-
-		waitErr := <-done
-
-		stream.ch <- isoInstallDoneMsg{
-      err:    waitErr,
-      stderr: stderr.String(),
-		}
+		send(isoInstallDoneMsg{err: err, notice: log.finish(err), errorTail: errors})
 	}()
 	return stream.wait()
 }
@@ -729,6 +716,8 @@ func (m isoModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
+		m.fixAppScroll()
+		m.fixTimezoneScroll()
 		return m, nil
 	case isoNetworkMsg:
 		m.netChecked = true
@@ -781,19 +770,19 @@ func (m isoModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.next()
 		return m, nil
 	case isoTimezonesMsg:
-    m.timezones = msg.zones
-    m.timezoneLoadErr = msg.err
-    if msg.err == nil {
-        m.timezoneCursor = 0
-        for i, zone := range m.timezones {
-            if zone == m.text["timezone"] {
-                m.timezoneCursor = i
-                break
-            }
-        }
-        m.fixTimezoneScroll()
-    }
-    return m, nil
+		m.timezones = msg.zones
+		m.timezoneLoadErr = msg.err
+		if msg.err == nil {
+			m.timezoneCursor = 0
+			for i, zone := range m.timezones {
+				if zone == m.text["timezone"] {
+					m.timezoneCursor = i
+					break
+				}
+			}
+			m.fixTimezoneScroll()
+		}
+		return m, nil
 	case isoInstallLineMsg:
 		m.installLog = append(m.installLog, string(msg))
 		if len(m.installLog) > 300 {
@@ -804,17 +793,17 @@ func (m isoModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.installAt = int(msg)
 		return m, m.istream.wait()
 	case isoInstallDoneMsg:
-    m.installing = false
-    m.text["disk-confirm"] = ""
-    m.err = msg.err
-    m.failed = msg.err != nil
-    m.installError = isoSanitizeOutput(msg.stderr)
-    if msg.err == nil {
-        m.done = true
-        m.installError = ""
-        m.installAt = len(isoInstallSteps())
-    }
-    return m, nil
+		m.installing = false
+		m.text["disk-confirm"] = ""
+		m.err = msg.err
+		m.failed = msg.err != nil
+		m.logNotice = msg.notice
+		m.errorTail = msg.errorTail
+		if msg.err == nil {
+			m.done = true
+			m.installAt = len(isoInstallSteps())
+		}
+		return m, nil
 	case tea.KeyPressMsg:
 		return m.onKey(msg.String())
 	case tea.MouseWheelMsg:
@@ -829,6 +818,16 @@ func (m isoModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m isoModel) onKey(k string) (tea.Model, tea.Cmd) {
+	if k == "pgup" || k == "pgdown" {
+		if k == "pgup" {
+			m.page = max(0, m.page-1)
+		} else {
+			_, last := m.layout()
+			m.page = min(last, m.page+1)
+		}
+		return m, nil
+	}
+	m.page = 0
 	if k == "ctrl+c" {
 		if m.installing {
 			m.istream.kill()
@@ -859,10 +858,10 @@ func (m isoModel) onKey(k string) (tea.Model, tea.Cmd) {
 		m.err = nil
 
 		if m.current().key == "timezone" {
-        m.timezoneQuery = ""
-        m.timezoneCursor = 0
-        m.timezoneOffset = 0
-    }
+			m.timezoneQuery = ""
+			m.timezoneCursor = 0
+			m.timezoneOffset = 0
+		}
 
 		m.back()
 		m.setChoiceCursor(m.current().key)
@@ -872,9 +871,9 @@ func (m isoModel) onKey(k string) (tea.Model, tea.Cmd) {
 	key := m.current().key
 	switch key {
 	case "network":
-    if !m.netChecked {
-      return m, nil
-	  }
+		if !m.netChecked {
+			return m, nil
+		}
 		if m.netOnline {
 			if k == "enter" || k == "tab" {
 				m.next()
@@ -970,7 +969,7 @@ func (m isoModel) onKey(k string) (tea.Model, tea.Cmd) {
 		m.text[field] = appendInput(m.text[field], k)
 		return m, nil
 	case "timezone":
-    return m.onTimezoneKey(k)
+		return m.onTimezoneKey(k)
 	case "hostname", "username", "locale", "keyboard", "import-path", "import-host":
 		if k == "enter" || k == "tab" {
 			if err := m.validateTextStep(key); err != nil {
@@ -996,7 +995,6 @@ func (m isoModel) onKey(k string) (tea.Model, tea.Cmd) {
 				m.installing = true
 				m.installAt = 0
 				m.installLog = nil
-				m.installError = ""
 				m.failed = false
 				m.err = nil
 				return m, m.startInstall()
@@ -1029,45 +1027,6 @@ func humanBytes(n int64) string {
 		return "0 GiB"
 	}
 	return fmt.Sprintf("%.1f GiB", float64(n)/gib)
-}
-
-func (m isoModel) rail() string {
-	var lines []string
-	for i, step := range isoFlow {
-		if (step.key == "import-path" || step.key == "import-host") && m.picks["configuration"] != "import" {
-			continue
-		}
-		mark := fg(cDim, "·")
-		label := fg(cSub, step.title)
-		if i < m.idx {
-			mark = fg(cGreen, checkGlyph())
-		}
-		if i == m.idx {
-			mark = bold(cBrand, currentGlyph())
-			label = bold(cText, step.title)
-		}
-		lines = append(lines, mark+"  "+label)
-	}
-	return sty().Width(25).Padding(1, 1).Render(strings.Join(lines, "\n"))
-}
-
-func (m isoModel) choiceBody(key string) string {
-	choices := isoChoices(key)
-	var b strings.Builder
-	for i, c := range choices {
-		prefix := "  "
-		name := fg(cText, c.label)
-		if i == m.cursor {
-			prefix = bold(cBrand, "▌ ")
-			name = bold(cText, c.label)
-		}
-		b.WriteString(prefix + name + "\n")
-		b.WriteString("    " + fg(cSub, c.detail) + "\n")
-		if i != len(choices)-1 {
-			b.WriteString("\n")
-		}
-	}
-	return b.String()
 }
 
 func (m isoModel) networkBody() string {
@@ -1148,7 +1107,6 @@ func (m isoModel) textBody(key string) string {
 	}
 	return inputLine(label, m.text[key], true, false)
 }
-
 
 func (m isoModel) filteredTimezones() []string {
 	return filterTimezones(m.timezones, m.timezoneQuery)
@@ -1316,35 +1274,14 @@ func (m isoModel) timezoneBody() string {
 	return b.String()
 }
 
-func (m isoModel) appsBody() string {
-	apps := optionalApps()
-	visible := 9
-	if m.h > 38 {
-		visible = 13
-	}
-	start := clamp(m.appOffset, 0, len(apps))
-	end := clamp(start+visible, 0, len(apps))
-	var b strings.Builder
-	for i := start; i < end; i++ {
-		app := apps[i]
-		prefix := "  "
-		if i == m.appCursor {
-			prefix = bold(cBrand, "▌ ")
-		}
-		mark := fg(cDim, "○")
-		if m.keep[app.ID] {
-			mark = fg(cGreen, "●")
-		}
-		b.WriteString(prefix + mark + " " + fg(cText, app.Label) + fg(cSub, "  "+app.Detail) + "\n")
-	}
-	return b.String()
-}
-
 func (m isoModel) reviewBody() string {
 	row := func(k, v string) string { return fg(cSub, fmt.Sprintf("%-13s", k)) + fg(cText, v) }
 	apps := m.selectedApps()
-	lines := []string{
-		bold(cBrand, "Ready to install Ryoku on NixOS"), "",
+	notice := bold(cRed, "ALL DATA ON "+m.picks["disk"]+" WILL BE ERASED.")
+	if m.opts.dryRun {
+		notice = bold(cYell, "Dry run   The disk and its files are preserved.")
+	}
+	lines := []string{notice, "",
 		row("Disk", m.picks["disk"]),
 		row("Filesystem", m.picks["filesystem"]),
 		row("Hostname", strings.TrimSpace(m.text["hostname"])),
@@ -1372,11 +1309,6 @@ func (m isoModel) reviewBody() string {
 			fg(cSub, "Earlier profile choices are shown for transparency but are not injected into the imported configuration."),
 		)
 	}
-	if m.opts.dryRun {
-		lines = append(lines, "", bold(cYell, "DRY RUN · no disk or file changes will be made"))
-	} else {
-		lines = append(lines, "", bold(cRed, "ALL DATA ON "+m.picks["disk"]+" WILL BE ERASED."))
-	}
 	return strings.Join(lines, "\n")
 }
 
@@ -1387,68 +1319,62 @@ func (m isoModel) confirmBody() string {
 	return bold(cRed, "Final destructive confirmation") + "\n\n" +
 		fg(cText, "Type exactly: ") + bold(cYell, m.picks["disk"]) + "\n\n" +
 		inputLine("Confirm", m.text["disk-confirm"], true, false) + "\n\n" +
-		fg(cSub, "The backend validates the same exact disk token again before wipefs runs.")
+		fg(cSub, "Press Esc to review your choices before starting.")
 }
 
 func isoInstallSteps() []string {
 	return []string{"Resolve flake inputs", "Validate target config", "Partition disk", "Create filesystems", "Write configuration", "Install NixOS", "Finalize"}
 }
 
-func (m isoModel) installBody() string {
+func (m isoModel) installScreen() (string, int) {
+	// Keep the actions close to the output even on a tall framebuffer.
+	w, h := panelWidth(m.w), min(m.h, 32)
 	steps := isoInstallSteps()
-	var b strings.Builder
-	b.WriteString(bold(cBrand, "Installing Ryoku") + "\n\n")
-	for i, step := range steps {
-		mark := fg(cDim, "·")
-		if i < m.installAt {
-			mark = fg(cGreen, checkGlyph())
-		} else if i == m.installAt {
-			mark = bold(cBrand, currentGlyph())
-		}
-		b.WriteString(mark + "  " + fg(cText, step) + "\n")
+	at := clamp(m.installAt, 0, len(steps)-1)
+	status := fmt.Sprintf("Stage %d / %d", at+1, len(steps))
+	heading := bold(cBrand, steps[at]) + "\n" + progressBar(at, len(steps), w)
+	if m.opts.dryRun {
+		status = "Preview"
+		heading = bold(cBrand, "Preview configuration")
 	}
-	b.WriteString("\n" + progressBar(clamp(m.installAt, 0, len(steps)-1), len(steps), 32) + "\n\n")
-	log := m.installLog
-	max := 8
-	if m.h > 38 {
-		max = 12
-	}
-	if len(log) > max {
-		log = log[len(log)-max:]
-	}
+	heading += "\n\n" + bold(cText, "Live output")
+	location := sty().Width(w).Foreground(cSub).Render(logLocation(m.installLogPath, m.logNotice))
+	// Reserve the frame, headings, and a blank line before the full log path.
+	rows := max(1, h-6-lipgloss.Height(heading)-1-lipgloss.Height(location))
+	log := m.installLog[max(0, len(m.installLog)-rows):]
+	lines := make([]string, 0, len(log))
 	for _, line := range log {
-		if len([]rune(line)) > 96 {
-			line = string([]rune(line)[:96]) + "…"
+		line = ansi.Truncate(strings.ReplaceAll(line, "\t", "    "), w, "...")
+		if len(line) >= 10 && line[2] == ':' && line[5] == ':' && line[8:10] == "  " {
+			line = fg(cDim, line[:10]) + fg(cText, line[10:])
+		} else {
+			line = fg(cText, line)
 		}
-		b.WriteString(fg(cSub, line) + "\n")
+		lines = append(lines, line)
 	}
-	return sty().Width(92).Border(border()).BorderForeground(cSub).Padding(1, 2).Render(strings.TrimRight(b.String(), "\n"))
+	output := sty().Height(rows).Render(strings.Join(lines, "\n"))
+	body := heading + "\n" + output + "\n\n" + location
+	panel, pages := installerScreen(m.w, h, m.page, "Live ISO", status, body, m.footer(), "")
+	return lipgloss.Place(m.w, m.h, lipgloss.Center, lipgloss.Center, panel), pages
 }
 
 func (m isoModel) failedBody() string {
 	var b strings.Builder
 	b.WriteString(bold(cRed, "Ryoku installation failed") + "\n\n")
-	if m.installError != "" {
-    b.WriteString(bold(cYell, "Backend error output") + "\n")
-
-    errorLines := strings.Split(m.installError, "\n")
-    if len(errorLines) > 8 {
-        errorLines = errorLines[len(errorLines)-8:]
-    }
-
-    b.WriteString(fg(cText, strings.Join(errorLines, "\n")) + "\n\n")
-	} else {
-    b.WriteString(fg(cText, fmt.Sprint(m.err)) + "\n\n")
-	}
+	b.WriteString(fg(cText, fmt.Sprint(m.err)) + "\n\n")
 	steps := isoInstallSteps()
 	if m.installAt >= 0 && m.installAt < len(steps) {
 		b.WriteString(fg(cSub, "Last stage: ") + fg(cText, steps[m.installAt]) + "\n")
 	}
 	if m.installLogPath != "" {
-		b.WriteString(fg(cSub, "Full log: ") + fg(cText, m.installLogPath) + "\n")
+		b.WriteString(fg(cText, logLocation(m.installLogPath, m.logNotice)) + "\n")
 	}
 	b.WriteString("\n" + bold(cYell, "Do not confirm the disk again. The target may already be partitioned.") + "\n")
 	b.WriteString(fg(cSub, "Leave the installer to inspect the log and recover from the live environment.") + "\n")
+	if len(m.errorTail) > 0 {
+		b.WriteString("\n" + bold(cText, "Last stderr output") + "\n" + strings.Join(m.errorTail, "\n"))
+		return strings.TrimRight(b.String(), "\n")
+	}
 	if len(m.installLog) > 0 {
 		b.WriteString("\n" + bold(cText, "Last output") + "\n")
 		log := m.installLog
@@ -1462,7 +1388,7 @@ func (m isoModel) failedBody() string {
 			b.WriteString(fg(cSub, line) + "\n")
 		}
 	}
-	return sty().Width(92).Border(border()).BorderForeground(cRed).Padding(1, 2).Render(strings.TrimRight(b.String(), "\n"))
+	return strings.TrimRight(b.String(), "\n")
 }
 
 func (m isoModel) wizardBody() string {
@@ -1476,27 +1402,23 @@ func (m isoModel) wizardBody() string {
 	case "password":
 		body = m.passwordBody()
 	case "apps":
-		body = m.appsBody()
+		body = appList(m.h, m.appCursor, m.appOffset, m.keep)
 	case "timezone":
-    body = m.timezoneBody()
+		body = m.timezoneBody()
 	case "hostname", "username", "locale", "keyboard", "import-path", "import-host":
-    body = m.textBody(step.key)
+		body = m.textBody(step.key)
 	case "review":
 		body = m.reviewBody()
 	case "confirm":
 		body = m.confirmBody()
 	default:
-		body = m.choiceBody(step.key)
+		body = choiceList(isoChoices(step.key), m.cursor)
 	}
 	content := bold(cBrand, step.title) + "\n" + fg(cSub, step.desc) + "\n\n" + body
 	if m.err != nil {
 		content += "\n\n" + bold(cRed, "! "+m.err.Error())
 	}
-	card := sty().Width(76).Border(border()).BorderForeground(cSub).Padding(1, 2).Render(content)
-	if m.w < 108 {
-		return card
-	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, m.rail(), "  ", card)
+	return content
 }
 
 func (m isoModel) footer() string {
@@ -1521,13 +1443,13 @@ func (m isoModel) footer() string {
 	case "password":
 		return keyHint("tab", "switch field") + fg(cDim, "  ·  ") + keyHint("enter", "continue") + fg(cDim, "  ·  ") + keyHint("esc", "back")
 	case "timezone":
-    return keyHint("type", "search") +
-        fg(cDim, "  ·  ") +
-        keyHint("↑↓", "browse") +
-        fg(cDim, "  ·  ") +
-        keyHint("enter", "select") +
-        fg(cDim, "  ·  ") +
-        keyHint("esc", "back")
+		return keyHint("type", "search") +
+			fg(cDim, "  ·  ") +
+			keyHint("↑↓", "browse") +
+			fg(cDim, "  ·  ") +
+			keyHint("enter", "select") +
+			fg(cDim, "  ·  ") +
+			keyHint("esc", "back")
 	case "hostname", "username", "locale", "keyboard", "import-path", "import-host", "confirm":
 		return keyHint("enter", "continue") + fg(cDim, "  ·  ") + keyHint("backspace", "edit") + fg(cDim, "  ·  ") + keyHint("esc", "back")
 	case "review":
@@ -1538,15 +1460,20 @@ func (m isoModel) footer() string {
 }
 
 func (m isoModel) render() string {
+	screen, _ := m.layout()
+	return screen
+}
+
+func (m isoModel) layout() (string, int) {
 	if m.w == 0 {
-		return ""
+		return "", 0
 	}
 	if m.w < 76 || m.h < 24 {
-		return lipgloss.Place(m.w, m.h, lipgloss.Center, lipgloss.Center, bold(cYell, "Terminal too small")+"\n"+fg(cSub, "Ryoku needs at least 76 × 24."))
+		return lipgloss.Place(m.w, m.h, lipgloss.Center, lipgloss.Center, bold(cYell, "Terminal too small")+"\n"+fg(cSub, "Ryoku needs at least 76 × 24.")), 0
 	}
 	var body string
 	if m.installing {
-		body = m.installBody()
+		return m.installScreen()
 	} else if m.failed {
 		body = m.failedBody()
 	} else if m.done {
@@ -1554,24 +1481,44 @@ func (m isoModel) render() string {
 		if m.opts.dryRun {
 			title = "Dry run complete"
 		}
-		body = lipgloss.JoinVertical(lipgloss.Center, logoBlock(true), "", bold(cGreen, checkGlyph()+"  "+title), "", fg(cSub, "The installer backend completed successfully."))
+		body = lipgloss.JoinVertical(lipgloss.Center, logoBlock(true), "", bold(cGreen, checkGlyph()+"  "+title), "", fg(cSub, logLocation(m.installLogPath, m.logNotice)))
 	} else {
-		const barW = 30
-		bar := progressBar(m.idx, len(isoFlow), barW)
-		progress := bar + fg(cDim, fmt.Sprintf("  %d/%d", m.idx+1, len(isoFlow)))
-		// Center over the bar itself, not the bar + counter.
-		logo := lipgloss.PlaceHorizontal(barW, lipgloss.Center, logoBlock(true))
-		body = lipgloss.JoinVertical(lipgloss.Left, logo, "", progress, "", m.wizardBody())
+		body = m.wizardBody()
 	}
-	placed := lipgloss.Place(m.w, m.h-2, lipgloss.Center, lipgloss.Center, body)
-	return placed + "\n" + lipgloss.PlaceHorizontal(m.w, lipgloss.Center, m.footer())
+	rail := ""
+	status := "Installation"
+	if !m.failed && !m.done {
+		section := 0
+		switch m.current().key {
+		case "username", "hostname", "password", "timezone":
+			section = 1
+		case "kernel", "compositor", "browser", "shell", "apps":
+			section = 2
+		case "configuration", "import-path", "import-host":
+			section = 3
+		case "review", "confirm":
+			section = 4
+		}
+		rail = sectionRail([]string{"Network & storage", "Account & region", "Desktop & software", "Configuration", "Review & install"}, section)
+		var current, total int
+		for i, step := range isoFlow {
+			if (step.key == "import-path" || step.key == "import-host") && m.picks["configuration"] != "import" {
+				continue
+			}
+			if step.key == "disk" && m.opts.dryRun && m.syntheticDisk {
+				continue
+			}
+			total++
+			if i <= m.idx {
+				current++
+			}
+		}
+		status = fmt.Sprintf("Step %d / %d", current, total)
+	}
+	if m.opts.dryRun {
+		status = "Preview   " + status
+	}
+	return installerScreen(m.w, m.h, m.page, "Live ISO", status, body, m.footer(), rail)
 }
 
-func (m isoModel) View() tea.View {
-	v := tea.NewView(m.render())
-	v.AltScreen = true
-	v.BackgroundColor = cBg
-	v.ForegroundColor = cText
-	v.WindowTitle = "Ryoku NixOS installer"
-	return v
-}
+func (m isoModel) View() tea.View { return installerView(m.render()) }

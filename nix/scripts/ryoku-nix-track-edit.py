@@ -20,7 +20,7 @@ def nix_string(value: str) -> str:
     return f'"{value}"'
 
 
-def set_source(text: str, source: str) -> str:
+def set_source(text: str, source: str, expected: str = "") -> str:
     outputs = re.search(r"(?m)^[ \t]*outputs[ \t]*=", text)
 
     if not outputs:
@@ -53,6 +53,8 @@ def set_source(text: str, source: str) -> str:
         if not match:
             continue
 
+        if expected and match.group("value") != nix_string(expected):
+            raise ValueError("Ryoku input no longer matches the lock file. Review flake.nix before migrating.")
         start, end = match.span("value")
 
         return (
@@ -68,7 +70,7 @@ def set_source(text: str, source: str) -> str:
 
 
 
-HYPERION_SOURCE = "github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev"
+HYPERION_SOURCE = "github:Ryoku-dev/Ryoku-on-NixOS/main"
 SWITCHER_TAG = "# ryoku-v2-switcher"
 SLIM_TAG = "# ryoku-v2-slim"
 
@@ -97,14 +99,6 @@ class Target:
             r"(?m)^[ \t]*" + re.escape(self.prefix + option) + r"\.enable\b", text
         ) is not None
 
-    def remove(self, text, option, tag):
-        return re.sub(
-            r"(?m)^[ \t]*" + re.escape(self.line(option, tag)) + r"[ \t]*\n",
-            "",
-            text,
-            count=1,
-        )
-
 
 FLAKE_TARGET = Target(RYOKU_ENABLED, "programs.ryoku.")
 MODULE_TARGET = Target(RYOKU_BLOCK_ENABLED, "")
@@ -120,38 +114,24 @@ def insert_after(text, match, line):
     )
 
 
-def set_hyperion_mode(text: str, active: bool, target: Target = FLAKE_TARGET) -> str:
+def set_hyperion_mode(text: str, target: Target = FLAKE_TARGET) -> str:
     marker = target.line("hyperionPackages", SWITCHER_TAG)
-    if active:
-        if marker in text:
-            return text
-        if target.has_option(text, "hyperionPackages"):
-            raise ValueError("Hyperion is already managed by another NixOS module")
-
-        matches = list(target.enabled.finditer(text))
-        if len(matches) != 1:
-            raise ValueError(
-                "automatic Hyperion switching needs exactly one "
-                "programs.ryoku.enable = true; declaration"
-            )
-        return insert_after(text, matches[0], marker)
-
     if marker in text:
-        return target.remove(text, "hyperionPackages", SWITCHER_TAG)
-    if target.has_option(text, "hyperionPackages"):
-        raise ValueError("refusing to remove a manually managed Hyperion setting")
-    return text
-
-
-def set_niri_only(text: str, active: bool, target: Target = FLAKE_TARGET) -> str:
-    marker = target.line("hyperionNiriOnly", SLIM_TAG)
-    if not active:
-        if marker in text:
-            return target.remove(text, "hyperionNiriOnly", SLIM_TAG)
-        if target.has_option(text, "hyperionNiriOnly"):
-            raise ValueError("refusing to remove a manually managed Niri-only setting")
         return text
+    if target.has_option(text, "hyperionPackages"):
+        raise ValueError("Hyperion is already managed by another NixOS module")
 
+    matches = list(target.enabled.finditer(text))
+    if len(matches) != 1:
+        raise ValueError(
+            "automatic Hyperion switching needs exactly one "
+            "programs.ryoku.enable = true; declaration"
+        )
+    return insert_after(text, matches[0], marker)
+
+
+def set_niri_only(text: str, target: Target = FLAKE_TARGET) -> str:
+    marker = target.line("hyperionNiriOnly", SLIM_TAG)
     if marker in text:
         return text
     if target.has_option(text, "hyperionNiriOnly"):
@@ -207,11 +187,6 @@ def set_host_override(text: str, source: str) -> str:
                 raise ValueError("Niri-only option is already managed elsewhere in flake.nix")
             match = host_modules(text)
             text = text[:match.end()] + "\n      " + HOST_SLIM + "\n" + text[match.end():]
-    elif source in (
-        "github:Ryoku-dev/Ryoku-on-NixOS/main",
-    ):
-        text = text.replace("\n      " + HOST_SLIM + "\n", "", 1)
-        text = text.replace("\n      " + HOST_OVERRIDE + "\n", "", 1)
     return text
 
 
@@ -226,14 +201,9 @@ def remove_legacy_ryotunes_input(text: str) -> str:
 
 def apply_mode(text: str, source: str, target: Target) -> str:
     if source == HYPERION_SOURCE:
-        text = set_hyperion_mode(text, True, target)
+        text = set_hyperion_mode(text, target)
         if os.environ.get("RYOKU_NIX_HYPERION_NIRI_ONLY") == "1":
-            text = set_niri_only(text, True, target)
-    elif source in (
-        "github:Ryoku-dev/Ryoku-on-NixOS/main",
-    ):
-        text = set_niri_only(text, False, target)
-        text = set_hyperion_mode(text, False, target)
+            text = set_niri_only(text, target)
     return text
 
 
@@ -252,9 +222,12 @@ def main() -> int:
         source = sys.argv[2]
         original = path.read_text()
         module_original = module.read_text() if module is not None else ""
-        incompatible = source in (
-            "github:Ryoku-dev/Ryoku-on-NixOS/main",
-        ) or (source == HYPERION_SOURCE and os.environ.get("RYOKU_NIX_HYPERION_NIRI_ONLY") == "1")
+        legacy = os.environ.get("RYOKU_NIX_MIGRATE_FROM")
+        if legacy:
+            expected = "github:Ryoku-dev/Ryoku-on-NixOS/" + legacy
+            path.write_text(set_source(original, source, expected))
+            return 0
+        incompatible = source == HYPERION_SOURCE and os.environ.get("RYOKU_NIX_HYPERION_NIRI_ONLY") == "1"
         if incompatible:
             values = path.parent / "install-values.nix"
             if re.search(r'(?m)^\s*(?:programs\.ryoku\.)?defaultCompositor\s*=\s*"umbriel"\s*;', original + "\n" + module_original) or (
@@ -274,7 +247,7 @@ def main() -> int:
             flake = apply_mode(flake, source, FLAKE_TARGET)
         elif module is not None and RYOKU_BLOCK_ENABLED.search(module.read_text()):
             module_text = apply_mode(module.read_text(), source, MODULE_TARGET)
-        else:
+        elif "nixosConfigurations" in flake or MODULES_LIST.search(flake):
             flake = set_host_override(flake, source)
 
         path.write_text(flake)

@@ -284,6 +284,11 @@ load_source() {
                 return 0
             fi
 
+            # Retired official refs may already be gone. Verify main directly,
+            # while retaining the original channel for the migration transaction.
+            if legacy_ryoku_source; then
+                ref=main
+            fi
             remote_rev="$(resolve_github_revision "$slug" "$ref" || true)"
             active_rev="$(read_active_revision || true)"
 
@@ -377,11 +382,16 @@ load_source() {
 }
 
 
+legacy_ryoku_source() {
+    [ "$source_type" = github ] && [ "$input" = ryoku ] && [ "$slug" = Ryoku-dev/Ryoku-on-NixOS ] &&
+        { [ "$channel" = unstable-dev ] || [ "$channel" = feature/hyperion-v2-nixos ]; }
+}
+
 github_source_changed() {
     [ "$source_type" = "github" ] &&
         [ -n "$locked_rev" ] &&
         [ -n "$remote_rev" ] &&
-        { [ "$locked_rev" != "$remote_rev" ] ||
+        { legacy_ryoku_source || [ "$locked_rev" != "$remote_rev" ] ||
           { [ -n "$active_rev" ] && [ "$active_rev" != "$remote_rev" ]; }; }
 }
 
@@ -609,14 +619,13 @@ resolve_host() {
 update_nix() {
     load_source
 
-    if [ "$source_type" = github ] && [ "$slug" = Ryoku-dev/Ryoku-on-NixOS ] &&
-        [ "$channel" = feature/hyperion-v2-nixos ]; then
-        track_nix unstable
+    if legacy_ryoku_source; then
+        RYOKU_NIX_MIGRATE_FROM="$channel" track_nix main
         return
     fi
 
     if [ "$source_type" = github ]; then
-        [ "$can_update" = true ] || die "Ryoku is pinned to a commit; use ryoku track to select a channel"
+        [ "$can_update" = true ] || die "Ryoku is pinned to a commit; edit the pinned flake input to change revisions"
         [ -n "$remote_rev" ] || die "could not verify the remote Ryoku revision; check your connection and retry"
     fi
 
@@ -854,20 +863,11 @@ refresh_runtime() {
 
 track_nix() {
     [ "$#" -eq 1 ] ||
-        die "usage: ryoku track <stable|unstable>"
+        die "usage: ryoku-nix-update track main"
 
     case "$1" in
-        stable|main)
-            branch="main"
-            label="stable"
-            ;;
-        unstable|unstable-dev|hyperion)
-            branch="unstable-dev"
-            label="unstable"
-            ;;
-        *)
-            die "unknown NixOS channel '$1' (use: stable or unstable)"
-            ;;
+        main|stable|unstable|unstable-dev|hyperion) branch=main ;;
+        *) die "NixOS follows main. Use ryoku update." ;;
     esac
 
     [ -n "$flake_editor" ] && [ -f "$flake_editor" ] ||
@@ -921,7 +921,8 @@ track_nix() {
         had_lock=true
     fi
 
-    if ! RYOKU_NIX_HOST="$host" python3 "$flake_editor" "$new_flake" "$source" "${module_args[@]}"; then
+    if ! RYOKU_NIX_HOST="$host" RYOKU_NIX_MIGRATE_FROM="${RYOKU_NIX_MIGRATE_FROM:-}" \
+        python3 "$flake_editor" "$new_flake" "$source" "${module_args[@]}"; then
         rm -rf "$work"
         return 1
     fi
@@ -960,9 +961,7 @@ track_nix() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
 
-    nix_cli_line step 'Ryoku for NixOS: switching to %s (%s).\n' \
-        "$label" \
-        "$branch"
+    nix_cli_line step 'Configuring Ryoku on main.\n'
 
     track_restore=true
     if ! "$sudo_bin" "$cp_bin" "$new_flake" "$flake_file"; then
@@ -1016,11 +1015,8 @@ track_nix() {
         return 1
     fi
 
-    nix_cli_line ok 'Now tracking Ryoku %s (%s).\n' \
-        "$label" \
-        "$branch"
+    nix_cli_line ok 'Now tracking Ryoku on main.\n'
 
-    printf "%s\\n" "Future ryoku update runs follow this channel."
 }
 
 case "${1:-status}" in
