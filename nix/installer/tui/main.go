@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"image/color"
 	"os"
@@ -17,14 +16,14 @@ import (
 var (
 	cBg    = lipgloss.Color("#060607")
 	cText  = lipgloss.Color("#eae2d5")
-	cSub   = lipgloss.Color("#ada498")
-	cDim   = lipgloss.Color("#776f65")
+	cSub   = lipgloss.Color("#8c857a")
+	cDim   = lipgloss.Color("#3a3630")
 	cBrand = lipgloss.Complete(
-		colorprofile.Detect(os.Stdout, os.Environ()),
+    colorprofile.Detect(os.Stdout, os.Environ()),
 	)(
-		lipgloss.Color("3"),       // ANSI
-		lipgloss.Color("202"),     // ANSI256
-		lipgloss.Color("#ec9164"), // TrueColor
+    lipgloss.Color("3"),       // ANSI
+    lipgloss.Color("202"),     // ANSI256
+    lipgloss.Color("#c75d2b"), // TrueColor
 	)
 	cGreen = lipgloss.Color("#88a57d")
 	cYell  = lipgloss.Color("#c79a5b")
@@ -97,7 +96,7 @@ type step struct {
 
 var flow = []step{
 	{key: "compositor", title: "Window manager", desc: "Choose the session Ryoku preselects. All Ryoku providers stay installed.", choices: []choice{
-		{"niri", "niri", "scrollable tiling · clean columns"},
+  	{"niri", "niri", "scrollable tiling · clean columns"},
 		{"hyprland", "Hyprland", "dynamic tiling · effects · broad plugin ecosystem"},
 	}},
 	{key: "browser", title: "Web browser", desc: "Installed declaratively and used by Ryoku's browser role.", choices: []choice{
@@ -130,7 +129,7 @@ func envDefault(k, d string) string {
 }
 
 type model struct {
-	w, h, page                        int
+	w, h                              int
 	state                             string
 	idx, cursor, appCursor, appOffset int
 	picks                             map[string]string
@@ -138,7 +137,6 @@ type model struct {
 	opts                              options
 	installAt                         int
 	installLog                        []string
-	logPath, logNotice                string
 	err                               error
 }
 
@@ -179,11 +177,7 @@ func (m *model) back() {
 	}
 }
 
-type installDoneMsg struct {
-	err    error
-	tail   []string
-	notice string
-}
+type installDoneMsg struct{ err error }
 
 func backendPath() string { return envDefault("RYOKU_INSTALL_BACKEND", "ryoku-install-backend") }
 func (m model) selectedApps() []string {
@@ -217,16 +211,8 @@ func (m *model) startInstall() tea.Cmd {
 	if m.opts.dryRun {
 		args = append(args, "--dry-run")
 	}
-	log, err := openInstallLog(m.opts)
-	m.logPath, m.logNotice = "", ""
-	if err != nil {
-		return func() tea.Msg { return installDoneMsg{err: err} }
-	}
-	m.logPath = log.file.Name()
-	cmd := &loggedCommand{cmd: exec.Command(backendPath(), args...), log: log}
-	return tea.Exec(cmd, func(err error) tea.Msg {
-		notice := log.finish(err)
-		return installDoneMsg{err: err, tail: log.tail, notice: notice}
+	return tea.ExecProcess(exec.Command(backendPath(), args...), func(err error) tea.Msg {
+		return installDoneMsg{err: err}
 	})
 }
 
@@ -234,10 +220,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
-		m.fixAppScroll()
 		return m, nil
 	case installDoneMsg:
-		m.installLog, m.logNotice = msg.tail, msg.notice
 		m.err = msg.err
 		if msg.err != nil {
 			m.state = "failed"
@@ -260,16 +244,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) onKey(k string) (tea.Model, tea.Cmd) {
-	if k == "pgup" || k == "pgdown" {
-		if k == "pgup" {
-			m.page = max(0, m.page-1)
-		} else {
-			_, last := m.layout()
-			m.page = min(last, m.page+1)
-		}
-		return m, nil
-	}
-	m.page = 0
 	if k == "ctrl+c" {
 		return m, tea.Quit
 	}
@@ -317,7 +291,7 @@ func (m model) onKey(k string) (tea.Model, tea.Cmd) {
 			m.appCursor = clamp(m.appCursor-1, 0, len(apps)-1)
 		case "down", "j":
 			m.appCursor = clamp(m.appCursor+1, 0, len(apps)-1)
-		case "space", " ":
+		case "space":
 			m.keep[apps[m.appCursor].ID] = !m.keep[apps[m.appCursor].ID]
 		case "a":
 			for _, a := range apps {
@@ -355,7 +329,10 @@ func (m model) onKey(k string) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) fixAppScroll() {
-	visible := appRows(m.h)
+	visible := 10
+	if m.h > 35 {
+		visible = 14
+	}
 	if m.appCursor < m.appOffset {
 		m.appOffset = m.appCursor
 	}
@@ -372,7 +349,6 @@ func progressBar(cur, total, w int) string {
 	return fg(cBrand, strings.Repeat(fullGlyph(), fill)) + fg(cDim, strings.Repeat(emptyGlyph(), w-fill))
 }
 func keyHint(k, d string) string { return bold(cBrand, k) + " " + fg(cSub, d) }
-
 // evenWidth widens the first gap in s when its width is odd. The logo art is an
 // even number of cells wide, so an odd-width label can't be centered under it
 // exactly (it lands half a cell off); an even-width one can.
@@ -410,92 +386,85 @@ func logoBlock(iso bool) string {
 	tag := fg(cDim, evenWidth("Ryoku NixOS installer"))
 	return lipgloss.JoinVertical(lipgloss.Center, art, "", tag)
 }
-
-// installerScreen keeps the title and actions visible even on a live console.
-func installerScreen(w, h, page int, mode, status, body, actions, rail string) (string, int) {
-	width := clamp(w-4, 1, 112)
-	contentWidth := width
-	if rail != "" && width >= 96 {
-		contentWidth -= 23
-	}
-	title := sty().Bold(true).Foreground(cBrand).Reverse(true).Render(" RYOKU ") + "  " + bold(cText, mode)
-	gap := max(1, width-lipgloss.Width(title)-lipgloss.Width(status))
-	header := title + strings.Repeat(" ", gap) + fg(cSub, status)
-	rule := fg(cDim, strings.Repeat(border().Top, width))
-	lines := strings.Split(sty().Width(contentWidth).Render(body), "\n")
-	height := max(1, h-6)
-	lastPage := (len(lines) - 1) / height
-	start := min(clamp(page, 0, lastPage)*height, max(0, len(lines)-height))
-	if len(lines) > height {
-		actions += "   " + keyHint("PgUp/Dn", "scroll")
-	}
-	content := strings.Join(lines[start:min(start+height, len(lines))], "\n")
-	if contentWidth < width {
-		content = lipgloss.JoinHorizontal(lipgloss.Top, sty().Width(23).Render(rail), content)
-	}
-	panel := lipgloss.JoinVertical(lipgloss.Left, header, rule, "",
-		sty().Height(height).Render(content), rule, actions)
-	return lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, panel), lastPage
-}
-
-func sectionRail(names []string, current int) string {
-	rows := []string{bold(cText, "Installation"), ""}
-	for i, name := range names {
-		row := fg(cSub, "   "+name)
-		if i < current {
-			row = fg(cGreen, checkGlyph()+"  "+name)
+func (m model) rail() string {
+	var lines []string
+	for i, s := range flow {
+		mark := fg(cDim, "·")
+		label := fg(cSub, s.title)
+		if i < m.idx {
+			mark = fg(cGreen, checkGlyph())
+			label = fg(cSub, s.title)
 		}
-		if i == current {
-			row = bold(cBrand, currentGlyph()+"  "+name)
+		if i == m.idx {
+			mark = bold(cBrand, currentGlyph())
+			label = bold(cText, s.title)
 		}
-		rows = append(rows, row)
+		lines = append(lines, fmt.Sprintf("%s %d  %s", mark, i+1, label))
 	}
-	return strings.Join(rows, "\n")
+	return sty().Width(24).Padding(1, 1).Render(strings.Join(lines, "\n\n"))
 }
-
-func choiceList(choices []choice, cursor int) string {
-	var rows []string
-	for i, c := range choices {
-		label := "   " + fg(cText, c.label)
-		if i == cursor {
-			label = bold(cBrand, currentGlyph()+"  "+c.label)
+func (m model) choiceBody(s step, w int) string {
+	var b strings.Builder
+	for i, c := range s.choices {
+		selected := i == m.cursor
+		prefix := "  "
+		if selected {
+			prefix = bold(cBrand, "▌ ")
 		}
-		rows = append(rows, label+"\n   "+fg(cSub, c.detail))
+		name := fg(cText, c.label)
+		if selected {
+			name = bold(cText, c.label)
+		}
+		b.WriteString(prefix + name + "\n")
+		b.WriteString("    " + fg(cSub, c.detail) + "\n")
+		if i < len(s.choices)-1 {
+			b.WriteString("\n")
+		}
 	}
-	return strings.Join(rows, "\n\n")
+	return b.String()
 }
-
-func appRows(h int) int { return clamp(h-16, 3, 14) }
-
-func appList(h, cursor, offset int, keep map[string]bool) string {
+func (m model) appsBody(w int) string {
 	apps := optionalApps()
-	end := min(offset+appRows(h), len(apps))
-	var selected int
-	for _, app := range apps {
-		if keep[app.ID] {
-			selected++
-		}
+	visible := 10
+	if m.h > 35 {
+		visible = 14
 	}
-	rows := []string{fg(cSub, "Included   "+strings.Join(requiredApps(), ", ")), "",
-		bold(cBrand, fmt.Sprintf("Optional   %d selected", selected)) +
-			fg(cSub, fmt.Sprintf("    %d-%d of %d", offset+1, end, len(apps)))}
-	for i := offset; i < end; i++ {
-		mark := "[ ]"
-		if keep[apps[i].ID] {
-			mark = "[x]"
+	start := clamp(m.appOffset, 0, len(apps))
+	end := clamp(start+visible, 0, len(apps))
+	var b strings.Builder
+	b.WriteString(fg(cDim, "required  ") + fg(cText, strings.Join(requiredApps(), " · ")) + "\n\n")
+	lastCat := ""
+	for i := start; i < end; i++ {
+		a := apps[i]
+		if a.Category != lastCat {
+			if lastCat != "" {
+				b.WriteString("\n")
+			}
+			b.WriteString(bold(cBrand, a.Category) + "\n")
+			lastCat = a.Category
 		}
-		row := mark + " " + apps[i].Label
-		if i == cursor {
-			row = bold(cBrand, currentGlyph()+" "+row)
-		} else {
-			row = "  " + fg(cText, row)
+		cur := "  "
+		if i == m.appCursor {
+			cur = bold(cBrand, "▌ ")
 		}
-		rows = append(rows, row)
+		mark := fg(cDim, "○")
+		if m.keep[a.ID] {
+			mark = fg(cGreen, "●")
+		}
+		name := fg(cText, a.Label)
+		if i == m.appCursor {
+			name = bold(cText, a.Label)
+		}
+		b.WriteString(cur + mark + " " + name + fg(cSub, "  "+a.Detail) + "\n")
 	}
-	active := apps[cursor]
-	return strings.Join(rows, "\n") + "\n\n" + fg(cSub, active.Category+"   "+active.Detail)
+	if start > 0 {
+		b.WriteString(fg(cDim, "  ↑ more") + "\n")
+	}
+	if end < len(apps) {
+		b.WriteString(fg(cDim, "  ↓ more") + "\n")
+	}
+	return b.String()
 }
-
 func (m model) reviewBody() string {
 	row := func(k, v string) string { return fg(cSub, fmt.Sprintf("%-12s", k)) + fg(cText, v) }
 	apps := m.selectedApps()
@@ -538,14 +507,18 @@ func (m model) wizardBody() string {
 	var body string
 	switch s.key {
 	case "apps":
-		body = appList(m.h, m.appCursor, m.appOffset, m.keep)
+		body = m.appsBody(68)
 	case "review":
 		body = m.reviewBody()
 	default:
-		body = choiceList(s.choices, m.cursor)
+		body = m.choiceBody(s, 68)
 	}
 	content := bold(cBrand, s.title) + "\n" + fg(cSub, desc) + "\n\n" + body
-	return content
+	card := sty().Width(72).Border(border()).BorderForeground(cSub).Padding(1, 2).Render(content)
+	if m.w < 100 {
+		return card
+	}
+	return lipgloss.JoinHorizontal(lipgloss.Top, m.rail(), "  ", card)
 }
 func installSteps() []string {
 	return []string{"Prepare configuration", "Update flake lock", "Build NixOS generation", "Switch generation", "Materialize Ryoku"}
@@ -582,22 +555,29 @@ func (m model) installBody() string {
 	return sty().Width(88).Border(border()).BorderForeground(cSub).Padding(1, 2).Render(strings.TrimRight(b.String(), "\n"))
 }
 func (m model) welcomeBody() string {
-	return logoBlock(false) + "\n\n" + bold(cText, "Set up your Ryoku desktop") + "\n\n" +
-		fg(cSub, "Choose your session, browser, shell and apps.") + "\n" +
-		fg(cSub, "Review the flake changes before building your generation.") + "\n\n" +
-		bold(cBrand, "Target   ") + fg(cText, m.opts.flake)
+	var title, line1, line2, line3 string
+	if m.opts.iso {
+		title = "Install Ryoku on NixOS"
+		line1 = "A full NixOS + Ryoku installation from the live ISO."
+		line2 = "Choose the desktop here; disk and filesystem selection follows."
+		line3 = "Nothing is erased until you type the exact target disk path."
+	} else {
+		title = "Ryoku for NixOS"
+		line1 = "The same Ryoku installer language, adapted for a declarative host."
+		line2 = "No partitioning. No pacstrap. No mutable package transaction."
+		line3 = "Your flake is edited, built, then switched only after validation."
+	}
+	card := sty().Border(border()).BorderForeground(cSub).Padding(1, 3).Render(
+		bold(cBrand, title) + "\n\n" +
+			fg(cText, line1) + "\n" + fg(cSub, line2) + "\n" + fg(cSub, line3))
+	return lipgloss.JoinVertical(lipgloss.Center, logoBlock(m.opts.iso), "", fg(cDim, evenWidth("NIXOS EDITION")), "", "", card)
 }
 func (m model) render() string {
-	screen, _ := m.layout()
-	return screen
-}
-
-func (m model) layout() (string, int) {
 	if m.w == 0 {
-		return "", 0
+		return ""
 	}
 	if m.w < 72 || m.h < 22 {
-		return lipgloss.Place(m.w, m.h, lipgloss.Center, lipgloss.Center, bold(cYell, "Terminal too small")+"\n"+fg(cSub, "Ryoku needs at least 72 × 22.")), 0
+		return lipgloss.Place(m.w, m.h, lipgloss.Center, lipgloss.Center, bold(cYell, "Terminal too small")+"\n"+fg(cSub, "Ryoku needs at least 72 × 22."))
 	}
 	var body, foot string
 	switch m.state {
@@ -605,14 +585,11 @@ func (m model) layout() (string, int) {
 		body = m.welcomeBody()
 		foot = keyHint("enter", "continue") + fg(cDim, "    ") + keyHint("q", "quit")
 	case "wizard":
-		body = m.wizardBody()
+		body = lipgloss.JoinVertical(lipgloss.Left, logoBlock(m.opts.iso), "", progressBar(m.idx, len(flow), 28)+fg(cDim, fmt.Sprintf("  %d/%d", m.idx+1, len(flow))), "", m.wizardBody())
 		if m.cur().key == "apps" {
 			foot = keyHint("↑↓/jk", "move") + fg(cDim, "  ·  ") + keyHint("space", "toggle") + fg(cDim, "  ·  ") + keyHint("a/n", "all/none") + fg(cDim, "  ·  ") + keyHint("enter", "next")
 		} else if m.cur().key == "review" {
 			action := "build & switch"
-			if m.opts.dryRun {
-				action = "preview changes"
-			}
 			if m.opts.iso {
 				action = "continue to disk install"
 			}
@@ -634,29 +611,11 @@ func (m model) layout() (string, int) {
 		body = lipgloss.JoinVertical(lipgloss.Center, logoBlock(m.opts.iso), "", bold(cGreen, checkGlyph()+"  "+title), "", fg(cSub, "The installer backend completed successfully."))
 		foot = keyHint("enter", "close")
 	case "failed":
-		body = lipgloss.JoinVertical(lipgloss.Center, logoBlock(m.opts.iso), "", bold(cRed, "Installation failed"), "", fg(cText, fmt.Sprint(m.err)))
+		body = lipgloss.JoinVertical(lipgloss.Center, logoBlock(m.opts.iso), "", bold(cRed, "Installation failed"), "", fg(cText, fmt.Sprint(m.err)), "", fg(cSub, "Quit (q) to see the backend output: the Nix error and whether your files were restored."))
 		foot = keyHint("r", "retry") + fg(cDim, "    ") + keyHint("q", "quit")
 	}
-	if m.state == "done" || m.state == "failed" {
-		body += "\n\n" + logLocation(m.logPath, m.logNotice)
-		if len(m.installLog) > 0 {
-			body += "\n\n" + strings.Join(m.installLog, "\n")
-		}
-	}
-	rail := ""
-	status := strings.ToUpper(m.state)
-	if m.state == "wizard" {
-		var names []string
-		for _, step := range flow {
-			names = append(names, step.title)
-		}
-		rail = sectionRail(names, m.idx)
-		status = fmt.Sprintf("Step %d / %d", m.idx+1, len(flow))
-	}
-	if m.opts.dryRun {
-		status = "Preview   " + status
-	}
-	return installerScreen(m.w, m.h, m.page, "Desktop setup", status, body, foot, rail)
+	placed := lipgloss.Place(m.w, m.h-2, lipgloss.Center, lipgloss.Center, body)
+	return placed + "\n" + lipgloss.PlaceHorizontal(m.w, lipgloss.Center, foot)
 }
 func (m model) View() tea.View {
 	v := tea.NewView(m.render())
@@ -733,21 +692,13 @@ func parseOptions(args []string) (options, bool, []string, error) {
 	}
 	return o, direct, backendArgs, nil
 }
-func execBackend(args []string, opts options) error {
-	log, err := openInstallLog(opts)
+func execBackend(args []string) error {
+	bin := backendPath()
+	path, err := exec.LookPath(bin)
 	if err != nil {
 		return err
 	}
-	cmd := &loggedCommand{cmd: exec.Command(backendPath(), args...), log: log, direct: true}
-	cmd.SetStdin(os.Stdin)
-	cmd.SetStdout(os.Stdout)
-	cmd.SetStderr(os.Stderr)
-	err = cmd.Run()
-	if notice := log.finish(err); notice != "" {
-		fmt.Fprintln(os.Stderr, notice)
-	}
-	fmt.Fprintln(os.Stderr, "Full log:", log.file.Name())
-	return err
+	return syscall.Exec(path, append([]string{path}, args...), os.Environ())
 }
 func snapshot(opts options) {
 	m := newModel(opts)
@@ -778,15 +729,8 @@ func main() {
 		os.Exit(2)
 	}
 	if direct {
-		if err := execBackend(args, opts); err != nil {
+		if err := execBackend(args); err != nil {
 			fmt.Fprintln(os.Stderr, "ryoku-install:", err)
-			var exit *exec.ExitError
-			if errors.As(err, &exit) {
-				if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-					os.Exit(128 + int(status.Signal()))
-				}
-				os.Exit(exit.ExitCode())
-			}
 			os.Exit(1)
 		}
 		return
@@ -805,17 +749,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "ryoku-install:", err)
 		os.Exit(1)
 	}
-	var path string
-	switch result := fm.(type) {
-	case model:
-		path, err = result.logPath, result.err
-	case isoModel:
-		path, err = result.installLogPath, result.err
+	if result, ok := fm.(model); ok && result.err != nil {
+		os.Exit(1)
 	}
-	if path != "" {
-		fmt.Fprintln(os.Stderr, "Full log:", path)
-	}
-	if err != nil {
+	if result, ok := fm.(isoModel); ok && result.err != nil {
 		os.Exit(1)
 	}
 }
