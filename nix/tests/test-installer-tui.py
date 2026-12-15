@@ -20,6 +20,7 @@ with tempfile.TemporaryDirectory() as directory:
     (root / "configuration.nix").write_text("{ ... }: { system.stateVersion = \"26.05\"; }\n")
     pid, fd = pty.fork()
     if pid == 0:
+        os.environ["XDG_STATE_HOME"] = str(root / "state")
         os.environ["TERM"] = "xterm-256color"
         os.execv(binary, [binary, "--flake", directory + "#host", "--dry-run"])
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 112, 0, 0))
@@ -52,6 +53,11 @@ with tempfile.TemporaryDirectory() as directory:
         assert os.waitstatus_to_exitcode(status) == 0
         assert (root / "flake.nix").read_text() == flake
         assert not (root / "ryoku.nix").exists()
+        log, = (root / "state" / "ryoku" / "installer").glob("*.log")
+        assert b"Full log:" in output
+        contents = log.read_text()
+        assert "desktop dry run started" in contents
+        assert "Build resources:" in contents and "Completed after" in contents
         print("Packaged TUI and backend dry run passed. Fixture unchanged.")
     finally:
         if pid:

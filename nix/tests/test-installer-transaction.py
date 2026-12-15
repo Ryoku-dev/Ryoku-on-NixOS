@@ -19,7 +19,7 @@ FLAKE = """{
 
 
 class TransactionTests(unittest.TestCase):
-    def run_case(self, failure, existing=False, baseline_valid=True, gpu="none"):
+    def run_case(self, failure, existing=False, baseline_valid=True, gpu="none", cpus=8, available_mib=6144, limits=(1, 2)):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             host = root / "host"
@@ -41,20 +41,25 @@ class TransactionTests(unittest.TestCase):
                 path.chmod(0o755)
                 return path
 
+            script("nproc", f"echo {cpus}\n")
+            meminfo = root / "meminfo"
+            meminfo.write_text(f"MemAvailable: {available_mib * 1024} kB\n")
+            backend = backend.replace("/proc/meminfo", str(meminfo))
+            check_limits = '[[ " $* " == *" --max-jobs $TEST_JOBS --cores $TEST_CORES "* ]] || exit 90'
             script(
                 "nix",
                 'while [ "$#" -gt 0 ]; do\n'
                 '  case "$1" in\n'
                 '    --extra-experimental-features) shift 2 ;;\n'
                 '    eval) echo validate >> "$TEST_CALLS"; [ "$TEST_BASELINE_VALID" = 1 ]; exit $? ;;\n'
-                '    build) echo nvidia-preflight >> "$TEST_CALLS"; [ "$TEST_FAILURE" != nvidia-preflight ]; exit $? ;;\n'
+                '    build) ' + check_limits + '; echo nvidia-preflight >> "$TEST_CALLS"; [ "$TEST_FAILURE" != nvidia-preflight ]; exit $? ;;\n'
                 '    flake) echo lock >> "$TEST_CALLS"; [ "$TEST_FAILURE" != lock ]; exit $? ;;\n'
                 '    *) shift ;;\n'
                 '  esac\n'
                 'done\n'
                 'exit 2\n',
             )
-            script("nixos-rebuild", 'echo "$1" >> "$TEST_CALLS"\n'
+            script("nixos-rebuild", check_limits + '\necho "$1" >> "$TEST_CALLS"\n'
                    'if [ "$TEST_FAILURE" = interrupt ]; then kill -TERM "$PPID"; exit 1; fi\n'
                    '[ "$TEST_FAILURE" != "$1" ]\n')
             script("systemctl", "exit 0\n")
@@ -76,6 +81,8 @@ class TransactionTests(unittest.TestCase):
             env = dict(
                 os.environ,
                 TEST_CALLS=str(calls),
+                TEST_JOBS=str(limits[0]),
+                TEST_CORES=str(limits[1]),
                 TEST_FAILURE=failure,
                 TEST_BASELINE_VALID="1" if baseline_valid else "0",
             )
@@ -112,6 +119,14 @@ class TransactionTests(unittest.TestCase):
 
     def test_success(self):
         self.run_case("")
+
+    def test_automatic_build_limits(self):
+        for cpus, available, limits in [
+            (16, 512, (1, 1)), (16, 7168, (1, 3)),
+            (2, 32768, (1, 2)), (32, 51200, (4, 6)),
+        ]:
+            with self.subTest(cpus=cpus, available=available):
+                self.run_case("", cpus=cpus, available_mib=available, limits=limits)
 
     def test_broken_existing_host_aborts_before_transaction(self):
         for existing in (False, True):

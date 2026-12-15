@@ -364,8 +364,6 @@
             grep -Fq -- '--override-input nixpkgs "$target_nixpkgs_ref"' "$backend"
             grep -Fq -- '--override-input ryoku "$target_source_ref"' "$backend"
             grep -Fq 'choose_install_parallelism' "$backend"
-            grep -Fq -- '--max-jobs "$install_jobs"' "$backend"
-            grep -Fq -- '--cores "$install_cores"' "$backend"
             grep -Fq -- '--no-cache' "$backend"
             grep -Fq 'binaryCache = ''${binary_cache_nix};' "$backend"
             touch "$out"

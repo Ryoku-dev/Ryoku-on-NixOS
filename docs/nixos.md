@@ -43,6 +43,25 @@ nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install -- \
 A dry run prints the proposed `flake.nix` changes and generated `ryoku.nix`
 without modifying the system.
 
+The ISO and existing-system installers set Nix build parallelism automatically.
+They read the available logical CPUs and available RAM at startup, reserve
+1 GiB for the session, and budget about 2 GiB per compiler worker. Smaller
+machines build one package at a time. For example, with 6 GiB available and
+eight logical CPUs, the installer requests one job with two cores. The build
+plan appears in the backend output and applies only to the installation.
+
+### Installer logs
+
+Both interactive installers show live backend output. The result screen gives
+the full log path. The CLI prints that path to stderr. Each installation or
+dry run gets a separate, owner-readable log under
+`$XDG_STATE_HOME/ryoku/installer/` (normally `~/.local/state/ryoku/installer/`).
+If that directory is unavailable, the installer uses the temporary directory.
+
+The log includes timestamps, build limits, backend stages, command output and
+the outcome. It can include configuration diffs and local paths. On the live
+ISO, copy the log to persistent storage before rebooting if you need it later.
+
 ### Custom flake path or host
 
 The installer defaults to `/etc/nixos` and automatically selects the current

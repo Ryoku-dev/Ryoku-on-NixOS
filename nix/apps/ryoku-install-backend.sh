@@ -71,29 +71,24 @@ die() {
 }
 
 choose_install_parallelism() {
-  local mem_kib jobs cores
+  local cpus available_kib workers jobs cores
+  cpus="$(nproc 2>/dev/null || true)"
+  available_kib="$(awk '/^MemAvailable:/ { print $2; exit }' /proc/meminfo 2>/dev/null || true)"
+  [[ "$cpus" =~ ^[1-9][0-9]*$ ]] || cpus=1
+  [[ "$available_kib" =~ ^[0-9]+$ ]] || available_kib=0
 
-  mem_kib="$(awk '/^MemTotal:/ { print $2; exit }' /proc/meminfo 2>/dev/null || true)"
-  case "$mem_kib" in
-    ''|*[!0-9]*) mem_kib=0 ;;
-  esac
-
-  # Building the full Ryoku closure can include memory-heavy Rust, Elixir and
-  # C++ derivations. Keep low-memory installs deliberately conservative so the
-  # kernel does not OOM-kill nixos-install halfway through an otherwise valid
-  # installation. More capable machines still get modest parallelism.
-  if [ "$mem_kib" -gt 0 ] && [ "$mem_kib" -lt 12582912 ]; then
-    jobs=1
-    cores=2
-  elif [ "$mem_kib" -gt 0 ] && [ "$mem_kib" -lt 25165824 ]; then
-    jobs=2
-    cores=2
-  else
-    jobs=4
-    cores=0
-  fi
-
-  printf '%s %s\n' "$jobs" "$cores"
+  # Leave 1 GiB for evaluation and the live session. Budget roughly 2 GiB
+  # per compiler worker across all builds, favouring cores within a job.
+  workers=$(( (available_kib - 1048576) / 2097152 ))
+  if (( workers < 1 )); then workers=1; fi
+  if (( workers > cpus )); then workers=$cpus; fi
+  jobs=$((workers / 4))
+  if (( jobs < 1 )); then jobs=1; fi
+  if (( jobs > 4 )); then jobs=4; fi
+  cores=$((workers / jobs))
+  build_limits=(--max-jobs "$jobs" --cores "$cores")
+  printf 'Build resources: %s logical CPU(s), %s MiB RAM available -> %s job(s), %s core(s) per job\n' \
+    "$cpus" "$((available_kib / 1024))" "$jobs" "$cores"
 }
 
 nix_quote() {
@@ -814,6 +809,7 @@ install_iso() {
   if [[ " ${gpu_vendors[*]} " == *" nvidia "* ]]; then
     printf '\nValidating NVIDIA kernel modules against the selected kernel...\n'
     if ! nix build \
+      "${build_limits[@]}" \
       --no-link \
       --no-write-lock-file \
       "${bootstrap_cache[@]}" \
@@ -846,6 +842,7 @@ install_iso() {
   revalidate_install_disk "$install_disk" "$validated_disk_identity"
 
   echo "@@RYOKU_STEP partition"
+  printf 'Writing a GPT partition table to %s for %s boot.\n' "$install_disk" "$firmware"
   run_root wipefs -af "$install_disk"
   run_root parted -s "$install_disk" mklabel gpt
 
@@ -868,6 +865,7 @@ install_iso() {
   [ -n "$boot_part" ] || die "boot partition did not appear after partitioning"
 
   echo "@@RYOKU_STEP filesystems"
+  printf 'Creating the %s root filesystem on %s.\n' "$filesystem" "$root_part"
   if [ "$filesystem" = "ext4" ]; then
     run_root mkfs.ext4 -F -L nixos "$root_part"
   else
@@ -886,6 +884,7 @@ install_iso() {
   fi
 
   echo "@@RYOKU_STEP configuration"
+  printf 'Generating hardware configuration under %s/etc/nixos.\n' "$target_root"
   run_root mkdir -p "$target_root/etc/nixos"
   run_root nixos-generate-config --root "$target_root" --show-hardware-config > "$iso_work/hardware-configuration.nix"
   run_root cp -a "$iso_work/." "$target_root/etc/nixos/"
@@ -905,21 +904,16 @@ install_iso() {
   fi
 
   echo "@@RYOKU_STEP install"
-  local install_jobs install_cores
-  read -r install_jobs install_cores <<EOF
-$(choose_install_parallelism)
-EOF
-  printf 'Ryoku installer: nix build parallelism: %s job(s), %s core(s) per job\n' \
-    "$install_jobs" "$install_cores"
+  printf 'Installing NixOS configuration %s into %s.\n' "$install_host" "$target_root"
   run_root nixos-install \
-    --max-jobs "$install_jobs" \
-    --cores "$install_cores" \
+    "${build_limits[@]}" \
     --root "$target_root" \
     --flake "path:$target_root/etc/nixos#$install_host" \
     --no-root-passwd \
     "${bootstrap_cache[@]}"
 
   echo "@@RYOKU_STEP finalize"
+  printf 'Syncing the filesystem and unmounting %s.\n' "$target_root"
   run_root sync
   run_root umount -R "$target_root"
 
@@ -1222,6 +1216,8 @@ if [ -n "$apps_spec" ] && [ "$apps_spec" != "none" ]; then
   done
 fi
 
+choose_install_parallelism
+
 if [ "$iso_mode" -eq 1 ]; then
   install_iso
   exit $?
@@ -1362,6 +1358,7 @@ if [ "$dry_run" -eq 0 ]; then
   if [[ " ${gpu_vendors[*]} " == *" nvidia "* ]]; then
     printf '\nValidating existing NVIDIA kernel modules...\n'
     if ! nix --extra-experimental-features "nix-command flakes" build \
+      "${build_limits[@]}" \
       --no-link \
       --no-write-lock-file \
       "path:$flake_root#nixosConfigurations.\"$host\".config.system.modulesTree"
@@ -1469,6 +1466,7 @@ had_module=0
 [ -f "$flake_root/flake.lock" ] && had_lock=1
 [ -f "$module_file" ] && had_module=1
 
+printf 'Backing up configuration files to %s.\n' "$backup_dir"
 run_root mkdir -p "$backup_dir"
 run_root cp -a "$flake_file" "$backup_dir/flake.nix"
 
@@ -1481,6 +1479,7 @@ if [ "$had_module" -eq 1 ]; then
 fi
 
 rollback() {
+  printf 'Restoring configuration files from %s.\n' "$backup_dir" >&2
   transaction_started=0
   run_root cp -a "$backup_dir/flake.nix" "$flake_file"
 
@@ -1528,6 +1527,7 @@ echo "@@RYOKU_STEP build"
 printf '\nBuilding NixOS generation...\n'
 
 if ! run_root "$nixos_rebuild" build \
+  "${build_limits[@]}" \
   --flake "path:$flake_root#$host" \
   "${bootstrap_cache[@]}"
 then
@@ -1540,6 +1540,7 @@ echo "@@RYOKU_STEP switch"
 printf '\nSwitching generation...\n'
 
 if ! run_root "$nixos_rebuild" switch \
+  "${build_limits[@]}" \
   --flake "path:$flake_root#$host" \
   "${bootstrap_cache[@]}"
 then
