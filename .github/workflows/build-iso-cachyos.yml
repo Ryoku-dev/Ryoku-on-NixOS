@@ -1,12 +1,5 @@
-name: Build ISO (CachyOS)
+name: Build CachyOS ISO (manual)
 
-# cachyos variant: the full CachyOS layer (linux-cachyos kernel, cachyos-settings,
-# schedulers, proton) baked into the offline closure. fires on a cachyos-v*
-# release tag or a manual dispatch, and calls the reusable builder with
-# variant=cachyos. a separate workflow means its own run counter, so the cachyos
-# tracking id is independent of the plain one ("R1" on the first build). it
-# publishes latest-cachyos.json/latest-cachyos.js to the same R2 bucket, which the
-# website reads alongside the plain latest.json.
 on:
   workflow_dispatch:
     inputs:
@@ -24,9 +17,6 @@ on:
         required: false
         default: ''
         type: string
-  push:
-    tags:
-      - 'cachyos-v*'
 
 permissions:
   contents: read

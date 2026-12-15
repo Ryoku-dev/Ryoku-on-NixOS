@@ -1,9 +1,5 @@
-name: Build ISO
+name: Build Arch ISO (manual)
 
-# plain-Arch variant. fires on a v* release tag (cut from main) or a manual
-# dispatch, and calls the reusable builder with variant=plain. this workflow's
-# own run counter is the tracking id (r<run> surfaced as "R<run>" on the site),
-# so plain keeps its established sequence.
 on:
   workflow_dispatch:
     inputs:
@@ -21,9 +17,6 @@ on:
         required: false
         default: ''
         type: string
-  push:
-    tags:
-      - 'v*'
 
 permissions:
   contents: read

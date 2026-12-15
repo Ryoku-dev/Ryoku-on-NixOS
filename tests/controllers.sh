@@ -103,6 +103,8 @@ done
 grep -qxF meson "$toolchain" ||
   fail 'meson is missing from the build toolchain; the meson packages cannot build'
 for consumer in .github/workflows/publish-repo.yml installation/tests/container-install.sh; do
+  # Platform ports may omit the Arch repository publisher.
+  [[ $consumer == .github/workflows/publish-repo.yml && ! -f $repo/$consumer ]] && continue
   grep -q 'build-toolchain.packages' "$repo/$consumer" ||
     fail "$consumer no longer reads the shared build toolchain; a second copy will drift"
 done
