@@ -512,6 +512,7 @@ build_pr_body_variant() {
       pr_body+=$'\nConflict excerpts omitted to keep this report under the body limit.\n'
     fi
     for ((index = 0; index < file_limit; index += 1)); do
+      ((${#pr_body} < body_cap)) || break
       report=$(build_conflict_report "${conflicts[index]}" "$include_details")
       pr_body+=$'\n'
       pr_body+="$report"$'\n'
@@ -584,10 +585,24 @@ build_pr_body() {
   if ((${#pr_body} >= body_cap)) && ((file_limit > 0)); then
     build_pr_body_variant "$previous" "$target" 0 "$file_limit" 1
   fi
-  while ((${#pr_body} >= body_cap)) && ((file_limit > 0)); do
-    file_limit=$((file_limit - 1))
-    build_pr_body_variant "$previous" "$target" 0 "$file_limit" 1
-  done
+  # Large rebases can exceed GitHub's limit on removed paths alone.
+  # Avoid rebuilding every conflict report once for each omitted file.
+  if ((${#pr_body} >= body_cap)); then
+    local path entry
+    pr_body="Sync Ryoku \`$previous...$target\` into \`$base_branch\`."$'\n\n'
+    pr_body+="${#changed_paths[@]} changed files, ${#removed_paths[@]} removals, ${#owned_upstream_changes[@]} upstream edits to port-owned files."$'\n'
+    if ((file_limit)); then
+      pr_body+="${#conflicts[@]} files need a decision. Conflict excerpts omitted."$'\n'
+      pr_body+="Check out \`sync/$lane\`, run \`nix/sync/ryoku-sync-markers\` for the full list, resolve conflicts and push."$'\n'
+    fi
+    pr_body+=$'\nReview the Hyperion pin and the full diff before merging. Wait for passing Nix checks.\n'
+    pr_body+="<!-- ryoku-sync-head: $sync_commit -->"$'\n'
+    for path in "${conflicts[@]}"; do
+      entry="- \`$path\`"$'\n'
+      ((${#pr_body} + ${#entry} < body_cap)) || break
+      pr_body+="$entry"
+    done
+  fi
   ((${#pr_body} < body_cap)) \
     || die "pull request body cannot fit within RYOKU_SYNC_BODY_CAP=$body_cap"
 }
@@ -624,7 +639,7 @@ create_conflict_check() {
   summary="$total conflict hunks across ${#conflicts[@]} files. Fix the marked lines on sync/$lane, then push."
   remaining=$((total - included))
   if ((remaining > 0)); then
-    summary+=" $remaining more hunks are listed in the pull request because GitHub accepts 50 annotations per request."
+    summary+=" $remaining more hunks are available via nix/sync/ryoku-sync-markers."
   fi
   jq -n \
     --arg head "$sync_commit" \

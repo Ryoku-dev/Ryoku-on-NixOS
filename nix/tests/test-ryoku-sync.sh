@@ -369,6 +369,13 @@ capped_body=${capped_body#*PR body:$'\n'}
 [[ $capped_body == *'Conflict excerpts omitted'* ]] \
   || fail 'capped pull request body did not omit conflict excerpts'
 
+# Even the path lists can overflow GitHub's limit without any excerpts.
+RYOKU_SYNC_BODY_CAP=700 run_sync unstable --dry-run
+compact=$(<"$output")
+compact=${compact#*PR body:$'\n'}
+((${#compact} <= 700)) || fail 'compact sync report exceeded its limit'
+[[ $compact == *'ryoku-sync-markers'*'<!-- ryoku-sync-head: '* ]] || fail 'compact report lost recovery instructions or bot marker'
+
 if [[ -n $conflict_body_out ]]; then
   printf '%s\n' "$conflict_body" >"$conflict_body_out"
 fi
