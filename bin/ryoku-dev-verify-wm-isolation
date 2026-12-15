@@ -22,6 +22,10 @@ cd "$repo"
 # a legitimate copy of the wm module, and the Shima patches edit the pinned
 # upstream shell, which keeps its own compositor code.
 ex=(
+	# The host selects and starts the compositor. Its tests assert that choice.
+	':(exclude)nix/modules/ryoku.nix'
+	':(exclude)nix/tests/'
+	':(exclude)website/'
 	':(exclude)bin/ryoku-dev-verify-wm-isolation'
 	':(exclude)*.md'
 	':(exclude)*CHANGELOG*'

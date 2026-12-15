@@ -139,7 +139,7 @@ mkdir -p "$upstream"
 git -C "$upstream" init -q -b unstable-dev
 git -C "$upstream" config user.name 'Test Maintainer'
 git -C "$upstream" config user.email test@example.com
-mkdir -p "$upstream/nix" "$upstream/.github" "$upstream/gone" "$upstream/elsewhere" \
+mkdir -p "$upstream/nix" "$upstream/.github" "$upstream/.githooks" "$upstream/gone" "$upstream/elsewhere" \
   "$upstream/installation/recovery" "$upstream/component" "$upstream/ryoku/rashin/wiki" \
   "$upstream/retiring"
 printf '1.0.0\n' >"$upstream/VERSION"
@@ -152,6 +152,7 @@ printf 'old directory file\n' >"$upstream/gone/existing.txt"
 printf 'upstream nix base\n' >"$upstream/nix/upstream.txt"
 printf 'upstream flake base\n' >"$upstream/flake.nix"
 printf 'upstream workflow base\n' >"$upstream/.github/workflow.yml"
+echo base >"$upstream/.githooks/pre-push"
 printf 'base stale installer\n' >"$upstream/installation/stale.txt"
 printf 'base recovery\n' >"$upstream/installation/recovery/keep.txt"
 printf 'base component changelog\n' >"$upstream/component/CHANGELOG.md"
@@ -180,6 +181,7 @@ printf 'Hyperion\n' >"$fork_seed/CODENAME"
 printf 'NixOS release notes\n' >"$fork_seed/CHANGELOG.md"
 printf 'fork flake\n' >"$fork_seed/flake.nix"
 printf 'fork workflow\n' >"$fork_seed/.github/workflow.yml"
+echo nixos >"$fork_seed/.githooks/pre-push"
 printf 'fork only\n' >"$fork_seed/fork.txt"
 mkdir -p "$fork_seed/docs/readme/assets" "$fork_seed/tests"
 echo showcase > "$fork_seed/docs/readme/assets/hero.png"
@@ -210,6 +212,7 @@ printf 'upstream changed deleted file\n' >"$upstream/remove-me.txt"
 printf 'upstream nix changed\n' >"$upstream/nix/upstream.txt"
 printf 'upstream flake changed\n' >"$upstream/flake.nix"
 printf 'upstream workflow changed\n' >"$upstream/.github/workflow.yml"
+echo upstream >"$upstream/.githooks/pre-push"
 printf 'new in removed directory\n' >"$upstream/gone/new.txt"
 printf 'new elsewhere\n' >"$upstream/elsewhere/new.txt"
 printf 'upstream guide\n' >"$upstream/guide.md"
@@ -238,6 +241,7 @@ assert_file_at "$runner" "$clean_sync" nix/sync/ryoku-commit "$target_clean"
 assert_file_at "$runner" "$clean_sync" nix/upstream.txt 'fork nix'
 assert_file_at "$runner" "$clean_sync" flake.nix 'fork flake'
 assert_file_at "$runner" "$clean_sync" .github/workflow.yml 'fork workflow'
+assert_file_at "$runner" "$clean_sync" .githooks/pre-push nixos
 [[ $(<"$gh_state/unstable.body") == *'Upstream changed files the port owns'*'`flake.nix`'*'`nix/upstream.txt`'* ]] \
   || fail 'upstream changes to port-owned files missing from pull request body'
 [[ $(<"$gh_state/unstable.body") == '**What to do:** merge once the ryoku-sync/checks status is green.'* ]] \

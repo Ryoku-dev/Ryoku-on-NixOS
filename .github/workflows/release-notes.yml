@@ -118,25 +118,14 @@ jobs:
             # the most recent stable tag before this one bounds the range; a
             # first-ever release has none, so the notes span all history.
             from="$(git describe --tags --abbrev=0 --match 'v*' "${REF}^" 2>/dev/null || true)"
-            # the line's name (CODENAME) titles the release; the first release
-            # of a line opens with its story from release/names.md.
             name="$(git show "$REF:CODENAME" 2>/dev/null | tr -d '[:space:]' || true)"
-            title="Ryoku ${name:+$name }${version}"
-            intro="$(mktemp)"
-            if [[ -n $name ]]; then
-              prev_name=""
-              [[ -n $from ]] && prev_name="$(git show "$from:CODENAME" 2>/dev/null | tr -d '[:space:]' || true)"
-              if [[ $prev_name != "$name" ]]; then
-                git show "$REF:release/names.md" 2>/dev/null \
-                  | awk -v h="## $name" '$0 == h {on=1; next} /^## / {on=0} on && (NF || seen) {seen=1; print}' >"$intro"
-              fi
-            fi
+            title="Ryoku on NixOS ${name:+$name }${version}"
             prerelease=""
             case "$version" in
               *alpha* | *beta* | *rc*) prerelease="--prerelease" ;;
             esac
 
-            MEDIA_REF="$REF" ./bin/ryoku-release-notes "$from" "$REF" --title "$title" --intro "$intro" >"$body"
+            MEDIA_REF="$REF" ./bin/ryoku-release-notes "$from" "$REF" --title "$title" >"$body"
 
             if gh release view "$REF" >/dev/null 2>&1; then
               gh release edit "$REF" --title "$title" --notes-file "$body"
@@ -154,7 +143,7 @@ jobs:
             if [[ -n "${DISCORD_WEBHOOK_URL:-}" ]]; then
               release_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$REF"
               raw="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/ryoku/assets/brand"
-              footer="Ryoku Arch : For the sake of power and beauty."
+              footer="Ryoku on NixOS"
               notes_file="$(mktemp)"
               # pull the changelog straight from the published GitHub release, so
               # Discord shows exactly what the release page shows.
@@ -175,7 +164,7 @@ jobs:
                      allowed_mentions: { parse: [] },
                      content: ("**" + $title + " is now available.**"),
                      embeds: [ {
-                       author: { name: "Ryoku Arch", icon_url: ($raw + "/logo-mark.png") },
+                       author: { name: "Ryoku on NixOS", icon_url: ($raw + "/logo-mark.png") },
                        title: $title,
                        url: $url,
                        description: $desc,
@@ -202,7 +191,7 @@ jobs:
             to="$REF"
             from="$FROM"
             version="$(git show "$to:VERSION" 2>/dev/null | tr -d '[:space:]')"
-            title="Ryoku ${version} (rolling)"
+            title="Ryoku on NixOS ${version} (rolling)"
 
             MEDIA_REF="$to" ./bin/ryoku-release-notes "$from" "$to" --title "$title" >"$body"
 

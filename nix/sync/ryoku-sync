@@ -8,6 +8,7 @@ FORK_OWNED_PATHS=(
   flake.nix
   flake.lock
   .github
+  .githooks
   README.md
   docs/nixos.md
   docs/readme

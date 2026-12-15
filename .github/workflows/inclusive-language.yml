@@ -8,6 +8,8 @@ on:
       - '**/*.json'
       - '**/*.lua'
       - '**/*.md'
+      - '**/*.nix'
+      - 'nix/**'
       - '**/*.sh'
       - '**/*.toml'
       - '**/*.txt'
@@ -24,6 +26,8 @@ on:
       - '**/*.json'
       - '**/*.lua'
       - '**/*.md'
+      - '**/*.nix'
+      - 'nix/**'
       - '**/*.sh'
       - '**/*.toml'
       - '**/*.txt'
@@ -80,7 +84,7 @@ jobs:
                 ryoku/assets/*|ryoku/lockscreen/qylock/*|docs/media/*|tmp/*)
                   continue
                   ;;
-                *.bash|*.conf|*.lua|*.css|*.desktop|*.ini|*.json|*.kdl|*.md|*.mdx|*.rules|*.sample|*.service|*.sh|*.timer|*.toml|*.tpl|*.txt|*.xml|*.yaml|*.yml|AGENTS.md|CONTRIBUTING.md|CODE_OF_CONDUCT.md|README.md|SECURITY.md|bin/*|tests/*|docs/*|.github/workflows/*|.woke.yml)
+                *.bash|*.conf|*.lua|*.css|*.desktop|*.ini|*.json|*.kdl|*.md|*.mdx|*.rules|*.sample|*.service|*.sh|*.timer|*.toml|*.tpl|*.txt|*.xml|*.yaml|*.yml|*.nix|nix/*|bin/*|tests/*|docs/*|.github/workflows/*)
                   mime_type="$(file -b --mime-type "$file")"
                   if [[ $mime_type == text/* || $mime_type == application/json || $mime_type == application/xml || $mime_type == application/x-shellscript || $mime_type == inode/x-empty ]]; then
                     printf '%s\0' "$file" >>"$files"

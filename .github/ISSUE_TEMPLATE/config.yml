@@ -1,5 +1,1 @@
-blank_issues_enabled: false
-contact_links:
-  - name: Suggestion
-    url: https://github.com/ryoku-dev/ryoku-arch/discussions
-    about: Suggest a new feature, change to existing feature, or other ideas in Discussions.
+blank_issues_enabled: true

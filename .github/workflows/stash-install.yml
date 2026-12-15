@@ -1,10 +1,6 @@
 name: Stash installer
 
-# stash-install (hyprland/scripts/stash-install.sh) turns a dropped file into a
-# launcher entry: an Arch pkg (.pkg.tar.zst) goes through pacman -U, a flatpak
-# bundle through flatpak install, .deb/.rpm payloads get cracked open with
-# bsdtar. tests stub pkexec/pacman/flatpak and check each dispatch (and that a
-# generic tarball is never escalated). see tests/stash-install.sh.
+# Check file dispatch and refusal of unsupported packages on the host.
 
 on:
   pull_request:

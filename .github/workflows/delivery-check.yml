@@ -2,9 +2,22 @@ name: Delivery check
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+    paths:
+      - 'ryoku/apps/**'
+      - 'ryoku/i18n/**'
+      - 'nix/packages/ryoku-desktop-data.nix'
+      - 'flake.nix'
+      - 'flake.lock'
+      - '.github/workflows/delivery-check.yml'
   pull_request:
+    paths:
+      - 'ryoku/apps/**'
+      - 'ryoku/i18n/**'
+      - 'nix/packages/ryoku-desktop-data.nix'
+      - 'flake.nix'
+      - 'flake.lock'
+      - '.github/workflows/delivery-check.yml'
   workflow_dispatch:
 
 permissions:
@@ -12,15 +25,23 @@ permissions:
 
 jobs:
   delivery:
-    runs-on: ubuntu-latest
+    name: NixOS desktop data and translations
+    runs-on: ubuntu-24.04
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
           persist-credentials: false
-
-      - name: Verify update delivery
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+        with:
+          determinate: false
+      - name: Check the packaged desktop and language catalogs
+        shell: bash
         run: |
           set -euo pipefail
-          bin/ryoku-dev-verify-delivery
+          desktop=$(nix build --no-link --print-out-paths .#checks.x86_64-linux.ryoku-desktop-data)
+          translations="$desktop/share/ryoku/i18n"
+          cmp ryoku/i18n/langs.json "$translations/langs.json"
+          codes=$(jq -er '.languages[].code | select(. != "en")' "$translations/langs.json")
+          while IFS= read -r code; do
+            cmp "ryoku/i18n/catalog/$code.json" "$translations/$code.json"
+          done <<< "$codes"

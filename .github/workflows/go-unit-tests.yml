@@ -1,14 +1,6 @@
 name: Go unit tests
 
-# Build + test gates for the Go modules no other workflow covered: the ryoku
-# CLI (update / doctor / materialize, the no-migrations delivery spine), the
-# shell IPC daemon and the three app backends (store, hub, rashin). The build
-# step alone is load-bearing: these ship as
-# prebuilt binaries or compile during ISO and package builds, and an ipc
-# compile break once reached unstable-dev unseen because nothing built the
-# package in CI. The store, hub and rashin backends carry 46 test files
-# between them that nothing ran, which is the same hole one step later:
-# ryoku-hub and ryoku-rashin ship as packages, so a break there reaches users.
+# Build and test the shared desktop services and CLI.
 
 on:
   pull_request:

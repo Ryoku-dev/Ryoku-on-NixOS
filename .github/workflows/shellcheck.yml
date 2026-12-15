@@ -6,7 +6,9 @@ on:
       - '**/*.sh'
       - '**/*.bash'
       - 'bin/**'
-      - 'installation/**'
+      - 'nix/**'
+      - '!installation/**'
+      - '!release/**'
       - 'system/**'
       - 'ryoku/**'
       - 'tests/**'
@@ -19,7 +21,9 @@ on:
       - '**/*.sh'
       - '**/*.bash'
       - 'bin/**'
-      - 'installation/**'
+      - 'nix/**'
+      - '!installation/**'
+      - '!release/**'
       - 'system/**'
       - 'ryoku/**'
       - 'tests/**'
@@ -86,6 +90,7 @@ jobs:
             while IFS= read -r -d '' file; do
               [[ -f $file ]] || continue
               [[ $file == ryoku/lockscreen/qylock/* ]] && continue
+              [[ $file == installation/* || $file == release/* ]] && continue
               [[ $file == */vendor/* ]] && continue
 
               # skip non-shell interpreters that share these dirs (e.g.

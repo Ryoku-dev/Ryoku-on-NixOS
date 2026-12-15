@@ -74,7 +74,10 @@ python3 nix/tests/test-ryoku-install-edit.py
 ```
 
 The repository also carries focused CI for shell, QML, Go, installer and
-integration behavior.
+integration behavior. The NixOS port owns `.github/` and `.githooks/`.
+Keep shared desktop tests that cover shipped code. Use Nix checks for package
+delivery, installer and boot behavior. Upstream image builders, package
+publishers and release-branch gates belong in the upstream repository.
 
 ### 2. Nix evaluation and package builds
 

@@ -96,12 +96,12 @@ jobs:
 
           heuristic_area() {
             if [[ -n "$paths" ]]; then
-              if ! grep -qvE '^tests/' <<<"$paths"; then echo "test"; return; fi
+              if ! grep -qvE '^(nix/)?tests/' <<<"$paths"; then echo "test"; return; fi
               grep -qE '^ryoku/' <<<"$paths" && { echo "ryoku"; return; }
-              grep -qE '^installation/' <<<"$paths" && { echo "installation"; return; }
-              grep -qE '^system/' <<<"$paths" && { echo "system"; return; }
+              grep -qE '^nix/(apps/ryoku-install|installer/|iso(-configs)?/)' <<<"$paths" && { echo "installation"; return; }
+              grep -qE '^(nix/|flake\.(nix|lock)$|system/)' <<<"$paths" && { echo "system"; return; }
               grep -qE '^docs/' <<<"$paths" && { echo "docs"; return; }
-              grep -qE '^release/' <<<"$paths" && { echo "release"; return; }
+              grep -qE '^(VERSION|CODENAME|CHANGELOG\.md)$' <<<"$paths" && { echo "release"; return; }
               grep -qE '^(\.github/|bin/|tests/)' <<<"$paths" && { echo "tooling"; return; }
               echo "global"
               return
