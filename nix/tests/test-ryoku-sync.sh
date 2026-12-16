@@ -460,4 +460,16 @@ run_sync unstable
 [[ $(grep -c 'Newer Ryoku waiting: ' "$gh_state/unstable.body") == 1 ]] || fail 'waiting note repeated'
 [[ $(<"$gh_state/unstable.body") == *"<!-- ryoku-sync-head: "* ]] || fail 'waiting note dropped the head marker'
 
+# A target whose last trailer is not Note: (Signed-off-by, git-subtree-split)
+# still syncs, and Note: trailers before it are still collected.
+printf 'trailer\n' >"$upstream/trailer.txt"
+git -C "$upstream" add trailer.txt
+git -C "$upstream" commit -q -m 'fix: trailer change' \
+  -m $'Note: Fixed: a visible thing\nSigned-off-by: Test Maintainer <test@example.com>'
+trailer_target=$(git -C "$upstream" rev-parse HEAD)
+write_checked "$trailer_target"
+run_sync unstable --dry-run || fail 'sync stopped on a commit whose last trailer is not Note:'
+[[ $(<"$output") == *"Target: $trailer_target"* ]] || fail 'trailer commit was not the target'
+[[ $(<"$output") == *'Fixed: a visible thing'* ]] || fail 'Note: trailer was not collected'
+
 printf 'ok: ryoku sync reporting, merge rules, lane targets and branch protection\n'

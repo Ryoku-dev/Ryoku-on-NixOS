@@ -408,7 +408,9 @@ collect_notes() {
   notes=()
   while IFS= read -r commit; do
     while IFS= read -r line; do
-      [[ $line == Note:* ]] && notes+=("${line#Note: }")
+      # An if, not &&: a last trailer that is not Note: would end the loop
+      # nonzero and set -e would stop the sync without a word.
+      if [[ $line == Note:* ]]; then notes+=("${line#Note: }"); fi
     done < <(git show -s --format=%B "$commit" | git interpret-trailers --parse)
   done < <(git rev-list --reverse "$range")
 }
