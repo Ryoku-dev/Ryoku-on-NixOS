@@ -33,6 +33,7 @@ for rules_file in "$upstream_wins_file" "$ignore_file"; do
 done
 
 lane=unstable
+base_branch=main
 dry_run=0
 upstream="https://github.com/Ryoku-dev/ryoku.git"
 fork_remote="origin"
@@ -47,6 +48,7 @@ Usage: nix/sync/ryoku-sync [options]
 
 Options:
   --lane LANE          Only unstable is supported
+  --base-branch NAME   Branch in Ryoku-on-NixOS to sync into (default: main)
   --dry-run            Compute and print the result without pushing or changing GitHub
   --upstream URL       Ryoku git URL or local repository path
   --fork-remote NAME   Remote for Ryoku-on-NixOS (default: origin)
@@ -64,6 +66,11 @@ while (($#)); do
     --lane)
       (($# >= 2)) || die "--lane needs a value"
       lane=$2
+      shift 2
+      ;;
+    --base-branch)
+      (($# >= 2)) || die "--base-branch needs a value"
+      base_branch=$2
       shift 2
       ;;
     --dry-run)
@@ -91,14 +98,20 @@ while (($#)); do
 done
 
 [[ $lane == unstable ]] || die "--lane must be unstable"
+git check-ref-format --branch "$base_branch" >/dev/null \
+  || die "invalid --base-branch: $base_branch"
 [[ $body_cap =~ ^[0-9]+$ ]] && ((body_cap > 0)) \
   || die "RYOKU_SYNC_BODY_CAP must be a positive integer"
 git rev-parse --git-dir >/dev/null 2>&1 || die "run this from a Ryoku-on-NixOS checkout"
 
-base_branch=main
 upstream_ref="refs/ryoku-sync/upstream/unstable-dev"
 fork_base_ref="refs/remotes/$fork_remote/$base_branch"
-sync_ref="refs/remotes/$fork_remote/sync/$lane"
+if [[ $base_branch == main ]]; then
+  sync_branch="sync/$lane"
+else
+  sync_branch="sync/$lane-${base_branch//\//-}"
+fi
+sync_ref="refs/remotes/$fork_remote/$sync_branch"
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/ryoku-sync.XXXXXX")
 trap 'rm -rf "$tmp_dir"' EXIT
 
@@ -594,7 +607,7 @@ build_pr_body() {
     pr_body+="${#changed_paths[@]} changed files, ${#removed_paths[@]} removals, ${#owned_upstream_changes[@]} upstream edits to port-owned files."$'\n'
     if ((file_limit)); then
       pr_body+="${#conflicts[@]} files need a decision. Conflict excerpts omitted."$'\n'
-      pr_body+="Check out \`sync/$lane\`, run \`nix/sync/ryoku-sync-markers\` for the full list, resolve conflicts and push."$'\n'
+      pr_body+="Check out \`$sync_branch\`, run \`nix/sync/ryoku-sync-markers\` for the full list, resolve conflicts and push."$'\n'
     fi
     pr_body+=$'\nReview the Hyperion pin and the full diff before merging. Wait for passing Nix checks.\n'
     pr_body+="<!-- ryoku-sync-head: $sync_commit -->"$'\n'
@@ -637,7 +650,7 @@ create_conflict_check() {
     done < <(ryoku_marker_hunks "$file")
   done
 
-  summary="$total conflict hunks across ${#conflicts[@]} files. Fix the marked lines on sync/$lane, then push."
+  summary="$total conflict hunks across ${#conflicts[@]} files. Fix the marked lines on $sync_branch, then push."
   remaining=$((total - included))
   if ((remaining > 0)); then
     summary+=" $remaining more hunks are available via nix/sync/ryoku-sync-markers."
@@ -664,7 +677,7 @@ create_conflict_check() {
 
 gh_find_pr() {
   "$gh_command" api "repos/$repository/pulls" --method GET \
-    -f state=open -f base="$base_branch" -f head="${repository%%/*}:sync/$lane" \
+    -f state=open -f base="$base_branch" -f head="${repository%%/*}:$sync_branch" \
     --jq '.[0].number // empty'
 }
 gh_get_pr_body() {
@@ -676,7 +689,7 @@ gh_get_pr_body() {
 gh_create_pr() {
   local title=$1 body=$2
   "$gh_command" api "repos/$repository/pulls" --method POST \
-    -f title="$title" -f head="sync/$lane" -f base="$base_branch" -f body="$body" \
+    -f title="$title" -f head="$sync_branch" -f base="$base_branch" -f body="$body" \
     --jq '.number'
 }
 
@@ -717,7 +730,7 @@ emit_output() {
 }
 
 fetch_fork_branch "$base_branch"
-fetch_optional_fork_branch "sync/$lane" || true
+fetch_optional_fork_branch "$sync_branch" || true
 fetch_upstream_branch
 
 target=$(upstream_target_unstable)
@@ -738,9 +751,9 @@ if ((dry_run == 0)) && git show-ref --verify --quiet "$sync_ref"; then
   branch_recorded=$(read_sync_commit "$sync_ref" 2>/dev/null || true)
   if ! sync_branch_is_reusable; then
     if [[ $branch_recorded == "$target" ]]; then
-      printf 'sync/%s already carries %s and has maintainer commits\n' "$lane" "$target"
+      printf '%s already carries %s and has maintainer commits\n' "$sync_branch" "$target"
     else
-      message="Newer Ryoku waiting: $target. sync/$lane has a maintainer commit, so the bot left it unchanged; merge this PR and the next sync follows."
+      message="Newer Ryoku waiting: $target. $sync_branch has a maintainer commit, so the bot left it unchanged; merge this PR and the next sync follows."
       printf '%s\n' "$message"
       note_waiting_target "$open_pr_number" "$message"
     fi
@@ -752,7 +765,7 @@ if ((dry_run == 0)) && git show-ref --verify --quiet "$sync_ref"; then
   # rerun the checks every twenty minutes.
   if [[ -n $open_pr_number && $branch_recorded == "$target" ]] \
     && [[ $(git rev-parse "$sync_ref^") == "$parent" ]]; then
-    printf 'sync/%s is already up to date with %s\n' "$lane" "$target"
+    printf '%s is already up to date with %s\n' "$sync_branch" "$target"
     emit_output created false
     emit_output conflicts 0
     exit 0
@@ -908,8 +921,8 @@ else
   expected_old=""
 fi
 git push --quiet \
-  "--force-with-lease=refs/heads/sync/$lane:$expected_old" \
-  "$fork_remote" "$sync_commit:refs/heads/sync/$lane"
+  "--force-with-lease=refs/heads/$sync_branch:$expected_old" \
+  "$fork_remote" "$sync_commit:refs/heads/$sync_branch"
 if ((${#conflicts[@]})); then
   create_conflict_check
 fi

@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: '*/20 * * * *'
   workflow_dispatch:
+    inputs:
+      target_branch:
+        description: Branch to sync Ryoku into
+        required: true
+        default: main
+        type: string
 
 permissions:
   contents: write
@@ -14,7 +20,7 @@ permissions:
 jobs:
   sync:
     name: Sync unstable
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency:
@@ -31,7 +37,8 @@ jobs:
         id: sync
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: nix/sync/ryoku-sync
+          TARGET_BRANCH: ${{ inputs.target_branch || 'main' }}
+        run: nix/sync/ryoku-sync --base-branch "$TARGET_BRANCH"
 
       - name: Save sync result
         if: always()
