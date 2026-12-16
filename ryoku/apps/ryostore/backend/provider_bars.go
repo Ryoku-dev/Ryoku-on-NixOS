@@ -12,7 +12,6 @@ import (
 	"strings"
 )
 
-const barStyleTransactionKey = "ryoStoreBarStyleTransaction"
 const barStyleScene = "Scene.qml"
 
 type barStyleIndexRow struct {
@@ -386,19 +385,6 @@ func rebuildBarStyleIndexLocked() ([]barStyleIndexRow, error) {
 	return rows, nil
 }
 
-func receiptOwnsFile(receipt Receipt, destination string) bool {
-	for _, file := range receipt.Files {
-		if file.Destination == destination {
-			return true
-		}
-	}
-	return false
-}
-
-func defaultShellConfigPath() string {
-	return filepath.Join(configHome(), "ryoku", "shell.json")
-}
-
 func setBarStyleSelection(path, id string) error {
 	if path == defaultShellConfigPath() && barStyleShellPatch(id) == nil {
 		return nil
@@ -409,15 +395,6 @@ func setBarStyleSelection(path, id string) error {
 	}
 	defer unlock()
 	return writeBarStyleSelection(path, id)
-}
-
-func writeBarStyleSelection(path, id string) error {
-	state, err := readConfigState(path)
-	if err != nil {
-		return err
-	}
-	state["barStyle"] = id
-	return writeConfigState(path, state)
 }
 
 // activeStyle is the style the shell renders: an absent or unreadable

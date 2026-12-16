@@ -25,17 +25,12 @@ const (
 	// ActionWindowPlace makes a window floating and sets its output-relative
 	// logical rectangle. Args are id, x, y, width, height, output; the id is the
 	// opaque handle published in Window.ID.
-<<<<<<< port (migration/single-branch)
-	ActionWindowPlace           Action = "window.place"
-	ActionWindowMoveToWorkspace Action = "window.moveToWorkspace"
-=======
 	ActionWindowPlace                Action = "window.place"
 	ActionWindowMoveToWorkspace      Action = "window.moveToWorkspace"
 	ActionWindowMoveToWorkspaceQuiet Action = "window.moveToWorkspaceQuiet" // <id> <workspace-id>
 	// ActionWindowMoveToWorkspaceBy sends the focused window one or more
 	// workspaces along the compositor's own order.
 	ActionWindowMoveToWorkspaceBy Action = "window.moveToWorkspaceBy" // <delta>
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 
 	// ActionWindowSummon raises an already-open window to the current
 	// workspace and focuses it. Its selector is an exact title by default;
@@ -160,15 +155,11 @@ func (a Action) Capability() Capability {
 		ActionWindowPresetHeight, ActionWindowPresetWidth, ActionWindowCenter, ActionWindowMaximize,
 		ActionWindowMoveToOutputBy:
 		return CapWindowFloat
-<<<<<<< port (migration/single-branch)
-	case ActionWindowMoveToWorkspace, ActionWindowSummon, ActionWorkspaceFocus, ActionWorkspaceCycle:
-=======
 	case ActionWindowSetFloating, ActionWindowMoveToWorkspaceQuiet:
 		return CapTargetedWindowControl
 	case ActionWindowPlace:
 		return CapWindowPlace
 	case ActionWindowMoveToWorkspace, ActionWindowMoveToWorkspaceBy, ActionWindowSummon, ActionWorkspaceFocus, ActionWorkspaceCycle:
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 		return CapWorkspaces
 	case ActionWorkspaceMoveToOutput:
 		return CapWorkspaceMoveToOutput

@@ -43,7 +43,6 @@ case "$section" in
 esac
 entry=$(realpath -m -- "$entry")
 
-<<<<<<< port (migration/single-branch)
 qs_bin=qs
 if command -v ryoku-qs >/dev/null 2>&1; then
   qs_bin=ryoku-qs
@@ -55,47 +54,3 @@ fi
 
 exec env RYOKU_KIT_TAB="$tab" RYOKU_KIT_RAIL="$rail" \
   flock -n -o /tmp/ryoku-keys.lock "$qs_bin" -c keys
-=======
-request() {
-  if [[ $action == toggle ]]; then
-    qs -p "$entry" ipc call kit toggle "$monitor" >/dev/null 2>&1
-  else
-    qs -p "$entry" ipc call kit open "$section" "$page" "$args" "$monitor" >/dev/null 2>&1
-  fi
-}
-
-if request; then
-  exit 0
-fi
-
-runtime="${XDG_RUNTIME_DIR:-/run/user/$UID}"
-if [[ ! -d $runtime || ! -O $runtime || ! -w $runtime ]]; then
-  printf 'ryoku-kit: private runtime directory is unavailable\n' >&2
-  exit 1
-fi
-mkdir -p -- "$runtime/ryoku"
-key=$(printf '%s' "$entry" | sha256sum)
-key=${key%% *}
-exec 9>"$runtime/ryoku/kit-launch-$key.lock"
-for (( attempt = 0; attempt < 100; attempt++ )); do
-  if request; then
-    exit 0
-  fi
-  if flock -n 9; then
-    if request; then
-      exit 0
-    fi
-    # Keep the lock in the waiting shell. Kit can start long-lived services such as adb.
-    setsid -f env -u __QUICKSHELL_CRASH_INFO_FD -u __QUICKSHELL_CRASH_DUMP_PID \
-      -u __QUICKSHELL_CRASH_DUMP_FD -u __QUICKSHELL_CRASH_LOG_FD -u __QUICKSHELL_CRASH_SIGNAL \
-      RYOKU_KIT_ACTION="$action" RYOKU_KIT_SECTION="$section" \
-      RYOKU_KIT_PAGE="$page" RYOKU_KIT_ARGS="$args" RYOKU_KIT_MONITOR="$monitor" \
-      bash -c 'qs -p "$1" 9>&-; exit $?' ryoku-kit "$entry" </dev/null >/dev/null 2>&1
-    exit 0
-  fi
-  # Retry the lock too: a closing instance can lose IPC before it exits.
-  sleep 0.05
-done
-printf 'ryoku-kit: Kit did not become available\n' >&2
-exit 1
->>>>>>> upstream Ryoku 2.0.0 (0504f31)

@@ -4,11 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
-<<<<<<< port (migration/single-branch)
 	"net"
-=======
-	"math"
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -69,11 +65,7 @@ func runAct(args []string) error {
 
 	switch act {
 	case wm.ActionCursorReassert:
-<<<<<<< port (migration/single-branch)
 		return reassertCursor()
-=======
-		return cursorReassert()
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 
 	case wm.ActionWindowFocus:
 		id, err := argID(rest, 0, "window id")
@@ -295,7 +287,6 @@ func perform(req any) error {
 	return err
 }
 
-<<<<<<< port (migration/single-branch)
 type configLoadedWaiter interface {
 	wait() error
 	close() error
@@ -508,11 +499,6 @@ func reassertCursor() error {
 // named connector on or off. The action is a unit variant, so it serialises as
 // a bare string ("On" | "Off"), the shape act_test pins.
 func outputRequest(name, action string) map[string]any {
-=======
-// outputRequest is niri's top-level Output request, not an Action. Unit
-// variants serialize as bare strings while settings carry their value.
-func outputRequest(name string, action any) map[string]any {
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	return map[string]any{"Output": map[string]any{"output": name, "action": action}}
 }
 

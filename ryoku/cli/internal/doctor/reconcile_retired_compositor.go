@@ -36,15 +36,7 @@ func retiredCompositorTarget() string {
 	return wm.Providers()[0]
 }
 
-<<<<<<< port (migration/single-branch)
-func retiredCompositorArtifactsPresent() bool {
-	legacy := wm.RetiredCompositor()
-	if legacy.VariantPackage == "" {
-		return false
-	}
-=======
 func retiredCompositorArtifactsPresent(legacy wm.RetiredCompositorArtifacts) bool {
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	if retiredCompositorPackageInstalled(legacy.VariantPackage) {
 		return true
 	}

@@ -76,7 +76,6 @@ Singleton {
 
     // Style stores are loaded here, but each style persists through the daemon.
     property alias python: adapter.python
-<<<<<<< port (migration/single-branch)
     property alias nomarchy: adapter.nomarchy
     property alias displays: adapter.displays
     readonly property var inir: adapter.inir
@@ -117,27 +116,6 @@ Singleton {
         const raw = Number(root.inir?.iris?.notifications?.duration ?? 4000)
         const seconds = isFinite(raw) ? raw / 1000 : 4
         return Math.round(Math.max(2, Math.min(12, seconds)) * 1000)
-=======
-    readonly property var inir: adapter.inir
-
-    readonly property bool styleOwnsBanners: Shells.owns("notifications")
-    readonly property bool styleOwnsNotificationSound: Shells.owns("notificationSound")
-    readonly property bool styleOwnsFeedback: Shells.owns("osd")
-    readonly property bool styleOwnsRecording: Shells.owns("recording")
-
-    // frame: the whole parsed shell.json, for keys the adapter does not declare
-    // (an item's own switches). value() reads it by dotted path.
-    property var frame: ({})
-    function value(path) {
-        let node = root.frame;
-        const parts = String(path || "").split(".");
-        for (let i = 0; i < parts.length; ++i) {
-            if (node === null || typeof node !== "object")
-                return undefined;
-            node = node[parts[i]];
-        }
-        return node;
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
     }
 
     // dock: the universal app dock store. It is top-level because design,
@@ -464,7 +442,6 @@ Singleton {
                     "radius_widget": 8,
                     "radius_window": 8
                 }
-<<<<<<< port (migration/single-branch)
             })
             property var notifications: ({
                 "notification_position": "Right",
@@ -494,64 +471,6 @@ Singleton {
                 "edge": "auto",
                 "edgeGap": 0,
                 "autohide": false,
-=======
-            }
-        })
-        property var notifications: ({
-            "notification_position": "Right",
-            "popup_window_margins": 0,
-            "show_images": false,
-            "critical_bypass_dnd": true
-        })
-        property var sounds: ({})
-        property var audio: ({ "boost": false, "volumeStep": 5 })
-        property string barStyle: "orpheus"
-        property string subshell: ""
-        property string launcherTarget: "studio"
-        property var obi: ({})
-        property var nacre: ({})
-        property var qsbar: ({})
-        property var kairos: ({})
-        property var orpheus: ({})
-        property var python: ({})
-        property var inir: ({})
-        property var dock: ({
-            "enabled": false,
-            "design": "ryoku",
-            "edge": "auto",
-            "edgeGap": 0,
-            "autohide": false,
-            "revealOnEmpty": true,
-            "size": 44,
-            "pinned": [],
-            "magnify": true,
-            "style": "islands",
-            "frost": true,
-            "shadow": true,
-            "labels": true,
-            "media": false,
-            "windowPreviews": true,
-            "python": {
-                "onTop": true,
-                "floating": false,
-                "opacity": 100,
-                "exclusive": false,
-                "smartAutohide": true,
-                "autohideTimeout": 1000,
-                "overrideBoundsCorrection": false,
-                "enableScrolling": false,
-                "visibleElements": 7,
-                "hoverScale": 120,
-                "cascadeScale": false
-            },
-            "shima": {
-                "shape": "auto",
-                "notch": true,
-                "material": "inherit",
-                "magnifySize": 150,
-                "launcher": true,
-                "reserveSpace": true,
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
                 "revealOnEmpty": true,
                 "badges": true
             }

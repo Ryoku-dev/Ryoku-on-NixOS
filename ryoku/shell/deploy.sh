@@ -829,8 +829,6 @@ if command -v sudo >/dev/null 2>&1; then
     _priv_install "$@"
   }
   _priv_install "$here/../cli/ryoku-host" /usr/bin/ryoku-host 755
-<<<<<<< port (migration/single-branch)
-=======
   _priv_install "$repo_root/system/extras/ryoku-pkg-blackarch" \
     /usr/bin/ryoku-pkg-blackarch 755
   _priv_install "$repo_root/system/policy/dev.ryoku.profiles.policy" \
@@ -857,7 +855,6 @@ if command -v sudo >/dev/null 2>&1; then
     _priv_install "$repo_root/system/services/manifest.tsv" \
       /usr/share/ryoku/services.tsv 644
   fi
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   if [[ $package_manager == xbps ]]; then
     _priv_install "$repo_root/void/packages/translations.tsv" \
       /usr/share/ryoku/packages/void.tsv 644
@@ -871,8 +868,6 @@ if command -v sudo >/dev/null 2>&1; then
   # package's older wrapper and logs in with its startup and failure rules.
   _priv_install "$here/../lockscreen/sddm/ryoku-wayland-session" \
     /usr/share/ryoku/lockscreen/ryoku-wayland-session 755
-<<<<<<< port (migration/single-branch)
-=======
   # The login screen guard: restarts SDDM when it runs with no greeter and no
   # session. The runit copy lands with the other void/init services below.
   _priv_install "$here/../lockscreen/sddm/ryoku-greeter-guard" \
@@ -896,7 +891,6 @@ if command -v sudo >/dev/null 2>&1; then
       /usr/lib/systemd/system/ryoku-greeter-guard.service 644
     sudo systemctl enable --quiet ryoku-greeter-guard.service || true
   fi
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   _priv_install "$netdir/ryoku-dns" /usr/bin/ryoku-dns 755
   _priv_install "$netdir/50-ryoku-dns.rules" /usr/share/polkit-1/rules.d/50-ryoku-dns.rules 644
   _priv_install "$netdir/ryoku-wifi-powersave" /usr/bin/ryoku-wifi-powersave 755
@@ -1235,11 +1229,7 @@ if command -v sudo >/dev/null 2>&1 && command -v pacman >/dev/null 2>&1; then
   # the boot configs); once ryoku-desktop packages them an unowned copy otherwise
   # aborts the whole -Syu with "exists in filesystem" and nothing upgrades.
   # Mirrors updater.RyokuOverwriteGlob / the doctor's ryokuSystemGlobs.
-<<<<<<< port (migration/single-branch)
   _rovw='/usr/bin/ryoku-*,/usr/lib/systemd/system/ryoku-*,/usr/lib/initcpio/install/ryoku-*,/usr/share/polkit-1/rules.d/*ryoku*.rules,/usr/share/plymouth/themes/ryoku/*,/usr/share/ryoku/boot/*,/usr/share/ryoku/lockscreen/ryoku-*,/usr/share/ryoku/lockscreen/install-qylock,/etc/systemd/logind.conf.d/10-ryoku-lid.conf,/etc/boot/hooks/post.d/*ryoku*,/etc/modules-load.d/*ryoku*,/usr/lib/udev/rules.d/*ryoku*.rules,/usr/local/share/applications/mimeapps.list,/usr/lib/environment.d/*ryoku*,/usr/share/ryoku/xdg/dbus-1/services/*'
-=======
-  _rovw='/usr/bin/ryoku-*,/usr/lib/systemd/system/ryoku-*,/usr/lib/initcpio/install/ryoku-*,/usr/share/polkit-1/rules.d/*ryoku*.rules,/usr/share/plymouth/themes/ryoku/*,/usr/share/ryoku/boot/*,/usr/share/ryoku/lockscreen/ryoku-*,/usr/share/ryoku/lockscreen/install-qylock,/etc/systemd/logind.conf.d/10-ryoku-lid.conf,/etc/boot/hooks/post.d/*ryoku*,/etc/modules-load.d/*ryoku*,/usr/lib/udev/rules.d/*ryoku*.rules,/usr/lib/environment.d/*ryoku*,/usr/share/ryoku/xdg/dbus-1/services/*,/usr/share/ryoku/brand/*,/usr/share/ryoku/npmrc,/usr/local/share/applications/mimeapps.list'
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   # LC_ALL=C: the stray parse below reads pacman's English "exists in filesystem"
   _pac_ryotunes() { sudo env LC_ALL=C pacman -Syu --needed --noconfirm --overwrite "$_rovw" ryotunes; }
   # Only retire a checkout launcher once the replacement is installed and verified.

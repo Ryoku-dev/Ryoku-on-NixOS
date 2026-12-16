@@ -258,7 +258,6 @@ func TestMoveRyokuSetAddsPackagedBaseWhenMigrating(t *testing.T) {
 }
 
 func TestMoveRyokuSetMigratesRetiredVariant(t *testing.T) {
-<<<<<<< port (migration/single-branch)
 	if wm.RetiredCompositor().VariantPackage == "" {
 		t.Skip("no compositor is retired on NixOS")
 	}
@@ -266,14 +265,6 @@ func TestMoveRyokuSetMigratesRetiredVariant(t *testing.T) {
 	stubMoveRepoSync(t, func(bool) error { return nil })
 	legacy := wm.RetiredCompositor()
 	var movedSet, dropped []string
-=======
-	for _, legacy := range wm.RetiredCompositors() {
-		t.Run(legacy.VariantPackage, func(t *testing.T) {
-			t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
-			t.Setenv(legacy.SessionHandle, "")
-			stubMoveRepoSync(t, func(bool) error { return nil })
-			var movedSet, dropped []string
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 
 			oldPriv := privileged
 			privileged = func(...string) error { return nil }

@@ -47,14 +47,13 @@ type appReconcileSpec struct {
 }
 
 func reconcileRyotunes(checkOnly bool) recResult {
-<<<<<<< port (migration/single-branch)
-	// On NixOS, Ryotunes is no longer part of the base closure. A system
-	// without it is a valid state, so never ask for a rebuild to restore it.
-	// An installed copy still gets the runtime checks below.
-	if sys.NixBackend() && !sys.Has("ryotunes") {
-		return okRes(i18n.T("ryotunes not installed"))
+	if sys.NixBackend() {
+		bin := filepath.Join(sys.Xdg("XDG_BIN_HOME", ".local/bin"), "ryotunes")
+		if !sys.Has("ryotunes") {
+			return okRes(i18n.T("ryotunes not installed"))
+		}
+		return reconcileRyotunesNixOS(checkOnly, bin, staleUserRyotunes(bin), nil, nil)
 	}
-=======
 
 	return reconcileIndependentApp(appReconcileSpec{
 		app: apprelease.Ryotunes.OnLine(apprelease.CurrentLine()), ensure: ryotunesEnsure, socketUnit: ryotunesSocketUnit,
@@ -104,7 +103,6 @@ func ryoportDesktopOptedOut(data []byte) bool {
 }
 
 func reconcileIndependentApp(spec appReconcileSpec, checkOnly bool) recResult {
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	manager, err := doctorPackageManager()
 	if err != nil || manager != host.Pacman && manager != host.XBPS && manager != host.DNF {
 		return noteRes(i18n.T("%s package checks are not available on this host"), spec.app.DisplayName)
@@ -120,15 +118,6 @@ func reconcileIndependentApp(spec appReconcileSpec, checkOnly bool) recResult {
 	if !checkOnly && installed {
 		recordProvisioned(spec.app.Name)
 	}
-<<<<<<< port (migration/single-branch)
-	// A box that runs the Ryoku desktop is expected to have Ryotunes: a dev
-	// checkout (all Ryoku managed by `ryoku deploy`, so ryoku-desktop is not a
-	// pacman package) or a packaged install (ryoku-desktop present). Either way,
-	// if the app is absent the reconcile installs the current official build --
-	// unless the user deleted it: ryotunes is a deliver-once app like the rest
-	// of the shipped set, so the provisioned ledger is honoured here too.
-	installFix := doctorInstallAdvice("ryotunes")
-=======
 	// An existing hidden entry is a user choice. Record it once, leaving the
 	// override in place even when its contents differ from the installer template.
 	port := spec.app.Name == apprelease.Ryoport.Name
@@ -153,16 +142,9 @@ func reconcileIndependentApp(spec appReconcileSpec, checkOnly bool) recResult {
 	}
 
 	installFix := doctorInstallAdvice(spec.app.Name)
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	if manager == host.Pacman {
 		installFix = "ryoku update"
 	}
-	if sys.NixBackend() {
-		return reconcileRyotunesNixOS(
-			checkOnly, bin, stale, problems, fixes,
-		)
-	}
-
 	managedDesktop := sys.ResolveRepo() != "" || doctorPackageInstalled("ryoku-desktop")
 	removed := recorded && !installed || optedOut
 	held := !installed && heldByLegacyOwner(spec.app) && !checkout
@@ -289,7 +271,6 @@ func userSocketEnabled(unit string) bool {
 	out, _ := exec.Command("systemctl", "--user", "is-enabled", unit).Output()
 	return strings.TrimSpace(string(out)) == "enabled"
 }
-<<<<<<< port (migration/single-branch)
 
 // staleUserRyotunes names what ~/.local/bin/ryotunes is when it is not the
 // user's own program: the Chromium wrapper (a script that opens
@@ -312,6 +293,11 @@ func staleUserRyotunes(bin string) string {
 		return "a locally built ryotunes"
 	}
 	return ""
+}
+
+func ryotunesSocketEnabled() bool {
+	out, _ := exec.Command("systemctl", "--user", "is-enabled", ryotunesSocketUnit).Output()
+	return strings.TrimSpace(string(out)) == "enabled"
 }
 
 func reconcileRyotunesNixOS(
@@ -379,5 +365,3 @@ func removeStaleUserRyotunes(bin string) {
 		_ = os.Remove(path)
 	}
 }
-=======
->>>>>>> upstream Ryoku 2.0.0 (0504f31)

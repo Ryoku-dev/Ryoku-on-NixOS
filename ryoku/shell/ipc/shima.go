@@ -43,7 +43,7 @@ func (d *daemon) desktopSelection() (string, string) {
 		d.mu.Lock()
 		d.shimaBlocked = false
 		d.mu.Unlock()
-		if validBarStyleID(style) && style != "" {
+		if style != "" && d.currentShellIndex().item(style) != nil {
 			d.mu.Lock()
 			d.shimaPrevious = style
 			d.mu.Unlock()

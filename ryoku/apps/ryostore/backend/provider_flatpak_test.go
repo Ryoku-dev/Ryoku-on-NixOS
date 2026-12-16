@@ -511,7 +511,6 @@ func TestFlatpakRemoveTargetsTheHoldingInstallation(t *testing.T) {
 	}
 }
 
-<<<<<<< port (migration/single-branch)
 func TestFlatpakIsRegistered(t *testing.T) {
 	if _, ok := providerFor(providers(), flatpakCategory); ok == isNixOS() {
 		t.Fatal("flatpak provider must be absent only on NixOS")
@@ -523,8 +522,6 @@ func TestFlatpakIsRegistered(t *testing.T) {
 		t.Fatal("flatpak icons must load lazily, not warm for every listed app")
 	}
 }
-=======
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 
 func TestInstallationFlag(t *testing.T) {
 	for installation, want := range map[string]string{

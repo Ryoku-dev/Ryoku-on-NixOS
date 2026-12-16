@@ -571,7 +571,6 @@ Scope {
             redo: () => p.enqueue(cmd)
         });
     }
-<<<<<<< port (migration/single-branch)
     property var _settingsQueue: []
     function _runSettingsQueue() {
         if (settingsProc.running)
@@ -585,13 +584,6 @@ Scope {
     // and their own configuration are ready. Plugin discovery is independent:
     // Registry.plugins starts empty and fills when the scan finishes.
     // Do not hide every unrelated widget if discovery fails or stalls.
-=======
-    // Gate every widget's visibility on the layer being sized and Config +
-    // Registry loaded, so nothing flashes at its default before the real
-    // enabled flags arrive. An undefined here would short-circuit the visible
-    // bindings to undefined and leave them at their `true` default, rendering
-    // disabled widgets.
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
     readonly property bool reloadReady: readiness.ready
 
     ReloadReadiness {
@@ -2052,7 +2044,6 @@ Scope {
                 root.showMenu(p[0], p[1], p[2]);
             }
             sourceComponent: Component {
-<<<<<<< port (migration/single-branch)
                 WidgetMenu {
                     monitor: root.monitorName
                     onCustomizeRequested: (w) => root.openInspector(w)
@@ -2138,9 +2129,6 @@ Scope {
                     opacityProc.running = true;
                 }
             }
-=======
-                DesktopPopupMenu {}
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
             }
         }
     }

@@ -662,14 +662,11 @@
   "%d providers are ready.": "%d providers are ready.",
   "%d providers can answer now, with %d models between them.": "%d providers can answer now, with %d models between them.",
   "%d recording(s) from another recorder sit in %s, outside %s": "%d recording(s) from another recorder sit in %s, outside %s",
-<<<<<<< port (migration/single-branch)
-  "%d shell config migration(s) failed": "%d shell config migration(s) failed",
-=======
   "%d results": "%d results",
   "%d routine runs this month; the busiest day was %s with %d.": "%d routine runs this month; the busiest day was %s with %d.",
   "%d s": "%d s",
   "%d saved items": "%d saved items",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
+  "%d shell config migration(s) failed": "%d shell config migration(s) failed",
   "%d snapshots": "%d snapshots",
   "%d staged": "%d staged",
   "%d step(s) already finished last time; keeps that run's backup dir and skips them (toggle off to redo everything)": "%d step(s) already finished last time; keeps that run's backup dir and skips them (toggle off to redo everything)",
@@ -768,8 +765,6 @@
   "%s at %s": "%s at %s",
   "%s belongs to another team.": "%s belongs to another team.",
   "%s came back read-only after fsck.fat: the volume has errors the repair could not clear, back it up and recreate it": "%s came back read-only after fsck.fat: the volume has errors the repair could not clear, back it up and recreate it",
-<<<<<<< port (migration/single-branch)
-=======
   "%s cannot read pictures. Choose Auto, or a model that can.": "%s cannot read pictures. Choose Auto, or a model that can.",
   "%s cannot run now": "%s cannot run now",
   "%s cannot run while its team is paused or its feature is off.": "%s cannot run while its team is paused or its feature is off.",
@@ -779,10 +774,7 @@
   "%s changed": "%s changed",
   "%s changed the routine %s": "%s changed the routine %s",
   "%s changed the team %s": "%s changed the team %s",
-  "%s choice %q is unavailable on %s: %s": "%s choice %q is unavailable on %s: %s",
-  "%s choice '%s' is unavailable on %s: %s": "%s choice '%s' is unavailable on %s: %s",
   "%s chose “%s” for %s": "%s chose “%s” for %s",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "%s config materialized in ~/.config/%s": "%s config materialized in ~/.config/%s",
   "%s context": "%s context",
   "%s conversations to learn from.": "%s conversations to learn from.",
@@ -924,8 +916,6 @@
   "%s is ready. Log out and pick %s at the greeter.": "%s is ready. Log out and pick %s at the greeter.",
   "%s is ready: %s": "%s is ready: %s",
   "%s is retired; remove it": "%s is retired; remove it",
-<<<<<<< port (migration/single-branch)
-=======
   "%s is running on this computer.": "%s is running on this computer.",
   "%s is set up in %s.": "%s is set up in %s.",
   "%s is set up on this computer.": "%s is set up on this computer.",
@@ -936,7 +926,6 @@
   "%s is the packaged app": "%s is the packaged app",
   "%s is turned off in Rashin > Settings > Skills.": "%s is turned off in Rashin > Settings > Skills.",
   "%s is turned off or has no key.": "%s is turned off or has no key.",
-  "%s is unavailable: %s": "%s is unavailable: %s",
   "%s is working.": "%s is working.",
   "%s keeps its own copy. Forget there too.": "%s keeps its own copy. Forget there too.",
   "%s last ran %s. %s.": "%s last ran %s. %s.",
@@ -953,7 +942,6 @@
   "%s models": "%s models",
   "%s models, %s free": "%s models, %s free",
   "%s models, all free": "%s models, all free",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "%s mounted but its state could not be re-read": "%s mounted but its state could not be re-read",
   "%s mounted read-only; a repair would remount it read-write": "%s mounted read-only; a repair would remount it read-write",
   "%s moved %s on to its next phase": "%s moved %s on to its next phase",
@@ -1105,8 +1093,6 @@
   "%s, then Ryoku Settings > Windows > Window manager > Rebuild": "%s, then Ryoku Settings > Windows > Window manager > Rebuild",
   "%s, then restart the shell": "%s, then restart the shell",
   "%s, then ryoku doctor": "%s, then ryoku doctor",
-<<<<<<< port (migration/single-branch)
-=======
   "%s, update to %s": "%s, update to %s",
   "%s, with %d models.": "%s, with %d models.",
   "%s, with %s": "%s, with %s",
@@ -1121,8 +1107,6 @@
   "%s: %s of %s left": "%s: %s of %s left",
   "%s: %s turned itself off": "%s: %s turned itself off",
   "%s: %s.": "%s: %s.",
-  "%s: missing header": "%s: missing header",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "%s:%d: %w": "%s:%d: %w",
   "%s:%d: duplicate service id %s": "%s:%d: duplicate service id %s",
   "%s:%d: want 6 tab-separated fields": "%s:%d: want 6 tab-separated fields",
@@ -1416,12 +1400,9 @@
   "30 days": "30 days",
   "30 fps": "30 fps",
   "30 min": "30 min",
-<<<<<<< port (migration/single-branch)
-  "30 seconds": "30 seconds",
-=======
   "30 minutes": "30 minutes",
+  "30 seconds": "30 seconds",
   "320 kbps": "320 kbps",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "3D backdrop": "3D backdrop",
   "3rd": "3rd",
   "3s": "3s",
@@ -1586,15 +1567,12 @@
   "A dream needs a statement: what you want made.": "A dream needs a statement: what you want made.",
   "A dream's statement has at most %d characters.": "A dream's statement has at most %d characters.",
   "A fainter divider colour.": "A fainter divider colour.",
-<<<<<<< port (migration/single-branch)
-  "A field guide for the declarative side of Ryoku — packages, flakes, rebuilds, updates, aliases and recovery, with commands generated for this machine.": "A field guide for the declarative side of Ryoku — packages, flakes, rebuilds, updates, aliases and recovery, with commands generated for this machine.",
-=======
   "A fast list of apps only, in your current colours": "A fast list of apps only, in your current colours",
   "A few things Rashin should not have to guess.": "A few things Rashin should not have to guess.",
+  "A field guide for the declarative side of Ryoku — packages, flakes, rebuilds, updates, aliases and recovery, with commands generated for this machine.": "A field guide for the declarative side of Ryoku — packages, flakes, rebuilds, updates, aliases and recovery, with commands generated for this machine.",
   "A file path and first line are required.": "A file path and first line are required.",
   "A file path is required.": "A file path is required.",
   "A filesystem path must be absolute.": "A filesystem path must be absolute.",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "A filled orb with a crisp lit rim and a pulsing pupil ring": "A filled orb with a crisp lit rim and a pulsing pupil ring",
   "A fixed colour scheme, the same whatever the wallpaper.": "A fixed colour scheme, the same whatever the wallpaper.",
   "A floating pill that warps in place into full surfaces": "A floating pill that warps in place into full surfaces",
@@ -1718,10 +1696,6 @@
   "A preset with this name already exists": "A preset with this name already exists",
   "A previous checkpoint revert needs repair before trying again.": "A previous checkpoint revert needs repair before trying again.",
   "A prismatic lens, burnt corner, grain-gradient orbs, or a beam under a stroke of light.": "A prismatic lens, burnt corner, grain-gradient orbs, or a beam under a stroke of light.",
-<<<<<<< port (migration/single-branch)
-  "A rebuild can install a new kernel while the old kernel is still running.": "A rebuild can install a new kernel while the old kernel is still running.",
-  "A released widget pulls to the screen edges, other widgets and the centre lines. Turn off to leave it exactly where it was let go.": "A released widget pulls to the screen edges, other widgets and the centre lines. Turn off to leave it exactly where it was let go.",
-=======
   "A profile from RyoStore sets up a separate standard account with its own tools, menus and settings, for work you keep apart.": "A profile from RyoStore sets up a separate standard account with its own tools, menus and settings, for work you keep apart.",
   "A profile is a separate account, not a sandbox.": "A profile is a separate account, not a sandbox.",
   "A profile sets up a separate standard account with its own tools. Or fill in the form below for a plain account.": "A profile sets up a separate standard account with its own tools. Or fill in the form below for a plain account.",
@@ -1730,13 +1704,13 @@
   "A proposed team names at most %d credentials.": "A proposed team names at most %d credentials.",
   "A proposed team works only in its own folder. The user can give it more once it exists.": "A proposed team works only in its own folder. The user can give it more once it exists.",
   "A range goes from the smaller value to the larger, such as 1-5.": "A range goes from the smaller value to the larger, such as 1-5.",
+  "A rebuild can install a new kernel while the old kernel is still running.": "A rebuild can install a new kernel while the old kernel is still running.",
   "A released member": "A released member",
   "A reminder to plug in": "A reminder to plug in",
   "A removed member": "A removed member",
   "A removed team": "A removed team",
   "A report needs a body: what you found or did.": "A report needs a body: what you found or did.",
   "A reviewer and a triager that read and never comment, with a weekday morning review you can turn on. It asks for a GitHub token.": "A reviewer and a triager that read and never comment, with a weekday morning review you can turn on. It asks for a GitHub token.",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "A ringing alarm stops on its own after this long": "A ringing alarm stops on its own after this long",
   "A rough guide, not proof.": "A rough guide, not proof.",
   "A rough read of how machine-written text sounds, with the phrases that give it away.": "A rough read of how machine-written text sounds, with the phrases that give it away.",
@@ -2120,16 +2094,12 @@
   "Add a tunnel": "Add a tunnel",
   "Add a variable": "Add a variable",
   "Add a widget": "Add a widget",
-<<<<<<< port (migration/single-branch)
-  "Add aliases to": "Add aliases to",
-  "Add an API key below before you can switch this on.": "Add an API key below before you can switch this on.",
-=======
   "Add a word": "Add a word",
   "Add action": "Add action",
   "Add alias": "Add alias",
+  "Add aliases to": "Add aliases to",
   "Add an action": "Add an action",
   "Add an app": "Add an app",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Add an empty command, then choose which wallpaper types run it.": "Add an empty command, then choose which wallpaper types run it.",
   "Add an empty integration, then set its template, output file, and optional reload command.": "Add an empty integration, then set its template, output file, and optional reload command.",
   "Add an image": "Add an image",
@@ -2184,17 +2154,13 @@
   "Add one to wake up on time, or pick an event from your calendar.": "Add one to wake up on time, or pick an event from your calendar.",
   "Add outer space around the three islands.": "Add outer space around the three islands.",
   "Add owner/repo or a GitHub link": "Add owner/repo or a GitHub link",
-<<<<<<< port (migration/single-branch)
   "Add packages": "Add packages",
-  "Add reload-cover asset": "Add reload-cover asset",
-=======
   "Add person": "Add person",
   "Add pictures to ~/Pictures": "Add pictures to ~/Pictures",
   "Add project": "Add project",
   "Add project index state": "Add project index state",
   "Add project search": "Add project search",
   "Add prompt": "Add prompt",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Add reminder": "Add reminder",
   "Add reminder to %1": "Add reminder to %1",
   "Add requires --full-name and --role admin|standard.": "Add requires --full-name and --role admin|standard.",
@@ -2498,8 +2464,6 @@
   "Alternate panel": "Alternate panel",
   "Alternatives": "Alternatives",
   "Always": "Always",
-<<<<<<< port (migration/single-branch)
-=======
   "Always a game": "Always a game",
   "Always a solid bar": "Always a solid bar",
   "Always add a title bar to": "Always add a title bar to",
@@ -2509,7 +2473,6 @@
   "Always centre": "Always centre",
   "Always fully opaque": "Always fully opaque",
   "Always hidden": "Always hidden",
-  "Always keeps the picker ready, so it opens at once. A time frees its memory after the picker has been closed that long; the next open then starts it again.": "Always keeps the picker ready, so it opens at once. A time frees its memory after the picker has been closed that long; the next open then starts it again.",
   "Always let %s mail %s": "Always let %s mail %s",
   "Always let %s send %s to %s": "Always let %s send %s to %s",
   "Always let Mail desk mail ana.ribeiro@example.org": "Always let Mail desk mail ana.ribeiro@example.org",
@@ -2524,7 +2487,6 @@
   "Always show RAM": "Always show RAM",
   "Always show Swap": "Always show Swap",
   "Always show Temp": "Always show Temp",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Always show filter bar": "Always show filter bar",
   "Always show numbers": "Always show numbers",
   "Always shows %1 workspaces": "Always shows %1 workspaces",
@@ -2913,10 +2875,6 @@
   "Ask reads the commands you run often, so its answers fit how you work. They stay on this machine.": "Ask reads the commands you run often, so its answers fit how you work. They stay on this machine.",
   "Ask sends each question to a provider that is up. Your keys are stored encrypted on this machine.": "Ask sends each question to a provider that is up. Your keys are stored encrypted on this machine.",
   "Ask something": "Ask something",
-<<<<<<< port (migration/single-branch)
-  "Ask the needle anything. ENTER sends; \\resume recalls recent asks.": "Ask the needle anything. ENTER sends; \\resume recalls recent asks.",
-  "Asks": "Asks",
-=======
   "Ask the model too": "Ask the model too",
   "Ask two or three models the same question and read their answers side by side.": "Ask two or three models the same question and read their answers side by side.",
   "Ask working": "Ask working",
@@ -2940,11 +2898,11 @@
   "Asking the user": "Asking the user",
   "Asking the user to set something up": "Asking the user to set something up",
   "Asking your model": "Asking your model",
+  "Asks": "Asks",
   "Asks apps not to draw their own title bars. Some apps keep them anyway; reopen apps after changing this": "Asks apps not to draw their own title bars. Some apps keep them anyway; reopen apps after changing this",
   "Asks before it changes files.": "Asks before it changes files.",
   "Asks for your password on every switch": "Asks for your password on every switch",
   "Asks for your password once in each Settings session": "Asks for your password once in each Settings session",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Asks geoclue instead of guessing from your connection. Off unless you want it.": "Asks geoclue instead of guessing from your connection. Off unless you want it.",
   "Asks you before every mail.": "Asks you before every mail.",
   "Assertive": "Assertive",
@@ -3129,13 +3087,8 @@
   "Available devices": "Available devices",
   "Available in RyoStore": "Available in RyoStore",
   "Available networks": "Available networks",
-<<<<<<< port (migration/single-branch)
-  "Available · install from RyoStore": "Available · install from RyoStore",
-=======
   "Available on demand": "Available on demand",
   "Available tiles": "Available tiles",
-  "Available window managers: %s.": "Available window managers: %s.",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Avatar": "Avatar",
   "Avatar & banner picker": "Avatar & banner picker",
   "Avatar + name": "Avatar + name",
@@ -3804,15 +3757,9 @@
   "CHECK AGAIN": "CHECK AGAIN",
   "CHECKING": "CHECKING",
   "CHOOSE WHAT TO CUT": "CHOOSE WHAT TO CUT",
-<<<<<<< port (migration/single-branch)
-  "CHOOSE…": "CHOOSE…",
-  "CHORD": "CHORD",
   "CHROMA": "CHROMA",
   "CHROMA MODULES": "CHROMA MODULES",
-  "CLEAR": "CLEAR",
-=======
   "CIDR, e.g. 192.168.1.0/24": "CIDR, e.g. 192.168.1.0/24",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "CLEAR ALL": "CLEAR ALL",
   "CLEAR FILTER": "CLEAR FILTER",
   "COLOUR": "COLOUR",
@@ -4297,14 +4244,11 @@
   "Choose Image…": "Choose Image…",
   "Choose On or Off.": "Choose On or Off.",
   "Choose Set as backdrop on a wallpaper, or enter an image, video, or Wallpaper Engine project path. Leave empty to use the last wallpaper.": "Choose Set as backdrop on a wallpaper, or enter an image, video, or Wallpaper Engine project path. Leave empty to use the last wallpaper.",
-<<<<<<< port (migration/single-branch)
-  "Choose a bar for this display or follow Bar Studio.": "Choose a bar for this display or follow Bar Studio.",
-=======
   "Choose Vulkan or processor for the llama.cpp runtime on this system.": "Choose Vulkan or processor for the llama.cpp runtime on this system.",
   "Choose a GGUF file URL.": "Choose a GGUF file URL.",
   "Choose a GGUF model file": "Choose a GGUF model file",
   "Choose a PIN": "Choose a PIN",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
+  "Choose a bar for this display or follow Bar Studio.": "Choose a bar for this display or follow Bar Studio.",
   "Choose a built-in palette, one you saved in the designer, or Custom seeds to generate one from your own colours.": "Choose a built-in palette, one you saved in the designer, or Custom seeds to generate one from your own colours.",
   "Choose a checkpoint action.": "Choose a checkpoint action.",
   "Choose a collection": "Choose a collection",
@@ -4951,12 +4895,6 @@
   "Compositor": "Compositor",
   "Compositor config has an error": "Compositor config has an error",
   "Compositor config loaded": "Compositor config loaded",
-<<<<<<< port (migration/single-branch)
-  "Compositor plugins: what runs here, their settings, and new ones.": "Compositor plugins: what runs here, their settings, and new ones.",
-  "Compositor-neutral": "Compositor-neutral",
-=======
-  "Compositors: %s.": "Compositors: %s.",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Compress": "Compress",
   "Compress files": "Compress files",
   "Compression": "Compression",
@@ -5481,14 +5419,11 @@
   "Create the Lithic app shell": "Create the Lithic app shell",
   "Create the first item to continue.": "Create the first item to continue.",
   "Create the home storage: %v": "Create the home storage: %v",
-<<<<<<< port (migration/single-branch)
-  "Create useful aliases": "Create useful aliases",
-  "Creating %1": "Creating %1",
-=======
   "Create the kept tasks": "Create the kept tasks",
   "Create the profile account.": "Create the profile account.",
   "Create the profile group: %v": "Create the profile group: %v",
   "Create the team %s": "Create the team %s",
+  "Create useful aliases": "Create useful aliases",
   "Create with the assistant": "Create with the assistant",
   "Create worktree": "Create worktree",
   "Create worktree here": "Create worktree here",
@@ -5497,7 +5432,6 @@
   "Created by Rashin": "Created by Rashin",
   "Created the team %s": "Created the team %s",
   "Created “%1”": "Created “%1”",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Creating filesystems and btrfs subvolumes": "Creating filesystems and btrfs subvolumes",
   "Creating the account": "Creating the account",
   "Credential": "Credential",
@@ -5638,12 +5572,8 @@
   "Cycles before a long break": "Cycles before a long break",
   "Cylinder": "Cylinder",
   "Cylinder radius": "Cylinder radius",
-<<<<<<< port (migration/single-branch)
-  "DAVID": "DAVID",
-  "DECLARATIVE FIRST": "DECLARATIVE FIRST",
-=======
   "DATE": "DATE",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
+  "DECLARATIVE FIRST": "DECLARATIVE FIRST",
   "DECLINE": "DECLINE",
   "DEFAULT": "DEFAULT",
   "DELETE": "DELETE",
@@ -5652,11 +5582,8 @@
   "DESCRIPTION": "DESCRIPTION",
   "DESKTOP": "DESKTOP",
   "DESKTOP %1": "DESKTOP %1",
-<<<<<<< port (migration/single-branch)
-  "DESKTOP APPEARANCE": "DESKTOP APPEARANCE",
-=======
   "DESKTOP // IDLE": "DESKTOP // IDLE",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
+  "DESKTOP APPEARANCE": "DESKTOP APPEARANCE",
   "DESKTOP FAILED TO LOAD": "DESKTOP FAILED TO LOAD",
   "DESKTOP LAYERS": "DESKTOP LAYERS",
   "DESTINATION": "DESTINATION",
@@ -5727,11 +5654,7 @@
   "DRYRUN: set %s as the default file manager (inode/directory + desktop.apps.files) for %s if installed": "DRYRUN: set %s as the default file manager (inode/directory + desktop.apps.files) for %s if installed",
   "DRYRUN: set %s as the default web browser (xdg + desktop.apps.browser) for %s if installed": "DRYRUN: set %s as the default web browser (xdg + desktop.apps.browser) for %s if installed",
   "DRYRUN: stub ~/%s if absent": "DRYRUN: stub ~/%s if absent",
-<<<<<<< port (migration/single-branch)
-=======
   "DRYRUN: users seed-self account=%s rice=%s rashin=%s hidden-apps=%s shell=%s init=%s locale=%s provisioned-ledger=%s": "DRYRUN: users seed-self account=%s rice=%s rashin=%s hidden-apps=%s shell=%s init=%s locale=%s provisioned-ledger=%s",
-  "DRYRUN: verify Ryoku XBPS repo, trusted key, ryoku-desktop packages, Turnstile, niri session": "DRYRUN: verify Ryoku XBPS repo, trusted key, ryoku-desktop packages, Turnstile, niri session",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "DRYRUN: verify [ryoku] repo, packages, session files": "DRYRUN: verify [ryoku] repo, packages, session files",
   "DRYRUN: with RYOKU_RECLAIM_LEFTOVERS=1 would reclaim UNMOUNTED leftover partitions labeled exactly ryoku/ryokuboot from a prior failed run; without the ack, existing such partitions abort the install": "DRYRUN: with RYOKU_RECLAIM_LEFTOVERS=1 would reclaim UNMOUNTED leftover partitions labeled exactly ryoku/ryokuboot from a prior failed run; without the ack, existing such partitions abort the install",
   "DRYRUN: would carve %s MiB out of %s: shrink its filesystem, then its partition table in place, verify PARTUUID + sgdisk clean, and hand the freed region to alongside": "DRYRUN: would carve %s MiB out of %s: shrink its filesystem, then its partition table in place, verify PARTUUID + sgdisk clean, and hand the freed region to alongside",
@@ -5840,18 +5763,15 @@
   "Decimal (10)": "Decimal (10)",
   "Decimal degrees, east positive (e.g. 18.06).": "Decimal degrees, east positive (e.g. 18.06).",
   "Decimal degrees, north positive (e.g. 59.33).": "Decimal degrees, north positive (e.g. 59.33).",
-<<<<<<< port (migration/single-branch)
-  "Deck frost": "Deck frost",
-  "Declare software in your NixOS configuration, then rebuild.": "Declare software in your NixOS configuration, then rebuild.",
-=======
   "Decision": "Decision",
   "Decision for %s: %s": "Decision for %s: %s",
   "Decision removed.": "Decision removed.",
   "Decisions Rashin learns from project work will appear here.": "Decisions Rashin learns from project work will appear here.",
   "Deck": "Deck",
+  "Deck frost": "Deck frost",
   "Decks": "Decks",
   "Decks (Esc)": "Decks (Esc)",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
+  "Declare software in your NixOS configuration, then rebuild.": "Declare software in your NixOS configuration, then rebuild.",
   "Decline": "Decline",
   "Decode": "Decode",
   "Decode header & payload from JSON Web Token": "Decode header & payload from JSON Web Token",
@@ -7141,14 +7061,11 @@
   "Every program that uses the key you have now stops working until you give it the new one.": "Every program that uses the key you have now stops working until you give it the new one.",
   "Every project": "Every project",
   "Every radius in the family; nested corners keep stepping down.": "Every radius in the family; nested corners keep stepping down.",
-<<<<<<< port (migration/single-branch)
-  "Every successful rebuild gives you a recovery point.": "Every successful rebuild gives you a recovery point.",
-=======
   "Every report and every question reaches the desktop while no Rashin window is open.": "Every report and every question reaches the desktop while no Rashin window is open.",
   "Every routine": "Every routine",
   "Every scope": "Every scope",
   "Every shortcut and your own": "Every shortcut and your own",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
+  "Every successful rebuild gives you a recovery point.": "Every successful rebuild gives you a recovery point.",
   "Every surface, this panel included": "Every surface, this panel included",
   "Every task this member works on starts with these.": "Every task this member works on starts with these.",
   "Every task, report, approval and use of a credential is recorded here, newest first.": "Every task, report, approval and use of a credential is recorded here, newest first.",
@@ -7173,11 +7090,8 @@
   "Every widget's own options": "Every widget's own options",
   "Every workspace wears its number": "Every workspace wears its number",
   "Every year": "Every year",
-<<<<<<< port (migration/single-branch)
   "Everyday NixOS": "Everyday NixOS",
-=======
   "Everyday content brightness": "Everyday content brightness",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Everything": "Everything",
   "Everything after this applies to it.": "Everything after this applies to it.",
   "Everything draws flat. Pick Depth, Parallax or Spatial to give this wallpaper depth.": "Everything draws flat. Pick Depth, Parallax or Spatial to give this wallpaper depth.",
@@ -7506,18 +7420,11 @@
   "Filter…": "Filter…",
   "Final colour in the field ramp": "Final colour in the field ramp",
   "Finalizing backup…": "Finalizing backup…",
-<<<<<<< port (migration/single-branch)
-  "Find a package": "Find a package",
-  "Find address automatically": "Find address automatically",
-  "Find apps": "Find apps",
-  "Find apps and files.": "Find apps and files.",
-  "Find the environment.systemPackages block used by your configuration and add the package name inside it. On Musubi, prefer this declarative route over nix-env so the package remains reproducible and survives clean rebuilds.": "Find the environment.systemPackages block used by your configuration and add the package name inside it. On Musubi, prefer this declarative route over nix-env so the package remains reproducible and survives clean rebuilds.",
-  "Find the place by network address, or search for a city.": "Find the place by network address, or search for a city.",
-=======
   "Find": "Find",
   "Find a button": "Find a button",
   "Find a device": "Find a device",
   "Find a language": "Find a language",
+  "Find a package": "Find a package",
   "Find a setting": "Find a setting",
   "Find a symbol.": "Find a symbol.",
   "Find a word's meaning in this context": "Find a word's meaning in this context",
@@ -7542,11 +7449,11 @@
   "Find more subshells and bar styles in Ryostore.": "Find more subshells and bar styles in Ryostore.",
   "Find profiles in RyoStore": "Find profiles in RyoStore",
   "Find symbol references.": "Find symbol references.",
+  "Find the environment.systemPackages block used by your configuration and add the package name inside it. On Musubi, prefer this declarative route over nix-env so the package remains reproducible and survives clean rebuilds.": "Find the environment.systemPackages block used by your configuration and add the package name inside it. On Musubi, prefer this declarative route over nix-env so the package remains reproducible and survives clean rebuilds.",
   "Find the largest folders": "Find the largest folders",
   "Find the open pull requests that are behind unstable-dev by more than 20 commits, and say which would still merge cleanly.": "Find the open pull requests that are behind unstable-dev by more than 20 commits, and say which would still merge cleanly.",
   "Find the phone's address": "Find the phone's address",
   "Find the place from your network address": "Find the place from your network address",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Find the rest of the desktop": "Find the rest of the desktop",
   "Find this week's coverage of Ryoku": "Find this week's coverage of Ryoku",
   "Find what cron, anacron and systemd timers do with a run missed while the computer was off, and with a run that falls due while the last one still works. Cite the manual pages.": "Find what cron, anacron and systemd timers do with a run missed while the computer was off, and with a run that falls due while the last one still works. Cite the manual pages.",
@@ -7774,12 +7681,9 @@
   "Follow %1": "Follow %1",
   "Follow %1 again": "Follow %1 again",
   "Follow active window": "Follow active window",
-<<<<<<< port (migration/single-branch)
-  "Follow global": "Follow global",
-=======
   "Follow default": "Follow default",
+  "Follow global": "Follow global",
   "Follow my live location": "Follow my live location",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Follow on every device": "Follow on every device",
   "Follow pointer": "Follow pointer",
   "Follow the active window": "Follow the active window",
@@ -8060,11 +7964,8 @@
   "Fusion %1%": "Fusion %1%",
   "GAPS": "GAPS",
   "GB/s": "GB/s",
-<<<<<<< port (migration/single-branch)
   "GENERATION": "GENERATION",
-=======
   "GET %s\nHeaders: %s": "GET %s\nHeaders: %s",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "GET MORE IN RYOSTORE": "GET MORE IN RYOSTORE",
   "GIF": "GIF",
   "GIFs": "GIFs",
@@ -8199,15 +8100,11 @@
   "Generated variants": "Generated variants",
   "Generating %1": "Generating %1",
   "Generating previews from the current wallpaper…": "Generating previews from the current wallpaper…",
-<<<<<<< port (migration/single-branch)
-  "Generations and rollback": "Generations and rollback",
-  "Generic mouse": "Generic mouse",
-=======
   "Generating... Do not close window": "Generating... Do not close window",
+  "Generations and rollback": "Generations and rollback",
   "Generator": "Generator",
   "Generators": "Generators",
   "Genius": "Genius",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Genshin": "Genshin",
   "Gentle": "Gentle",
   "Gentle wake": "Gentle wake",
@@ -8519,11 +8416,8 @@
   "Hash Generator": "Hash Generator",
   "Hawk": "Hawk",
   "Hazardous": "Hazardous",
-<<<<<<< port (migration/single-branch)
   "Haze behind open windows; 0 turns it off": "Haze behind open windows; 0 turns it off",
-=======
   "Head": "Head",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Header": "Header",
   "Header blur": "Header blur",
   "Header fade": "Header fade",
@@ -9217,16 +9111,13 @@
   "Idle when plugged in": "Idle when plugged in",
   "Idle, last report %s": "Idle, last report %s",
   "If": "If",
-<<<<<<< port (migration/single-branch)
-  "If a change belongs to the system, describe it in Nix and rebuild it. That is the rule that keeps Musubi reproducible instead of slowly turning into an imperative mystery box.": "If a change belongs to the system, describe it in Nix and rebuild it. That is the rule that keeps Musubi reproducible instead of slowly turning into an imperative mystery box.",
-  "If the configured kernel changed, reboot before diagnosing a kernel-module or NVIDIA library mismatch. The first command shows the running kernel; the second points at the kernel selected by the active generation.": "If the configured kernel changed, reboot before diagnosing a kernel-module or NVIDIA library mismatch. The first command shows the running kernel; the second points at the kernel selected by the active generation.",
-=======
   "If %1 → %2": "If %1 → %2",
+  "If a change belongs to the system, describe it in Nix and rebuild it. That is the rule that keeps Musubi reproducible instead of slowly turning into an imperative mystery box.": "If a change belongs to the system, describe it in Nix and rebuild it. That is the rule that keeps Musubi reproducible instead of slowly turning into an imperative mystery box.",
   "If a run is missed or still working": "If a run is missed or still working",
   "If a tool misbehaves, Rashin can keep a private report for you to review.": "If a tool misbehaves, Rashin can keep a private report for you to review.",
   "If the choice doesn’t stick, EasyEffects is pulling the app back: close it or turn off its “Process all output streams”.": "If the choice doesn’t stick, EasyEffects is pulling the app back: close it or turn off its “Process all output streams”.",
   "If the computer was off or asleep": "If the computer was off or asleep",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
+  "If the configured kernel changed, reboot before diagnosing a kernel-module or NVIDIA library mismatch. The first command shows the running kernel; the second points at the kernel selected by the active generation.": "If the configured kernel changed, reboot before diagnosing a kernel-module or NVIDIA library mismatch. The first command shows the running kernel; the second points at the kernel selected by the active generation.",
   "If the download fails, setup goes on; add it later": "If the download fails, setup goes on; add it later",
   "If the last run is still working": "If the last run is still working",
   "If you cannot finish, call the goal tool with block and say exactly what you need.": "If you cannot finish, call the goal tool with block and say exactly what you need.",
@@ -9513,13 +9404,9 @@
   "Installing Hindsight": "Installing Hindsight",
   "Installing Rashin. Enter your password when asked; this can take a minute": "Installing Rashin. Enter your password when asked; this can take a minute",
   "Installing Ryoku": "Installing Ryoku",
-<<<<<<< port (migration/single-branch)
-=======
-  "Installing Ryoku fonts and cursors": "Installing Ryoku fonts and cursors",
   "Installing and removing apps here needs gpk 0.7.0, and this computer has %1. It comes with the next Ryoku update: run ryoku update, then open Ryostore again. Search works meanwhile, and AUR packages still install in a terminal.": "Installing and removing apps here needs gpk 0.7.0, and this computer has %1. It comes with the next Ryoku update: run ryoku update, then open Ryostore again. Search works meanwhile, and AUR packages still install in a terminal.",
   "Installing cannot be stopped part way. Keep this window open until it finishes.": "Installing cannot be stopped part way. Keep this window open until it finishes.",
   "Installing finishes in a terminal window, where you confirm it.": "Installing finishes in a terminal window, where you confirm it.",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Installing installer tools (git, build tools)": "Installing installer tools (git, build tools)",
   "Installing read aloud voices": "Installing read aloud voices",
   "Installing snapshot helpers: %s": "Installing snapshot helpers: %s",
@@ -9534,12 +9421,9 @@
   "Installs Anki's own engine (scheduler, cards and AnkiWeb sync) in ~/.local/share/ii-anki. The Anki app isn't needed. About 100 MB.": "Installs Anki's own engine (scheduler, cards and AnkiWeb sync) in ~/.local/share/ii-anki. The Anki app isn't needed. About 100 MB.",
   "Installs Steam and CachyOS's gaming packages:": "Installs Steam and CachyOS's gaming packages:",
   "Installs Steam with 32-bit graphics support.": "Installs Steam with 32-bit graphics support.",
-<<<<<<< port (migration/single-branch)
-  "Installs the -luks host variant.": "Installs the -luks host variant.",
-=======
   "Installs a small sound engine that plays a sound on every key press, in every app, without slowing the window manager": "Installs a small sound engine that plays a sound on every key press, in every app, without slowing the window manager",
   "Installs espeak-ng, your password is required": "Installs espeak-ng, your password is required",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
+  "Installs the -luks host variant.": "Installs the -luks host variant.",
   "Installs the Hyprland Ryoku desktop variant.": "Installs the Hyprland Ryoku desktop variant.",
   "Installs the niri Ryoku desktop variant.": "Installs the niri Ryoku desktop variant.",
   "Installs when enabled; your password is required": "Installs when enabled; your password is required",
@@ -9813,12 +9697,8 @@
   "KDE's file manager.": "KDE's file manager.",
   "KDE's login screen settings own SDDM here; toggle on to let the Ryoku theme outrank kde_settings.conf": "KDE's login screen settings own SDDM here; toggle on to let the Ryoku theme outrank kde_settings.conf",
   "KEEP": "KEEP",
-<<<<<<< port (migration/single-branch)
-  "KEEP WAITING": "KEEP WAITING",
-  "KERNEL": "KERNEL",
-=======
   "KEEP IT": "KEEP IT",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
+  "KERNEL": "KERNEL",
   "KERNEL %1": "KERNEL %1",
   "KEY TIMED OUT": "KEY TIMED OUT",
   "KEYBOARD": "KEYBOARD",
@@ -9960,17 +9840,13 @@
   "Keepalive, seconds": "Keepalive, seconds",
   "Keeping %s: switch back with no download, at the cost of %d packages (%s) staying on disk.": "Keeping %s: switch back with no download, at the cost of %d packages (%s) staying on disk.",
   "Keeping the desktop that is running; nothing was deployed": "Keeping the desktop that is running; nothing was deployed",
-<<<<<<< port (migration/single-branch)
-  "Keeps a recently closed picker warm for faster reopen. A short delay avoids hidden picker work becoming permanent idle overhead; Always is an explicit opt-in.": "Keeps a recently closed picker warm for faster reopen. A short delay avoids hidden picker work becoming permanent idle overhead; Always is an explicit opt-in.",
-  "Keeps the NVIDIA driver loaded": "Keeps the NVIDIA driver loaded",
-=======
   "Keeps Ryoku running on NixOS.": "Keeps Ryoku running on NixOS.",
+  "Keeps a recently closed picker warm for faster reopen. A short delay avoids hidden picker work becoming permanent idle overhead; Always is an explicit opt-in.": "Keeps a recently closed picker warm for faster reopen. A short delay avoids hidden picker work becoming permanent idle overhead; Always is an explicit opt-in.",
   "Keeps dotfiles in a bare git repository at `~/.dotfiles` and commits after every change that works": "Keeps dotfiles in a bare git repository at `~/.dotfiles` and commits after every change that works",
   "Keeps focus": "Keeps focus",
   "Keeps its actions applied while its conditions hold, then puts them back": "Keeps its actions applied while its conditions hold, then puts them back",
   "Keeps its shape": "Keeps its shape",
   "Keeps the T14 on the 6.12 LTS kernel": "Keeps the T14 on the 6.12 LTS kernel",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Keeps the dock on screen": "Keeps the dock on screen",
   "Keeps the niri config in `~/.config/niri/config.kdl` and edits it by hand, so suggestions should show the exact lines to change": "Keeps the niri config in `~/.config/niri/config.kdl` and edits it by hand, so suggestions should show the exact lines to change",
   "Keeps the screen awake": "Keeps the screen awake",
@@ -10134,14 +10010,10 @@
   "Language & formats. Sets i18n.defaultLocale.": "Language & formats. Sets i18n.defaultLocale.",
   "Language hint": "Language hint",
   "Language pack unavailable; using English.": "Language pack unavailable; using English.",
-<<<<<<< port (migration/single-branch)
+  "Language, formats and time zone": "Language, formats and time zone",
   "Language, regional formats, location and fonts.": "Language, regional formats, location and fonts.",
   "Language, regional formats, location and the system font.": "Language, regional formats, location and the system font.",
-  "Language, regional formats, people, fonts, icons, window blur and sounds.": "Language, regional formats, people, fonts, icons, window blur and sounds.",
-=======
-  "Language, formats and time zone": "Language, formats and time zone",
   "Languages:": "Languages:",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Lanthanide": "Lanthanide",
   "Laocoon": "Laocoon",
   "Lap": "Lap",
@@ -10493,17 +10365,14 @@
   "Liquid Glass refracts what's behind it, Frosted blurs it, Opaque is a solid panel": "Liquid Glass refracts what's behind it, Frosted blurs it, Opaque is a solid panel",
   "Liquid strength": "Liquid strength",
   "List": "List",
-<<<<<<< port (migration/single-branch)
-  "List generations to see what is installed. If a newly activated generation causes trouble, switch back to the previous generation or select an older generation from the boot menu.": "List generations to see what is installed. If a newly activated generation causes trouble, switch back to the previous generation or select an older generation from the boot menu.",
-=======
   "List Rashin's commands": "List Rashin's commands",
   "List dreams, or start one.": "List dreams, or start one.",
   "List every fact you remember about me and every instruction I gave you about how to answer. Put each on its own line with the date you learned it, if you know it. Use my own words where you can, and leave nothing out.": "List every fact you remember about me and every instruction I gave you about how to answer. Put each on its own line with the date you learned it, if you know it. Use my own words where you can, and leave nothing out.",
+  "List generations to see what is installed. If a newly activated generation causes trouble, switch back to the previous generation or select an older generation from the boot menu.": "List generations to see what is installed. If a newly activated generation causes trouble, switch back to the previous generation or select an older generation from the boot menu.",
   "List models": "List models",
   "List teams and their templates, or propose a team for the user to approve.": "List teams and their templates, or propose a team for the user to approve.",
   "List the pull requests that need a rebase": "List the pull requests that need a rebase",
   "List, search and read the skills Rashin ships, and set one up in a project.": "List, search and read the skills Rashin ships, and set one up in a project.",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Listed before the other categories": "Listed before the other categories",
   "Listed first in every section and in search, in this order.": "Listed first in every section and in search, in this order.",
   "Listen": "Listen",
@@ -11384,15 +11253,12 @@
   "Move focus, windows and workspaces between screens": "Move focus, windows and workspaces between screens",
   "Move here": "Move here",
   "Move later": "Move later",
-<<<<<<< port (migration/single-branch)
-  "Move nixpkgs without unexpectedly moving every flake input.": "Move nixpkgs without unexpectedly moving every flake input.",
-=======
   "Move left": "Move left",
   "Move memory to %s": "Move memory to %s",
   "Move memory to %s?": "Move memory to %s?",
   "Move mine": "Move mine",
+  "Move nixpkgs without unexpectedly moving every flake input.": "Move nixpkgs without unexpectedly moving every flake input.",
   "Move right": "Move right",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Move right to make the selected field shape bend more strongly.": "Move right to make the selected field shape bend more strongly.",
   "Move secondary component to the opposite": "Move secondary component to the opposite",
   "Move selected to trash": "Move selected to trash",
@@ -11533,14 +11399,10 @@
   "NEWS_API_KEY may not go to api.gdeltproject.org.": "NEWS_API_KEY may not go to api.gdeltproject.org.",
   "NEWS_API_KEY reads headlines for the news digest and may go to newsapi.org.": "NEWS_API_KEY reads headlines for the news digest and may go to newsapi.org.",
   "NEXT": "NEXT",
-<<<<<<< port (migration/single-branch)
-  "NIGHT LIGHT": "NIGHT LIGHT",
   "NIX": "NIX",
   "NIXOS": "NIXOS",
   "NIXPKGS": "NIXPKGS",
-=======
   "NK Cream": "NK Cream",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "NO ACTION": "NO ACTION",
   "NO ACTIONS": "NO ACTIONS",
   "NO APPLICATIONS": "NO APPLICATIONS",
@@ -11598,17 +11460,12 @@
   "Name the rule before saving it.": "Name the rule before saving it.",
   "Name this layout": "Name this layout",
   "Name this palette to save both variants. Save + apply uses the variant selected above.": "Name this palette to save both variants. Save + apply uses the variant selected above.",
-<<<<<<< port (migration/single-branch)
-  "Name this preset…": "Name this preset…",
-  "Names": "Names",
-  "Names the Controls tab that holds the sidebar card": "Names the Controls tab that holds the sidebar card",
-=======
   "Name to call you": "Name to call you",
   "Name, optional": "Name, optional",
+  "Names": "Names",
   "Names and values every app in your session sees. They take effect at your next sign-in.": "Names and values every app in your session sees. They take effect at your next sign-in.",
   "Names and values exported to every app in your session": "Names and values exported to every app in your session",
   "Names under pictures": "Names under pictures",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Names under the controls": "Names under the controls",
   "Namespace": "Namespace",
   "NanoID": "NanoID",
@@ -12842,16 +12699,13 @@
   "On (game detected)": "On (game detected)",
   "On AC": "On AC",
   "On AC · Full": "On AC · Full",
-<<<<<<< port (migration/single-branch)
-  "On a normal GitHub flake input this advances only the Ryoku input and rebuilds. On a clean local Git checkout, Musubi can fast-forward the checkout, refresh its local flake hash and rebuild. A dirty or diverged checkout is refused so development work is never overwritten.": "On a normal GitHub flake input this advances only the Ryoku input and rebuilds. On a clean local Git checkout, Musubi can fast-forward the checkout, refresh its local flake hash and rebuild. A dirty or diverged checkout is refused so development work is never overwritten.",
-=======
   "On AC, still draining": "On AC, still draining",
   "On Battery": "On Battery",
   "On NixOS, enable the llama.cpp option in your Rashin package and rebuild your system.": "On NixOS, enable the llama.cpp option in your Rashin package and rebuild your system.",
   "On Wi-Fi %1": "On Wi-Fi %1",
   "On Your Desktop": "On Your Desktop",
   "On a call": "On a call",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
+  "On a normal GitHub flake input this advances only the Ryoku input and rebuilds. On a clean local Git checkout, Musubi can fast-forward the checkout, refresh its local flake hash and rebuild. A dirty or diverged checkout is refused so development work is never overwritten.": "On a normal GitHub flake input this advances only the Ryoku input and rebuilds. On a clean local Git checkout, Musubi can fast-forward the checkout, refresh its local flake hash and rebuild. A dirty or diverged checkout is refused so development work is never overwritten.",
   "On a schedule": "On a schedule",
   "On a terminal: make the window bigger.": "On a terminal: make the window bigger.",
   "On a third": "On a third",
@@ -13200,11 +13054,8 @@
   "Open notifications": "Open notifications",
   "Open now": "Open now",
   "Open on": "Open on",
-<<<<<<< port (migration/single-branch)
-  "Open only what you need. Every command is safe to copy and uses the detected flake target where possible.": "Open only what you need. Every command is safe to copy and uses the detected flake target where possible.",
-=======
   "Open on phone": "Open on phone",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
+  "Open only what you need. Every command is safe to copy and uses the detected flake target where possible.": "Open only what you need. Every command is safe to copy and uses the detected flake target where possible.",
   "Open or WEP profile": "Open or WEP profile",
   "Open or close": "Open or close",
   "Open or close the virtual keyboard on screen": "Open or close the virtual keyboard on screen",
@@ -14701,16 +14552,9 @@
   "RUNNING": "RUNNING",
   "RYOKU": "RYOKU",
   "RYOKU DEFAULT": "RYOKU DEFAULT",
-<<<<<<< port (migration/single-branch)
   "RYOKU NIX": "RYOKU NIX",
-  "RYOKU RASHIN": "RYOKU RASHIN",
-  "RYOKU RENDERS ON": "RYOKU RENDERS ON",
-  "RYOKU · %1 · KERNEL %2 · SHOT ON BLACK": "RYOKU · %1 · KERNEL %2 · SHOT ON BLACK",
-  "RYOKU-": "RYOKU-",
-=======
   "RYOKU PLUGINS": "RYOKU PLUGINS",
   "RYOKU'S APPS UNAVAILABLE": "RYOKU'S APPS UNAVAILABLE",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "RYOKU_BROWSER='%s' is not one of the shipped browsers (%s)": "RYOKU_BROWSER='%s' is not one of the shipped browsers (%s)",
   "RYOKU_BROWSER='%s' is not one of the shipped browsers (firefox|chromium|zen)": "RYOKU_BROWSER='%s' is not one of the shipped browsers (firefox|chromium|zen)",
   "RYOKU_CACHYOS_LAYER must be 0 or 1 (got '%s')": "RYOKU_CACHYOS_LAYER must be 0 or 1 (got '%s')",
@@ -15131,21 +14975,18 @@
   "Reboot to firmware settings": "Reboot to firmware settings",
   "Reboot to land in the Ryoku greeter and your new session.": "Reboot to land in the Ryoku greeter and your new session.",
   "Reboot, enter firmware setup, disable CSM / Legacy boot and": "Reboot, enter firmware setup, disable CSM / Legacy boot and",
-<<<<<<< port (migration/single-branch)
-  "Rebuild safely": "Rebuild safely",
-=======
   "Rebuild": "Rebuild",
   "Rebuild %1 that need it": "Rebuild %1 that need it",
   "Rebuild every window": "Rebuild every window",
   "Rebuild it now": "Rebuild it now",
   "Rebuild plugins": "Rebuild plugins",
+  "Rebuild safely": "Rebuild safely",
   "Rebuild the one that needs it": "Rebuild the one that needs it",
   "Rebuilding the plugins that need it": "Rebuilding the plugins that need it",
   "Rebuilding the startup image so the disk unlock prompt follows. This can take a few minutes.": "Rebuilding the startup image so the disk unlock prompt follows. This can take a few minutes.",
   "Rebuilt on every open to save memory": "Rebuilt on every open to save memory",
   "Rec": "Rec",
   "Receipt renamer": "Receipt renamer",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Receiving file...": "Receiving file...",
   "Recent": "Recent",
   "Recent activity": "Recent activity",
@@ -16079,12 +15920,7 @@
   "Ryoku Settings or the compositor provider": "Ryoku Settings or the compositor provider",
   "Ryoku UEFI boot entry present": "Ryoku UEFI boot entry present",
   "Ryoku XBPS repository absent; the channel check owns its repair": "Ryoku XBPS repository absent; the channel check owns its repair",
-<<<<<<< port (migration/single-branch)
-=======
-  "Ryoku XBPS repository configured": "Ryoku XBPS repository configured",
-  "Ryoku XBPS signing key trusted": "Ryoku XBPS signing key trusted",
   "Ryoku apps": "Ryoku apps",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Ryoku boots the @ subvolume directly, so a live `snapper rollback` cannot": "Ryoku boots the @ subvolume directly, so a live `snapper rollback` cannot",
   "Ryoku channel move": "Ryoku channel move",
   "Ryoku console boot entries no package keeps up to date": "Ryoku console boot entries no package keeps up to date",
@@ -16196,13 +16032,8 @@
   "SAVING": "SAVING",
   "SCALE": "SCALE",
   "SCAN DENIED ✦ TYPE YOUR KEY": "SCAN DENIED ✦ TYPE YOUR KEY",
-<<<<<<< port (migration/single-branch)
   "SCENE": "SCENE",
-  "SCREEN MIRRORING": "SCREEN MIRRORING",
-  "SCREEN PICKER": "SCREEN PICKER",
-=======
   "SCOWL": "SCOWL",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "SCREENSHOT": "SCREENSHOT",
   "SCREENSHOTS": "SCREENSHOTS",
   "SCROLL / TAB  CYCLE      ALT+TAB  DESKTOP      DRAG  MOVE      ✕  CLOSE      R-CLICK / ENTER  GO      ESC  DISMISS": "SCROLL / TAB  CYCLE      ALT+TAB  DESKTOP      DRAG  MOVE      ✕  CLOSE      R-CLICK / ENTER  GO      ESC  DISMISS",
@@ -16212,14 +16043,6 @@
   "SDDM greeter runs on Wayland (weston kiosk)": "SDDM greeter runs on Wayland (weston kiosk)",
   "SDDM greeter still runs on X11; it is orphaned when a Wayland session starts and keeps drawing power": "SDDM greeter still runs on X11; it is orphaned when a Wayland session starts and keeps drawing power",
   "SDDM greeter theme": "SDDM greeter theme",
-<<<<<<< port (migration/single-branch)
-  "SDR BRIGHTNESS": "SDR BRIGHTNESS",
-  "SDR brightness": "SDR brightness",
-  "SEAL MACHINE": "SEAL MACHINE",
-  "SEALED": "SEALED",
-=======
-  "SDDM still selects greeter theme %s; check /etc/sddm.conf and its drop-ins": "SDDM still selects greeter theme %s; check /etc/sddm.conf and its drop-ins",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "SEARCH": "SEARCH",
   "SEARCH + MODES": "SEARCH + MODES",
   "SEARCH FAILED": "SEARCH FAILED",
@@ -16245,10 +16068,6 @@
   "SNAPSHOTS  the whole system, on this disk": "SNAPSHOTS  the whole system, on this disk",
   "SOUND": "SOUND",
   "SOUND & DATA": "SOUND & DATA",
-<<<<<<< port (migration/single-branch)
-  "SOUNDS": "SOUNDS",
-=======
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "SOURCE": "SOURCE",
   "SOURCES": "SOURCES",
   "SPACES": "SPACES",
@@ -16446,11 +16265,8 @@
   "Scale": "Scale",
   "Scale & Appearance": "Scale & Appearance",
   "Scale & Size": "Scale & Size",
-<<<<<<< port (migration/single-branch)
   "Scale Chroma without changing the display scale.": "Scale Chroma without changing the display scale.",
-=======
   "Scale big screens down to save space; Full size keeps every pixel": "Scale big screens down to save space; Full size keeps every pixel",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Scale icons and their spacing together": "Scale icons and their spacing together",
   "Scale of the focused window when it is already maximised": "Scale of the focused window when it is already maximised",
   "Scale reduction per card away from the centre, from 0 to 1. Zero keeps their sizes equal.": "Scale reduction per card away from the centre, from 0 to 1. Zero keeps their sizes equal.",
@@ -16687,12 +16503,9 @@
   "Search live wallpapers": "Search live wallpapers",
   "Search memory": "Search memory",
   "Search mode shortcuts": "Search mode shortcuts",
-<<<<<<< port (migration/single-branch)
-  "Search nixpkgs before editing your package list.": "Search nixpkgs before editing your package list.",
-=======
   "Search models": "Search models",
+  "Search nixpkgs before editing your package list.": "Search nixpkgs before editing your package list.",
   "Search notes…": "Search notes…",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Search offline": "Search offline",
   "Search only when I press Apply": "Search only when I press Apply",
   "Search pages, sessions, projects and commands": "Search pages, sessions, projects and commands",
@@ -17301,13 +17114,9 @@
   "Shortcuts only": "Shortcuts only",
   "Shortcuts that clash": "Shortcuts that clash",
   "Shortcuts, commands, your phone and quick tools.": "Shortcuts, commands, your phone and quick tools.",
-<<<<<<< port (migration/single-branch)
-  "Shortcuts, not default apps": "Shortcuts, not default apps",
-  "Shorten the commands you use every day.": "Shorten the commands you use every day.",
-=======
   "Shortcuts, window rules and the settings Ryoku knows become Ryoku settings; the rest stays in the window manager's own include file.": "Shortcuts, window rules and the settings Ryoku knows become Ryoku settings; the rest stays in the window manager's own include file.",
+  "Shorten the commands you use every day.": "Shorten the commands you use every day.",
   "Shortened, Ctrl+Z to undo": "Shortened, Ctrl+Z to undo",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Shorter": "Shorter",
   "Shorter durations feel snappier; the curve stays the same.": "Shorter durations feel snappier; the curve stays the same.",
   "Shortest first": "Shortest first",
@@ -17626,13 +17435,10 @@
   "Show windows": "Show windows",
   "Show working changes and their impact.": "Show working changes and their impact.",
   "Show workspace arrows": "Show workspace arrows",
-<<<<<<< port (migration/single-branch)
   "Show workspace numbers, names or compact dots.": "Show workspace numbers, names or compact dots.",
-=======
   "Show world clocks in popup": "Show world clocks in popup",
   "Show your microphone and headphone state in the pinned overlay; it never takes the pointer": "Show your microphone and headphone state in the pinned overlay; it never takes the pointer",
   "Show your system card large": "Show your system card large",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Show/hide filter bar": "Show/hide filter bar",
   "Show/hide hidden folders": "Show/hide hidden folders",
   "Showcase": "Showcase",
@@ -17967,13 +17773,10 @@
   "Space above the pill. Lower pulls windows up with it.": "Space above the pill. Lower pulls windows up with it.",
   "Space apps take": "Space apps take",
   "Space around what the resting Island shows.": "Space around what the resting Island shows.",
-<<<<<<< port (migration/single-branch)
-  "Space between Chroma modules.": "Space between Chroma modules.",
-=======
   "Space before it": "Space before it",
+  "Space between Chroma modules.": "Space between Chroma modules.",
   "Space between a section's edge and its widgets": "Space between a section's edge and its widgets",
   "Space between neighbouring modules inside a lane.": "Space between neighbouring modules inside a lane.",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Space between neighbouring tiled windows": "Space between neighbouring tiled windows",
   "Space between sections": "Space between sections",
   "Space between the panel and the edges of the screen": "Space between the panel and the edges of the screen",
@@ -18687,13 +18490,7 @@
   "TEMP": "TEMP",
   "TEST": "TEST",
   "TESTS": "TESTS",
-<<<<<<< port (migration/single-branch)
-  "THE CRASH TEST CREW": "THE CRASH TEST CREW",
   "THE HANDBOOK": "THE HANDBOOK",
-  "THE SYSTEM NEEDLE": "THE SYSTEM NEEDLE",
-  "THE UPDATE STOPPED RESPONDING": "THE UPDATE STOPPED RESPONDING",
-=======
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "THEME": "THEME",
   "THERMALS": "THERMALS",
   "THIS WALLPAPER": "THIS WALLPAPER",
@@ -20998,14 +20795,6 @@
   "Turn the display on to change this": "Turn the display on to change this",
   "Turn the display on to save its resolution": "Turn the display on to save its resolution",
   "Turn the dock on to choose its utility tiles and folders.": "Turn the dock on to choose its utility tiles and folders.",
-<<<<<<< port (migration/single-branch)
-  "Turn the touchpad off, the way the FN touchpad key does.": "Turn the touchpad off, the way the FN touchpad key does.",
-  "Turn your configuration into a new NixOS generation.": "Turn your configuration into a new NixOS generation.",
-  "Turns every effect switch here on at once": "Turns every effect switch here on at once",
-  "Turns every effect switch here on at once.": "Turns every effect switch here on at once.",
-  "Turns glass, blur and heavy wallpaper effects off everywhere.": "Turns glass, blur and heavy wallpaper effects off everywhere.",
-  "Turns the picture; 90 and 270 swap its sides": "Turns the picture; 90 and 270 swap its sides",
-=======
   "Turn the phone screen off": "Turn the phone screen off",
   "Turn the picture for a display standing on its side": "Turn the picture for a display standing on its side",
   "Turn the screen off after": "Turn the screen off after",
@@ -21015,6 +20804,7 @@
   "Turn this routine on": "Turn this routine on",
   "Turn what you read into a short quiz": "Turn what you read into a short quiz",
   "Turn what you read into a short quiz.": "Turn what you read into a short quiz.",
+  "Turn your configuration into a new NixOS generation.": "Turn your configuration into a new NixOS generation.",
   "Turned it off.": "Turned it off.",
   "Turned it on.": "Turned it on.",
   "Turned its notifications off.": "Turned its notifications off.",
@@ -21043,9 +20833,6 @@
   "Turns on at the hours you set": "Turns on at the hours you set",
   "Turns per task": "Turns per task",
   "Turns per task must be between 1 and %d.": "Turns per task must be between 1 and %d.",
-  "Turnstile and session bus check failed: %v": "Turnstile and session bus check failed: %v",
-  "Turnstile and the session bus are set up": "Turnstile and the session bus are set up",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Turnstile and the user D-Bus session are configured": "Turnstile and the user D-Bus session are configured",
   "Turnstile repairs landed, but problems remain: %s": "Turnstile repairs landed, but problems remain: %s",
   "Turnstile session bus": "Turnstile session bus",
@@ -21355,18 +21142,12 @@
   "Upcoming game": "Upcoming game",
   "Upcoming reminder": "Upcoming reminder",
   "Update": "Update",
-<<<<<<< port (migration/single-branch)
-  "Update %1": "Update %1",
-  "Update / Remove": "Update / Remove",
-  "Update Ryoku": "Update Ryoku",
-  "Update complete": "Update complete",
-=======
   "Update %1 to %2": "Update %1 to %2",
   "Update Interval (s)": "Update Interval (s)",
+  "Update Ryoku": "Update Ryoku",
   "Update a Ryoku app": "Update a Ryoku app",
   "Update an add-on": "Update an add-on",
   "Update available": "Update available",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Update failed": "Update failed",
   "Update failed while %s": "Update failed while %s",
   "Update lab hosts: %v": "Update lab hosts: %v",
@@ -21375,15 +21156,11 @@
   "Update now": "Update now",
   "Update now also installs your distribution's updates, kernel included": "Update now also installs your distribution's updates, kernel included",
   "Update stopped": "Update stopped",
-<<<<<<< port (migration/single-branch)
   "Update system packages": "Update system packages",
-=======
-  "Update the base system with ryoku update --system so it is snapshotted; XBPS has no update hooks.": "Update the base system with ryoku update --system so it is snapshotted; XBPS has no update hooks.",
   "Update the keyboard helper": "Update the keyboard helper",
   "Update the plan": "Update the plan",
   "Update the whole system too": "Update the whole system too",
   "Update to version %1": "Update to version %1",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Updated": "Updated",
   "Updated %1": "Updated %1",
   "Updates": "Updates",
@@ -21406,11 +21183,7 @@
   "Updating the skill %s": "Updating the skill %s",
   "Updating the system": "Updating the system",
   "Updating the system packages": "Updating the system packages",
-<<<<<<< port (migration/single-branch)
-=======
   "Updating your words": "Updating your words",
-  "Upgrade Fedora first with sudo dnf system-upgrade.": "Upgrade Fedora first with sudo dnf system-upgrade.",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Upload": "Upload",
   "Upload %1 %2": "Upload %1 %2",
   "Upload Rate": "Upload Rate",
@@ -21430,17 +21203,13 @@
   "Urgent window colour": "Urgent window colour",
   "Urgent windows": "Urgent windows",
   "Usage limits unavailable": "Usage limits unavailable",
-<<<<<<< port (migration/single-branch)
-  "Usage: ryoku <command>\n\n  update         update Ryoku packages/channel commits, redeploy and reload\n  update --system  the same, plus the host distribution package upgrade\n  update --wait  wait for an in-progress channel build/source check\n  update --force update despite an in-progress build/source check\n  update -v      stream full raw update output instead of the summary\n  update --gui   run the update in the background, driven from Ryoku Hub\n  track <chan>   NixOS: stable|unstable; packages: stable|unstable|v<tag>; --source builds a checkout\n  rollback       list releases/snapshots; --to <tag> moves back to a release; [id] guides snapshot restore\n  snapshots      list snapper snapshots\n  status         show channel, installed/latest version, pending changes and snapshots\n  version        print version/commit information (--pretty, --branch)\n  materialize    compose the Ryoku base config into ~/.config while preserving overrides\n  reset [path]   drop a user_edits override (no path: all, -y skips confirmation)\n  owner <path>   classify config ownership (--json, --map)\n  reload         restart the shell and reload the compositor\n  wm <cmd>       provider-backed window-manager controls\n  host <cmd>     internal host abstraction used by scripts and the Hub\n  bind <cmd>     set/reset/list keybindings\n  bar <cmd>      add/remove/move/show/hide/list/configure bar modules\n  deploy         DEV ONLY: deploy from a repository checkout\n  recovery       last-resort reset/redeploy recovery path\n  doctor         converge system/config drift (--check, --explain)\n  verify         report whether this box matches its configured release/channel\n  debug          print a shareable diagnostic bundle\n  keyring        show or configure GNOME keyring sign-in unlock\n  security-key   enroll and wire a FIDO2/U2F security key for PAM\n  import <path>  import existing config with conflict resolution (--undo)\n  plugin <cmd>   create/validate/add/remove/share shell plugins\n  help           show this help": "Usage: ryoku <command>\n\n  update         update Ryoku packages/channel commits, redeploy and reload\n  update --system  the same, plus the host distribution package upgrade\n  update --wait  wait for an in-progress channel build/source check\n  update --force update despite an in-progress build/source check\n  update -v      stream full raw update output instead of the summary\n  update --gui   run the update in the background, driven from Ryoku Hub\n  track <chan>   NixOS: stable|unstable; packages: stable|unstable|v<tag>; --source builds a checkout\n  rollback       list releases/snapshots; --to <tag> moves back to a release; [id] guides snapshot restore\n  snapshots      list snapper snapshots\n  status         show channel, installed/latest version, pending changes and snapshots\n  version        print version/commit information (--pretty, --branch)\n  materialize    compose the Ryoku base config into ~/.config while preserving overrides\n  reset [path]   drop a user_edits override (no path: all, -y skips confirmation)\n  owner <path>   classify config ownership (--json, --map)\n  reload         restart the shell and reload the compositor\n  wm <cmd>       provider-backed window-manager controls\n  host <cmd>     internal host abstraction used by scripts and the Hub\n  bind <cmd>     set/reset/list keybindings\n  bar <cmd>      add/remove/move/show/hide/list/configure bar modules\n  deploy         DEV ONLY: deploy from a repository checkout\n  recovery       last-resort reset/redeploy recovery path\n  doctor         converge system/config drift (--check, --explain)\n  verify         report whether this box matches its configured release/channel\n  debug          print a shareable diagnostic bundle\n  keyring        show or configure GNOME keyring sign-in unlock\n  security-key   enroll and wire a FIDO2/U2F security key for PAM\n  import <path>  import existing config with conflict resolution (--undo)\n  plugin <cmd>   create/validate/add/remove/share shell plugins\n  help           show this help",
-  "Usage: ryoku <command>\n\n  update         update the Ryoku packages (or channel commits), redeploy, reload\n  update --system  the same, plus your distribution's package upgrade\n  update --wait wait for a channel build or source check to finish\n  update --force  update despite an in-progress build or source check\n  update -v      the same, streaming the full raw output instead of the summary\n  update --gui   run the update in the background, driven from Ryoku Hub\n  track <chan>   packages: stable|unstable|v<tag>; add --source to build from a checkout\n  rollback       list releases and snapshots; --to <tag> moves back to a release; [id] guides a snapshot restore\n  status         show channel, installed/latest version, pending changes, snapshot count\n  version        <version> [<commit>]; --pretty -> <version> · <commit>, --branch -> channel\n  owner          <path>... [--json] | --map: classify config ownership\n  materialize    (internal) compose immutable base + user_edits into ~/.config\n  doctor         converge drift (--check reports only; --explain shows every reconciler)\n  wm             list|status|caps|config|act ... (provider-backed window-manager seam)\n  host           internal host abstraction used by scripts and the Hub\n  bind            set|reset <action> <chord>; list [--json]\n  plugin          new|validate|add|remove|share ...\n  bar             add|remove|move|show|hide|list|settings|position|form ...\n  help           show this help": "Usage: ryoku <command>\n\n  update         update the Ryoku packages (or channel commits), redeploy, reload\n  update --system  the same, plus your distribution's package upgrade\n  update --wait wait for a channel build or source check to finish\n  update --force  update despite an in-progress build or source check\n  update -v      the same, streaming the full raw output instead of the summary\n  update --gui   run the update in the background, driven from Ryoku Hub\n  track <chan>   packages: stable|unstable|v<tag>; add --source to build from a checkout\n  rollback       list releases and snapshots; --to <tag> moves back to a release; [id] guides a snapshot restore\n  status         show channel, installed/latest version, pending changes, snapshot count\n  version        <version> [<commit>]; --pretty -> <version> · <commit>, --branch -> channel\n  owner          <path>... [--json] | --map: classify config ownership\n  materialize    (internal) compose immutable base + user_edits into ~/.config\n  doctor         converge drift (--check reports only; --explain shows every reconciler)\n  wm             list|status|caps|config|act ... (provider-backed window-manager seam)\n  host           internal host abstraction used by scripts and the Hub\n  bind            set|reset <action> <chord>; list [--json]\n  plugin          new|validate|add|remove|share ...\n  bar             add|remove|move|show|hide|list|settings|position|form ...\n  help           show this help",
-=======
   "Usage: /genius YOUR_API_KEY": "Usage: /genius YOUR_API_KEY",
   "Usage: <tt>%1superpaste NUM_OF_ENTRIES[i]</tt>\nSupply <tt>i</tt> when you want images\nExamples:\n<tt>%1superpaste 4i</tt> for the last 4 images\n<tt>%1superpaste 7</tt> for the last 7 entries": "Usage: <tt>%1superpaste NUM_OF_ENTRIES[i]</tt>\nSupply <tt>i</tt> when you want images\nExamples:\n<tt>%1superpaste 4i</tt> for the last 4 images\n<tt>%1superpaste 7</tt> for the last 7 entries",
   "Usage: rashin %s": "Usage: rashin %s",
   "Usage: rashin <command> [options]": "Usage: rashin <command> [options]",
+  "Usage: ryoku <command>\n\n  update         update Ryoku packages/channel commits, redeploy and reload\n  update --system  the same, plus the host distribution package upgrade\n  update --wait  wait for an in-progress channel build/source check\n  update --force update despite an in-progress build/source check\n  update -v      stream full raw update output instead of the summary\n  update --gui   run the update in the background, driven from Ryoku Hub\n  track <chan>   NixOS: stable|unstable; packages: stable|unstable|v<tag>; --source builds a checkout\n  rollback       list releases/snapshots; --to <tag> moves back to a release; [id] guides snapshot restore\n  snapshots      list snapper snapshots\n  status         show channel, installed/latest version, pending changes and snapshots\n  version        print version/commit information (--pretty, --branch)\n  materialize    compose the Ryoku base config into ~/.config while preserving overrides\n  reset [path]   drop a user_edits override (no path: all, -y skips confirmation)\n  owner <path>   classify config ownership (--json, --map)\n  reload         restart the shell and reload the compositor\n  wm <cmd>       provider-backed window-manager controls\n  host <cmd>     internal host abstraction used by scripts and the Hub\n  bind <cmd>     set/reset/list keybindings\n  bar <cmd>      add/remove/move/show/hide/list/configure bar modules\n  deploy         DEV ONLY: deploy from a repository checkout\n  recovery       last-resort reset/redeploy recovery path\n  doctor         converge system/config drift (--check, --explain)\n  verify         report whether this box matches its configured release/channel\n  debug          print a shareable diagnostic bundle\n  keyring        show or configure GNOME keyring sign-in unlock\n  security-key   enroll and wire a FIDO2/U2F security key for PAM\n  import <path>  import existing config with conflict resolution (--undo)\n  plugin <cmd>   create/validate/add/remove/share shell plugins\n  help           show this help": "Usage: ryoku <command>\n\n  update         update Ryoku packages/channel commits, redeploy and reload\n  update --system  the same, plus the host distribution package upgrade\n  update --wait  wait for an in-progress channel build/source check\n  update --force update despite an in-progress build/source check\n  update -v      stream full raw update output instead of the summary\n  update --gui   run the update in the background, driven from Ryoku Hub\n  track <chan>   NixOS: stable|unstable; packages: stable|unstable|v<tag>; --source builds a checkout\n  rollback       list releases/snapshots; --to <tag> moves back to a release; [id] guides snapshot restore\n  snapshots      list snapper snapshots\n  status         show channel, installed/latest version, pending changes and snapshots\n  version        print version/commit information (--pretty, --branch)\n  materialize    compose the Ryoku base config into ~/.config while preserving overrides\n  reset [path]   drop a user_edits override (no path: all, -y skips confirmation)\n  owner <path>   classify config ownership (--json, --map)\n  reload         restart the shell and reload the compositor\n  wm <cmd>       provider-backed window-manager controls\n  host <cmd>     internal host abstraction used by scripts and the Hub\n  bind <cmd>     set/reset/list keybindings\n  bar <cmd>      add/remove/move/show/hide/list/configure bar modules\n  deploy         DEV ONLY: deploy from a repository checkout\n  recovery       last-resort reset/redeploy recovery path\n  doctor         converge system/config drift (--check, --explain)\n  verify         report whether this box matches its configured release/channel\n  debug          print a shareable diagnostic bundle\n  keyring        show or configure GNOME keyring sign-in unlock\n  security-key   enroll and wire a FIDO2/U2F security key for PAM\n  import <path>  import existing config with conflict resolution (--undo)\n  plugin <cmd>   create/validate/add/remove/share shell plugins\n  help           show this help",
   "Usage: ryoku <command>\n\n  update         update the Ryoku packages (or channel commits), redeploy, reload\n  update --system  the same, plus your distribution's package upgrade\n  update --wait wait for a channel build or source check to finish\n  update --force  update despite an in-progress build or source check\n  update -v      the same, streaming the full raw output instead of the summary\n  update --gui   run the update in the background, driven from Ryoku Settings\n  track <chan>   packages: stable|unstable|v<tag>; add --source to build from a checkout\n  rollback       list releases and snapshots; --to <tag> moves back to a release; [id] guides a snapshot restore\n  status         show channel, installed/latest version, pending changes, snapshot count\n  channel        show the effective update channel; --json for machine-readable output\n  profile        status|scope|reset|check|first-run|session-stop|lay ...\n  apps           list [--json]: Ryoku's own apps, installed and latest versions\n  version        <version> [<commit>]; --pretty -> <version> · <commit>, --branch -> channel\n  owner          <path>... [--json] | --map: classify config ownership\n  vault          status|refresh|wire|unwire|path|migrate|repo-index ...\n  materialize    (internal) compose immutable base + user_edits into ~/.config\n  doctor         converge drift (--check reports only; --explain shows every reconciler)\n  wm             list|status|caps|config|act ... (provider-backed window-manager seam)\n  host           internal host abstraction used by scripts and Ryoku Settings\n  bind            set|reset <action> <chord>; list [--json]\n  plugin          new|validate|add|remove|share ...\n  bar             add|remove|move|show|hide|list|settings|position|form ...\n  help           show this help": "Usage: ryoku <command>\n\n  update         update the Ryoku packages (or channel commits), redeploy, reload\n  update --system  the same, plus your distribution's package upgrade\n  update --wait wait for a channel build or source check to finish\n  update --force  update despite an in-progress build or source check\n  update -v      the same, streaming the full raw output instead of the summary\n  update --gui   run the update in the background, driven from Ryoku Settings\n  track <chan>   packages: stable|unstable|v<tag>; add --source to build from a checkout\n  rollback       list releases and snapshots; --to <tag> moves back to a release; [id] guides a snapshot restore\n  status         show channel, installed/latest version, pending changes, snapshot count\n  channel        show the effective update channel; --json for machine-readable output\n  profile        status|scope|reset|check|first-run|session-stop|lay ...\n  apps           list [--json]: Ryoku's own apps, installed and latest versions\n  version        <version> [<commit>]; --pretty -> <version> · <commit>, --branch -> channel\n  owner          <path>... [--json] | --map: classify config ownership\n  vault          status|refresh|wire|unwire|path|migrate|repo-index ...\n  materialize    (internal) compose immutable base + user_edits into ~/.config\n  doctor         converge drift (--check reports only; --explain shows every reconciler)\n  wm             list|status|caps|config|act ... (provider-backed window-manager seam)\n  host           internal host abstraction used by scripts and Ryoku Settings\n  bind            set|reset <action> <chord>; list [--json]\n  plugin          new|validate|add|remove|share ...\n  bar             add|remove|move|show|hide|list|settings|position|form ...\n  help           show this help",
   "Usage: ryoku apps list [--json]": "Usage: ryoku apps list [--json]",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Usage: ryoku debug   # print a shareable diagnostic bundle for bug reports": "Usage: ryoku debug   # print a shareable diagnostic bundle for bug reports",
   "Usage: ryoku doctor [--check] [--verbose] [--report [file]] [--explain]\n\n  (no args)        check, and apply the safe automatic fixes\n  --check, -n      report what is wrong without changing anything\n  --verbose, -v    also list the checks that passed and advisory notes\n  --report [file]  write a shareable diagnostic report for the maintainers\n                   (default: %s)\n  --explain        ask your cloud model (Groq/OpenRouter) to reason over the report\n  --json           emit findings as JSON (read-only; powers the Hub System Check)": "Usage: ryoku doctor [--check] [--verbose] [--report [file]] [--explain]\n\n  (no args)        check, and apply the safe automatic fixes\n  --check, -n      report what is wrong without changing anything\n  --verbose, -v    also list the checks that passed and advisory notes\n  --report [file]  write a shareable diagnostic report for the maintainers\n                   (default: %s)\n  --explain        ask your cloud model (Groq/OpenRouter) to reason over the report\n  --json           emit findings as JSON (read-only; powers the Hub System Check)",
   "Usage: ryoku import <path> [flags]\n\n  <path>              a config folder, a dropped ~/.config, or a dotfiles tree\n  --url <git-url>     clone a dotfiles repo instead of reading a local path\n  --keep mine|ryoku   how to settle every keybind clash (default: mine)\n  --undo [<ts>]       roll back the last import, or the one stamped <ts>\n\nHeadless: scan, resolve all conflicts to one side, apply, print the change set.\nRyoku Settings > System > Backup & import is the interactive path for reviewing clash by clash.": "Usage: ryoku import <path> [flags]\n\n  <path>              a config folder, a dropped ~/.config, or a dotfiles tree\n  --url <git-url>     clone a dotfiles repo instead of reading a local path\n  --keep mine|ryoku   how to settle every keybind clash (default: mine)\n  --undo [<ts>]       roll back the last import, or the one stamped <ts>\n\nHeadless: scan, resolve all conflicts to one side, apply, print the change set.\nRyoku Settings > System > Backup & import is the interactive path for reviewing clash by clash.",
@@ -21479,13 +21248,10 @@
   "Use Material Symbol for top-left icon": "Use Material Symbol for top-left icon",
   "Use Matugen for wallpaper colours. Turning this off uses built-in Iris.": "Use Matugen for wallpaper colours. Turning this off uses built-in Iris.",
   "Use Organic visualizer": "Use Organic visualizer",
-<<<<<<< port (migration/single-branch)
   "Use Parallax": "Use Parallax",
-  "Use Ryoku's Nix updater for the Ryoku input itself.": "Use Ryoku's Nix updater for the Ryoku input itself.",
-=======
   "Use Rashin": "Use Rashin",
+  "Use Ryoku's Nix updater for the Ryoku input itself.": "Use Ryoku's Nix updater for the Ryoku input itself.",
   "Use Theia": "Use Theia",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Use To-Do context": "Use To-Do context",
   "Use Virtual Secondary Display (--flex-display)": "Use Virtual Secondary Display (--flex-display)",
   "Use a Material Symbol name or an SVG/distro name from the icons folder.": "Use a Material Symbol name or an SVG/distro name from the icons folder.",
@@ -21548,11 +21314,8 @@
   "Use my voice": "Use my voice",
   "Use neutral Spotify styling": "Use neutral Spotify styling",
   "Use neutral text instead of wallpaper text colours.": "Use neutral text instead of wallpaper text colours.",
-<<<<<<< port (migration/single-branch)
   "Use nix search to find the exact nixpkgs attribute. Once you know the package name, add it to the appropriate package list and rebuild.": "Use nix search to find the exact nixpkgs attribute. Once you know the package name, add it to the appropriate package list and rebuild.",
-=======
   "Use on a computer without a battery": "Use on a computer without a battery",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Use on every widget": "Use on every widget",
   "Use online models before ones on this computer": "Use online models before ones on this computer",
   "Use only": "Use only",
@@ -21826,16 +21589,11 @@
   "Voice channel": "Voice channel",
   "Voice notes": "Voice notes",
   "Voice typing": "Voice typing",
-<<<<<<< port (migration/single-branch)
-  "Voice typing: engine, model, and the key the cloud one needs.": "Voice typing: engine, model, and the key the cloud one needs.",
-=======
   "Voice typing did not take the change.": "Voice typing did not take the change.",
   "Voice typing settings could not be read.": "Voice typing settings could not be read.",
   "Voice typing shortcut": "Voice typing shortcut",
   "Voices could not be read": "Voices could not be read",
   "Void": "Void",
-  "Void BIOS installs use the whole disk.": "Void BIOS installs use the whole disk.",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Void Limine kernel hook is missing": "Void Limine kernel hook is missing",
   "Void boots a kernel plus a dracut initramfs image; the mkinitcpio GPU-trim check does not apply": "Void boots a kernel plus a dracut initramfs image; the mkinitcpio GPU-trim check does not apply",
   "Void boots a kernel plus a dracut initramfs image; the mkinitcpio console-key check does not apply": "Void boots a kernel plus a dracut initramfs image; the mkinitcpio console-key check does not apply",
@@ -22739,13 +22497,9 @@
   "Workspace Arranger": "Workspace Arranger",
   "Workspace background": "Workspace background",
   "Workspace card": "Workspace card",
-<<<<<<< port (migration/single-branch)
-  "Workspace gaps": "Workspace gaps",
-  "Workspace labels": "Workspace labels",
-=======
   "Workspace columns": "Workspace columns",
+  "Workspace labels": "Workspace labels",
   "Workspace map": "Workspace map",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "Workspace marker": "Workspace marker",
   "Workspace markers": "Workspace markers",
   "Workspace model: %s": "Workspace model: %s",
@@ -23237,27 +22991,21 @@
   "already on %s; nothing to move, `ryoku update` keeps it current": "already on %s; nothing to move, `ryoku update` keeps it current",
   "already pinned to unstable build %s; nothing to move, `ryoku track unstable` switches to the source checkout": "already pinned to unstable build %s; nothing to move, `ryoku track unstable` switches to the source checkout",
   "already provided by installed packages: %s": "already provided by installed packages: %s",
-<<<<<<< port (migration/single-branch)
   "an SDDM drop-in still selects greeter theme %s; check /etc/sddm.conf.d": "an SDDM drop-in still selects greeter theme %s; check /etc/sddm.conf.d",
-=======
   "an empty workspace": "an empty workspace",
   "an hour ago": "an hour ago",
   "an import": "an import",
   "an installed profile requires BlackArch, but [blackarch] is missing from pacman.conf": "an installed profile requires BlackArch, but [blackarch] is missing from pacman.conf",
   "an installed profile requires BlackArch, but pacman.conf could not be read: %v": "an installed profile requires BlackArch, but pacman.conf could not be read: %v",
   "an installed profile requires BlackArch, but the repository could not be restored: %v": "an installed profile requires BlackArch, but the repository could not be restored: %v",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "an older one": "an older one",
   "an update cutover is running; its sleep guard is live": "an update cutover is running; its sleep guard is live",
   "an update is running; run-state is live": "an update is running; run-state is live",
   "anacron runs daily, weekly and monthly jobs once after boot when their period has passed.": "anacron runs daily, weekly and monthly jobs once after boot when their period has passed.",
   "and": "and",
-<<<<<<< port (migration/single-branch)
-  "and start a new shell. These examples are generated from this machine's detected flake target, so they do not assume the host is named nixos.": "and start a new shell. These examples are generated from this machine's detected flake target, so they do not assume the host is named nixos.",
-=======
   "and %1 more": "and %1 more",
   "and running coding agents.": "and running coding agents.",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
+  "and start a new shell. These examples are generated from this machine's detected flake target, so they do not assume the host is named nixos.": "and start a new shell. These examples are generated from this machine's detected flake target, so they do not assume the host is named nixos.",
   "android-tools (adb)": "android-tools (adb)",
   "ani-cli stopped": "ani-cli stopped",
   "animated picture": "animated picture",
@@ -24048,14 +23796,7 @@
   "expected the current keyring password on stdin": "expected the current keyring password on stdin",
   "expected the current keyring password on stdin (line 1)": "expected the current keyring password on stdin (line 1)",
   "expected the new keyring password on stdin (line 2)": "expected the new keyring password on stdin (line 2)",
-<<<<<<< port (migration/single-branch)
   "exported": "exported",
-  "extend": "extend",
-=======
-  "export release key: %w": "export release key: %w",
-  "exported": "exported",
-  "exported release key is empty": "exported release key is empty",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "extended": "extended",
   "extra-users TSV is not a readable file: %s": "extra-users TSV is not a readable file: %s",
   "extra-users TSV line %s must contain exactly six tab-separated fields": "extra-users TSV line %s must contain exactly six tab-separated fields",
@@ -24090,24 +23831,13 @@
   "fingerprint unlock module (pam-fprint-grosshack) present": "fingerprint unlock module (pam-fprint-grosshack) present",
   "fingerprint unlock module is not packaged for this system": "fingerprint unlock module is not packaged for this system",
   "finished in the previous run, resuming past it": "finished in the previous run, resuming past it",
-<<<<<<< port (migration/single-branch)
-  "first": "first",
-  "first login when you are online.": "first login when you are online.",
-=======
-  "firmware": "firmware",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "first steps:": "first steps:",
   "five": "five",
   "fix %s by hand": "fix %s by hand",
   "fix or delete %s, then re-run ryoku doctor": "fix or delete %s, then re-run ryoku doctor",
   "fix the file permissions, then run `ryoku doctor`": "fix the file permissions, then run `ryoku doctor`",
   "fixing ownership of /home/%s": "fixing ownership of /home/%s",
-<<<<<<< port (migration/single-branch)
   "flake.nix describes inputs and outputs; flake.lock pins exact revisions.": "flake.nix describes inputs and outputs; flake.lock pins exact revisions.",
-  "flash": "flash",
-  "flat": "flat",
-=======
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "flatpak app channel": "flatpak app channel",
   "floats off it": "floats off it",
   "floats over the screen": "floats over the screen",
@@ -24784,11 +24514,7 @@
   "no packaged config tree on this box": "no packaged config tree on this box",
   "no packages from the [ryoku] repository are installed; `ryoku doctor` checks the repo setup": "no packages from the [ryoku] repository are installed; `ryoku doctor` checks the repo setup",
   "no pending config updates": "no pending config updates",
-<<<<<<< port (migration/single-branch)
-=======
-  "no pending package config updates": "no pending package config updates",
   "no performance.json yet": "no performance.json yet",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "no phantom outputs; every enabled display reports a real EDID": "no phantom outputs; every enabled display reports a real EDID",
   "no plugin enabled": "no plugin enabled",
   "no plugins installed": "no plugins installed",
@@ -25175,31 +24901,11 @@
   "radio_button_checked": "radio_button_checked",
   "radio_button_unchecked": "radio_button_unchecked",
   "random": "random",
-<<<<<<< port (migration/single-branch)
-  "rashin (the Alt+Space bar and AI dashboard) is off; Ryoku turns it on by default": "rashin (the Alt+Space bar and AI dashboard) is off; Ryoku turns it on by default",
-  "rashin agent daemon": "rashin agent daemon",
-  "rashin daemon enabled and supervised in the runit session roster; the ryoku skill is wired": "rashin daemon enabled and supervised in the runit session roster; the ryoku skill is wired",
-  "rashin daemon enabled with boot-start; the ryoku skill is wired": "rashin daemon enabled with boot-start; the ryoku skill is wired",
-  "rashin daemon is not active; Prowl's gateway is not expected": "rashin daemon is not active; Prowl's gateway is not expected",
-  "rashin daemon is not enabled; Prowl's gateway is not expected": "rashin daemon is not enabled; Prowl's gateway is not expected",
-  "rashin daemon is opt-in and not enabled": "rashin daemon is opt-in and not enabled",
-  "rashin is enabled but only starts at login; a headless boot leaves the dashboard down": "rashin is enabled but only starts at login; a headless boot leaves the dashboard down",
   "rashin is enabled but prowl is missing from the active NixOS generation; the vault code index and agent skills will not refresh": "rashin is enabled but prowl is missing from the active NixOS generation; the vault code index and agent skills will not refresh",
-  "rashin is enabled but prowl is missing; the vault code index and agent skills will not refresh": "rashin is enabled but prowl is missing; the vault code index and agent skills will not refresh",
-  "rashin is enabled but the ryoku agent skill is not wired into every agent": "rashin is enabled but the ryoku agent skill is not wired into every agent",
-  "rashin is running but Prowl's gateway does not answer": "rashin is running but Prowl's gateway does not answer",
-  "rashin is running but Prowl's gateway does not answer; `ryoku-rashin ensure` failed: %v": "rashin is running but Prowl's gateway does not answer; `ryoku-rashin ensure` failed: %v",
-  "rashin is running but Prowl's gateway does not answer; the ryoku-prowl service could not start (exit %d)": "rashin is running but Prowl's gateway does not answer; the ryoku-prowl service could not start (exit %d)",
-  "rashin is running but Prowl's gateway still does not answer after `ryoku-rashin ensure`": "rashin is running but Prowl's gateway still does not answer after `ryoku-rashin ensure`",
-  "rashin is running but Prowl's gateway still does not answer after starting ryoku-prowl": "rashin is running but Prowl's gateway still does not answer after starting ryoku-prowl",
-  "rashin left off by choice (`ryoku-rashin disable`)": "rashin left off by choice (`ryoku-rashin disable`)",
-  "rashin-hero.png": "rashin-hero.png",
-=======
   "rashin scope: %s did not run: %v": "rashin scope: %s did not run: %v",
   "rashin scope: %s is not a command here: %v": "rashin scope: %s is not a command here: %v",
   "rashin-app is a Gio client drawn with the Lithic library.": "rashin-app is a Gio client drawn with the Lithic library.",
   "rashind, the optional AI daemon": "rashind, the optional AI daemon",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "ratio:portrait / ratio:landscape / ratio:square": "ratio:portrait / ratio:landscape / ratio:square",
   "rclone is not installed": "rclone is not installed",
   "rclone is required for Google Drive authorization. Install rclone, then try again.": "rclone is required for Google Drive authorization. Install rclone, then try again.",
@@ -25218,20 +24924,10 @@
   "reach %1%": "reach %1%",
   "reached": "reached",
   "reached (%1)": "reached (%1)",
-<<<<<<< port (migration/single-branch)
-  "read %s: %v": "read %s: %v",
-  "read %s: %w": "read %s: %w",
-=======
   "read %s": "read %s",
-  "read %s installer choices from %s: %w": "read %s installer choices from %s: %w",
-  "read %s installer choices: %w": "read %s installer choices: %w",
   "read %s: %v": "read %s: %v",
   "read %s: %w": "read %s: %w",
-  "read Fedora COPR table: %w": "read Fedora COPR table: %w",
-  "read Fedora release: %w": "read Fedora release: %w",
-  "read SDDM state: %w": "read SDDM state: %w",
   "read like an instruction": "read like an instruction",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "read runit session roster: %v": "read runit session roster: %v",
   "read service manifest: %v": "read service manifest: %v",
   "reading /.snapshots: %w": "reading /.snapshots: %w",
@@ -25625,11 +25321,8 @@
   "ryoku doctor starts asusd": "ryoku doctor starts asusd",
   "ryoku doctor starts the ryogami unit": "ryoku doctor starts the ryogami unit",
   "ryoku doctor stops awww-daemon and enables the ryogami unit": "ryoku doctor stops awww-daemon and enables the ryogami unit",
-<<<<<<< port (migration/single-branch)
   "ryoku doctor stops it and refreshes Ryogami": "ryoku doctor stops it and refreshes Ryogami",
-=======
   "ryoku doctor stops the daemon, disables its user services and removes dangling unit links": "ryoku doctor stops the daemon, disables its user services and removes dangling unit links",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "ryoku doctor stops the duplicates; the desktop you are using stays up": "ryoku doctor stops the duplicates; the desktop you are using stays up",
   "ryoku doctor strips it in place": "ryoku doctor strips it in place",
   "ryoku doctor strips them in place": "ryoku doctor strips them in place",
@@ -25697,14 +25390,8 @@
   "ryostore cache location": "ryostore cache location",
   "ryostore internal shells-require --install --fallback": "ryostore internal shells-require --install --fallback",
   "ryotunes": "ryotunes",
-<<<<<<< port (migration/single-branch)
-  "ryotunes (YouTube Music)": "ryotunes (YouTube Music)",
   "ryotunes is not available from the active NixOS generation": "ryotunes is not available from the active NixOS generation",
-  "ryotunes is the packaged app": "ryotunes is the packaged app",
-  "ryotunes opens the packaged app (%s)": "ryotunes opens the packaged app (%s)",
   "ryotunes runtime is healthy": "ryotunes runtime is healthy",
-=======
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "ryowalls app leftovers": "ryowalls app leftovers",
   "safe to resolve": "safe to resolve",
   "saved": "saved",
@@ -25740,12 +25427,6 @@
   "screen share offers no source picker: this session's portal publishes no ScreenCast interface": "screen share offers no source picker: this session's portal publishes no ScreenCast interface",
   "screenshot": "screenshot",
   "scrollable tiling": "scrollable tiling",
-<<<<<<< port (migration/single-branch)
-  "scrollfactor": "scrollfactor",
-  "scrolling": "scrolling",
-=======
-  "sddm runit service enabled": "sddm runit service enabled",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "sddm.service enabled": "sddm.service enabled",
   "search": "search",
   "search meaning semantic system folders hide code": "search meaning semantic system folders hide code",
@@ -25867,12 +25548,8 @@
   "shipped file": "shipped file",
   "showing %d-%d of %d plan rows": "showing %d-%d of %d plan rows",
   "shrink a partition · use free space": "shrink a partition · use free space",
-<<<<<<< port (migration/single-branch)
   "sidebar settings rework": "sidebar settings rework",
-  "sidebarCard": "sidebarCard",
-=======
   "since": "since",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "single-GPU laptop: no discrete GPU to idle": "single-GPU laptop: no discrete GPU to idle",
   "six": "six",
   "size": "size",
@@ -25950,12 +25627,9 @@
   "start": "start",
   "start it in a terminal to see why: `ryoku-shell daemon`": "start it in a terminal to see why: `ryoku-shell daemon`",
   "start it with `ryoku-shell daemon` (Hyprland autostarts it at login)": "start it with `ryoku-shell daemon` (Hyprland autostarts it at login)",
-<<<<<<< port (migration/single-branch)
+  "started %s": "started %s",
   "started Ryogami": "started Ryogami",
   "started asusd; the ASUS Aura keyboard is available in Appearance": "started asusd; the ASUS Aura keyboard is available in Appearance",
-=======
-  "started %s": "started %s",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "started asusd; the ASUS Aura keyboard is available in Ryogami lighting settings": "started asusd; the ASUS Aura keyboard is available in Ryogami lighting settings",
   "started fresh: blank %q keyring, old one backed up": "started fresh: blank %q keyring, old one backed up",
   "started ryoku-shell daemon but it did not come up": "started ryoku-shell daemon but it did not come up",
@@ -26039,12 +25713,8 @@
   "swapfile %s blocks snapshots; %s holds other files": "swapfile %s blocks snapshots; %s holds other files",
   "swapfile %s sits in snapshotted %s": "swapfile %s sits in snapshotted %s",
   "swept the sunset ryowalls app leftovers: %s": "swept the sunset ryowalls app leftovers: %s",
-<<<<<<< port (migration/single-branch)
-  "switch builds the configuration and activates it immediately. test activates it without making it the default boot generation, which is useful when experimenting.": "switch builds the configuration and activates it immediately. test activates it without making it the default boot generation, which is useful when experimenting.",
-  "switch the default model": "switch the default model",
-=======
   "switch": "switch",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
+  "switch builds the configuration and activates it immediately. test activates it without making it the default boot generation, which is useful when experimenting.": "switch builds the configuration and activates it immediately. test activates it without making it the default boot generation, which is useful when experimenting.",
   "switch the hardware MUX to hybrid so the panel routes through the iGPU and the dGPU can runtime-suspend: `ryoku-gpu-mux set hybrid`, then reboot. This is a display-routing change that needs a reboot, so doctor never applies it automatically. If you chose Performance graphics mode, this draw is the intended cost of running everything on the discrete GPU.": "switch the hardware MUX to hybrid so the panel routes through the iGPU and the dGPU can runtime-suspend: `ryoku-gpu-mux set hybrid`, then reboot. This is a display-routing change that needs a reboot, so doctor never applies it automatically. If you chose Performance graphics mode, this draw is the intended cost of running everything on the discrete GPU.",
   "switch to Yes and press enter; you will be asked to type ERASE": "switch to Yes and press enter; you will be asked to type ERASE",
   "switched %s onto %q but could not save its local commits, so it was not reset onto origin: %v": "switched %s onto %q but could not save its local commits, so it was not reset onto origin: %v",
@@ -26090,16 +25760,11 @@
   "the %q keyring is still password-protected; never-ask needs it blank -- convert it (with your current password) or start fresh": "the %q keyring is still password-protected; never-ask needs it blank -- convert it (with your current password) or start fresh",
   "the %s channel is being rebuilt for %s (started %d min ago): %s. Run again when it finishes, or ryoku update --wait": "the %s channel is being rebuilt for %s (started %d min ago): %s. Run again when it finishes, or ryoku update --wait",
   "the %s package": "the %s package",
-<<<<<<< port (migration/single-branch)
-  "the AI usage collector service is off, so the bar AI pill goes stale": "the AI usage collector service is off, so the bar AI pill goes stale",
-  "the AI usage collector timer is off, so the bar AI pill goes stale": "the AI usage collector timer is off, so the bar AI pill goes stale",
+  "the %s package is not installed": "the %s package is not installed",
+  "the %s socket is not enabled for session activation": "the %s socket is not enabled for session activation",
   "the AI usage timer is not enabled in the active NixOS generation": "the AI usage timer is not enabled in the active NixOS generation",
   "the CPU, GPU, and battery panels' monitor button opens btop in the terminal": "the CPU, GPU, and battery panels' monitor button opens btop in the terminal",
   "the Cobalt engine the file stash downloads through": "the Cobalt engine the file stash downloads through",
-=======
-  "the %s package is not installed": "the %s package is not installed",
-  "the %s socket is not enabled for session activation": "the %s socket is not enabled for session activation",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "the GPU render pin is a deliberate RYOKU_GPU_FORCE override; kept": "the GPU render pin is a deliberate RYOKU_GPU_FORCE override; kept",
   "the Hyprland GPU render pin matches ryoku-gpu policy": "the Hyprland GPU render pin matches ryoku-gpu policy",
   "the NVIDIA driver reports runtime D3 power management off for this card, so it can never power down. Enable fine-grained control with `NVreg_DynamicPowerManagement=0x02` in a /etc/modprobe.d/nvidia.conf `options nvidia` line, rebuild the initramfs (`sudo mkinitcpio -P`), and reboot.": "the NVIDIA driver reports runtime D3 power management off for this card, so it can never power down. Enable fine-grained control with `NVreg_DynamicPowerManagement=0x02` in a /etc/modprobe.d/nvidia.conf `options nvidia` line, rebuild the initramfs (`sudo mkinitcpio -P`), and reboot.",
@@ -26257,11 +25922,8 @@
   "the proprietary driver replaces nouveau after a reboot": "the proprietary driver replaces nouveau after a reboot",
   "the radio": "the radio",
   "the repaired volume(s): %s": "the repaired volume(s): %s",
-<<<<<<< port (migration/single-branch)
-  "the retired awww wallpaper daemon is still running": "the retired awww wallpaper daemon is still running",
-=======
   "the retired Settings window size is still stored": "the retired Settings window size is still stored",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
+  "the retired awww wallpaper daemon is still running": "the retired awww wallpaper daemon is still running",
   "the retired awww wallpaper daemon is still running and stacks over Ryogami": "the retired awww wallpaper daemon is still running and stacks over Ryogami",
   "the retired hypr.json lingers beside desktop.json": "the retired hypr.json lingers beside desktop.json",
   "the rice's fastfetch emblem was reset by an update; ryoku-hub is not installed to restore it": "the rice's fastfetch emblem was reset by an update; ryoku-hub is not installed to restore it",
@@ -26277,12 +25939,8 @@
   "the ryoku-desktop package, through materialize": "the ryoku-desktop package, through materialize",
   "the session check still fails": "the session check still fails",
   "the session exported %q but the account login shell is %q; pointed the override at %q and refreshed the running session": "the session exported %q but the account login shell is %q; pointed the override at %q and refreshed the running session",
-<<<<<<< port (migration/single-branch)
-=======
   "the settings backend did not answer": "the settings backend did not answer",
   "the settings service did not answer": "the settings service did not answer",
-  "the shared ESP %s has filesystem errors fsck.fat could not repair (rc=%s); Ryoku refuses to write into it. Boot the OS that owns the ESP and repair the volume, or install with RYOKU_ESP_MODE=dedicated so Ryoku keeps to its own ESP.": "the shared ESP %s has filesystem errors fsck.fat could not repair (rc=%s); Ryoku refuses to write into it. Boot the OS that owns the ESP and repair the volume, or install with RYOKU_ESP_MODE=dedicated so Ryoku keeps to its own ESP.",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "the shared ESP has %s KiB free; shared mode needs >= 8 MiB. Use dedicated mode or free space on the ESP.": "the shared ESP has %s KiB free; shared mode needs >= 8 MiB. Use dedicated mode or free space on the ESP.",
   "the shell service recorded %d memory kill(s)": "the shell service recorded %d memory kill(s)",
   "the shipped limine snapshot-sync defaults are incomplete": "the shipped limine snapshot-sync defaults are incomplete",
@@ -26364,11 +26022,8 @@
   "time's up": "time's up",
   "times": "times",
   "timezone: %s": "timezone: %s",
-<<<<<<< port (migration/single-branch)
   "timezone: offline install, using UTC (auto needs network to geolocate)": "timezone: offline install, using UTC (auto needs network to geolocate)",
-=======
   "to": "to",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "to a public git repo first, then paste its URL in the form:": "to a public git repo first, then paste its URL in the form:",
   "to full": "to full",
   "to open Kit": "to open Kit",
@@ -26574,14 +26229,7 @@
   "warning: initramfs rebuild failed; run it by hand before rebooting (see log)": "warning: initramfs rebuild failed; run it by hand before rebooting (see log)",
   "warning: installing %s failed: %v": "warning: installing %s failed: %v",
   "warning: no known initramfs generator found, skipping the rebuild": "warning: no known initramfs generator found, skipping the rebuild",
-<<<<<<< port (migration/single-branch)
   "warning: package removal failed; fix pacman and re-run (continuing with restore)": "warning: package removal failed; fix pacman and re-run (continuing with restore)",
-  "warning: prowl update failed: %v": "warning: prowl update failed: %v",
-  "warning: rashin reindex failed: %v": "warning: rashin reindex failed: %v",
-  "warning: rashin wire failed: %v": "warning: rashin wire failed: %v",
-=======
-  "warning: package removal failed; fix the package manager and re-run (continuing with restore)": "warning: package removal failed; fix the package manager and re-run (continuing with restore)",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
   "warning: rpm still trusts the Ryoku signing key; remove it with sudo %s": "warning: rpm still trusts the Ryoku signing key; remove it with sudo %s",
   "warning: ryoku-console-keys hook pair missing (%s, %s); leaving ryoku-console-keys out of HOOKS": "warning: ryoku-console-keys hook pair missing (%s, %s); leaving ryoku-console-keys out of HOOKS",
   "warning: the CachyOS kernel has no NVIDIA module; boot the Arch kernel until linux-cachyos-nvidia-open can be installed": "warning: the CachyOS kernel has no NVIDIA module; boot the Arch kernel until linux-cachyos-nvidia-open can be installed",

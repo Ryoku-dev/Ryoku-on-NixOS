@@ -18,10 +18,7 @@ import (
 const (
 	ProviderHyprland = "hyprland"
 	ProviderNiri     = "niri"
-<<<<<<< port (migration/single-branch)
-=======
 	ProviderUmbriel  = "umbriel"
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 )
 
 // RetiredCompositorArtifacts names the state a removed provider left on
@@ -35,20 +32,10 @@ type RetiredCompositorArtifacts struct {
 	SessionHandle  string
 }
 
-<<<<<<< port (migration/single-branch)
-func RetiredCompositor() RetiredCompositorArtifacts {
-	// There is no retired compositor to migrate on this port. Keep the API so
-	// shared doctor/updater code stays in sync with upstream.
-	return RetiredCompositorArtifacts{}
-}
+// RetiredCompositor preserves the single-entry API used by the NixOS port.
+// The port has no retired compositor packages to migrate.
+func RetiredCompositor() RetiredCompositorArtifacts { return RetiredCompositorArtifacts{} }
 
-// RetiredCompositorLive is deliberately conservative: a process carrying the
-// retired session handle may still belong to that session, so cleanup waits
-// until the user is in a supported one.
-func RetiredCompositorLive() bool {
-	handle := RetiredCompositor().SessionHandle
-	return handle != "" && strings.TrimSpace(os.Getenv(handle)) != ""
-=======
 // RetiredCompositors preserves enough package and session identity to move
 // older installations to an installed, supported provider.
 func RetiredCompositors() []RetiredCompositorArtifacts {
@@ -72,9 +59,11 @@ func RetiredCompositors() []RetiredCompositorArtifacts {
 
 // RetiredCompositorLive avoids removing the running session's package and
 // config before the user has logged into a supported compositor.
-func RetiredCompositorLive(retired RetiredCompositorArtifacts) bool {
-	return strings.TrimSpace(os.Getenv(retired.SessionHandle)) != ""
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
+func RetiredCompositorLive(retired ...RetiredCompositorArtifacts) bool {
+	if len(retired) == 0 || retired[0].SessionHandle == "" {
+		return false
+	}
+	return strings.TrimSpace(os.Getenv(retired[0].SessionHandle)) != ""
 }
 
 type Detection struct {
@@ -105,10 +94,7 @@ var envProviders = []struct {
 	{"HYPRLAND_INSTANCE_SIGNATURE", ProviderHyprland, hyprlandSockets},
 	// niri exports the socket path itself.
 	{"NIRI_SOCKET", ProviderNiri, func(h string) []string { return []string{h} }},
-<<<<<<< port (migration/single-branch)
-=======
 	{"UMBRIEL_SOCKET", ProviderUmbriel, func(h string) []string { return []string{h} }},
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 }
 
 // SessionHandles names the environment variables a compositor session carries
@@ -175,10 +161,7 @@ func handleAlive(sockets []string) bool {
 var configDirs = map[string]string{
 	ProviderHyprland: "hypr",
 	ProviderNiri:     "niri",
-<<<<<<< port (migration/single-branch)
-=======
 	ProviderUmbriel:  "umbriel",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 }
 
 func ConfigDir(name string) string { return configDirs[name] }
@@ -204,10 +187,7 @@ func LeafScriptsDir(name string) string {
 var configEntries = map[string]string{
 	ProviderHyprland: "hyprland.lua",
 	ProviderNiri:     "config.kdl",
-<<<<<<< port (migration/single-branch)
-=======
 	ProviderUmbriel:  "config.toml",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 }
 
 // ConfigEntry returns the entry point of a provider's config tree as a path
@@ -251,11 +231,8 @@ var configSeeds = map[string][]string{
 	// so the file has to exist from first boot. Being a seed is also what stops
 	// an update re-laying it over a user's edits.
 	ProviderNiri: {"monitors.kdl", "gpu.kdl", "keyboard.kdl", "user.kdl", "monitors_user.kdl"},
-<<<<<<< port (migration/single-branch)
-=======
 	// Required includes; seeded once and never re-laid by an update.
 	ProviderUmbriel: {"keyboard.toml", "gpu.toml", "monitors.toml", "user.toml"},
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 }
 
 // ConfigSeeds returns the seeded, machine-owned files for a provider, as paths
@@ -297,10 +274,7 @@ func ConfigUserOwned(name string) []string {
 var configFiles = map[string][]string{
 	ProviderHyprland: {"hypr/user.lua", "hypr/monitors_user.lua", "hypr/modules"},
 	ProviderNiri:     {"niri/user.kdl", "niri/monitors_user.kdl"},
-<<<<<<< port (migration/single-branch)
-=======
 	ProviderUmbriel:  {"umbriel/user.toml"},
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 }
 
 // generatedConfig are the files a provider's apply authors from the store, as
@@ -310,8 +284,6 @@ var configFiles = map[string][]string{
 var generatedConfig = map[string][]string{
 	ProviderHyprland: {"hypr/settings.lua", "hypr/rebinds.lua", "ryoku/user_edits/hypr/settings.lua", "ryoku/user_edits/hypr/rebinds.lua"},
 	ProviderNiri:     {"niri/settings.kdl", "niri/rebinds.kdl", "ryoku/user_edits/niri/settings.kdl", "ryoku/user_edits/niri/rebinds.kdl"},
-<<<<<<< port (migration/single-branch)
-=======
 	ProviderUmbriel:  {"umbriel/settings.toml", "umbriel/rebinds.toml", "ryoku/user_edits/umbriel/settings.toml", "ryoku/user_edits/umbriel/rebinds.toml"},
 }
 
@@ -320,7 +292,6 @@ var generatedConfig = map[string][]string{
 // re-lay its copy into the live tree on every update, so doctor removes them.
 var retiredGeneratedConfig = map[string][]string{
 	ProviderHyprland: {"hypr/settings_window.lua", "ryoku/user_edits/hypr/settings_window.lua"},
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 }
 
 // ConfigFiles are a provider's user-editable config paths (the hand-edit escape
@@ -335,7 +306,6 @@ func GeneratedConfig(name string) []string {
 	return append([]string(nil), generatedConfig[name]...)
 }
 
-<<<<<<< port (migration/single-branch)
 const generatedBaselineMarkerPrefix = "# ryoku-baseline-sha256="
 
 // GeneratedConfigBaselineMarker identifies a provider render with the baseline
@@ -355,13 +325,8 @@ func GeneratedConfigIsRender(name string, body []byte) bool {
 // provider is not shipped by this config base, so its retained tree is left
 // alone.
 func GeneratedConfigStale(name, baseConfigDir, configHome string) bool {
-=======
-// ConfigReady checks the files the session needs to read. A package can
-// install the static tree even if rendering a mandatory include failed.
-func ConfigReady(name, home string) bool {
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	entry := ConfigEntry(name)
-	if home == "" || entry == "" {
+	if configHome == "" || entry == "" {
 		return false
 	}
 	required := []string{entry}
@@ -374,6 +339,30 @@ func ConfigReady(name, home string) bool {
 	for _, rel := range required {
 		if filepath.Dir(rel) != ConfigDir(name) {
 			continue // optional user_edits copy
+		}
+		info, err := os.Stat(filepath.Join(configHome, rel))
+		if err != nil || !info.Mode().IsRegular() {
+			return false
+		}
+	}
+	return true
+}
+
+// ConfigReady checks the files the session needs to read. A package can
+// install the static tree even if rendering a mandatory include failed.
+func ConfigReady(name, home string) bool {
+	entry := ConfigEntry(name)
+	if home == "" || entry == "" {
+		return false
+	}
+	required := []string{entry}
+	if name == ProviderNiri || name == ProviderUmbriel {
+		required = append(required, ConfigSeeds(name)...)
+		required = append(required, GeneratedConfig(name)...)
+	}
+	for _, rel := range required {
+		if filepath.Dir(rel) != ConfigDir(name) {
+			continue
 		}
 		info, err := os.Stat(filepath.Join(home, rel))
 		if err != nil || !info.Mode().IsRegular() {
@@ -404,9 +393,6 @@ func ResetPaths(name string) []string {
 // a published variant package and an official-repository compositor source
 // (see CompositorPackageSource), so offering and delivering read one list.
 func Providers() []string {
-<<<<<<< port (migration/single-branch)
-	return []string{ProviderHyprland, ProviderNiri}
-=======
 	return AllProviders()
 }
 
@@ -418,7 +404,6 @@ func Providers() []string {
 // files are separate decisions, so they read separate lists.
 func AllProviders() []string {
 	return []string{ProviderHyprland, ProviderNiri, ProviderUmbriel}
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 }
 
 // compositorBins is the executable each provider's session runs. Named in the
@@ -427,8 +412,6 @@ func AllProviders() []string {
 var compositorBins = map[string]string{
 	ProviderHyprland: "Hyprland",
 	ProviderNiri:     "niri",
-<<<<<<< port (migration/single-branch)
-=======
 	ProviderUmbriel:  "umbriel",
 }
 
@@ -438,7 +421,6 @@ var sessionLaunchers = map[string]string{
 	ProviderHyprland: "start-hyprland",
 	ProviderNiri:     "niri-session",
 	ProviderUmbriel:  "start-umbriel",
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 }
 
 // VariantPackage returns the package that owns a known provider's Ryoku
@@ -555,42 +537,6 @@ var sessionEntryDirs = func() []string {
 // from a checkout has its binary and its config tree but may still have no
 // compositor and no greeter entry, and the promise is then false.
 func SessionGap(name string) string {
-<<<<<<< port (migration/single-branch)
-    bin := compositorBins[name]
-    if bin == "" {
-        return "compositor"
-    }
-
-    dirs := sessionEntryDirs()
-
-    // NixOS uses Ryoku-specific session wrappers.
-    // Their Nix store closures already contain the compositor,
-    // so it doesn't need to be available through the user's PATH.
-    nixosEntry := "ryoku-" + name + ".desktop"
-
-    for _, dir := range dirs {
-        path := filepath.Join(dir, nixosEntry)
-        if info, err := os.Stat(path); err == nil && !info.IsDir() {
-            return ""
-        }
-    }
-
-    // Standard distribution sessions still require the compositor
-    // executable to be available in PATH.
-    if _, err := exec.LookPath(bin); err != nil {
-        return "compositor"
-    }
-
-    entry := name + ".desktop"
-
-    for _, dir := range dirs {
-        if _, err := os.Stat(filepath.Join(dir, entry)); err == nil {
-            return ""
-        }
-    }
-
-    return "entry"
-=======
 	if _, err := exec.LookPath(compositorBins[name]); err != nil {
 		return "compositor"
 	}
@@ -598,7 +544,6 @@ func SessionGap(name string) string {
 		return ""
 	}
 	return "entry"
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 }
 
 // SessionReady reports whether picking this provider at the greeter now would

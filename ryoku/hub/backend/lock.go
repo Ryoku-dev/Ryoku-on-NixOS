@@ -472,7 +472,6 @@ func validSlug(slug string) error {
 	return nil
 }
 
-<<<<<<< port (migration/single-branch)
 func greeterApplyInvocation(slug string) (string, []string, error) {
 	if helper := strings.TrimSpace(os.Getenv("RYOKU_SDDM_THEME_APPLY")); helper != "" {
 		if !filepath.IsAbs(helper) {
@@ -506,15 +505,6 @@ func escalateGreeter(slug string, clock24h bool) error {
 	}
 
 	cmd := exec.Command("pkexec", append([]string{program}, args...)...)
-=======
-// escalateGreeter re-execs this binary under pkexec to install the skin as the
-// SDDM greeter (it has to write /usr/share/sddm + /etc). pkexec asks through the
-// session's polkit agent. A stop signal goes on to pkexec so an open prompt
-// closes with the Hub's own cancel instead of installing later.
-func escalateGreeter(slug string, clock24h bool) error {
-	cmd := exec.Command("pkexec", selfExe(), "lock", "apply-greeter", slug, strconv.FormatBool(clock24h))
-	var out bytes.Buffer
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = &out
 	cmd.Stderr = &out

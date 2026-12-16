@@ -457,7 +457,10 @@ type finding struct {
 	res  recResult
 }
 
-<<<<<<< port (migration/single-branch)
+func (f finding) saved() findings.Finding {
+	return findings.Finding{ID: f.id, Name: f.name, Status: f.res.status.label(), Detail: f.res.detail, Remedy: f.res.remedy}
+}
+
 func nixIrrelevantReconcilerNames() map[string]bool {
 	return map[string]bool{
 		i18n.T("limine boot menu layout"):    true,
@@ -504,10 +507,6 @@ func platformReconcilers() []reconciler {
 		}
 	}
 	return out
-=======
-func (f finding) saved() findings.Finding {
-	return findings.Finding{ID: f.id, Name: f.name, Status: f.res.status.label(), Detail: f.res.detail, Remedy: f.res.remedy}
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 }
 
 func runReconcilers(checkOnly bool) []finding {
@@ -633,27 +632,7 @@ func doctorUsage() {
 	fmt.Print(i18n.T("\n  --dismiss <name>  dismiss a current warn or todo by its full check name\n  --restore <name>  restore a dismissed check\n  --dismissed       list saved dismissals (also accepts --json)\n  Dismissals expire when the status, detail or remedy changes beyond whitespace.\n"))
 }
 
-<<<<<<< port (migration/single-branch)
-// MigrateShellConfig applies only deterministic shell-store migrations. NixOS
-// materialization uses this narrow lane before the shell starts, so a new QML
-// tree never runs against an older shell.json while the rest of Doctor remains
-// an explicit repair operation.
-func MigrateShellConfig() error {
-	findings := []finding{
-		{i18n.T("shell config schema"), reconcileShellConfig(false)},
-		{i18n.T("sidebar settings rework"), reconcileSidebarRework(false)},
-	}
-	_, fails := printFindings(findings, false)
-	if fails > 0 {
-		return fmt.Errorf(i18n.T("%d shell config migration(s) failed"), fails)
-	}
-	return nil
-}
-
-// Run: check, apply the safe fixes; on anything it can't fix, write a
-// maintainer report so the user always has something to share.
-=======
-// selectChecks picks the checks named by id or by label, in doctor's own order.
+// selectChecks picks checks by id or display name, preserving doctor order.
 func selectChecks(checks []reconciler, only []string) ([]reconciler, error) {
 	if len(only) == 0 {
 		return checks, nil
@@ -672,9 +651,7 @@ func selectChecks(checks []reconciler, only []string) ([]reconciler, error) {
 	return picked, nil
 }
 
-// saveFindings keeps the run for the Hub, the update and Ryoni. Not being able
-// to write it must not stop a repair, and root must not leave a file the
-// desktop account cannot replace.
+// saveFindings keeps the run available to the Hub and update surfaces.
 func saveFindings(fs []finding, began time.Time, partial bool) {
 	if doctorEffectiveUID() == 0 {
 		return
@@ -687,10 +664,24 @@ func saveFindings(fs []finding, began time.Time, partial bool) {
 	_ = findings.Save(findings.Run{At: now.UnixMilli(), Took: now.Sub(began).Milliseconds(), Findings: savedFindings(fs)})
 }
 
-// Run: check and apply the safe fixes. The slow maintainer report is written
-// only when asked for; it used to add twenty seconds to every run and every
-// update that ended on one warning.
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
+// MigrateShellConfig applies only deterministic shell-store migrations. NixOS
+// materialization uses this narrow lane before the shell starts, so a new QML
+// tree never runs against an older shell.json while the rest of Doctor remains
+// an explicit repair operation.
+func MigrateShellConfig() error {
+	findings := []finding{
+		{id: "shell-config", name: i18n.T("shell config schema"), res: reconcileShellConfig(false)},
+		{id: "sidebar-settings-rework", name: i18n.T("sidebar settings rework"), res: reconcileSidebarRework(false)},
+	}
+	_, fails := printFindings(findings, false)
+	if fails > 0 {
+		return fmt.Errorf(i18n.T("%d shell config migration(s) failed"), fails)
+	}
+	return nil
+}
+
+// Run: check, apply the safe fixes; on anything it can't fix, write a
+// maintainer report so the user always has something to share.
 func Run(args []string) error {
 	checkOnly, wantReport, wantExplain, wantJSON, verboseFlag := false, false, false, false, false
 	reportTo := ""
@@ -765,16 +756,6 @@ func Run(args []string) error {
 	if err != nil {
 		return err
 	}
-<<<<<<< port (migration/single-branch)
-	if sys.LithicTerminal() {
-		name := sys.ReadRelease().Name
-		if name == "" {
-			name = "Ryoku"
-		}
-		sys.Lithic().Header(os.Stdout, name, "Doctor · Desktop health")
-	}
-	warns, fails := printFindings(findings, showAll)
-=======
 	began := time.Now()
 	events := openEventWriter()
 	found := runChecks(checks, readOnly, len(only) > 0, events)
@@ -785,8 +766,14 @@ func Run(args []string) error {
 	if wantJSON {
 		return emitFindingsJSON(found)
 	}
+	if sys.LithicTerminal() {
+		name := sys.ReadRelease().Name
+		if name == "" {
+			name = "Ryoku"
+		}
+		sys.Lithic().Header(os.Stdout, name, "Doctor · Desktop health")
+	}
 	warns, fails := printFindings(found, showAll || len(only) > 0)
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 
 	if wantExplain {
 		return explainFindings(found)

@@ -7,12 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-<<<<<<< port (migration/single-branch)
-=======
 	"time"
 
-	wm "ryoku-wm"
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 )
 
 // repoPathFile records where the live-mirror checkout sits. The deployed

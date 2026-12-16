@@ -8,21 +8,23 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-<<<<<<< port (migration/single-branch)
 	"sync/atomic"
 	"syscall"
-=======
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
 
-// WebExtension native-messaging host for the Ryoku desktop palette.
-// Frames carry a four-byte little-endian length followed by UTF-8 JSON.
+// WebExtension native-messaging host (host name "ryoku_theme"). The browser
+// launches it when the Ryoku extension connects; it streams the live palette
+// (colors.json) as {mode,colors} on connect and on every change, until the
+// browser closes stdin. Framing is the native-messaging standard: a 4-byte
+// native-endian length prefix then UTF-8 JSON. See ryoku/browser.
 func runBrowserHost() int {
-<<<<<<< port (migration/single-branch)
+	if mark := browserConnectionMark(browserIdentify(os.Getppid(), os.Args[2:])); mark != "" {
+		defer os.Remove(mark)
+	}
 	return serveBrowserHost(os.Stdin, os.Stdout, matugenColorsPath())
 }
 
@@ -63,70 +65,9 @@ func serveBrowserHost(in io.Reader, out io.Writer, colorsPath string) int {
 	if pipeErr == nil {
 		defer wakeR.Close()
 		defer wakeW.Close()
-=======
-	if mark := browserConnectionMark(browserIdentify(os.Getppid(), os.Args[2:])); mark != "" {
-		defer os.Remove(mark)
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	}
-	h := newBrowserHost(os.Stdin, os.Stdout)
-	return h.run()
-}
 
-// Host to browser frames are capped at 1 MiB by the browsers; browser to host
-// frames can be larger (readable page text), so the host takes up to 4 MiB.
-const (
-	browserHostOutMax = 1 << 20
-	browserHostInMax  = 4 << 20
-	browserHostPoll   = 500 * time.Millisecond
-)
-
-type browserHost struct {
-	in    io.Reader
-	out   io.Writer
-	outMu sync.Mutex
-	poll  time.Duration
-}
-
-func newBrowserHost(in io.Reader, out io.Writer) *browserHost {
-	return &browserHost{in: in, out: out, poll: browserHostPoll}
-}
-
-// send writes one frame to the browser; frames over the browser's limit are
-// dropped rather than cut.
-func (h *browserHost) send(v any) bool {
-	b, err := json.Marshal(v)
-	if err != nil || len(b) > browserHostOutMax {
-		return false
-	}
-	var hdr [4]byte
-	binary.LittleEndian.PutUint32(hdr[:], uint32(len(b)))
-	h.outMu.Lock()
-	defer h.outMu.Unlock()
-	if _, err := h.out.Write(hdr[:]); err != nil {
-		return false
-	}
-	_, err = h.out.Write(b)
-	return err == nil
-}
-
-// readFrames drains browser frames until EOF or malformed framing.
-func (h *browserHost) readFrames() {
-	var hdr [4]byte
-	for {
-		if _, err := io.ReadFull(h.in, hdr[:]); err != nil {
-			return
-		}
-		n := binary.LittleEndian.Uint32(hdr[:])
-		if n == 0 || n > browserHostInMax {
-			return
-		}
-		if _, err := io.CopyN(io.Discard, h.in, int64(n)); err != nil {
-			return
-		}
-	}
-}
-
-func (h *browserHost) run() int {
+	// Drain inbound frames; EOF means the browser disconnected, so exit.
 	done := make(chan struct{})
 	go func() {
 		// Deferred calls run last-in first-out: publish "done" before waking
@@ -135,7 +76,6 @@ func (h *browserHost) run() int {
 			defer wakeW.Write([]byte{0})
 		}
 		defer close(done)
-<<<<<<< port (migration/single-branch)
 		var hdr [4]byte
 		for {
 			if _, err := io.ReadFull(in, hdr[:]); err != nil {
@@ -229,29 +169,6 @@ func (h *browserHost) run() int {
 	drain := func() (lost bool) {
 		for {
 			n, err := unix.Read(watchFd, buf)
-=======
-		h.readFrames()
-	}()
-
-	sendPalette := func() {
-		if msg := browserPalette(); msg != nil {
-			h.send(msg)
-		}
-	}
-	sendPalette()
-	var last time.Time
-	if fi, err := os.Stat(matugenColorsPath()); err == nil {
-		last = fi.ModTime()
-	}
-	ticker := time.NewTicker(h.poll)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-done:
-			return 0
-		case <-ticker.C:
-			fi, err := os.Stat(matugenColorsPath())
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 			if err != nil {
 				return lost || (err != unix.EAGAIN && err != unix.EINTR)
 			}
@@ -288,7 +205,6 @@ func (h *browserHost) run() int {
 			if err == unix.EINTR {
 				continue
 			}
-<<<<<<< port (migration/single-branch)
 			return 0
 		}
 		if pfds[1].Revents != 0 {
@@ -302,11 +218,6 @@ func (h *browserHost) run() int {
 				lose()
 			} else {
 				changed()
-=======
-			if fi.ModTime().After(last) {
-				last = fi.ModTime()
-				sendPalette()
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 			}
 		}
 	}

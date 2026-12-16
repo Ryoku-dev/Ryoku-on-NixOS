@@ -115,8 +115,6 @@ func isSeed(rel string) bool {
 	return generatedSeed[rel] || strings.HasPrefix(rel, "nvim/")
 }
 
-<<<<<<< port (migration/single-branch)
-=======
 // generatedRels are the config files a provider authors from the neutral
 // store, so the lay never overwrites them.
 var generatedRels = generatedRelSet()
@@ -134,7 +132,6 @@ func generatedRelSet() map[string]bool {
 	return out
 }
 
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 // providerConfigDirs is the set of ~/.config subdirs the window-manager
 // providers own, asked of the seam so no compositor is named here.
 func providerConfigDirs() map[string]bool {
@@ -335,8 +332,6 @@ func Materialize() error {
 		managed = append(managed, rel)
 	}
 
-<<<<<<< port (migration/single-branch)
-=======
 	// Ensure each shipped provider's config directory exists before its
 	// generated files are rendered.
 	for _, name := range wm.AllProviders() {
@@ -347,7 +342,6 @@ func Materialize() error {
 		}
 	}
 
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	// Prune files this release no longer ships (in the previous manifest,
 	// absent now). Never touches paths outside the manifest, i.e. user files.
 	previous := readManifest(state)

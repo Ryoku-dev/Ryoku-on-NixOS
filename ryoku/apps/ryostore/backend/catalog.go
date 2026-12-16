@@ -25,13 +25,8 @@ func providers() []Provider {
 
 func providersForOS(nixos bool) []Provider {
 	c := newCache()
-<<<<<<< port (migration/single-branch)
-	provs := []Provider{
-=======
 	catalog := newCatalogCache()
-	providers := make([]Provider, 0, 21)
-	providers = append(providers,
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
+	provs := []Provider{
 		newLockProvider(c),
 		newColorschemeProvider(c),
 		newShellItemProvider("subshells", catalog),
@@ -44,7 +39,6 @@ func providersForOS(nixos bool) []Provider {
 		newFastfetchProvider(c),
 		newVesktopThemesProvider(c),
 		pluginProvider{cache: c},
-<<<<<<< port (migration/single-branch)
 		newOmarchyPluginProvider(),
 	}
 	if !nixos {
@@ -56,15 +50,10 @@ func providersForOS(nixos bool) []Provider {
 		newLauncherImageProvider(c),
 		newFastfetchEmblemProvider(c),
 	)
-=======
-	)
-	return append(providers,
-		newFastfetchEmblemProvider(c),
-	)
 }
 
-// browseProviders lists what the v2 Store has. It keeps legacy providers available for receipt removal, without
-// loading their retired catalogue. Added stores can still supply their categories.
+// browseProviders keeps the new store's visible catalogue to the supported
+// subshell and rice sources while preserving legacy providers for removal.
 func browseProviders(provs []Provider) []Provider {
 	result := make([]Provider, len(provs))
 	for i, provider := range provs {
@@ -79,9 +68,8 @@ func browseProviders(provs []Provider) []Provider {
 
 type unlistedProvider struct{ Provider }
 
-func (p unlistedProvider) Load(context.Context, bool) ([]Item, SourceState, error) {
+func (unlistedProvider) Load(context.Context, bool) ([]Item, SourceState, error) {
 	return nil, SourceState{}, nil
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 }
 
 // owned reports whether the item is present on the machine: fully installed, or

@@ -16,7 +16,6 @@ Item {
 
     // the host contract the pages bind to
     property int step: 0
-<<<<<<< port (migration/single-branch)
     property string barStyle: "karuma"
     property real arrival: 0
     readonly property int lastStep: steps.length - 1
@@ -29,19 +28,6 @@ Item {
         { label: I18n.tr("Essentials"), next: I18n.tr("Almost done") },
         { label: I18n.tr("Done"), next: I18n.tr("Finish") }
     ]
-=======
-    readonly property int count: 6
-    readonly property string subshell: String(barStyleSetting.value || "")
-    property string subshellBusy: ""
-    readonly property string design: Lithic.design
-    readonly property string colours: String(coloursSetting.value || "ryoku")
-    readonly property point pointer: pointerHover.hovered && root.width > 0 && root.height > 0
-        ? Qt.point(root._clamp((pointerHover.point.position.x - root.width / 2) / (root.width / 2)),
-                   root._clamp((pointerHover.point.position.y - root.height / 2) / (root.height / 2)))
-        : Qt.point(0, 0)
-    readonly property bool ambient: (Window.window ? Window.window.active : true) && !Lithic.reduceMotion
-    property real scan: -1
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 
     readonly property var pageNames: ["Hello", "How", "Subshell", "Style", "Keys", "Ready"]
     readonly property var steps: [
@@ -113,7 +99,6 @@ Item {
         });
     }
 
-<<<<<<< port (migration/single-branch)
     function applySettings(line) {
         try {
             const frame = JSON.parse(line)
@@ -132,62 +117,6 @@ Item {
                 barStyle = liveStyle
             }
         } catch (e) {
-=======
-    function chooseDesign(id) {
-        if (!id || id === Lithic.design)
-            return;
-        const previous = Lithic.design;
-        const label = root.designNames[id] || id;
-        ShellSettings.patch("theme.design", id);
-        root.notify(I18n.tr("Style set to %1").arg(label),
-                    () => ShellSettings.patch("theme.design", previous));
-    }
-
-    function chooseColours(id) {
-        if (!id || id === root.colours)
-            return;
-        const previous = root.colours;
-        ShellSettings.patch("theme.colours", id);
-        root.notify(id === "wallpaper" ? I18n.tr("Colours follow your wallpaper") : I18n.tr("Ryoku's colours"),
-                    () => ShellSettings.patch("theme.colours", previous));
-    }
-
-    // one notice at a time: a new one swells in where the last one curls away
-    function notify(text, undoFn) {
-        const previous = root._notice;
-        const card = noticeComponent.createObject(noticeHost, {
-            parent: noticeHost,
-            message: text,
-            actionText: undoFn ? I18n.tr("Undo") : "",
-            undo: undoFn || null
-        });
-        root._notice = card;
-        if (previous)
-            previous.close();
-        card.open();
-    }
-
-    function _clamp(v) {
-        return Math.max(-1, Math.min(1, v));
-    }
-
-    function _show() {
-        const target = root.step;
-        root._slideFrom = Lithic.reduceMotion ? 0 : (target >= root._shownStep ? 14 : -14);
-        root._shownStep = target;
-        pageLoader.setSource(Qt.resolvedUrl("pages/" + root.pageNames[target] + ".qml"), { host: root });
-    }
-
-    onStepChanged: {
-        if (root._started)
-            swap.restart();
-    }
-
-    onAmbientChanged: {
-        if (!root.ambient) {
-            sweep.stop();
-            root.scan = -1;
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
         }
     }
 

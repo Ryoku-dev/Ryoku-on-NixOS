@@ -25,8 +25,13 @@ func Version(args []string) error {
 			raw = true
 		}
 	}
-<<<<<<< port (migration/single-branch)
 	base, sha := versionParts()
+	version := base
+	if version == "" {
+		version = "dev"
+	} else if !strings.HasPrefix(version, "v") {
+		version = "v" + version
+	}
 	if nixBackend() && sys.LithicTerminal() && !branch && !raw {
 		version := "dev"
 		if base != "" {
@@ -38,9 +43,6 @@ func Version(args []string) error {
 	if raw {
 		pretty = false
 	}
-=======
-	version, sha := versionParts()
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	// --pretty: the line's name in front ("Onogoro v0.56.0-beta.19"); on a
 	// terminal the line's art above it. fastfetch and scripts read a pipe, so
 	// they get the one line.
@@ -85,7 +87,6 @@ func ReleaseName() string {
 	return strings.TrimSpace(string(b))
 }
 
-<<<<<<< port (migration/single-branch)
 // versionParts returns (base semver, short sha) for the running Ryoku. On a
 // checkout: the VERSION file + git HEAD. On a packaged install: parsed from the
 // pacman version (packagedVersionParts). Any field comes back "" when
@@ -95,12 +96,6 @@ func versionParts() (base, sha string) {
 		return nixVersion(), ""
 	}
 
-=======
-// versionParts returns the display version and short revision. All packaged
-// editions ship the same release marker, including hosts without pacman.
-func versionParts() (version, sha string) {
-	var base string
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	if repo := sys.ResolveRepo(); repo != "" {
 		if b, err := os.ReadFile(filepath.Join(repo, "VERSION")); err == nil {
 			base = strings.TrimSpace(string(b))

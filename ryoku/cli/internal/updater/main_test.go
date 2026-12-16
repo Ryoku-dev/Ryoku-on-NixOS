@@ -18,7 +18,6 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-<<<<<<< port (migration/single-branch)
 	os.Setenv("XDG_RUNTIME_DIR", dir)
 	os.Setenv("XDG_STATE_HOME", dir)
 	os.Setenv("RYOKU_UPDATE_UI", "")
@@ -40,14 +39,5 @@ func TestMain(m *testing.M) {
 		os.Unsetenv("RYOKU_UPDATE_BACKEND")
 	}
 	os.RemoveAll(dir)
-=======
-	os.Setenv("RYOKU_SHARE_ROOT", share)
-	os.Unsetenv("RYOKU_SYSTEM_RICES_DIR")
-	accountRepo = func() string { return "" }
-	// the real hook would run the installed ryoku-hub against the session
-	reapplyIconTheme = func(string) error { return nil }
-	code := testenv.Run(m)
-	os.RemoveAll(share)
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	os.Exit(code)
 }

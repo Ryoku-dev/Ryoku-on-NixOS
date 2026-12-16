@@ -8,14 +8,11 @@ import Ryoku.Ui.Singletons
 Singleton {
     id: root
 
-<<<<<<< port (migration/single-branch)
     property string backend: Quickshell.env("RYOKU_UPDATE_BACKEND") || ""
     property bool canUpdate: backend !== "nix"
     property string source: ""
 
     readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
-=======
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
     property var frame: ({})
 
     property bool available: false
@@ -76,7 +73,6 @@ Singleton {
 
     function check() { Bus.call("updates.check", {}); }
 
-<<<<<<< port (migration/single-branch)
     function apply(t) {
         try {
             var o = JSON.parse(t);
@@ -84,13 +80,6 @@ Singleton {
             root.canUpdate = root.backend !== "nix" || o.canUpdate === true;
             root.source = o.source || "";
             root.frame = o;
-=======
-    // shared bus frame, never mutate it
-    function apply(o) {
-        if (!o || typeof o !== "object")
-            return;
-        root.frame = o;
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 
         // a packaged box on a named release: show the release names,
         // else the commit pair a checkout reports.

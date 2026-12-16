@@ -389,21 +389,11 @@ func cmdWmUse(args []string) {
 		fmt.Printf(i18n.T("%s is already the compositor.\n"), name)
 		return
 	}
-<<<<<<< port (migration/single-branch)
 	pkg := "ryoku-desktop-" + name
-	deployed := deployedProvider(name)
-
-	if !deployed {
-    if err := targetPackageAvailability(name, pkg); err != nil {
-        die("%v", err)
-    }
-=======
-	pkg := wm.VariantPackage(name)
 	deployed := deployedProvider(name)
 	plan, err := wmSwitchPlan(name, deployed, allowUpgrade)
 	if err != nil {
 		die("%v", err)
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	}
 	store := filepath.Join(sys.ConfigHome(), "ryoku", "desktop.json")
 
@@ -432,10 +422,7 @@ func cmdWmUse(args []string) {
 		if err := syncLeafScripts(name); err != nil {
 			die(i18n.T("switched to %s but could not lay its desktop scripts (%v); run `ryoku deploy` before logging out"), name, err)
 		}
-<<<<<<< port (migration/single-branch)
 		fmt.Printf(i18n.T("%s is ready.\n"), name)
-=======
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	} else {
 		// A compositor packaged in a third-party repository (Terra nightlies
 		// on Fedora, UniversalRepository on Void) needs that repository
@@ -466,10 +453,7 @@ func cmdWmUse(args []string) {
 		if err := laySwitchConfig(); err != nil {
 			die(i18n.T("installed %s but could not lay its config down (%v); run `ryoku materialize` before logging out"), pkg, err)
 		}
-<<<<<<< port (migration/single-branch)
 		fmt.Printf(i18n.T("Laid down the %s config.\n"), name)
-=======
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	}
 	if !deployedProvider(name) {
 		die(i18n.T("The %s session is not ready. Run `ryoku doctor` before logging out."), name)

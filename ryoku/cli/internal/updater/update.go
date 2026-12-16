@@ -723,14 +723,6 @@ func dbRejection(err error) bool {
 // the target channel cannot satisfy. Removing an unserved meta with -Rdd lets
 // the channel transaction replace it without touching the compositor itself.
 var splitMetapackages = func() []string {
-<<<<<<< port (migration/single-branch)
-	metas := []string{"ryoku-desktop-hyprland", "ryoku-desktop-niri"}
-	if retired := wm.RetiredCompositor().VariantPackage; retired != "" {
-		metas = append(metas, retired)
-	}
-	return metas
-}()
-=======
 	packages := []string{"ryoku-desktop-hyprland", "ryoku-desktop-niri"}
 	for _, retired := range wm.RetiredCompositors() {
 		packages = append(packages, retired.VariantPackage)
@@ -776,7 +768,6 @@ var retiredVariantServed = repoServedSet
 var retiredVariantPrefetch = func(pkg string) error {
 	return privileged("pacman", "-Sw", "--needed", "--noconfirm", pkg)
 }
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 
 // Seams over the live box, replaced in tests.
 var (
@@ -837,20 +828,11 @@ func unownedFiles(paths []string) []string {
 // ryoku-wifi-powersave, ryoku-hub), their polkit rules, the Plymouth splash
 // theme, the ryoku-owned systemd units, the mkinitcpio install hooks the HOOKS
 // drop-in names, the shipped boot configs under /usr/share/ryoku/boot, the
-<<<<<<< port (migration/single-branch)
 // logind lid-switch drop-in, the boot hook, the uinput modules-load drop-in,
 // the backlight udev rule, the lockscreen greeter bundle, the default-apps
 // mimeapps map, and the keyring's D-Bus environment drop-in and Secret Service
 // override. Every ryoku-desktop (re)install --overwrites these, or the first
 // upgrade that starts owning a seeded path aborts the whole transaction
-=======
-// logind lid-switch drop-in, the boot hook,
-// the uinput modules-load drop-in, the backlight udev rule, the lockscreen
-// greeter bundle, the default-apps mimeapps map, and the keyring's D-Bus
-// environment drop-in and Secret Service override. Every ryoku-desktop
-// (re)install --overwrites these, or the first upgrade that starts owning a
-// seeded path aborts the whole transaction
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 // ("exists in filesystem") and blocks every update until the files are removed
 // by hand. Keep in sync with the doctor's ryokuSystemGlobs, which clears the
 // same paths on an already-wedged box.

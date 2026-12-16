@@ -1,9 +1,6 @@
 import QtQuick
-<<<<<<< port (migration/single-branch)
 import QtQuick.Window
 import QtQuick.Controls
-=======
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 import Quickshell
 import Quickshell.Io
 import Quickshell.Bluetooth
@@ -12,7 +9,6 @@ import Ryoku.Ui.Singletons
 import Ryoku.Ui as RyokuUi
 import Ryoku.Text
 import "Singletons"
-<<<<<<< port (migration/single-branch)
 // The pages load by URL, so nothing else imports their directory, and
 // Quickshell writes a qmldir only for directories reached by an import.
 // Without one a page cannot name its siblings (UpdatesPage's UpdateRun) and
@@ -45,18 +41,6 @@ import "schema/UpdatesPage.js" as UpdatesSchema
 import "ReloadCoverModel.js" as ReloadCoverModel
 import "KeepsakeSequence.js" as Keepsake
 import Ryoku.FrameBars
-=======
-import "components"
-import "components/nav"
-import "components/sheet"
-import "components/about"
-import "registry/registry.js" as Registry
-import "registry/provider-map.js" as ProviderMap
-import "schema/index.js" as Schemas
-import "ShellIndex.js" as ShellIndex
-import "registry/numbering.js" as Numbering
-import "KeepsakeSequence.js" as Keepsake
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 
 // the Settings frame: a rail of categories, the category's pages, the page
 FocusScope {
@@ -71,7 +55,6 @@ FocusScope {
     }
     Connections { target: Badge; function onCaptureRequested() { badgeCapture.take("sync"); } }
 
-<<<<<<< port (migration/single-branch)
     implicitWidth: 1400
     implicitHeight: 880
     color: Tokens.paper
@@ -133,16 +116,6 @@ FocusScope {
                 "desktop", "editSection", editorSection, ""];
             editorHandoff.running = true;
             return;
-=======
-    property string categoryId: "appearance"
-    property string pageId: ""
-    // About is the one page that shows the package counts and the rest of the full read-out
-    onPageIdChanged: {
-        if (hub.pageId === "about") {
-            SysInfo.load();
-            if (Version.rawVersion)
-                Version.refresh();
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
         }
     }
     // "home": no page is open; "category": one is
@@ -165,7 +138,6 @@ FocusScope {
     property int keepsakeIndex: 0
     property double keepsakeLastAt: 0
 
-<<<<<<< port (migration/single-branch)
     // progressive disclosure: one global Advanced switch (in the rail) reveals the
     // deep knobs across every schema page. persisted like `section`, restored at
     // startup by `advancedGet` below.
@@ -350,17 +322,6 @@ FocusScope {
                 var optkw = (r.keywords || "") + " " + (r.opts ? r.opts.filter(function (o) { return typeof o === "string" && /^[a-z0-9][a-z0-9 ._/-]*$/.test(o); }).join(" ") : "");
                 out.push({ section: k, sectionName: nameOf[k] || k, group: cleanGroup(r.group), tab: r.tab || "", label: r.label, desc: r.desc || "", kw: optkw, key: r.key || "", isPage: false });
             }
-=======
-    function keepsakeTextFocused() {
-        var window = hub.Window.window;
-        var item = window ? window.activeFocusItem : null;
-        while (item && item !== hub) {
-            var type = String(item).toLowerCase();
-            if (type.indexOf("textinput") >= 0 || type.indexOf("textedit") >= 0 ||
-                type.indexOf("textfield") >= 0)
-                return true;
-            item = item.parent;
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
         }
         return false;
     }
@@ -384,7 +345,6 @@ FocusScope {
         }
         return null;
     }
-<<<<<<< port (migration/single-branch)
     function sectionAvailable(s) {
         if (s === "keepsake") return false;
         var it = hub.itemFor(s);
@@ -401,31 +361,8 @@ FocusScope {
             if (!r || !r.key) continue;
             if (!Settings.supports(r.caps, r.hostCaps)) continue;
             if (Settings.modelsKey(r.key)) return true;
-=======
-    readonly property var outline: hub.outlined ? hub.outlined.outline : []
-    readonly property int outlineIndex: hub.outlined ? hub.outlined.currentSection : -1
-    function chooseSection(index) {
-        if (hub.outlined)
-            hub.outlined.chooseSection(index);
-    }
-    readonly property var changes: Changes
-    readonly property bool searching: hub.query.trim().length > 0
-
-    // whether RyoManager is here to take its pages over; the pages are read again with the gate
-    property bool managerKnown: false
-    property bool manager: false
-    Process {
-        command: ["sh", "-c", "command -v ryoku-manager"]
-        running: true
-        onExited: code => {
-            Registry.useManager(code === 0);
-            hub.manager = code === 0;
-            hub.managerKnown = true;
-            hub.openPendingStart(false);
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
         }
     }
-<<<<<<< port (migration/single-branch)
     // The rows that back a page: the Hub's static schema for it plus the active
     // provider's own schema rows for the same page, so a row that has migrated
     // into the provider still counts. One source, so the gate and the page never
@@ -504,14 +441,6 @@ FocusScope {
         "gamebar.voiceAvatars": 8, "gamebar.voiceDim": true, "gamebar.voiceDimOpacity": 0.5,
         "gamebar.voiceAvatarSize": 52, "gamebar.voiceNames": true,
         "gamebar.voiceControls": true, "gamebar.voiceBgOpacity": 0.72
-=======
-
-    readonly property var gate: ({
-        manager: hub.manager,
-        known: Settings.loaded,
-        provider: Settings.provider,
-        supports: function (cap) { return Settings.supports(cap); }
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
     })
     // the provider schema is read once a page or search needs it; Home never does
     readonly property bool providerWanted: hub.pageId !== "" || hub.searchArmed
@@ -1302,16 +1231,11 @@ FocusScope {
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
-<<<<<<< port (migration/single-branch)
                 if (hub.navigated)
                     return;
                 var s = hub.canonicalSection(this.text.trim());
                 if (s === "keepsake") return;
                 if (s && hub.pageFile(s) !== "" && hub.sectionAvailable(s)) hub.section = s;
-=======
-                if (hub.lastSection === "")
-                    hub.lastSection = this.text.trim();
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
             }
         }
     }
@@ -1382,7 +1306,6 @@ FocusScope {
         onTriggered: hub.openPendingStart(true)
     }
 
-<<<<<<< port (migration/single-branch)
     Keys.onEscapePressed: {
         if (hub.keepsakeOpen) { hub.keepsakeOpen = false; return; }
         else if (diffPop.open) diffPop.open = false;
@@ -2092,10 +2015,6 @@ FocusScope {
     // ── catalogue overlay (font pick) ──────────────────────────────────────
     Item {
         id: picker
-=======
-    Item {
-        id: frame
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
         anchors.fill: parent
 
         Rectangle {
@@ -2436,7 +2355,6 @@ FocusScope {
         }
     }
 
-<<<<<<< port (migration/single-branch)
 
     // The unlocked chapter leaves a quiet halo around the whole Hub frame.
     Item {
@@ -2464,78 +2382,37 @@ FocusScope {
     }
 
 
-=======
-    // Hidden keepsake is local to Settings, never appears in the navigation.
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
     Item {
         id: keepsakeOverlay
         anchors.fill: parent
         z: 1100
         visible: hub.keepsakeOpen
         focus: visible
-<<<<<<< port (migration/single-branch)
         onVisibleChanged: {
             if (visible) {
                 forceActiveFocus();
             } else {
-=======
-
-        onVisibleChanged: {
-            if (visible) forceActiveFocus();
-            else {
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
                 hub.keepsakeIndex = 0;
                 hub.keepsakeLastAt = 0;
                 hub.forceActiveFocus();
             }
         }
-<<<<<<< port (migration/single-branch)
         Keys.onEscapePressed: (event) => {
-=======
-        Keys.onEscapePressed: event => {
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
             hub.keepsakeOpen = false;
             event.accepted = true;
         }
 
         Rectangle {
             anchors.fill: parent
-<<<<<<< port (migration/single-branch)
             color: Tokens.paper
             MouseArea { anchors.fill: parent }
         }
 
-=======
-            color: Lithic.ground
-            MouseArea { anchors.fill: parent }
-        }
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
         Loader {
             anchors.fill: parent
             active: hub.keepsakeOpen
             source: "pages/KeepsakePage.qml"
-<<<<<<< port (migration/single-branch)
             onLoaded: { if (item) item.hub = hub; }
-=======
-            onLoaded: if (item) item.hub = hub
-        }
-    }
-
-    Component {
-        id: placardComponent
-        Placard {
-            id: card
-            property var entry: null
-            property string key: ""
-            // worded as it shows, so a change of language (the language row itself) reads in
-            // the new language
-            message: !card.entry ? "" : card.entry.notice ? card.entry.notice
-                : I18n.tr("%1 changed").replace("%1", I18n.tr(card.entry.label))
-            autoDismiss: true
-            actionText: I18n.tr("Undo")
-            onActionTriggered: Changes.undoEntry(card.entry)
-            onClosed: placards.closed(card)
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
         }
     }
 }

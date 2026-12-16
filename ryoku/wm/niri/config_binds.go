@@ -224,19 +224,11 @@ func shippedBinds() map[string]niriBind {
 		"media.prev":       {action: spawnArgs("playerctl", "previous")},
 
 		// Hardware
-<<<<<<< port (migration/single-branch)
 		"hardware.brightnessUp":   {action: spawnArgs("ryoku-cmd-brightness", "+5")},
 		"hardware.brightnessDown": {action: spawnArgs("ryoku-cmd-brightness", "-5")},
 		"hardware.touchpadToggle": {action: spawnArgs("ryoku-wm-niri", "act", "input.touchpad", "toggle"), noRepeat: true},
 		"hardware.touchpadOn":     {action: spawnArgs("ryoku-wm-niri", "act", "input.touchpad", "on"), noRepeat: true},
 		"hardware.touchpadOff":    {action: spawnArgs("ryoku-wm-niri", "act", "input.touchpad", "off"), noRepeat: true},
-=======
-		"hardware.brightnessUp":   {action: spawnArgs("ryoku-cmd-brightness", "up")},
-		"hardware.brightnessDown": {action: spawnArgs("ryoku-cmd-brightness", "down")},
-		"hardware.touchpadToggle": {action: spawnArgs("ryoku-wm-niri", "act", "input.touchpad", "toggle")},
-		"hardware.touchpadOn":     {action: spawnArgs("ryoku-wm-niri", "act", "input.touchpad", "on")},
-		"hardware.touchpadOff":    {action: spawnArgs("ryoku-wm-niri", "act", "input.touchpad", "off")},
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 
 		// Mouse
 		"mouse.move":   {reason: "Niri moves a window when you hold the main modifier key and drag."},

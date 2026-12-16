@@ -48,7 +48,6 @@ func menuID(cmd string) (string, bool) {
 // name when deployed. The Hub lives outside the shell's quickshell tree, and
 // Card Studio inside the Hub's, where -c cannot reach a nested config.
 func qsSelect(name string) []string {
-<<<<<<< port (migration/single-branch)
 	if name == "shell" {
 		if root, ok := activeShimaRoot.Load().(string); ok && root != "" {
 			return []string{"-p", root}
@@ -59,8 +58,6 @@ func qsSelect(name string) []string {
 
 // nativeSelect is the Ryoku config selector, ignoring a selected Shima root.
 func nativeSelect(name string) []string {
-=======
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	if shellDir != "" {
 		switch name {
 		case "hub":

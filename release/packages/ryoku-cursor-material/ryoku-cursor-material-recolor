@@ -260,13 +260,10 @@ def build_x11(body, primary, watch, sizes=None, abort=None, nice=False):
 
 
 def apply_live():
-<<<<<<< port (migration/single-branch)
-=======
     # Re-assert, not set: the theme name does not change when only its images
     # are recoloured, and niri reloads the pointer only when the cursor block
     # changes value. The provider's re-assert forces that reload on niri and
     # is a plain setcursor on Hyprland.
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
     subprocess.run(["ryoku", "wm", "act", "cursor.reassert"],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -355,23 +352,7 @@ def main():
     # internal: background X11 pass spawned by the fast path. It reads the live
     # palette itself, so a queue of passes always ends on the newest accent.
     if "--x11only" in args:
-<<<<<<< port (migration/single-branch)
-        body, primary, watch = colors_from(accent())
-
-        # Niri consumes the Xcursor bitmap set, not hyprcursors. The normal
-        # matugen path launches this pass asynchronously after the fast
-        # hyprcursor update, so reassert again only after the Xcursor files are
-        # actually installed. Without this second reassert Niri reloads too
-        # early and keeps the previous cursor textures cached until some later
-        # config reload.
-        def rebuild_x11_and_reassert():
-            build_x11(body, primary, watch)
-            apply_live()
-
-        x11_locked(rebuild_x11_and_reassert)
-=======
         x11_pass()
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
         return
 
     if "--force" not in args and active_theme() != THEME:

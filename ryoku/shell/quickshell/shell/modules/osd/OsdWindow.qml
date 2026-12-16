@@ -18,7 +18,6 @@ Scope {
     required property var modelData
     required property string kind
 
-<<<<<<< port (migration/single-branch)
     // Logical sizes follow this output's UI scale. Nacre's independent OSD
     // scale applies only to the shipped panel and its slide headroom.
     readonly property real us: Tokens.uiScaleFor(modelData ? modelData.name : "")
@@ -71,22 +70,6 @@ Scope {
     implicitHeight: win.storeRuns && designLoader.item
         ? designLoader.item.implicitHeight
         : box.height * win.osdScale + win.slide * win.osdScale
-=======
-    // A selected osd contribution draws in this window, in place of Ryoku's
-    // look; the keyboard-layout readout stays Ryoku's own. A lock readout is a
-    // produced line too, so a store design that only knows levels never sees it.
-    readonly property bool ownLine: host.kind === "keyboard" || host.kind === "lock"
-    readonly property var selection: !host.ownLine ? Shells.selected("osd") : null
-    readonly property bool storeChosen: !host.ownLine && (host.selection !== null
-        || (Designs.osd !== Designs.shipped && Designs.osdUrl !== ""))
-    // Kairos and Orpheus draw their own volume and brightness feedback; the
-    // keyboard layout is still the shell's to show. A selection makes the
-    // style own the OSD too, but its drawing is this window's.
-    readonly property bool styleOwns: !host.ownLine && Config.styleOwnsFeedback
-        && host.selection === null
-    // mirrored here so the loader never reads its own item
-    property bool lingering: false
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 
     OsdSource {
         id: feed

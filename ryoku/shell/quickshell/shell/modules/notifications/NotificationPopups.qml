@@ -20,7 +20,6 @@ Scope {
     // mirrored here so the loader never reads its own item
     property bool mapped: false
 
-<<<<<<< port (migration/single-branch)
     screen: modelData
     readonly property bool tansuOwnsNotifications: {
         if (BarProducts.sceneUrl("tansu") === "")
@@ -50,11 +49,6 @@ Scope {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     WlrLayershell.namespace: "ryoku-notifications"
-=======
-    LazyLoader {
-        id: column
-        active: Notifs.popups.length > 0 || popupHost.mapped
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 
         NotificationColumn {
             modelData: popupHost.modelData

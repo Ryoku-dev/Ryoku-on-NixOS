@@ -65,7 +65,7 @@ func TestIpcArgvRoutesShellCallsToReadyRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := &daemon{}
-	run := &desktopRun{runtime: true, ready: ready}
+	run := &desktopRun{shima: true, ready: ready}
 	d.setRuntimeRun(run)
 	d.clearRuntimeRun(run)
 	if got := ipcArgv("shell", "shell", "openSurface", "DP-1"); !reflect.DeepEqual(got, resident) {

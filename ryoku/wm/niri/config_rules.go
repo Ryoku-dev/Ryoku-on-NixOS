@@ -171,7 +171,6 @@ func writeRuleBlock(b *strings.Builder, class, title string, props []string) {
 // their own inner indentation and writeRuleBlock re-indents each element by one
 // level.
 func windowRuleProps(r WindowRule) []string {
-<<<<<<< port (migration/single-branch)
 	switch r.Action {
 	case "float":
 		return []string{"open-floating true"}
@@ -211,12 +210,6 @@ func windowRuleProps(r WindowRule) []string {
 		return []string{"background-effect {", "    xray true", "}"}
 	case "blockout":
 		return []string{`block-out-from "screencast"`}
-=======
-	for _, a := range windowRuleTable {
-		if a.id == r.Action {
-			return a.props(r.Value)
-		}
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	}
 	return nil
 }

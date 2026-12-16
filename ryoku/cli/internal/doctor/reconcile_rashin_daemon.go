@@ -82,13 +82,6 @@ func rashinLingerOn(user string) bool {
 	return err == nil
 }
 
-func doctorUser() string {
-	if u := os.Getenv("USER"); u != "" {
-		return u
-	}
-	return os.Getenv("LOGNAME")
-}
-
 // rashinOptedOut reads the flag `ryoku-rashin disable` writes; a missing file
 // means "never chose", so the default-on path runs.
 func rashinOptedOut() bool {

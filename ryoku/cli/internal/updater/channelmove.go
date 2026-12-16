@@ -110,21 +110,9 @@ func moveRyokuSetToChannel() ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf(i18n.T("cannot read the [ryoku] repository, so there is nothing safe to move: %w"), err)
 	}
-<<<<<<< port (migration/single-branch)
-	retired := wm.RetiredCompositor()
-	if retired.VariantPackage != "" && splitMetaInstalled(retired.VariantPackage) {
-		name := detectCompositorForMove()
-		supported := false
-		for _, candidate := range wm.Providers() {
-			if candidate == name {
-				supported = true
-				break
-			}
-=======
 	for _, retired := range wm.RetiredCompositors() {
 		if !splitMetaInstalled(retired.VariantPackage) {
 			continue
->>>>>>> upstream Ryoku 2.0.0 (0504f31)
 		}
 		if wm.RetiredCompositorLive(retired) {
 			return nil, fmt.Errorf(i18n.T("the retired %s desktop is still running; log into Hyprland or niri, or rerun `ryoku update` from a TTY after logging out"), retired.ConfigDir)
