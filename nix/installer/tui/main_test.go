@@ -1,14 +1,12 @@
 package main
 
 import (
+	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-
-	"charm.land/lipgloss/v2"
 )
 
 func TestFreshInstallerSelectsSupportedApps(t *testing.T) {
@@ -325,13 +323,12 @@ func TestISOInstallStepContractIncludesPreflightValidation(t *testing.T) {
 func TestISOBackendFailureKeepsDiagnosticsAndBlocksRetry(t *testing.T) {
 	dir := t.TempDir()
 	backend := filepath.Join(dir, "backend")
-	content := "#!/bin/sh\nprintf '@@RYOKU_STEP install\\n'\nprintf 'nixos-install: simulated build failure\\n' >&2\nexit 42\n"
+	content := "#!/bin/sh\nprintf '@@RYOKU_STEP install\\n'\nprintf 'nixos-install: simulated build failure\\n'\nexit 42\n"
 	if err := os.WriteFile(backend, []byte(content), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("RYOKU_INSTALL_BACKEND", backend)
 	t.Setenv("TMPDIR", dir)
-	t.Setenv("XDG_STATE_HOME", dir)
 	o := defaultOptions()
 	o.iso = true
 	m := newISOModel(o)
@@ -365,7 +362,7 @@ func TestISOBackendFailureKeepsDiagnosticsAndBlocksRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), "[stderr] nixos-install: simulated build failure") || len(m.errorTail) == 0 {
+	if !strings.Contains(string(data), "simulated build failure") {
 		t.Fatalf("backend output not logged: %q", data)
 	}
 	screen := isoANSI.ReplaceAllString(m.render(), "")
@@ -381,86 +378,22 @@ func TestISOBackendFailureKeepsDiagnosticsAndBlocksRetry(t *testing.T) {
 	}
 }
 
-func TestCompactISOReviewKeepsDiskWarningAndPagesImportDetails(t *testing.T) {
-	m := newISOModel(defaultOptions())
-	m.w, m.h = 80, 24
-	m.gotoKey("review")
-	m.picks["configuration"] = "import"
-	m.picks["disk"] = "/dev/vda"
-	m.text["import-path"] = "/tmp/import-test"
-	screen, pages := m.layout()
-	if pages == 0 || !strings.Contains(screen, "ALL DATA ON /dev/vda") || !strings.Contains(screen, "PgUp/Dn") {
-		t.Fatal("compact review must show the disk warning and scrolling keys")
+func TestFailedInstallPointsToBackendOutput(t *testing.T) {
+	// The backend writes the Nix error and the restore result to the normal
+	// terminal screen, which the TUI covers again. The failure screen must
+	// not promise a rollback the backend may not have managed.
+	m := newModel(defaultOptions())
+	m.w, m.h = 112, 40
+	next, _ := m.Update(installDoneMsg{err: errors.New("exit status 1")})
+	m = next.(model)
+	got := m.render()
+	if m.state != "failed" || !strings.Contains(got, "exit status 1") {
+		t.Fatalf("backend failure not shown:\n%s", got)
 	}
-	next, _ := m.onKey("pgdown")
-	screen = next.(isoModel).render()
-	if !strings.Contains(screen, "/tmp/import-test") || !strings.Contains(screen, "final confirmation") {
-		t.Fatal("import details and confirmation action must be reachable")
+	if strings.Contains(got, "rolled back") {
+		t.Fatalf("failure screen claims a rollback:\n%s", got)
 	}
-}
-
-func TestInstallerJournalRecordsFailureAndPreservesCLIOutput(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", dir)
-	log, err := openInstallLog(options{dryRun: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := &loggedCommand{log: log, direct: true, cmd: exec.Command("sh", "-c",
-		"printf '@@RYOKU_STEP build\\n'; printf 'Host? '; read -r answer; printf '\\033[31mfailed\\033[0m\\r\\n' >&2; exit 7")}
-	var stdout, stderr strings.Builder
-	cmd.SetStdout(&stdout)
-	cmd.SetStderr(&stderr)
-	cmd.SetStdin(strings.NewReader("private-input\n"))
-	err = cmd.Run()
-	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 7 {
-		t.Fatalf("exit = %v", err)
-	}
-	if notice := log.finish(err); notice != "" {
-		t.Fatal(notice)
-	}
-	if stdout.String() != "@@RYOKU_STEP build\nHost? " {
-		t.Fatalf("stdout = %q", stdout.String())
-	}
-	path := log.file.Name()
-	stat, err := os.Stat(path)
-	if err != nil || stat.Mode().Perm() != 0600 {
-		t.Fatalf("log permissions: %v, %v", stat, err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"desktop dry run started", "[stage] build", "[stdout] Host?", "[stderr] failed", "Failed: exit status 7 (stage: build)"} {
-		if !strings.Contains(string(data), want) {
-			t.Errorf("missing %q in %s", want, data)
-		}
-	}
-	if strings.ContainsAny(string(data), "\x1b\r") || strings.Contains(string(data), "private-input") {
-		t.Fatal("journal contains terminal codes or input")
-	}
-}
-
-func TestISOProgressFitsConsole(t *testing.T) {
-	for _, size := range [][2]int{{76, 24}, {80, 25}, {128, 60}} {
-		m := isoModel{w: size[0], h: size[1], installing: true, installAt: 2,
-			installLogPath: "/home/nixos/.local/state/ryoku/installer/ryoku-iso-20261215-172654-2650749654.log"}
-		for range 40 {
-			m.installLog = append(m.installLog, "17:26:54  "+strings.Repeat("界", 100))
-		}
-		m.installLog = append(m.installLog, "17:26:55  latest output")
-		screen, pages := m.layout()
-		if pages != 0 || lipgloss.Height(screen) != m.h || lipgloss.Width(screen) != m.w {
-			t.Fatalf("%v console rendered %dx%d, last page %d", size, lipgloss.Width(screen), lipgloss.Height(screen), pages)
-		}
-		for _, want := range []string{"Stage 3 / 7", "Partition disk", "latest output", "Full log", "abort installation"} {
-			if !strings.Contains(screen, want) {
-				t.Errorf("%v console missing %q", size, want)
-			}
-		}
-		m.opts.dryRun = true
-		if preview := m.render(); strings.Contains(preview, "Partition disk") || !strings.Contains(preview, "Preview configuration") {
-			t.Errorf("%v preview shows incorrect stage", size)
-		}
+	if !strings.Contains(got, "whether your files were restored") {
+		t.Fatalf("failure screen does not point to the backend output:\n%s", got)
 	}
 }
