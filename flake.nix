@@ -397,6 +397,13 @@
           ./nix/patches/hyperion-release-hub.patch
         ];
         postPatch = (old.postPatch or "") + ''
+          # Keep Kit's phone panel on the shared Ryoku source. Hyperion's
+          # pinned desktop still only exposes the KDE Connect pages, while
+          # the shared panel also contains the Ryoku Hub QR pairing flow.
+          phone=ryoku/shell/quickshell/shell/modules/kit/sections/phone
+          mkdir -p "$phone"
+          cp -r ${self}/ryoku/shell/quickshell/shell/modules/kit/sections/phone/. "$phone/"
+
           for file in \
             ryoku/hub/quickshell/pages/WindowBehaviour.qml \
             ryoku/hub/quickshell/registry/provider-map.js \
