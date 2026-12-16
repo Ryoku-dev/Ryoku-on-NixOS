@@ -8,34 +8,14 @@ local function fit(w, h)
     }
 end
 
-local settings_window = { mode = "full", width = 0.5, height = 0.5 }
-if package.searchpath == nil or package.searchpath("settings_window", package.path) then
-    local ok, configured = pcall(require, "settings_window")
-    if ok and type(configured) == "table" then settings_window = configured end
-end
-
-local function settings_fraction(value)
-    return math.max(0.25, math.min(tonumber(value) or 0.5, 1))
-end
-
--- The Settings layout needs this much room to remain usable.
-local SETTINGS_MIN_WIDTH, SETTINGS_MIN_HEIGHT = 1120, 820
-
-local function page()
-    if settings_window.mode == "custom" then
-        return {
-            "monitor_w * " .. settings_fraction(settings_window.width),
-            "monitor_h * " .. settings_fraction(settings_window.height),
-        }
-    end
-    return { "monitor_w * 0.99", "monitor_h * 0.96" }
-end
-
--- Rule expressions only see the whole monitor. Once the Hub opens, fit its full
--- page or custom fraction inside the work area with the same gaps and border a
--- tiled window gets.
+-- Rule expressions only see the whole monitor. Once the Hub opens, fit its
+-- page inside the work area with the same gaps and border a tiled window gets.
+-- It opens at its designed size, centred in the work area, not filling it, so
+-- it reads as a floating panel; the work-area clamp keeps it clear of the bar
+-- and frame and off small monitors.
 local function fit_page_to_work_area(win)
-    if not win or win.title ~= "Ryoku Settings" then return end
+    -- in a tile it takes the tile's size
+    if not win or win.class ~= "ryoku-hub" or not win.floating then return end
     local mon = win.monitor
     if not mon then return end
     local scale = mon.scale or 1
@@ -48,14 +28,11 @@ local function fit_page_to_work_area(win)
     local top = r.top + gap.top + border
     local right = r.right + gap.right + border
     local bottom = r.bottom + gap.bottom + border
-    local aw, ah = mw - left - right, mh - top - bottom
-    local width, height = aw, ah
-    if settings_window.mode == "custom" then
-        width = math.max(aw * settings_fraction(settings_window.width), math.min(SETTINGS_MIN_WIDTH, aw))
-        height = math.max(ah * settings_fraction(settings_window.height), math.min(SETTINGS_MIN_HEIGHT, ah))
-    end
-    local x = mon.x + left + (aw - width) / 2
-    local y = mon.y + top + (ah - height) / 2
+    local areaW, areaH = mw - left - right, mh - top - bottom
+    local width = math.min(1280, areaW)
+    local height = math.min(800, areaH)
+    local x = mon.x + left + (areaW - width) / 2
+    local y = mon.y + top + (areaH - height) / 2
     local target = "address:" .. win.address
     hl.dispatch(hl.dsp.window.resize({ x = math.floor(width + 0.5), y = math.floor(height + 0.5), exact = true, window = target }))
     hl.dispatch(hl.dsp.window.move({ x = math.floor(x + 0.5), y = math.floor(y + 0.5), window = target }))
@@ -122,20 +99,13 @@ hl.window_rule({
 
 hl.window_rule({
 	name   = "float-ryoku-settings",
-	match  = { title = "^(Ryoku Settings)$" },
+	match  = { class = "^(ryoku-hub)$" },
 	float  = true,
-	size   = page(),
+	size   = { "monitor_w * 0.99", "monitor_h * 0.96" },
 	center = true,
 })
 
 
-hl.window_rule({
-    name   = "float-rashin-app",
-    match  = { title = "^(Rashin)$" },
-    float  = true,
-    size   = fit(1280, 820),
-    center = true,
-})
 hl.window_rule({
     name   = "float-phone-tools",
     match  = { title = "^ryoku-phone-.*$" },
@@ -168,23 +138,21 @@ hl.window_rule({
 })
 
 hl.window_rule({
-    name   = "float-ryostore",
-    match  = { title = "^(Ryostore)$" },
-    float  = true,
-    size   = fit(1180, 760),
-    center = true,
+    -- Ryoport is a dashboard: it opens maximized, tiled inside the gaps.
+    name     = "maximize-ryoport",
+    match    = { class = "^dev\\.ryoku\\.ryoport$" },
+    maximize = true,
+    no_anim  = true,
 })
 
 hl.window_rule({
-    name   = "float-ryovm",
-    match  = { title = "^(ryovm)$" },
-    float  = true,
-    size   = fit(1180, 760),
-    center = true,
-    -- qs paints its first frame slowly on this hybrid GPU (Mesa falls back off
-    -- the NVIDIA node), so the pop-in would reveal the uninitialised surface as
-    -- horizontal streaks; skip it and the (opaque, see shell.qml) window snaps in.
-    no_anim = true,
+    -- Ryostore is a catalogue browser: like Ryoport it opens maximized, tiled
+    -- inside the gaps. The install terminal keeps the plain "ryostore" class
+    -- and floats by the rule below.
+    name     = "maximize-ryostore",
+    match    = { class = "^dev\\.ryoku\\.ryostore$" },
+    maximize = true,
+    no_anim  = true,
 })
 
 hl.window_rule({
@@ -218,19 +186,12 @@ hl.window_rule({
 
 hl.window_rule({
     name   = "float-ryostore",
-    match  = { class = "ryostore" },
+    match  = { class = "^(ryostore)$" },
     float  = true,
-    size   = fit(900, 600),
+    size   = fit(1180, 760),
     center = true,
 })
 
-hl.window_rule({
-    name   = "float-ryoku-rashin-setup",
-    match  = { class = "ryoku-rashin-setup" },
-    float  = true,
-    size   = fit(900, 600),
-    center = true,
-})
 
 hl.window_rule({
     name   = "float-looking-glass",
@@ -250,7 +211,7 @@ hl.window_rule({
 
 hl.window_rule({
     name   = "float-ryoku-welcome",
-    match  = { title = "^(Welcome to Ryoku)$" },
+    match  = { class = "^(ryoku-welcome)$" },
     float  = true,
     size   = fit(1180, 760),
     center = true,
@@ -263,9 +224,7 @@ hl.window_rule({
 -- Strip that chrome and force them opaque so they read like a native fullscreen
 -- app, and inhibit idle while fullscreen so controller-only play never dims or
 -- locks (hypridle has no fullscreen exception). steamwebhelper stays untouched.
-hl.window_rule({
-    name         = "steam-native",
-    match        = { class = "^(steam|steam_app_.*|gamescope)$" },
+local steam_native = {
     no_blur      = true,
     no_shadow    = true,
     opaque       = true,
@@ -273,20 +232,75 @@ hl.window_rule({
     -- low-latency presentation: let an unthrottled fullscreen game tear instead
     -- of vsyncing through the compositor, which cuts input lag and the frame-time
     -- hit when the Steam overlay composites on top. Pairs with
-    -- general.allow_tearing; Game Mode already forces this path at runtime.
+    -- general.allow_tearing, which the user can override even in Game Mode.
     immediate    = true,
-})
+}
+local function steam_native_rule(name, match)
+    local rule = { name = name, match = match }
+    for k, v in pairs(steam_native) do rule[k] = v end
+    hl.window_rule(rule)
+end
+steam_native_rule("steam-native", { class = "^(steam|steam_app_.*|gamescope)$" })
 
--- Ryotunes, the music app ([ryoku] package, ryoku-dev/ryotunes). Float it like
--- the other music players (Spotify above); the app sizes and centres its own
--- floating window. The Tauri app maps with class "ryotunes"; the native
--- Quickshell client (ryotunes-qml) maps with Quickshell's class and the title
--- "Ryotunes" (its mini player is "Ryotunes Mini", which stays tiled).
-hl.window_rule({
-    name  = "float-ryotunes",
-    match = { class = "^ryotunes$" },
-    float = true,
-})
+-- Plenty of games never map as steam_app_<id>: a native Linux build keeps its
+-- engine's class. Every game Steam starts runs under its reaper
+-- (`reaper SteamLaunch AppId=<id> -- ...`), however many wrappers sit between
+-- it and the window (steam-launch-wrapper, sh, pressure-vessel, bwrap, proton,
+-- wine), so the ancestry names them all. The
+-- client and steamwebhelper never pass a reaper: the walk ends at steam. A
+-- terminal started from a game is not a game either.
+local not_a_game = {
+    steam = true, systemd = true,
+    kitty = true, foot = true, alacritty = true, ghostty = true, ["wezterm-gui"] = true,
+}
+local process_tag = require("modules.process_tag")
+steam_native_rule("steam-native-launched", { tag = "steam-game" })
+process_tag.add("steam-game", function(pid)
+    return process_tag.walk(pid, function(p, comm)
+        if comm == "reaper" and process_tag.cmdline(p):find("SteamLaunch", 1, true) then
+            return true
+        end
+        if not_a_game[comm] then return false end
+    end)
+end)
+
+-- Unreal Engine: the editor, its pop-ups (menus, toasts, asset pickers, most of
+-- them with an empty or per-build class) and the crash reporter. The inactive
+-- opacity made the editor see-through whenever a pop-up took focus, and it is
+-- a tool you watch while you work in another window. Every UE window (editor,
+-- pop-ups, Play In Editor, -game and Standalone, crash reporter) gets the
+-- steam-native look plus no animation and no dim, so none is ever
+-- see-through or dressed up. Tearing is the one split, and modules/tearing.lua
+-- owns it: Hyprland tears only a fullscreen window, and a fullscreened editor
+-- UI that tears looks broken, while its game windows tear like any game.
+local function steam_native_look_rule(name, match, extra)
+    local rule = { name = name, match = match }
+    for k, v in pairs(steam_native) do rule[k] = v end
+    for k, v in pairs(extra or {}) do rule[k] = v end
+    rule.immediate = nil
+    hl.window_rule(rule)
+end
+steam_native_look_rule("unreal-engine", { tag = "unreal-engine" }, { no_anim = true, no_dim = true })
+local unreal = process_tag.runs({ "^Unreal", "^UE[45]", "^CrashReportClie", "/Engine/Binaries/" })
+process_tag.add("unreal-engine", unreal)
+process_tag.add("unreal-game", function(pid)
+    return process_tag.cmdline(pid):find("\0-game\0", 1, true) ~= nil and unreal(pid)
+end)
+
+-- Parsec (class parsecd, under XWayland) shows another machine's screen: a
+-- see-through remote desktop is hard to read, and a stream that dims or
+-- locks mid-session is broken. It gets the steam-native look, tagged by
+-- process like the editor, and never tears.
+steam_native_look_rule("parsec", { tag = "parsec" })
+process_tag.add("parsec", process_tag.runs({ "^parsecd$" }))
+
+-- After every rule above that turns tearing on (steam-native-launched), so an
+-- editor or a Parsec that Steam launched stays untorn.
+require("modules.tearing").apply()
+
+-- The legacy Quickshell Ryotunes client maps with Quickshell's class and the
+-- title "Ryotunes", so it still needs its compositor floating rule. The Go app
+-- chooses floating or tiled itself.
 hl.window_rule({
     name  = "float-ryotunes-qml",
     match = { class = "^org\\.quickshell$", title = "^Ryotunes$" },

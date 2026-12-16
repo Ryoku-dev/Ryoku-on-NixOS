@@ -1,0 +1,256 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Quickshell
+import Lithic
+import Ryoku.Ui.Singletons
+import "Singletons"
+import "components"
+import "studio"
+import "studio/panels"
+
+ShellRoot {
+    id: probe
+
+    readonly property bool reopen: Quickshell.env("CARD_PROBE_REOPEN") === "1"
+
+    function check(value, name) {
+        if (!value)
+            throw new Error("CARD-STUDIO-FAIL " + name);
+    }
+    function find(item, test) {
+        if (test(item))
+            return item;
+        for (const child of item.children) {
+            const got = find(child, test);
+            if (got)
+                return got;
+        }
+        return null;
+    }
+    function control(parent, label, prop) {
+        const found = find(parent, it => it.visible && (prop !== "toggled" || it instanceof Toggle) && prop in it && it.Accessible.name === label);
+        check(found, "missing " + label);
+        return found;
+    }
+    // the canvas as a pointer and the keys drive it, on a design of its own
+    function canvas(studio) {
+        const stage = find(studio, it => "penPoints" in it && "hitAt" in it);
+        const project = stage.project;
+        const at = (x, y) => Qt.point(stage.width / 2 + x, stage.height * 0.3 + y);
+        const drag = (a, b, keys) => {
+            stage.press(a, Qt.LeftButton, keys || 0);
+            stage.drag(Qt.point((a.x + b.x) / 2, (a.y + b.y) / 2), keys || 0);
+            stage.drag(b, keys || 0);
+            stage.release(b, keys || 0);
+        };
+        const centre = id => {
+            const c = stage.cornersOf(id);
+            return Qt.point((c[0].x + c[2].x) / 2, (c[0].y + c[2].y) / 2);
+        };
+        project.projectId = "0123456789ab";
+        project.data = {
+            version: 1, name: "Probe", loop: 2, planes: {}, assets: {}, layers: [],
+            card: { palette: { ink: "#ffffff", accent: "#ff7a1a", plate: "#101010", rim: "#333333" }, effects: [], words: { tagline: "", epithet: "" }, badge: { title: "", kanji: "", accent: "#ff7a1a" } }
+        };
+        stage.tool = "shape";
+        drag(at(-90, -30), at(-30, 30));
+        const first = project.selected[0];
+        check(first && stage.tool === "select" && project.layer(first).plane === "art0", "a shape is drawn out");
+        stage.tool = "draw";
+        drag(at(30, -20), at(90, 20));
+        const second = project.selected[0];
+        check(project.layer(second).kind === "path" && project.layer(second).path.length > 4, "a line is drawn by hand");
+
+        drag(at(-140, -60), at(140, 60));
+        check(project.selected.length === 2, "a marquee takes what it touches");
+        stage.press(at(-140, -60), Qt.LeftButton, 0);
+        stage.release(at(-140, -60), 0);
+        check(project.selected.length === 0, "a press on nothing lets go");
+
+        const was = centre(first);
+        drag(was, Qt.point(was.x + 25, was.y + 12), Qt.ControlModifier);
+        check(Math.abs(centre(first).x - was.x - 25) < 1 && Math.abs(centre(first).y - was.y - 12) < 1, "a layer follows the pointer");
+        project.undo();
+        check(Math.abs(centre(first).x - was.x) < 1, "one drag is one Undo step");
+
+        project.select([first]);
+        const held = stage.marks.held, wide = project.layer(first).w;
+        stage.grabHandle(1, 1, held[2]);
+        stage.dragHandle(Qt.point(held[2].x + 30, held[2].y + 30), 0);
+        stage.release(held[2], 0);
+        check(project.layer(first).w > wide * 1.2 && Math.abs(stage.cornersOf(first)[0].x - held[0].x) < 1, "a corner grows it from the other corner");
+
+        project.order([first], "front");
+        check(project.data.layers[1].id === first, "order to the front");
+        check(project.pasteLayers([project.layer(first)]) === 1 && project.data.layers.length === 3, "layers paste");
+        drag(centre(second), Qt.point(centre(second).x, centre(second).y + 40), Qt.AltModifier);
+        check(project.data.layers.length === 4 && Math.abs(centre(second).y - centre(project.selected[0]).y + 40) < 6, "Alt drags a copy away");
+
+        stage.tool = "pen";
+        [at(-60, 40), at(0, 80), at(60, 40), at(-60, 40)].forEach(p => {
+            stage.press(p, Qt.LeftButton, 0);
+            stage.release(p, 0);
+        });
+        check(/Z$/.test(project.layer(project.selected[0]).path), "the pen closes on its first point");
+        project.setPalette({ ink: "#eeeeee", accent: "#00ff88", plate: "#101010", rim: "#333333" });
+        check(project.layer(first).color === "#00ff88", "layers in the card's accent follow it");
+        check(control(studio, "Use on my card", "put").enabled, "the design can be worn");
+    }
+    property int sizeIndex: 0
+    function run() {
+        const studio = windowBody.item;
+        check(Changes.stores.card, "card store was never registered");
+        check(ProfileStore.get("keep", "") === "fixture", "unrelated profile fields preserved");
+        if (reopen) {
+            const toggle = control(studio, "Show card on Home", "toggled");
+            check(studio.cardView && toggle.checked, "persisted Home setting");
+            const sizes = [420, 640, 920, 1280];
+            if (sizeIndex > 0) {
+                const width = sizes[sizeIndex - 1];
+                const card = find(studio, it => "scaleTo" in it && "crown" in it);
+                check(card && card.visible && card.width > 0 && card.x >= 0 && card.x + card.width <= width + 1, "card bounds at " + width);
+                check(toggle.x >= 0, "toggle bounds at " + width);
+            }
+            if (sizeIndex < sizes.length) {
+                studio.width = sizes[sizeIndex++];
+                return true;
+            }
+            toggle.click();
+            check(!studio.cardView && !toggle.checked, "Home turned off");
+            Changes.undo("");
+            check(studio.cardView && toggle.checked, "Home undo");
+            check(ProfileStore.get("text.name", "") === "Private fixture", "name survived restart");
+            check(ProfileStore.get("hero.invert", false), "ink survived restart");
+            console.log("CARD-STUDIO-PASS Home restart");
+            return;
+        }
+        const editorItem = find(studio, it => "editor" in it && it.editor && "matchesPreset" in it.editor);
+        check(editorItem && editorItem.visible, "direct launch");
+        const editor = editorItem.editor;
+        const rail = find(studio, it => "destinations" in it && "destinationTriggered" in it);
+        check(rail && !studio.projectsStarted, "card-only startup");
+        check(editor.tab === "layout" && editor.shownView === "home", "layout preview");
+        const homeChoice = control(studio, "Home shows", "select");
+        check(homeChoice.currentIndex === 1, "saved layout");
+        homeChoice.select(0);
+        check(ProfileStore.get("homeView", "") === "plate", "layout changed");
+        const live = control(studio, "Live readings", "toggled");
+        const preset = control(studio, "Show", "select");
+        check(!live.checked && preset.currentIndex === -1, "custom preset");
+        preset.select(0);
+        check(live.checked && ProfileStore.get("blocks.telemetry", false), "reapply full preset");
+        live.click();
+        check(!live.checked && !ProfileStore.get("blocks.telemetry", true), "direct switch");
+        studio.undo();
+        check(live.checked, "undo switch");
+        preset.select(1);
+        check(!live.checked && !ProfileStore.get("blocks.epithets", true), "minimal preset");
+        homeChoice.select(1);
+        check(ProfileStore.get("homeView", "") === "card", "card restored");
+        const flick = find(studio, it => "contentY" in it && "cancelFlick" in it && probe.find(it, child => child === homeChoice));
+        check(flick, "section scrolling");
+        flick.contentY = 90;
+        studio.go("words");
+        check(flick.contentY === flick.originY && editor.tab === "words" && editor.shownView === "card", "navigation resets scroll and preview");
+        const name = control(studio, "Name", "editingFinished");
+        name.text = "Private fixture";
+        name.editingFinished();
+        check(ProfileStore.get("text.name", "") === "Private fixture", "name applied");
+        editor.setHero({kind: "custom", style: "dither"}, "test picture");
+        studio.go("adjust");
+        const ink = control(studio, "Ink the dark parts", "toggled");
+        ink.click();
+        check(ink.checked && ProfileStore.get("hero.invert", false), "invert ink");
+        control(studio, "Frame", "select").select(1);
+        check(ProfileStore.get("hero.fit", false), "whole picture");
+        studio.sections.forEach((name, i) => {
+            studio.go(name);
+            const place = studio.places.findIndex(p => p.sections.indexOf(name) >= 0);
+            check(studio.section === name && rail.currentIndex === place, "section " + name);
+            check(editor.showing === (i > 1), "editor lifecycle " + name);
+            if (i > 1)
+                check(editor.tab === name, "tab " + name);
+        });
+        rail.destinationTriggered(0, null);
+        check(studio.section === "design", "Design opens on the canvas");
+        rail.destinationTriggered(3, null);
+        check(studio.section === "submit", "another place opens where it was left");
+        studio.go("nowhere/else");
+        check(studio.section === "submit", "unknown sections change nothing");
+        studio.go("design");
+        canvas(studio);
+        studio.togglePreview();
+        studio.go("layout");
+        check(!studio.previewing && editor.shownView === "home", "left preview");
+        studio.publishToFriends("/tmp/probe-pack");
+        const submit = find(studio, it => "submissionPath" in it && "chooseDesign" in it);
+        check(editor.tab === "submit" && submit && submit.submissionPath === "/tmp/probe-pack" && !submit.rights, "review before sharing");
+        check(!Changes.failures().length, "writes succeeded");
+
+        let removed = false;
+        projects.switchTo("next", () => removed = true);
+        check(!removed && !fakeProject.loadCalled && projects.error === fakeProject.error, "refused save kept original project");
+        fakeProject.saveOk = true;
+        projects.switchTo("next", () => removed = true);
+        check(!removed && fakeProject.loadCalled && !projects.switching, "failed load prevented delete");
+
+        console.log("CARD-STUDIO-PASS Studio settings");
+    }
+
+    QtObject {
+        id: fakeProject
+        property string projectId: "current"
+        property string error: "fixture save failed"
+        property bool saveOk: false
+        property bool loadCalled: false
+        function flush(done) { done(saveOk); }
+        function load(id, done) {
+            loadCalled = true;
+            error = "fixture load failed";
+            done(false);
+        }
+    }
+
+    FloatingWindow {
+        visible: true
+        implicitWidth: 1100
+        implicitHeight: 720
+
+        Item {
+            id: host
+            anchors.fill: parent
+            readonly property Item overlayItem: host
+            readonly property string sizeClass: "expanded"
+            readonly property bool serviceDown: false
+            readonly property bool wide: width > 900
+            readonly property string lastSection: ""
+            readonly property int noticeInset: 0
+        }
+        ProjectsPanel { id: projects; project: fakeProject }
+        Loader {
+            id: windowBody
+            height: parent.height
+            width: parent.width
+            sourceComponent: probe.reopen ? homePage : studioPage
+        }
+    }
+    Component { id: studioPage; StudioWindow { section: "layout" } }
+    Component { id: homePage; Home { hub: host } }
+    Timer {
+        id: runner
+        running: true
+        interval: 800
+        onTriggered: {
+            try {
+                if (probe.run()) {
+                    runner.interval = 100;
+                    runner.restart();
+                    return;
+                }
+            }
+            catch (err) { console.error(err, err.stack); }
+            Qt.quit();
+        }
+    }
+}

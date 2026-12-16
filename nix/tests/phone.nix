@@ -15,6 +15,8 @@ in
 assert !(builtins.fromJSON disabled.environment.etc."ryoku/phone.json".text).enabled;
 assert (builtins.fromJSON enabled.environment.etc."ryoku/phone.json".text).enabled;
 assert enabled.programs.kdeconnect.enable;
+assert builtins.elem 47618 enabled.networking.firewall.allowedTCPPorts;
+assert !(builtins.elem 47618 disabled.networking.firewall.allowedTCPPorts);
 assert builtins.any (p: pkgs.lib.getName p == "android-tools") enabled.environment.systemPackages;
 assert !(builtins.elem "v4l2loopback" enabled.boot.kernelModules);
 assert builtins.elem "v4l2loopback" webcam.boot.kernelModules;

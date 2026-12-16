@@ -3,10 +3,12 @@
 #
 # Ryoku live ISO profile (archiso, releng-based).
 #
-# boots straight into the installer TUI on tty1 (autologin root -> cage + foot
-# -> ryoku-tui). serial console (ttyS0) stays a plain root shell for headless /
-# recovery. the prebuilt TUI + backend + repo get baked into airootfs by
-# build.sh, not committed here.
+# boots straight into an installer on tty1 (autologin root). build.sh stages the
+# Shinkigen GUI on top of this profile (installation/shinkigen/stage.sh): tty1
+# runs it (cage -> quickshell), and the boot menu's text entries run the
+# installer TUI (cage + foot -> ryoku-tui). serial console (ttyS0) stays a plain
+# root shell for headless / recovery. the prebuilt TUI + backend + repo get baked
+# into airootfs by build.sh, not committed here.
 
 iso_name="ryoku"
 iso_label="RYOKU_$(date -u --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"
@@ -31,4 +33,5 @@ file_permissions=(
   ["/usr/local/bin/ryoku-install"]="0:0:755"
   ["/usr/local/bin/ryoku-tui"]="0:0:755"
   ["/usr/local/lib/ryoku/backend/ryoku-install"]="0:0:755"
+  ["/usr/share/ryoku/system/boot/limine/ryoku-windows-entry"]="0:0:755"
 )

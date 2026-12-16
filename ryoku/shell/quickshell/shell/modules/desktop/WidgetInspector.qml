@@ -1,15 +1,13 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
-import "Singletons"
+import Lithic
+import Quickshell.Io
+import shell.modules.desktop.Singletons
 import Ryoku.Ui.Singletons
-import "iris/IrisRoster.js" as IrisRoster
-import "python/PythonRoster.js" as PythonRoster
-import "ii/IiRoster.js" as IiRoster
+import shell.services as Services
+import "ContributedWidgets.js" as ContributedWidgets
 import "options/OptionsCatalog.js" as OptionsCatalog
-import stage.services
-import stage.modules.common as StageCommon
-import stage.modules.ii.background.widgets
 
 // The widget inspector is one settings body with two hosts. Ordinary desktop
 // customization docks it beside the widget; the Stage Editor embeds it in the
@@ -27,6 +25,9 @@ Item {
     // In the Stage Editor the same inspector body belongs to the drawer. The
     // floating shell stays available for ordinary desktop customization.
     property bool embedded: false
+    // Where the video picker draws. A narrow host such as the Stage drawer
+    // hands its whole page so the chooser is not clipped to this column.
+    property Item pickerHost: insp
     implicitHeight: insp.embedded
         ? tabStrip.implicitHeight + insp.gap + sheet.bodyDesired : 0
     // The live WidgetSlot, so the dock geometry follows the widget as it resizes.
@@ -54,16 +55,14 @@ Item {
     readonly property bool pickerOpen: videoPicker.visible
 
     // Remember the tab picked per widget for the session. Until one is picked,
-    // a hosted ii face opens on its own settings and everything else on Look.
+    // a widget whose options page asks to open first (a hosted face's own
+    // settings) opens there, and everything else on Look.
     property var lastTab: ({})
     function _tabFor(widget) {
         const remembered = insp.lastTab[widget];
         if (remembered !== undefined)
             return remembered;
-        const face = IiRoster.byPrefix(widget);
-        if (!face)
-            return 0;
-        return WidgetsRegistry.getConfigPagePath(face.id).toString().length > 0 ? 1 : 0;
+        return optionsLoader.item && optionsLoader.item.openFirst === true ? 1 : 0;
     }
     function _resetScopeState(widget) {
         insp.optScroll = 0;
@@ -71,11 +70,24 @@ Item {
     }
     onScopeChanged: insp._resetScopeState(insp.scope)
 
-    // The widget rect, live off the slot, for docking.
-    readonly property real wx: insp.slot ? insp.slot.x : 0
-    readonly property real wy: insp.slot ? insp.slot.y : 0
-    readonly property real ww: insp.slot ? insp.slot.width : 0
-    readonly property real wh: insp.slot ? insp.slot.height : 0
+    // A size or padding preview can change both the available room and the
+    // docking side. Never move the track out from under a held pointer.
+    property Item dockSlider: null
+    property rect heldBox
+    readonly property rect dockBox: insp.dockSlider ? insp.heldBox
+        : insp.slot ? Qt.rect(insp.slot.x, insp.slot.y, insp.slot.width, insp.slot.height)
+        : Qt.rect(0, 0, 0, 0)
+    function holdWidgetDock(slider) {
+        insp.heldBox = insp.dockBox;
+        insp.dockSlider = slider;
+    }
+    Connections {
+        target: insp.dockSlider
+        function onPressedChanged() {
+            if (!insp.dockSlider.pressed)
+                insp.dockSlider = null;
+        }
+    }
 
     function retarget(widget) {
         insp.scope = widget;
@@ -93,18 +105,16 @@ Item {
     function configValue(key) { return Config.get(key, Config.writeMonitor); }
 
     // ── widget identity: glyph, name and kanji seal for the title row ──────
-    readonly property var irisFace: IrisRoster.byPrefix(insp.scope)
-    readonly property bool isIris: insp.irisFace !== null
-    readonly property var pythonFace: PythonRoster.byPrefix(insp.scope)
-    readonly property bool isPython: insp.pythonFace !== null
-    readonly property var iiFace: IiRoster.byPrefix(insp.scope)
-    readonly property bool isIi: insp.iiFace !== null
-    // An ii face draws its own card, so its slot plate is off by default and
-    // the plate's shape rows only matter once one is chosen.
-    readonly property bool iiPlate: insp.isIi && (insp.configValue(insp.scope + "Bg") || "none") !== "none"
-    readonly property var hostedFace: insp.isIris ? insp.irisFace
-        : insp.isPython ? insp.pythonFace : insp.iiFace
-    readonly property bool isCanvas: insp.isIris && insp.irisFace.kind === "canvas"
+    readonly property var contributedMatch: ContributedWidgets.find(
+        Services.Shells.contributions("desktopWidgets"), insp.scope)
+    readonly property bool isContributed: insp.contributedMatch !== null
+    readonly property var contributedSet: insp.isContributed
+        ? insp.contributedMatch.set : null
+    readonly property var contributedRecord: insp.isContributed
+        ? insp.contributedMatch.record : null
+    readonly property var hostedFace: insp.contributedRecord
+    readonly property bool isCanvas: insp.isContributed
+        && insp.contributedRecord.kind === "canvas"
     readonly property var builtinInfo: ({
         clock: { label: "Clock", icon: "schedule", gloss: "時計" },
         calendar: { label: "Calendar", icon: "calendar_month", gloss: "暦" },
@@ -133,9 +143,13 @@ Item {
     // Look tab (which writes widgets.json) would edit keys nothing reads; its
     // tabs come entirely from its options panel.
     readonly property bool isVisualizer: insp.scope === "visualizer"
-    readonly property bool isRyokuStyle: (insp.isIris || insp.isPython) && insp.configValue(insp.scope + "Style") === "ryoku"
-    readonly property string curIrisSize: insp.isIris ? (insp.configValue(insp.scope + "Size") || insp.irisFace.sizes[0]) : ""
-    readonly property string curPythonVariant: insp.isPython ? (insp.configValue(insp.scope + "Variant") || insp.pythonFace.variants[0]) : ""
+    readonly property bool isRyokuStyle: insp.isContributed
+        && insp.configValue(insp.scope + "Style") === "ryoku"
+    readonly property var facePresets: insp.isContributed
+        && Array.isArray(insp.contributedRecord.sizes)
+        ? insp.contributedRecord.sizes : []
+    readonly property string curFacePreset: insp.facePresets.length > 0
+        ? (insp.configValue(insp.scope + "Size") || insp.facePresets[0]) : ""
 
     readonly property var designLists: ({
         clock: ["digital", "minimal", "grand", "column", "outline", "banner", "analog", "flip", "rings", "bighour", "metal", "goodnight"],
@@ -149,7 +163,8 @@ Item {
     readonly property string designKey: insp.isCalendar || insp.isMusic || insp.isAio || insp.isDayprogress
         ? insp.scope + "Style" : insp.isShape ? insp.scope + "Kind" : insp.scope + "Design"
     readonly property string curDesign: insp.configValue(insp.designKey) ?? ""
-    readonly property bool hasDesign: !insp.isIris && !insp.isPython && (insp.designLists[insp.scope] !== undefined)
+    readonly property bool hasDesign: !insp.isContributed
+        && (insp.designLists[insp.scope] !== undefined)
 
     readonly property string curColor: insp.configValue(insp.scope + "Color") || ""
     readonly property bool curGradient: insp.configValue(insp.scope + "Gradient") === true
@@ -161,13 +176,12 @@ Item {
             return;
         Config.set(insp.designKey, d[(d.indexOf(insp.curDesign) + 1) % d.length]);
     }
-    function cycleIrisSize() {
-        const s = insp.irisFace.sizes;
-        Config.set(insp.scope + "Size", s[(s.indexOf(insp.curIrisSize) + 1) % s.length]);
-    }
-    function cyclePythonVariant() {
-        const v = insp.pythonFace.variants;
-        Config.set(insp.scope + "Variant", v[(v.indexOf(insp.curPythonVariant) + 1) % v.length]);
+    function cycleFacePreset() {
+        const presets = insp.facePresets;
+        if (presets.length < 2)
+            return;
+        const current = presets.indexOf(insp.curFacePreset);
+        Config.set(insp.scope + "Size", presets[(current + 1) % presets.length]);
     }
     function hexOf(c) {
         return "#" + [c.r, c.g, c.b].map(function (x) {
@@ -205,117 +219,30 @@ Item {
         Config.set("musicVideo", d[(d.indexOf(insp.configValue("musicVideo")) + 1) % d.length]);
     }
 
-    readonly property var iiWidgetOptions: StageCommon.Config.options.background.widgets
-    readonly property string iiScheme: String(insp.iiWidgetOptions.colorScheme ?? "default")
-    readonly property bool iiTintEnabled: insp.iiWidgetOptions.tintOpacityEnabled ?? false
-    readonly property real iiTintOpacity: {
-        const value = insp.iiWidgetOptions.tintOpacity ?? 0.55;
-        return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0.55;
+    readonly property string _contributedOptionsCandidate:
+        ContributedWidgets.optionSource(insp.contributedMatch)
+    readonly property string _contributedSharedOptions:
+        ContributedWidgets.sharedOptionSource(insp.contributedMatch)
+    // A contributed widget may ship no options page; probed once per scope so
+    // Customize never opens a blank tab. A widget's own <Prefix>Options.qml
+    // wins over the set's shared Options.qml.
+    FileView {
+        id: contributedOptionsProbe
+        path: insp._contributedOptionsCandidate.length > 0
+            ? decodeURIComponent(insp._contributedOptionsCandidate.replace(/^file:\/\//, "")) : ""
+        printErrors: false
     }
-    function setIiGlobalOption(key, value) {
-        if (StageCommon.Config.ready && insp.iiWidgetOptions)
-            insp.iiWidgetOptions[key] = value;
+    FileView {
+        id: contributedSharedOptionsProbe
+        path: insp._contributedSharedOptions.length > 0
+            ? decodeURIComponent(insp._contributedSharedOptions.replace(/^file:\/\//, "")) : ""
+        printErrors: false
     }
-
-    component SchemeChip: Item {
-        id: schemeChip
-
-        property string scheme: ""
-        property string title: ""
-        property color cardColor: "transparent"
-        property color dotColor: "transparent"
-        property bool selected: false
-        signal activated()
-
-        implicitHeight: 42
-        scale: schemeMouse.pressed ? 0.96 : 1
-        Behavior on scale { NumberAnimation { duration: Theme.quick; easing.type: Theme.ease } }
-
-        Rectangle {
-            anchors.fill: parent
-            radius: 7
-            color: schemeChip.selected ? Theme.bone
-                : schemeMouse.containsMouse ? Theme.tileHover : "transparent"
-            border.width: 1
-            border.color: schemeChip.selected ? Theme.bone
-                : schemeMouse.containsMouse ? Theme.lineStrong : Theme.line
-            Behavior on color { ColorAnimation { duration: Theme.quick } }
-            Behavior on border.color { ColorAnimation { duration: Theme.quick } }
-        }
-
-        Rectangle {
-            id: schemeSwatch
-            anchors {
-                left: parent.left
-                leftMargin: 7
-                verticalCenter: parent.verticalCenter
-            }
-            width: 24
-            height: 24
-            radius: 6
-            color: schemeChip.cardColor
-            border.width: 1
-            border.color: Theme.lineStrong
-
-            Rectangle {
-                anchors {
-                    right: parent.right
-                    bottom: parent.bottom
-                    margins: 3
-                }
-                width: 7
-                height: 7
-                radius: 4
-                color: schemeChip.dotColor
-                border.width: 1
-                border.color: schemeChip.cardColor
-            }
-        }
-
-        Text {
-            anchors {
-                left: schemeSwatch.right
-                leftMargin: 7
-                right: schemeMark.visible ? schemeMark.left : parent.right
-                rightMargin: 7
-                verticalCenter: parent.verticalCenter
-            }
-            text: schemeChip.title
-            color: schemeChip.selected ? Theme.inkOnBone : Theme.inkSoft
-            wrapMode: Text.WordWrap
-            elide: Text.ElideRight
-            maximumLineCount: 2
-            font.family: Theme.font
-            font.pixelSize: 10
-            font.weight: Font.DemiBold
-        }
-
-        Text {
-            id: schemeMark
-            visible: schemeChip.selected
-            anchors {
-                right: parent.right
-                rightMargin: 7
-                verticalCenter: parent.verticalCenter
-            }
-            text: "check"
-            color: Theme.inkOnBone
-            font.family: Theme.iconFont
-            font.pixelSize: 15
-        }
-
-        MouseArea {
-            id: schemeMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: schemeChip.activated()
-        }
-    }
-
-    readonly property bool iiHasOptions: insp.isIi
-        && WidgetsRegistry.getConfigPagePath(insp.iiFace.id).toString().length > 0
-    readonly property bool hasOptions: OptionsCatalog.has(insp.scope) || insp.iiHasOptions
+    readonly property string contributedOptionsSource: contributedOptionsProbe.loaded
+        ? insp._contributedOptionsCandidate
+        : contributedSharedOptionsProbe.loaded ? insp._contributedSharedOptions : ""
+    readonly property bool hasOptions: OptionsCatalog.has(insp.scope)
+        || insp.contributedOptionsSource.length > 0
 
     // ── tabs: Look, then one per MenuSection of the hosted panel ──
     // The section header items discovered in the hosted panel, in document order.
@@ -394,16 +321,15 @@ Item {
     readonly property int gap: Theme.s3
     readonly property int dockGap: Theme.s3
     readonly property int edgeMargin: Theme.s2
-    readonly property bool dockRight: insp.slot ? (insp.width - (insp.wx + insp.ww) >= insp.wx) : true
+    readonly property bool dockRight: !insp.slot || insp.width - insp.dockBox.right >= insp.dockBox.x
     readonly property real dockRoom: !insp.slot ? insp.width - insp.edgeMargin * 2
         : insp.dockRight
-            ? insp.width - (insp.wx + insp.ww) - insp.dockGap - insp.edgeMargin
-            : insp.wx - insp.dockGap - insp.edgeMargin
-    // The source pages normally have an 870px content viewport. Give ii pages
-    // enough width for their row controls while yielding to the widget and the
-    // monitor edge when either side is tighter.
+            ? insp.width - insp.dockBox.right - insp.dockGap - insp.edgeMargin
+            : insp.dockBox.x - insp.dockGap - insp.edgeMargin
+    // Overlap an oversized widget rather than collapse its controls.
     readonly property int sheetW: Math.max(1, Math.floor(Math.min(
-        insp.isIi ? 520 : 384, Math.max(1, insp.dockRoom))))
+        insp.width - insp.edgeMargin * 2,
+        Math.max(384, Math.min(optionsLoader.item?.preferredWidth ?? 0, insp.dockRoom)))))
 
     MultiEffect {
         source: sheet
@@ -417,8 +343,10 @@ Item {
         autoPaddingEnabled: true
     }
 
-    Rectangle {
+    CutRect {
         id: sheet
+
+        readonly property var planes: Lithic.planes()
 
         readonly property real chrome: insp.pad + titleRow.height + insp.gap + tabStrip.height + insp.gap + insp.pad
         readonly property real bodyDesired: (insp.curTabObj && insp.curTabObj.kind === "look") ? lookCol.implicitHeight
@@ -427,10 +355,10 @@ Item {
         width: insp.embedded ? insp.width : insp.sheetW
         height: insp.embedded ? insp.height
             : Math.min(insp.height - Theme.s2 * 2, sheet.chrome + sheet.bodyDesired)
-        radius: insp.embedded ? 0 : Theme.menuRadius
-        color: insp.embedded ? "transparent" : Theme.surface
-        border.width: insp.embedded ? 0 : 1
-        border.color: Theme.line
+        part: "drawer"
+        fill: insp.embedded ? "transparent" : sheet.planes.pane
+        strokeWidth: insp.embedded ? 0 : LithicTokens.size.hairline
+        strokeColor: sheet.planes.paneStroke
 
         x: {
             if (insp.embedded)
@@ -438,9 +366,9 @@ Item {
             const mx = insp.edgeMargin;
             if (!insp.slot)
                 return Math.max(mx, (insp.width - width) / 2);
-            const rx = insp.wx + insp.ww + insp.dockGap;
-            const lx = insp.wx - insp.dockGap - width;
-            return insp.dockRight ? rx : lx;
+            const rx = insp.dockBox.right + insp.dockGap;
+            const lx = insp.dockBox.x - insp.dockGap - width;
+            return Math.max(mx, Math.min(insp.dockRight ? rx : lx, insp.width - width - mx));
         }
         y: {
             if (insp.embedded)
@@ -448,19 +376,19 @@ Item {
             const my = Theme.s2;
             if (!insp.slot)
                 return Math.max(my, (insp.height - height) / 2);
-            return Math.max(my, Math.min(insp.wy, insp.height - height - my));
+            return Math.max(my, Math.min(insp.dockBox.y, insp.height - height - my));
         }
 
         opacity: insp.embedded || insp.open ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: Theme.quick } }
-        Behavior on height { NumberAnimation { duration: Theme.quick; easing.type: Theme.ease } }
+        Behavior on opacity { NumberAnimation { duration: Lithic.motion.select } }
+        Behavior on height { NumberAnimation { duration: Lithic.motion.select; easing.type: Theme.ease } }
         transform: Scale {
             origin.x: insp.dockRight ? 0 : sheet.width
             origin.y: 0
             xScale: insp.embedded || insp.open ? 1 : 0.96
             yScale: insp.embedded || insp.open ? 1 : 0.96
-            Behavior on xScale { NumberAnimation { duration: Theme.quick; easing.type: Theme.ease } }
-            Behavior on yScale { NumberAnimation { duration: Theme.quick; easing.type: Theme.ease } }
+            Behavior on xScale { NumberAnimation { duration: Lithic.motion.select; easing.type: Theme.ease } }
+            Behavior on yScale { NumberAnimation { duration: Lithic.motion.select; easing.type: Theme.ease } }
         }
 
         // ── title: glyph, name, kanji, and a close button ──
@@ -470,53 +398,35 @@ Item {
             anchors { top: parent.top; left: parent.left; right: parent.right; margins: insp.pad }
             height: Theme.s6
 
-            Text {
+            Glyph {
                 id: tGlyph
                 anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-                text: insp.wIcon
-                color: Theme.ink
-                font.family: Theme.iconFont
-                font.pixelSize: Theme.fBody + 6
+                name: insp.wIcon
             }
-            Text {
+            Label {
                 id: tName
                 anchors { left: tGlyph.right; leftMargin: Theme.s2; verticalCenter: parent.verticalCenter }
+                width: Math.min(implicitWidth, Math.max(0, closeBtn.x - x - Theme.s2))
                 text: I18n.tr(insp.wLabel)
-                color: Theme.ink
-                font.family: Theme.font
-                font.pixelSize: Theme.fBody + 1
-                font.weight: Font.DemiBold
+                typeRole: "row"
             }
             Text {
                 anchors { left: tName.right; leftMargin: Theme.s2; verticalCenter: parent.verticalCenter }
-                visible: insp.wGloss.length > 0
+                visible: Lithic.style.look.engraved && UiPreferences.showJapaneseGloss
+                    && implicitWidth + x + Theme.s2 <= closeBtn.x
                 text: insp.wGloss
-                color: Theme.faint
+                color: Lithic.fg3
                 font.family: Theme.fontJp
                 font.pixelSize: Theme.fSmall
             }
-            Rectangle {
+            IconPlaque {
                 id: closeBtn
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                width: Theme.s6
-                height: Theme.s6
-                radius: Theme.menuTileRadius
-                color: closeMa.containsMouse ? Theme.tileHover : "transparent"
-                Behavior on color { ColorAnimation { duration: Theme.quick } }
-                Text {
-                    anchors.centerIn: parent
-                    text: "close"
-                    color: closeMa.containsMouse ? Theme.ink : Theme.inkDim
-                    font.family: Theme.iconFont
-                    font.pixelSize: Theme.fBody + 2
-                }
-                MouseArea {
-                    id: closeMa
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: insp.close()
-                }
+                small: true
+                kind: "quiet"
+                glyph: "close"
+                accessibleName: I18n.tr("Close")
+                onClicked: insp.close()
             }
         }
 
@@ -538,7 +448,7 @@ Item {
                     id: tabChip
                     required property var modelData
                     required property int index
-                    height: Theme.ctlH
+                    width: Math.min(implicitWidth, tabStrip.width)
                     label: tabChip.modelData.label
                     selected: tabChip.index === insp.curTab
                     onClicked: {
@@ -564,7 +474,7 @@ Item {
             Flickable {
                 id: lookFlick
                 anchors.fill: parent
-                visible: insp.curTabObj && insp.curTabObj.kind === "look"
+                visible: insp.curTabObj?.kind === "look"
                 contentWidth: width
                 contentHeight: lookCol.implicitHeight
                 clip: true
@@ -591,44 +501,32 @@ Item {
                         onTriggered: insp.cycleDesign()
                     }
                     MenuRow {
-                        visible: insp.isIris || insp.isPython
+                        visible: insp.isContributed
                         label: I18n.tr("Style")
                         value: insp.isRyokuStyle ? "Ryoku" : "Original"
                         on: insp.isRyokuStyle
                         closeOnTrigger: false
                         onTriggered: Config.set(insp.scope + "Style",
-                            insp.isRyokuStyle ? (insp.isPython ? "serp" : "inir") : "ryoku")
+                            insp.isRyokuStyle ? insp.contributedSet.id : "ryoku")
                     }
                     MenuRow {
-                        visible: insp.isIris && insp.irisFace.sizes.length > 1
-                        label: I18n.tr("Size preset")
-                        value: insp.cap(insp.curIrisSize)
+                        visible: insp.isContributed && insp.facePresets.length > 1
+                        label: I18n.tr("Preset")
+                        value: insp.cap(insp.curFacePreset)
                         closeOnTrigger: false
-                        onTriggered: insp.cycleIrisSize()
-                    }
-                    MenuRow {
-                        visible: insp.isPython && insp.pythonFace.variants.length > 1
-                        label: I18n.tr("Variant")
-                        value: insp.cap(insp.curPythonVariant)
-                        closeOnTrigger: false
-                        onTriggered: insp.cyclePythonVariant()
+                        onTriggered: insp.cycleFacePreset()
                     }
                     Text {
-                        // Canvas widgets carry no iRiS ink token, so the Ryoku skin
-                        // only wraps them in the slot backing; their own colours
-                        // stay. State it rather than ship a dead colour picker.
-                        visible: insp.isPython || (insp.isCanvas && insp.isRyokuStyle)
+                        visible: insp.isCanvas && insp.isRyokuStyle
                         width: parent.width
                         leftPadding: Theme.s3
                         rightPadding: Theme.s3
                         topPadding: Theme.s1
                         bottomPadding: Theme.s1
                         wrapMode: Text.WordWrap
-                        text: insp.isPython
-                            ? I18n.tr("Serpantinum faces follow the wallpaper palette; the Ryoku style adds the plate")
-                            : I18n.tr("Ryoku style wraps this widget; it keeps its own colours")
-                        color: Theme.inkDim
-                        font.family: Theme.font
+                        text: I18n.tr("Ryoku style wraps this widget; it keeps its own colours")
+                        color: Lithic.fg2
+                        font.family: Lithic.font.sans
                         font.pixelSize: Theme.fSmall
                     }
                     MenuRow {
@@ -694,121 +592,53 @@ Item {
                         }
                     }
 
-                    MenuSection {
-                        visible: insp.isIi
-                        label: I18n.tr("Colours")
-                        gloss: "配色"
-                    }
-                    Text {
-                        visible: insp.isIi
-                        width: parent.width
-                        leftPadding: Theme.s3
-                        rightPadding: Theme.s3
-                        topPadding: Theme.s1
-                        bottomPadding: Theme.s1
-                        wrapMode: Text.WordWrap
-                        text: I18n.tr("Shared by every widget in this set")
-                        color: Theme.inkDim
-                        font.family: Theme.font
-                        font.pixelSize: Theme.fSmall
-                    }
-                    Grid {
-                        id: schemeGrid
-                        visible: insp.isIi
-                        width: parent.width
-                        columns: 2
-                        columnSpacing: Theme.s1
-                        rowSpacing: Theme.s1
-                        readonly property real chipWidth: (width - columnSpacing) / 2
-
-                        Repeater {
-                            model: WidgetColorScheme.availableSchemes
-                            delegate: SchemeChip {
-                                id: schemeChoice
-                                required property string modelData
-                                width: schemeGrid.chipWidth
-                                scheme: schemeChoice.modelData
-                                title: WidgetColorScheme.schemeNames[schemeChoice.scheme] ?? schemeChoice.scheme
-                                cardColor: WidgetColorScheme.getCardBgColor(schemeChoice.scheme)
-                                dotColor: WidgetColorScheme.getAccentColor(schemeChoice.scheme)
-                                selected: insp.iiScheme === schemeChoice.scheme
-                                onActivated: insp.setIiGlobalOption("colorScheme", schemeChoice.scheme)
-                            }
-                        }
-                    }
-                    MenuRow {
-                        visible: insp.isIi
-                        label: I18n.tr("See-through background")
-                        value: insp.iiTintEnabled ? I18n.tr("On") : I18n.tr("Off")
-                        on: insp.iiTintEnabled
-                        closeOnTrigger: false
-                        onTriggered: insp.setIiGlobalOption("tintOpacityEnabled", !insp.iiTintEnabled)
-                    }
-                    MenuSlider {
-                        id: iiTintSlider
-                        visible: insp.isIi && insp.iiTintEnabled
-                        label: I18n.tr("Background opacity")
-                        from: 0
-                        to: 1
-                        step: 0.01
-                        value: insp.iiTintOpacity
-                        valueText: Math.round(iiTintSlider.value * 100) + "%"
-                        onMoved: (v) => insp.setIiGlobalOption("tintOpacity", v)
-                        onReleased: (v) => insp.setIiGlobalOption("tintOpacity", v)
-                    }
-
                     MenuSection { label: I18n.tr("Adjust"); gloss: "調整" }
-                    MenuSlider {
-                        id: sizeSlider
+                    WidgetScaleSlider {
                         visible: !insp.embedded
+                        slot: !insp.embedded && !insp.isVisualizer ? insp.slot : null
                         label: I18n.tr("Size")
-                        from: 0.5; to: 2.5; step: 0.02
-                        // Size is kept per desktop, like the writes below.
                         value: insp.configValue(insp.scope + "Scale") || 1
-                        valueText: Math.round(sizeSlider.value * 100) + "%"
-                        onMoved: (v) => Config.setLive(insp.scope + "Scale", v)
                         onReleased: (v) => Config.set(insp.scope + "Scale", v)
                     }
                     MenuSlider {
                         id: opacitySlider
                         label: I18n.tr("Opacity")
                         from: 0.2; to: 1.0; step: 0.01
-                        value: insp.configValue(insp.scope + "Opacity")
+                        value: insp.configValue(insp.scope + "Opacity") ?? 1
                         valueText: Math.round(opacitySlider.value * 100) + "%"
                         onMoved: (v) => Config.setLive(insp.scope + "Opacity", v)
                         onReleased: (v) => Config.set(insp.scope + "Opacity", v)
                     }
 
                     MenuSection {
-                        visible: insp.isIris || insp.isPython || insp.isIi
-                        label: insp.isIi ? I18n.tr("Plate") : I18n.tr("Shape")
-                        gloss: insp.isIi ? "台座" : "形状"
+                        visible: insp.isContributed
+                        label: I18n.tr("Shape")
+                        gloss: "形状"
                     }
                     MenuRow {
-                        visible: insp.isIi || insp.isRyokuStyle
+                        visible: insp.isRyokuStyle
                         label: I18n.tr("Background")
-                        value: insp.cap(insp.configValue(insp.scope + "Bg") || (insp.isIi ? "none" : "card"))
+                        value: insp.cap(insp.configValue(insp.scope + "Bg") || "card")
                         closeOnTrigger: false
                         onTriggered: {
-                            const fallback = insp.isIi ? "none" : "card";
-                            const choices = insp.isIi ? ["none", "card", "glass"] : ["card", "glass", "none"];
-                            const current = insp.configValue(insp.scope + "Bg") || fallback;
+                            const choices = ["card", "glass", "none"];
+                            const current = insp.configValue(insp.scope + "Bg") || "card";
                             Config.set(insp.scope + "Bg", choices[(choices.indexOf(current) + 1) % choices.length]);
                         }
                     }
                     MenuSlider {
                         id: radiusSlider
-                        visible: insp.iiPlate || insp.isIris || (insp.isPython && insp.isRyokuStyle)
+                        visible: insp.isContributed && insp.isRyokuStyle
                         label: I18n.tr("Corner radius")
                         from: 0; to: 120; step: 1
-                        value: insp.configValue(insp.scope + "Radius") >= 0 ? insp.configValue(insp.scope + "Radius") : Theme.radius
+                        value: insp.configValue(insp.scope + "Radius") >= 0 ? insp.configValue(insp.scope + "Radius") : Theme.cut
                         valueText: Math.round(radiusSlider.value)
                         onMoved: (v) => Config.setLive(insp.scope + "Radius", Math.round(v))
                         onReleased: (v) => Config.set(insp.scope + "Radius", Math.round(v))
                     }
                     MenuSlider {
                         id: padSlider
-                        visible: insp.iiPlate || insp.isIris || (insp.isPython && insp.isRyokuStyle)
+                        visible: insp.isContributed && insp.isRyokuStyle
                         label: I18n.tr("Padding")
                         from: 0; to: 48; step: 1
                         value: insp.configValue(insp.scope + "Pad") >= 0 ? insp.configValue(insp.scope + "Pad") : 0
@@ -818,7 +648,7 @@ Item {
                     }
                     MenuSlider {
                         id: borderSlider
-                        visible: insp.iiPlate || insp.isRyokuStyle
+                        visible: insp.isRyokuStyle
                         label: I18n.tr("Border width")
                         from: 0; to: 4; step: 0.5
                         value: insp.configValue(insp.scope + "Border") >= 0 ? insp.configValue(insp.scope + "Border") : 1
@@ -828,7 +658,7 @@ Item {
                     }
                     MenuSlider {
                         id: borderOpSlider
-                        visible: insp.iiPlate || insp.isRyokuStyle
+                        visible: insp.isRyokuStyle
                         label: I18n.tr("Border opacity")
                         from: 0; to: 1; step: 0.01
                         value: insp.configValue(insp.scope + "BorderOpacity") >= 0 ? insp.configValue(insp.scope + "BorderOpacity") : 0.16
@@ -838,7 +668,7 @@ Item {
                     }
                     MenuSlider {
                         id: backingOpSlider
-                        visible: insp.iiPlate || insp.isRyokuStyle
+                        visible: insp.isRyokuStyle
                         label: I18n.tr("Backing opacity")
                         from: 0; to: 1; step: 0.01
                         value: insp.configValue(insp.scope + "BackingOpacity") >= 0 ? insp.configValue(insp.scope + "BackingOpacity") : 0.5
@@ -847,14 +677,13 @@ Item {
                         onReleased: (v) => Config.set(insp.scope + "BackingOpacity", v)
                     }
 
-                    // The ii faces colour themselves from the vendored library's
-                    // own scheme store, so the slot's ink push is inert: the
-                    // Colour row would be a dead control.
-                    MenuSection { visible: !insp.isCanvas && !insp.isPython && !insp.isIi; label: I18n.tr("Colour"); gloss: "彩色" }
+                    // A canvas widget keeps its own colours, so the slot's ink push is
+                    // inert there: the Colour row would be a dead control.
+                    MenuSection { visible: !insp.isCanvas; label: I18n.tr("Colour"); gloss: "彩色" }
                     Item {
-                        visible: !insp.isCanvas && !insp.isPython && !insp.isIi
+                        visible: !insp.isCanvas
                         width: parent.width
-                        implicitHeight: !insp.isCanvas && !insp.isIi ? colorCol.implicitHeight : 0
+                        implicitHeight: !insp.isCanvas ? colorCol.implicitHeight : 0
                         Column {
                             id: colorCol
                             width: parent.width
@@ -896,7 +725,11 @@ Item {
             Item {
                 id: optView
                 anchors.fill: parent
-                visible: insp.hasOptions && insp.curTabObj && insp.curTabObj.kind === "opt"
+                // Tab discovery reads each section's effective visibility. Hiding
+                // this ancestor would remove those tabs whenever Look is selected.
+                visible: insp.hasOptions
+                enabled: insp.curTabObj?.kind === "opt"
+                opacity: enabled ? 1 : 0
                 clip: true
 
                 Item {
@@ -907,7 +740,7 @@ Item {
                         id: optionsLoader
                         width: parent.width
                         active: insp.hasOptions
-                        source: !active ? "" : insp.isIi ? "options/IiFaceOptions.qml"
+                        source: !active ? "" : insp.isContributed ? insp.contributedOptionsSource
                             : "options/" + (OptionsCatalog.panelFile(insp.scope)
                                 || insp.cap(insp.scope) + "Options.qml")
                         onLoaded: insp.rescan()
@@ -919,6 +752,20 @@ Item {
                         value: insp.scope
                         when: optionsLoader.item !== null
                             && optionsLoader.item.hasOwnProperty("widget")
+                    }
+                    Binding {
+                        target: optionsLoader.item
+                        property: "config"
+                        value: Config
+                        when: insp.isContributed && optionsLoader.item !== null
+                            && optionsLoader.item.hasOwnProperty("config")
+                    }
+                    Binding {
+                        target: optionsLoader.item
+                        property: "faceId"
+                        value: insp.contributedRecord ? insp.contributedRecord.id : ""
+                        when: insp.isContributed && optionsLoader.item !== null
+                            && optionsLoader.item.hasOwnProperty("faceId")
                     }
                 }
 
@@ -935,6 +782,7 @@ Item {
 
     MusicVideoPicker {
         id: videoPicker
+        parent: insp.pickerHost
         onChose: (url) => {
             Config.set("musicVideoFile", url);
             Config.set("musicVideo", "custom");

@@ -109,75 +109,98 @@ type suspendRequest struct {
 }
 
 type daemon struct {
-	desktopChangeMu sync.Mutex
-	shimaPrevious   string
-	shimaBlocked    bool
+	shellSyncMu      sync.Mutex
+	shellSyncTimer   *time.Timer
+	shellSyncRunMu   sync.Mutex
+	shellIndexMu     sync.RWMutex
+	shellIndex       *shellIndex
+	shellSnapshotMu  sync.Mutex
+	shellSnapshot    shellSnapshot
+	shellSnapshotSet bool
+	shellSeen        map[string]bool
+	runtimeInstallMu sync.Mutex
+	runtimeInstalled map[string]bool
+	runtimeRunMu     sync.Mutex
+	runtimeRun       *desktopRun
+	partRuntimes     partRuntimeSet
 
-	mu           sync.Mutex
-	sup          map[string]bool      // components that already have a supervisor goroutine
-	proc         map[string]*exec.Cmd // current live process per component
-	paintSig     chan struct{}        // coalescing wake for the palette/border worker
-	stageSig     chan struct{}        // coalescing wake for the Stage publish worker
-	stageJobMu   sync.Mutex
-	stageJob     *stageJobRun
-	stageLast    *stageJobResult
-	stageJobNext int64
-	ledsSig      chan struct{} // coalescing wake for the OpenRGB worker
-	widgetSig    chan struct{} // coalescing wake for the widget-occupancy gate
-	guardKick    chan struct{} // coalescing wake for the qylock fallback-guard watcher
-	parkSig      chan struct{} // coalescing wake for palette idle deadlines and saver changes
-	sunSig       chan struct{} // wakes the sun-mode worker on knob/window changes
-	quit         chan struct{}
-	closed       bool
-	ln           net.Listener
-	lock         *os.File    // exclusive single-daemon guard, held until exit
-	lockQuiesced atomic.Bool // rejects new lock launches during generation cutover
-	failMu       sync.Mutex
-	lastFail     map[string]string // component -> last line it died with
-	voiceMu      sync.Mutex        // serializes voice (Super+`) toggles
-	voiceWatchMu sync.Mutex        // allows only one live voxtype follow stream
-	voiceOn      bool              // dictation active; guarded by voiceMu
-	voiceStop    chan struct{}     // reaps the live voxtype state stream; nil when none
-	prompter     *prompter         // GNOME keyring system prompter (nil when unavailable)
-	wmc          *wm.Client        // sole path to the compositor
-	wmMu         sync.Mutex        // guards the compositor state the wm watcher keeps warm
-	activeMon    string            // focused output, kept warm by watchWindowManager
-	wmOutputs    []wm.Output
-	wmWorkspaces []wm.Workspace
-	wmWindows    []wm.Window
-	wmKbdLayout  string   // active xkb layout, kept warm by watchWindowManager
-	wmKbdList    []string // configured layouts, in switch order
-	wmOverview   bool     // the compositor's native overview is open (niri)
-	wmReady      bool
-	wmVersions   map[string]int // frame kind -> publishes since daemon start
-	wmTopic      *stateTopic
-	wmFocusTopic *stateTopic
-	kbMemory     *kbLayoutMemory
-	nightlight   *nightlightState         // night-light self-heal (nil until started)
-	gateMu       sync.Mutex               // guards gateWant / gateWake
-	gateWant     map[string]bool          // component -> may run now (absent = yes)
-	gateWake     map[string]chan struct{} // wakes a parked supervisor when its gate opens
-	parkMu       sync.Mutex               // guards hiddenSince
-	hiddenSince  map[string]time.Time     // parkable palette -> when it last went hidden (absent = shown)
-	topicsMu     sync.Mutex               // guards topics
-	topics       map[string]*stateTopic   // subsystem name -> pub/sub state topic
-	callsMu      sync.Mutex               // guards calls
-	calls        map[string]callFunc      // "topic.method" -> control handler
-	clip         *clipState               // clipboard history state (nil until started)
-	tray         *trayState               // system tray watcher/host state (nil until started)
-	ryoWallMu    sync.Mutex               // guards ryoWall
-	ryoWall      ryogamiFrame             // last wallpaper frame seen from ryogami; feeds the stage worker
-	polkit       *polkitAgent             // PolicyKit1 authentication agent (nil when unavailable)
-	settings     *settingsStore           // shell.json store (nil until startSettings)
-	pp           *powerProfilesState      // power-profiles-daemon bus state
-	keypress     *keypressManager         // evdev key stream while the overlay is enabled
-	mousemap     *mouseMapManager         // per-mouse evdev grab + uinput clone remapper
-	sun          *sunState                // latest weather sunrise/sunset window
-	sleepMu      sync.RWMutex
-	sleep        *sleepCycle // coordinated login1 suspend transaction; guarded by sleepMu
-	suspendReqMu sync.Mutex
-	suspendReq   map[string]*suspendRequest
-	lockRecovery *lockRecoveryPolicy
+	mu              sync.Mutex
+	borderMu        sync.Mutex           // serializes ActionBorderColors writes across workers
+	sup             map[string]bool      // components that already have a supervisor goroutine
+	proc            map[string]*exec.Cmd // current live process per component
+	paintSig        chan struct{}        // coalescing wake for the palette/border worker
+	stageSig        chan struct{}        // coalescing wake for the Stage publish worker
+	stageJobMu      sync.Mutex
+	stageJob        *stageJobRun
+	stageLast       *stageJobResult
+	stageJobNext    int64
+	ledsSig         chan struct{} // coalescing wake for the OpenRGB worker
+	guardKick       chan struct{} // coalescing wake for the qylock fallback-guard watcher
+	sunSig          chan struct{} // wakes the sun-mode worker on knob/window changes
+	quit            chan struct{}
+	crashes         chan crashOffer
+	closed          bool
+	ln              net.Listener
+	lock            *os.File    // exclusive single-daemon guard, held until exit
+	lockQuiesced    atomic.Bool // rejects new lock launches during generation cutover
+	failMu          sync.Mutex
+	lastFail        map[string]string  // component -> last line it died with
+	voiceMu         sync.Mutex         // serializes voice (Super+`) taps
+	dictTopic       *stateTopic        // `dictation`: state, level, text
+	dictConn        *dictateConn       // one-shot commands to ryoku-dictate
+	dictateMu       sync.Mutex         // guards dictFrame
+	dictFrame       dictationFrame     // last frame seen from ryoku-dictate
+	dictWriteMu     sync.Mutex         // orders read, change, publish of dictFrame
+	dictWake        chan struct{}      // the engine just started: dial it now
+	voiceCapture    atomic.Bool        // the running capture is a Super+` voice command
+	voiceTurn       atomic.Int64       // bumps per recording, so a late reply never lands on a newer one
+	voiceFollowUp   atomic.Bool        // the next capture is a follow-up, so the card keeps the answer
+	voiceWake       atomic.Bool        // the running capture only waits for the wake word
+	prompter        *prompter          // GNOME keyring system prompter (nil when unavailable)
+	updatePrompt    *updatePromptState // CLI confirmation card (nil until startUpdatePrompt)
+	wmc             *wm.Client         // sole path to the compositor
+	wmMu            sync.Mutex         // guards the compositor state the wm watcher keeps warm
+	activeMon       string             // focused output, kept warm by watchWindowManager
+	wmOutputs       []wm.Output
+	wmWorkspaces    []wm.Workspace
+	wmWindows       []wm.Window
+	wmKbdLayout     string   // active xkb layout, kept warm by watchWindowManager
+	wmKbdList       []string // configured layouts, in switch order
+	wmOverview      bool     // the compositor's native overview is open (niri)
+	wmReady         bool
+	wmVersions      map[string]int // frame kind -> publishes since daemon start
+	wmTopic         *stateTopic
+	wmFocusTopic    *stateTopic
+	kbMemory        *kbLayoutMemory
+	nightlight      *nightlightState       // night-light self-heal (nil until started)
+	topicsMu        sync.Mutex             // guards topics
+	topics          map[string]*stateTopic // subsystem name -> pub/sub state topic
+	callsMu         sync.Mutex             // guards calls
+	calls           map[string]callFunc    // "topic.method" -> control handler
+	callLanes       map[string]string      // optional ordered lane within a call namespace
+	clip            *clipState             // clipboard history state (nil until started)
+	tray            *trayState             // system tray watcher/host state (nil until started)
+	ryoWallMu       sync.Mutex             // guards ryoWall
+	ryoWall         ryogamiFrame           // last wallpaper frame seen from ryogami; feeds the stage worker
+	polkit          *polkitAgent           // PolicyKit1 authentication agent (nil when unavailable)
+	settings        *settingsStore         // shell.json store (nil until startSettings)
+	pp              *powerProfilesState    // power-profiles-daemon bus state
+	battery         *batteryState          // UPower battery readout (nil when no system bus)
+	audioLevels     *audioState            // default-device volume readout (PipeWire via pactl)
+	keypress        *keypressManager       // evdev key stream while the overlay is enabled
+	mousemap        *mouseMapManager       // per-mouse evdev grab + uinput clone remapper
+	weather         *wxState
+	sun             *sunState // latest weather sunrise/sunset window
+	sleepMu         sync.RWMutex
+	sleep           *sleepCycle // coordinated login1 suspend transaction; guarded by sleepMu
+	suspendReqMu    sync.Mutex
+	suspendReq      map[string]*suspendRequest
+	lockRecovery    *lockRecoveryPolicy
+	saverExtras     *saverExtrasController
+	saverExtrasKick chan struct{}
+
+	// voiceHush stops the answer being read aloud
+	voiceHush atomic.Pointer[context.CancelFunc]
 }
 
 func (d *daemon) currentSleepCycle() *sleepCycle {
@@ -313,22 +336,18 @@ func runDaemon() error {
 	}
 
 	d := &daemon{
-		sup:         map[string]bool{},
-		proc:        map[string]*exec.Cmd{},
-		paintSig:    make(chan struct{}, 1),
-		stageSig:    make(chan struct{}, 1),
-		ledsSig:     make(chan struct{}, 1),
-		widgetSig:   make(chan struct{}, 1),
-		guardKick:   make(chan struct{}, 1),
-		parkSig:     make(chan struct{}, 1),
-		sunSig:      make(chan struct{}, 1),
-		quit:        make(chan struct{}),
-		gateWant:    map[string]bool{},
-		gateWake:    map[string]chan struct{}{},
-		hiddenSince: map[string]time.Time{},
-		lastFail:    map[string]string{},
-		wmc:         wmc,
-		sun:         daySun,
+		sup:             map[string]bool{},
+		proc:            map[string]*exec.Cmd{},
+		paintSig:        make(chan struct{}, 1),
+		stageSig:        make(chan struct{}, 1),
+		ledsSig:         make(chan struct{}, 1),
+		guardKick:       make(chan struct{}, 1),
+		sunSig:          make(chan struct{}, 1),
+		saverExtrasKick: make(chan struct{}, 1),
+		quit:            make(chan struct{}),
+		lastFail:        map[string]string{},
+		wmc:             wmc,
+		sun:             daySun,
 	}
 	d.ln = ln
 	d.lock = lock // held for the process lifetime: closing it would free the guard
@@ -342,6 +361,8 @@ func runDaemon() error {
 
 	setupQmlImportPath()
 
+	stopOffers := d.startCrashOffers()
+	defer stopOffers()
 	go d.runtimeJanitor()
 	d.bootstrap()
 
@@ -415,10 +436,9 @@ func quitStaleDaemon(path string) {
 	}
 }
 
-// setupQmlImportPath puts the active shell config root and home-installed
-// Ryoku plugins on the import path inherited by supervised Quickshell
-// processes. External Store scenes import stable modules from the config root;
-// dev sessions point at the checkout instead of a materialized copy.
+// setupQmlImportPath puts the active shell config root, home-installed Ryoku
+// plugins and the prepared Store module root on the import path inherited by
+// supervised Quickshell processes.
 func setupQmlImportPath() {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -439,6 +459,7 @@ func setupQmlImportPath() {
 	} else if _, err := os.Stat("/usr/lib/qt6/qml/Ryoku/Blobs/qmldir"); err != nil {
 		dirs = append(dirs, filepath.Join(home, ".local", "lib", "qt6", "qml"))
 	}
+	dirs = append(dirs, filepath.Join(stateDir(), "ryoku", "store", "qml"))
 	prefix := strings.Join(dirs, string(os.PathListSeparator))
 	for _, name := range []string{"QML2_IMPORT_PATH", "QML_IMPORT_PATH"} {
 		value := prefix
@@ -456,6 +477,8 @@ func setupQmlImportPath() {
 // components.
 func (d *daemon) bootstrap() {
 	d.startSettings()
+	d.loadShellIndexAtStart()
+	d.scheduleShellsSync()
 	d.startLockRecovery()
 	d.startPresence()
 	d.startKeypress()
@@ -467,16 +490,23 @@ func (d *daemon) bootstrap() {
 	d.startMusic()
 	d.startCalendar()
 	d.startPowerProfiles()
+	d.startBattery()
 	d.startNetwork()
+	d.startDictation()
+	d.startEIS()
 	d.startNightlight()
 	go d.watchSunMode()
 	d.startOsd()
+	d.startAudio()
+	d.startBluez()
+	d.startProcesses()
 	d.prompter = startKeyringPrompter()
 	if d.prompter != nil {
 		d.prompter.mon = d.activeMonitor
 	}
 	d.startSession()
 	d.startPolkit()
+	d.startUpdatePrompt()
 	d.startUpdates()
 	go d.paintWorker()
 	d.startStage()
@@ -486,8 +516,7 @@ func (d *daemon) bootstrap() {
 	d.startWM()
 	go d.watchPowerSounds()
 	go d.watchAutoPowerSaver()
-	go d.widgetGateWorker()
-	go d.idlePark()
+	go d.watchPerformanceFlags()
 	d.startSleepWake()
 	go d.startComponents()
 }
@@ -580,29 +609,14 @@ func orphanedWatchers() []int {
 	return out
 }
 
-// isShellWatcher recognises the helper processes the shell spawns: the ryoku
-// python inotifywait watchers, the keyboard-lock daemons (the packaged script
-// and the python watcher it execs), and the cava analyser.
+// isShellWatcher recognises the shell's keyboard-lock and audio-analysis
+// helpers, which can outlive a crashed surface.
 func isShellWatcher(cmdline string) bool {
 	argv := strings.Split(strings.TrimRight(cmdline, "\x00"), "\x00")
 	if len(argv) == 0 {
 		return false
 	}
 	switch filepath.Base(argv[0]) {
-	case "inotifywait":
-		for _, a := range argv[1:] {
-			if strings.Contains(a, "ryoku-python") || strings.Contains(a, "ryoku/python") {
-				return true
-			}
-		}
-	case "python3", "python":
-		for _, a := range argv[1:] {
-			if strings.Contains(a, "keyboard_lock_state_daemon.py") ||
-				strings.Contains(a, "ryoku-python") ||
-				strings.Contains(a, "/sys/class/leds/*capslock*") {
-				return true
-			}
-		}
 	case "bash":
 		for _, a := range argv[1:] {
 			if strings.Contains(a, "kb_locks.sh") {
@@ -741,17 +755,6 @@ func (d *daemon) strayPids() []int {
 				break
 			}
 		}
-		// The desktop root is the native shell or a supervised Shima root. A
-		// daemon started after a crash has not chosen one yet, so a leftover of
-		// either form is a second desktop whichever this daemon runs.
-		shimaRoot := false
-		if !matches {
-			matches = selectsComponent(argv, nativeSelect("shell"))
-		}
-		if !matches {
-			shimaRoot = shimaRootArgv(argv)
-			matches = shimaRoot
-		}
 		if !matches {
 			continue
 		}
@@ -761,9 +764,6 @@ func (d *daemon) strayPids() []int {
 		}
 		if !sameSessionEnv(string(envRaw), myHome, myCfg) {
 			continue
-		}
-		if shimaRoot && !strings.Contains("\x00"+string(envRaw), "\x00RYOKU_SHIMA_MANAGED=1\x00") {
-			continue // an iNiR the user started themselves, not one we supervised
 		}
 		out = append(out, pid)
 	}
@@ -970,7 +970,7 @@ const jemallocConf = "narenas:2,background_thread:true,dirty_decay_ms:5000,muzzy
 //
 // It also runs the JS garbage collector to completion (see gcTimeLimitEnv).
 func qsEnv() []string {
-	env := nomarchyEnv()
+	env := os.Environ()
 	if os.Getenv("MALLOC_CONF") == "" {
 		env = append(env, "MALLOC_CONF="+jemallocConf)
 	}
@@ -1046,31 +1046,19 @@ func (d *daemon) supervise(name string) {
 			return
 		default:
 		}
-		// Park while an idle-freeable component's gate is closed. A fresh open
-		// wakes the supervisor; the timeout is only a safety re-check.
-		for !d.gateAllows(name) {
-			select {
-			case <-d.quit:
-				return
-			case <-d.gateWaitCh(name):
-			case <-time.After(5 * time.Second):
-			}
-		}
 		// Never start a second copy of a surface: anything already rendering this
 		// component is a leftover (our own child is tracked, so it is excluded),
 		// and it goes before we draw over it.
 		d.reapStrays()
 		ensureStoreIndexDir()
-		cmd := exec.Command("qs", qsSelect(name)...)
-		cmd.Env = qsEnv()
-		var desktop *desktopRun
-		if name == "shell" {
-			var err error
-			cmd, desktop, err = d.desktopCommand()
-			if err != nil {
-				d.fallbackShima(err.Error())
-				continue
+		cmd, desktop, err := d.desktopCommand()
+		if err != nil {
+			if desktop != nil {
+				d.fallbackRuntime(desktop.item, err.Error())
 			}
+			time.Sleep(backoff)
+			backoff = nextRuntimeBackoff(backoff)
+			continue
 		}
 		// Keep the surface's own output: a config that fails to load reports on
 		// stdout and a loader failure on stderr, and without both a black screen
@@ -1082,25 +1070,40 @@ func (d *daemon) supervise(name string) {
 			cmd.Stderr = logFile
 		}
 		if err := cmd.Start(); err != nil {
-			if desktop != nil && desktop.shima {
-				os.Remove(desktop.ready)
-				d.fallbackShima(err.Error())
+			if name == "shell" && desktop != nil && !desktop.runtime {
+				d.offerCrash(crashOffer{"ryoku", "failed-start"})
+			}
+			if desktop != nil && desktop.runtime {
+				if desktop.ready != "" {
+					os.Remove(desktop.ready)
+				}
+				d.fallbackRuntime(desktop.item, err.Error())
 			}
 			time.Sleep(backoff)
-			backoff = capDur(backoff*2, 30*time.Second)
+			if desktop != nil && desktop.runtime {
+				backoff = nextRuntimeBackoff(backoff)
+			} else {
+				backoff = capDur(backoff*2, 30*time.Second)
+			}
 			continue
+		}
+		if desktop != nil && desktop.runtime {
+			d.setRuntimeRun(desktop)
 		}
 		d.mu.Lock()
 		d.proc[name] = cmd
 		d.mu.Unlock()
-		if parkable(name) {
-			d.markHidden(name)
+		if name == "shell" {
+			d.captureShellSnapshot()
+			if d.updatePrompt != nil {
+				d.updatePrompt.replay()
+			}
 		}
 		exited := make(chan struct{})
-		if desktop != nil {
-			go d.watchDesktop(cmd, desktop, exited, 30*time.Second)
+		if desktop != nil && desktop.runtime {
+			go d.watchDesktop(cmd, desktop, exited, runtimeReadyTimeout)
 		}
-		if name == "shell" && (desktop == nil || !desktop.shima) {
+		if name == "shell" && (desktop == nil || !desktop.runtime) {
 			// A shell that stays up past its crash window is the desktop coming
 			// back after a boot; record it for the boot guard (ryoku boot-guard),
 			// which reverts an update whose next boots never get here.
@@ -1111,10 +1114,15 @@ func (d *daemon) supervise(name string) {
 
 		start := time.Now()
 		_ = cmd.Wait()
-		close(exited)
-		if desktop != nil {
-			d.restoreAfterShima(desktop, cmd)
+		if name == "shell" && d.updatePrompt != nil {
+			d.updatePrompt.shellExited()
 		}
+		close(exited)
+		reapProcessGroup(cmd.Process.Pid)
+		if desktop != nil {
+			d.restoreAfterDesktop(desktop)
+		}
+		d.clearRuntimeRun(desktop)
 		killedHolding := <-heldAtKill
 		if name == "shell" && d.keypress != nil {
 			d.keypress.configure(false, d.keypress.currentMode())
@@ -1150,6 +1158,9 @@ func (d *daemon) supervise(name string) {
 			backoff = time.Second
 			continue
 		}
+		if name == "shell" && desktop != nil && !desktop.runtime {
+			d.offerCrash(crashOffer{"ryoku", shellCrash(cmd.ProcessState, killedHolding, time.Since(start))})
+		}
 		if killedHolding > 0 {
 			why := fmt.Sprintf("killed holding %d MiB, over its %d MiB memory ceiling",
 				killedHolding>>20, memoryLimit>>20)
@@ -1168,67 +1179,17 @@ func (d *daemon) supervise(name string) {
 				fmt.Fprintf(os.Stderr, "%s died at once: %s\n", name, line)
 			}
 			// Back off exponentially so a crash loop cannot spin the CPU.
-			backoff = capDur(backoff*2, 30*time.Second)
+			if desktop != nil && desktop.runtime {
+				backoff = nextRuntimeBackoff(backoff)
+			} else {
+				backoff = capDur(backoff*2, 30*time.Second)
+			}
 			time.Sleep(backoff)
 		} else {
 			// Healthy run that exited (a reload or SIGTERM): respawn at once so
 			// the surface does not blink out for a backoff interval.
 			backoff = time.Second
 		}
-	}
-}
-
-// gateAllows reports whether the supervisor may (re)start name now. Any
-// component without a gate defaults to true, so gating is strictly opt-in and a
-// cleared gate never blocks a start.
-func (d *daemon) gateAllows(name string) bool {
-	d.gateMu.Lock()
-	defer d.gateMu.Unlock()
-	w, ok := d.gateWant[name]
-	return !ok || w
-}
-
-// gateWaitCh returns name's wake channel, creating it on first use so a parked
-// supervisor can block until its gate opens.
-func (d *daemon) gateWaitCh(name string) chan struct{} {
-	d.gateMu.Lock()
-	defer d.gateMu.Unlock()
-	ch := d.gateWake[name]
-	if ch == nil {
-		ch = make(chan struct{}, 1)
-		d.gateWake[name] = ch
-	}
-	return ch
-}
-
-// setGate opens or closes a component's run gate. Opening wakes a parked
-// supervisor; closing SIGTERMs the live process so its supervisor parks instead
-// of respawning. Only real state changes act.
-func (d *daemon) setGate(name string, want bool) {
-	d.gateMu.Lock()
-	prev, ok := d.gateWant[name]
-	d.gateWant[name] = want
-	ch := d.gateWake[name]
-	if ch == nil {
-		ch = make(chan struct{}, 1)
-		d.gateWake[name] = ch
-	}
-	d.gateMu.Unlock()
-	if ok && prev == want {
-		return
-	}
-	if want {
-		select {
-		case ch <- struct{}{}:
-		default:
-		}
-		return
-	}
-	d.mu.Lock()
-	cmd := d.proc[name]
-	d.mu.Unlock()
-	if cmd != nil && cmd.Process != nil {
-		_ = cmd.Process.Signal(syscall.SIGTERM)
 	}
 }
 
@@ -1261,28 +1222,24 @@ func (d *daemon) shutdown() {
 	}
 	d.mu.Lock()
 	pids := make([]int, 0, len(d.proc))
-	var groups []int
 	for _, c := range d.proc {
 		if c != nil && c.Process != nil {
 			pids = append(pids, c.Process.Pid)
-			if c.SysProcAttr != nil && c.SysProcAttr.Setpgid {
-				groups = append(groups, c.Process.Pid)
-			}
 		}
 	}
 	d.mu.Unlock()
 	if len(pids) == 0 {
 		return
 	}
-	signalAll(pids, syscall.SIGTERM)
+	for _, pid := range pids {
+		_ = syscall.Kill(-pid, syscall.SIGTERM)
+	}
 	if left := waitGone(pids, 3*time.Second); len(left) > 0 {
 		signalAll(left, syscall.SIGKILL)
 		waitGone(left, time.Second)
 	}
-	// A supervised root's own group (Shima and its watchers) is outside
-	// KillMode=process's reach once this daemon exits.
-	for _, pgid := range groups {
-		stopProcessGroup(pgid, time.Second)
+	for _, pid := range pids {
+		reapProcessGroup(pid)
 	}
 }
 
@@ -1302,6 +1259,10 @@ func (d *daemon) handle(conn net.Conn) {
 		fmt.Fprintln(conn, d.keyringRespond(cmd, strings.TrimRight(secret, "\r\n")))
 		return
 	}
+	if strings.HasPrefix(cmd, "bus ") {
+		d.serveBus(conn, r, strings.TrimPrefix(cmd, "bus "))
+		return
+	}
 	// Typed subsystem state rides the same socket: a long-lived subscription
 	// stream, or a request/response control call. Both outlive the one-shot
 	// command deadline, which they clear for themselves.
@@ -1316,6 +1277,13 @@ func (d *daemon) handle(conn net.Conn) {
 	if strings.HasPrefix(cmd, "clip-copy ") {
 		fmt.Fprintln(conn, d.clipCopy(cmd))
 		return
+	}
+	if strings.HasPrefix(cmd, "ipc ") {
+		fmt.Fprintln(conn, ipcRequest(strings.TrimPrefix(cmd, "ipc ")))
+		return
+	}
+	if strings.HasPrefix(cmd, "shells apply ") {
+		_ = conn.SetDeadline(time.Now().Add(shellsApplyDeadline))
 	}
 	fmt.Fprintln(conn, d.dispatch(cmd))
 }
@@ -1334,36 +1302,28 @@ var surfaceCommands = map[string]string{
 	"wallpaper-menu":      "wallpaper",
 	"clipboard":           "clipboard",
 	"gamebar":             "gamebar",
-	"settings":            "settings",
 	"cheatsheet":          "cheatsheet",
+	"power":               "power",
+	"wallpaper-picker":    "wallpaper-picker",
 	"tools":               "tools",
+	"subshell-settings":   "subshell-settings",
 	"screenshot":          "screenshot",
 	"ask":                 "ask",
-	"ask chat":            "ask#chat",
-	"ask tools":           "ask#tools",
-	"compress":            "ask#tools/compress",
-	"install":             "ask#tools/install",
+	"ask web":             "ask#web",
+	"ask downloads":       "ask#downloads",
 	"menu quick-settings": "sidebar-left",
 	"menu screenshot":     "screenshot",
 	"menu app-launcher":   "launcher",
 }
 
-// route resolves an IPC-style command to the single shell's IpcHandler config,
-// target, and function it triggers. The consolidated shell renders every surface
-// in-process, so a matched command always resolves to config and target "shell"
-// and the openSurface entry point on its surface bus. ok is false for commands
-// that need more than one IPC call (wallpaper, reload, status, ...).
-func route(cmd string) (config, target, fn string, ok bool) {
-	if _, ok := surfaceCommands[cmd]; ok {
-		return "shell", "shell", "openSurface", true
+func route(cmd string) (id string, ok bool) {
+	if id, ok := surfaceCommands[cmd]; ok {
+		return id, true
 	}
-	if _, ok := menuID(cmd); ok {
-		return "shell", "shell", "openSurface", true
-	}
-	return "", "", "", false
+	return menuID(cmd)
 }
 
-func validBarStyleID(id string) bool {
+func validShellItemID(id string) bool {
 	if id == "" {
 		return false
 	}
@@ -1383,6 +1343,7 @@ func (d *daemon) dispatch(line string) string {
 	}
 	cmd, args := fields[0], fields[1:]
 	routeCmd := cmd
+	monitor := ""
 	switch cmd {
 	case "menu":
 		// menu close clears every open menu. App launcher and dedicated surface
@@ -1402,72 +1363,59 @@ func (d *daemon) dispatch(line string) string {
 		if len(args) == 0 {
 			break
 		}
-		if len(args) == 1 && (args[0] == "chat" || args[0] == "tools") {
+		if len(args) == 1 && (args[0] == "web" || args[0] == "downloads") {
 			routeCmd = line
 			break
 		}
-		return "err ask: expected chat or tools"
-	case "bar":
-		// The data-layout verbs (list/catalog/move/show/hide/set/position/form/
-		// defaults/settings) take a verb first; the reveal grammar takes an edge
-		// first, so the first word disambiguates the two without collision.
-		if len(args) >= 1 && barCLIVerbs[args[0]] {
-			return d.barCLI(args)
-		}
-		// bar <edge|all> <toggle|reveal|hide> drives the bar reveal state.
-		edge, action, ok := parseBarEdge(args)
-		if !ok {
-			return "err bar: expected <top|bottom|left|right|all> <toggle|reveal|hide>, or a widget verb (list|catalog|move|show|hide|set|position|form|defaults|settings)"
-		}
-		return d.barToggle(edge, action)
+		return "err ask: expected web or downloads"
 	case "dock":
 		return d.dockCLI(args)
 	case "powerprofiles":
 		return d.powerProfilesCLI(args)
+	case "settings":
+		// Super+, opens Ryoku Hub under every shell and every mix, so it is
+		// run here in Go and never waits on the shell's QML
+		return d.hub(append([]string{"open"}, args...))
+	case "subshell-settings":
+		// Super+. toggles the settings of the subshell in use; the shell picks
+		// its own window, the Hub page or the Subshells page. An optional monitor
+		// names the screen, else the focused one.
+		if len(args) > 1 {
+			return "err subshell-settings: expected at most one monitor"
+		}
+		if len(args) == 1 {
+			monitor = args[0]
+		}
 	}
-	if config, target, fn, ok := route(routeCmd); ok {
-		if componentDisabled(config) {
-			// the user turned this component off; its keybind is a silent no-op
-			// rather than a failed ipc call to a process that will never start.
-			return "ok"
+	if id, ok := route(routeCmd); ok {
+		d.ensure("shell")
+		if monitor == "" {
+			monitor = d.activeMonitor()
 		}
-		d.ensure(config)
-		if parkable(config) {
-			// An explicit open wins over the idle-unload gate, then ipcCall
-			// retries until the palette's fresh process answers.
-			d.setGate(config, true)
-		}
-		mon := d.activeMonitor()
-		if config == "shell" {
-			if fn == "openSurface" {
-				id, menu := menuID(routeCmd)
-				if !menu {
-					id = surfaceCommands[routeCmd]
-				}
-				return shellIpc(fn, mon, id)
-			}
-			return shellIpc(fn, mon)
-		}
-		return ipcCall(config, target, fn, mon)
+		return shellIpc("openSurface", monitor, id)
 	}
 
 	switch cmd {
 	case "voice":
 		return d.voice()
-	case "shima-family":
-		if len(args) < 2 {
-			return "err shima-family: expected family and panels JSON"
+	case "shells":
+		if len(args) > 0 && args[0] == "apply" {
+			return d.applySubshell(args[1:])
 		}
-		var panels []string
-		if err := json.Unmarshal([]byte(strings.Join(args[1:], " ")), &panels); err != nil {
-			return "err shima-family: invalid panels"
+		if len(args) != 1 {
+			return "err shells: expected sync or commit"
 		}
-		if err := d.changeShimaFamily(args[0], panels); err != nil {
-			return "err shima-family: " + err.Error()
+		switch args[0] {
+		case "sync":
+			d.scheduleShellsSync()
+			return "ok"
+		case "commit":
+			return d.commitShells()
+		default:
+			return "err shells: expected sync or commit"
 		}
-		return "ok"
 	case "barstyle":
-		if len(args) != 1 || !validBarStyleID(args[0]) {
+		if len(args) != 1 || !validShellItemID(args[0]) {
 			return "err barstyle: expected one product id"
 		}
 		if d.settings == nil {
@@ -1477,7 +1425,7 @@ func (d *daemon) dispatch(line string) string {
 		if err := d.settings.patch("barStyle", value); err != nil {
 			return "err barstyle: " + err.Error()
 		}
-		return "ok"
+		return d.commitShells()
 	case "lock-quiesce":
 		if len(args) != 0 {
 			return "err lock-quiesce: takes no arguments"
@@ -1573,8 +1521,11 @@ func (d *daemon) dispatch(line string) string {
 		}
 		return "ok"
 	case "audio":
+		if len(args) == 2 && args[0] == "set-step" {
+			return d.setAudioStep(args[1])
+		}
 		if len(args) != 1 {
-			return "err audio: expected up, down, or mute"
+			return "err audio: expected up, down, mute, or set-step <1-20>"
 		}
 		return d.audio(args[0])
 	case "brightness":
@@ -1583,13 +1534,9 @@ func (d *daemon) dispatch(line string) string {
 		}
 		return d.brightness(args[0])
 	case "hub":
-		switch len(args) {
-		case 1:
-			return d.hub(args[0], "")
-		case 2:
-			return d.hub(args[0], args[1])
-		}
-		return "err hub: expected open [section] or close"
+		return d.hub(args)
+	case "studio":
+		return d.studio(args)
 	case "stage":
 		stageLine, wall, scoped := splitStageWall(line)
 		stageFields := strings.Fields(stageLine)
@@ -1723,6 +1670,21 @@ func (d *daemon) dispatch(line string) string {
 			return "ok"
 		}
 		return "err stage: unknown verb " + args[0]
+	case "colours":
+		// The palette family the shell surfaces wear. Ryogami owns the user's
+		// choice and writes this only as a mirror for file readers; it never
+		// writes back.
+		if len(args) != 1 || (args[0] != "ryoku" && args[0] != "wallpaper") {
+			return "err colours: expected ryoku or wallpaper"
+		}
+		if d.settings == nil {
+			return "err colours: settings not ready"
+		}
+		v, _ := json.Marshal(args[0])
+		if err := d.settings.patch("theme.colours", v); err != nil {
+			return "err colours: " + err.Error()
+		}
+		return "ok"
 	case "theme":
 		// Apply a colour scheme by writing theme.theme through the settings store
 		// (the sole writer of shell.json), which validates the name, persists,
@@ -1802,15 +1764,6 @@ func (d *daemon) dispatch(line string) string {
 			return "ok"
 		}
 		return "err plugins: unknown action"
-	case "state":
-		// a parkable palette (launcher/overview) reporting its open state for the
-		// idle-park worker: `state <name> <0|1>`. 1 shows (cancels the park grace),
-		// 0 hides (starts it).
-		if len(args) < 2 {
-			return "err state: need <name> <0|1>"
-		}
-		d.setPaletteVisible(args[0], args[1] == "1")
-		return "ok"
 	case "sound":
 		// an event cue from a config outside the daemon (ryoshot fires the
 		// shutter on capture). The daemon owns the assets and playback; it only
@@ -1826,49 +1779,6 @@ func (d *daemon) dispatch(line string) string {
 	default:
 		return "err unknown command: " + cmd
 	}
-}
-
-// voice handles the Super+` tap. With dictation running it toggles Voxtype's
-// transcription and the pill's mic-wave together (first tap records and shows
-// the wave; the next stops, transcribes, and hides it). With dictation off it
-// just flashes an "off" note on the pill. Tap-to-toggle rides only the key-press
-// edge: Hyprland won't deliver a release once the modifier lifts first, which
-// would otherwise leave a hold-to-talk recording stuck on.
-//
-// Dictation can also end without a tap (Voxtype stops on silence or finishes
-// transcribing), so the ON edge starts a state watcher that closes the surface
-// when Voxtype reports idle (#244). The watcher is spawned before `record
-// start` so it cannot miss the transition into recording.
-func (d *daemon) voice() string {
-	d.voiceMu.Lock()
-	defer d.voiceMu.Unlock()
-	if !dictationReady() {
-		d.voiceOn = false
-		if d.voiceStop != nil {
-			close(d.voiceStop)
-			d.voiceStop = nil
-		}
-		d.ensure("shell")
-		return shellIpc("openSurface", d.activeMonitor(), "voice-off")
-	}
-	d.voiceOn = !d.voiceOn
-	if d.voiceOn {
-		d.ensure("shell")
-		if d.voiceStop != nil {
-			close(d.voiceStop)
-		}
-		stop := make(chan struct{})
-		d.voiceStop = stop
-		go d.watchVoice(stop)
-		voxtypeRecord("start")
-		return shellIpc("openSurface", d.activeMonitor(), "voice")
-	}
-	if d.voiceStop != nil {
-		close(d.voiceStop)
-		d.voiceStop = nil
-	}
-	voxtypeRecord("stop")
-	return shellIpc("closeSurface", d.activeMonitor(), "voice")
 }
 
 // reload restarts every supervised component by terminating it; the supervisor
@@ -1887,8 +1797,11 @@ func (d *daemon) reload() string {
 		}
 	}
 	d.mu.Unlock()
+	if was["shell"] != 0 {
+		d.markRuntimeRunIntentional()
+	}
 	for _, c := range procs {
-		_ = c.Process.Signal(syscall.SIGTERM)
+		_ = syscall.Kill(-c.Process.Pid, syscall.SIGTERM)
 	}
 	deadline := time.Now().Add(12 * time.Second)
 	for _, c := range components {

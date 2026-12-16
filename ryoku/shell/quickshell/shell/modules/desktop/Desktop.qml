@@ -5,7 +5,8 @@ import Quickshell.Wayland
 import Quickshell.Io
 import Quickshell.Widgets
 import Ryoku.Ui.Singletons
-import "Singletons"
+import Lithic as L
+import shell.modules.desktop.Singletons
 import "clock"
 import "calendar"
 import "music"
@@ -15,12 +16,8 @@ import "weather"
 import "notes"
 import "dayprogress"
 import "shape"
-import "iris"
-import "iris/IrisRoster.js" as IrisRoster
-import "python"
-import "ii"
-import "ii/IiRoster.js" as IiRoster
-import "python/PythonRoster.js" as PythonRoster
+import "ContributedWidgets.js" as ContributedWidgets
+import "WindowPresence.js" as WindowPresence
 import Ryoku.PluginKit
 import shell.services as Services
 import "../stage"
@@ -35,10 +32,6 @@ import stage.services as StageServices
 import "../visualizer/Singletons" as VizCfg
 import "../visualizer" as Viz
 import "../wallpaper" as WallpaperMod
-// The iRiS frame singleton reports the dock's edge and its visible vs reserved
-// depth, so the Edit widgets bar can clear a bottom dock that reserves nothing.
-import inir.modules.iris.frame
-import inir.services
 
 // desktop widgets layer: WlrLayer.Bottom (below windows), instantiated once per
 // monitor by the main shell, carrying the clock. only clicks on bare wallpaper
@@ -55,11 +48,15 @@ Scope {
     // controller hook; the desktop layer defaults on.
     property bool active: true
     property bool widgetsEnabled: true
-    property bool gokkoActive: false
+    // The active subshell or bar style draws its own desktop widgets, so
+    // Ryoku's widgets and the deck frost stay off while it does.
+    readonly property bool itemOwnsWidgets: Services.Shells.owns("widgets")
+    readonly property bool widgetsShown: root.widgetsEnabled && !root.itemOwnsWidgets
     property string wallpaperUrl: ""
     property string wallpaperPath: ""
     property string wallpaperFit: "Cover"
     property var wallpaperTransition: null
+    property var wallpaperLayout: null
     property string videoUrl: ""
     // The in-shell clip's audio, threaded from the wallpaper bridge to the
     // backdrop's player: muted by default, volume 0-100.
@@ -73,7 +70,10 @@ Scope {
 
     // Stage z-ordering (docs/stage.md): behind-layers sit below the widgets
     // while front layers and explicit lifts sit above; video and live walls have no artifacts.
-    readonly property string stageMode: (root.videoUrl === "" && !root.wallpaperLive)
+    readonly property string stageMode: (root.videoUrl === "" && !root.wallpaperLive
+        && (!root.wallpaperLayout || root.wallpaperLayout.mode === "off"
+            || (root.wallpaperLayout.mode === "centered" && root.wallpaperLayout.onlyWhenLocked
+                && !Services.Presence.locked)))
         ? StageCfg.StageBackend.effectFor(root.wallpaperPath) : "off"
     readonly property bool stageOn: root.stageMode !== "off"
     readonly property bool stageCut: root.stageMode === "depth"
@@ -99,6 +99,19 @@ Scope {
         && !root.hostsVisualizer
         && !(root.stageState && root.stageState.visualizerOverlay)
     readonly property string monitorName: root.screen ? root.screen.name : ""
+    readonly property var contributedWidgetSets: Services.Shells.contributions("desktopWidgets")
+    readonly property var contributedRecords: ContributedWidgets.records(root.contributedWidgetSets)
+    // The store reads widgets.json to decide what to unpack, so a selected
+    // widget whose item is still packed asks for a sync once the file is written.
+    function requestContributedSync() {
+        if (ContributedWidgets.needsSync(root.contributedWidgetSets,
+                prefix => root.widgetValue(prefix, "Enabled") === true))
+            Services.Shells.requestSync();
+    }
+    Connections {
+        target: Config
+        function onSaved() { root.requestContributedSync(); }
+    }
     // Edit widgets lifts this desktop above open windows. Per-widget locks stay
     // authoritative and can be toggled from the canvas.
     readonly property bool stageComposing: StageCfg.StageSession.onMonitor(root.monitorName)
@@ -126,9 +139,9 @@ Scope {
     // its user switch is off or its strength is zero.
     readonly property bool deckFrostEnabled: Services.Config.deckFrostEnabled !== false
         && Number(Services.Config.deckFrost) > 0
-    readonly property int deckFrostCount: (root.deckFrostEnabled
-        && !root.gokkoActive && !root.stageComposing && !root.stageEditing)
-        ? CompositorService.windowsOnActiveWorkspace(root.monitorName)
+    readonly property int deckFrostCount: (root.deckFrostEnabled && !root.itemOwnsWidgets
+        && !root.stageComposing && !root.stageEditing)
+        ? WindowPresence.countOnActiveWorkspace(Wm.windows, Wm.workspaces, root.monitorName)
         : 0
     property real deckFrost: root.deckFrostCount > 0
         ? Services.Config.deckFrostIntensity(root.deckFrostCount)
@@ -150,13 +163,16 @@ Scope {
     // a workspace switch moves only `blur` instead of rebuilding a full-output
     // FBO.
     readonly property bool deckFrostGlassPossible: root.deckFrostEnabled
-        && !root.gokkoActive && !root.stageComposing && !root.stageEditing
+        && !root.itemOwnsWidgets && !root.stageComposing && !root.stageEditing
         && !Performance.blurDisabled && !root.deckFrostHasMotion
     property bool deckFrostLayered: false
     onDeckFrostBlurChanged: if (root.deckFrostGlassPossible && root.deckFrostBlur > 0.01)
         root.deckFrostLayered = true
     onDeckFrostGlassPossibleChanged: if (!root.deckFrostGlassPossible) root.deckFrostLayered = false
-    Component.onCompleted: root.deckFrostLayered = root.deckFrostBlur > 0.01
+    Component.onCompleted: {
+        root.deckFrostLayered = root.deckFrostBlur > 0.01;
+        root.requestContributedSync();
+    }
     readonly property real deckFrostFloor: Math.max(0, Math.min(0.6,
         root.deckFrost - 1))
     readonly property rect deckFocusRect: {
@@ -178,22 +194,13 @@ Scope {
             win.width, win.height,
             Stage.GlobalStates.editProgress, Stage.GlobalStates.editDrawerProgress)
         : Qt.matrix4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
-    // Human titles for every framed widget: the built-ins by name, then the
-    // hosted rosters' own labels, so a frame never reads "irisClock".
+    // Human titles for every framed widget come from the built-in and contributed rosters.
     function widgetTitle(w) {
         const n = { clock: "Clock", calendar: "Calendar", music: "Music", aio: "All-in-one", stats: "System stats", weather: "Weather", notes: "Notes", dayprogress: "Day Progress", shape: "Shape", visualizer: "Visualizer" };
         if (n[w])
             return n[w];
-        const iris = IrisRoster.byPrefix(w);
-        if (iris)
-            return iris.label;
-        const py = PythonRoster.byPrefix(w);
-        if (py)
-            return py.label;
-        const ii = IiRoster.byPrefix(w);
-        if (ii)
-            return ii.label;
-        return w;
+        const contributed = ContributedWidgets.find(root.contributedWidgetSets, w);
+        return contributed ? contributed.record.label : w;
     }
     function widgetValue(widget, suffix) {
         return Config.get(widget + suffix, root.monitorName);
@@ -252,22 +259,17 @@ Scope {
             });
         }
         const out = bi.slice();
-        // the vendored iRiS faces: one roster row each, on/off from widgets.json,
-        // grouped so the Hub's Add drop-down keeps them together.
-        const irisFaces = IrisRoster.faces;
-        for (var k = 0; k < irisFaces.length; k++) {
-            const f = irisFaces[k];
-            out.push({ id: f.prefix, label: f.label, icon: f.icon, enabled: root.widgetValue(f.prefix, "Enabled") === true, group: "Shima widgets" });
-        }
-        const iiFaces = IiRoster.faces;
-        for (var q = 0; q < iiFaces.length; q++) {
-            const f = iiFaces[q];
-            out.push({ id: f.prefix, label: f.label, icon: f.icon, enabled: root.widgetValue(f.prefix, "Enabled") === true, group: "ii widgets" });
-        }
-        const pythonFaces = PythonRoster.faces;
-        for (var p = 0; p < pythonFaces.length; p++) {
-            const f = pythonFaces[p];
-            out.push({ id: f.prefix, label: f.label, icon: f.icon, enabled: root.widgetValue(f.prefix, "Enabled") === true, group: "Python widgets" });
+        const contributed = root.contributedRecords;
+        for (var k = 0; k < contributed.length; k++) {
+            const entry = contributed[k];
+            const f = entry.record;
+            out.push({
+                id: f.prefix,
+                label: f.label,
+                icon: f.icon,
+                enabled: root.widgetValue(f.prefix, "Enabled") === true,
+                group: entry.set.name
+            });
         }
         for (var g = 0; g < order.length; g++) {
             const rows = byGroup[order[g]];
@@ -291,20 +293,10 @@ Scope {
         case "dayprogress": return dayprogressLoader.item;
         case "shape": return shapeLoader.item;
         }
-        for (var i = 0; i < irisRepeater.count; i++) {
-            const ld = irisRepeater.itemAt(i);
-            if (ld && ld.item && ld.modelData && ld.modelData.prefix === w)
+        for (var i = 0; i < contributedRepeater.count; i++) {
+            const ld = contributedRepeater.itemAt(i);
+            if (ld && ld.item && ld.prefix === w)
                 return ld.item;
-        }
-        for (var j = 0; j < pythonRepeater.count; j++) {
-            const pd = pythonRepeater.itemAt(j);
-            if (pd && pd.item && pd.modelData && pd.modelData.prefix === w)
-                return pd.item;
-        }
-        for (var k = 0; k < iiRepeater.count; k++) {
-            const id = iiRepeater.itemAt(k);
-            if (id && id.item && id.modelData && id.modelData.prefix === w)
-                return id.item;
         }
         return null;
     }
@@ -336,32 +328,31 @@ Scope {
                 return kids[i];
         return null;
     }
-    // Arm-and-open for the right-click menus: the first open builds the menu
-    // synchronously, and the pending request lands the moment it is ready.
-    property var pendingWidgetMenu: null
-    property var pendingDesktopMenu: null
-    property var pendingPluginMenu: null
+    // The bare-wallpaper and widget right-click menus share one Lithic host on
+    // the menu surface below. While this monitor is being composed the
+    // wallpaper offers no menu; a widget's menu opens over the editor at the
+    // pointer, already mapped out of the card into window coordinates.
     property var pendingInspector: null
-    // The bare-wallpaper right-click opens the system desktop menu. While this
-    // monitor is being composed, a widget goes straight to the drawer instead
-    // of raising a second editing surface over the canvas.
+    property var pendingMenu: null
     function openWidgetMenu(widget, x, y) {
         if (widget === "desktop") {
             root.openDesktopMenu(x, y);
             return;
         }
         root.releaseHostedWidgetTyping();
-        if (root.stageComposing) {
-            root.stageOpenSettings(widget);
-            return;
-        }
         Config.selectMonitor(root.monitorName, false);
-        if (widgetMenuLoader.item) {
-            widgetMenuLoader.item.openFor(widget, x, y, root.wallpaperPath);
-            return;
-        }
-        root.pendingWidgetMenu = [widget, x, y];
-        widgetMenuLoader.active = true;
+        root.showMenu(widgetMenuRows.items(widget), x, y);
+    }
+    function showMenu(items, x, y) {
+        if (menuLoader.item)
+            menuLoader.item.openAt(items, x, y);
+        else
+            root.pendingMenu = [items, x, y];
+    }
+    function closeMenu() {
+        root.pendingMenu = null;
+        if (menuLoader.item)
+            menuLoader.item.close();
     }
     function newDesktopFolder(x, y) {
         const folderId = StageShortcuts.DesktopShortcuts.newFolder(
@@ -373,8 +364,8 @@ Scope {
                 desktopIcons.item.openContext(folderId, x, y, "rename");
         });
     }
-    // Outside Edit Mode Customize keeps its lightweight floating sheet. Inside
-    // the mode the drawer owns this content and retargets in place.
+    // Outside Edit Mode a widget's Settings… opens its lightweight floating
+    // sheet. Inside the mode the drawer owns this content and retargets in place.
     function openInspector(widget) {
         if (widget === "desktop")
             return;
@@ -392,31 +383,44 @@ Scope {
         inspectorLoader.active = true;
     }
     function openDesktopMenu(x, y) {
+        if (root.stageComposing)
+            return;
         root.releaseHostedWidgetTyping();
-        if (desktopMenuLoader.item) {
-            desktopMenuLoader.item.openAt(x, y);
-            return;
-        }
-        root.pendingDesktopMenu = [x, y];
-        desktopMenuLoader.active = true;
+        root.showMenu(desktopMenuRows.items(x, y), x, y);
     }
-    function openPluginMenu(id, locked, x, y, manifest, placement) {
-        Config.selectMonitor(root.monitorName, root.stageComposing);
-        if (pluginMenuLoader.item) {
-            pluginMenuLoader.item.openFor(id, locked, x, y, manifest, placement, root.wallpaperPath);
-            return;
-        }
-        root.pendingPluginMenu = [id, locked, x, y, manifest, placement];
-        pluginMenuLoader.active = true;
+    function openPluginMenu(pid, x, y) {
+        Config.selectMonitor(root.monitorName, false);
+        root.showMenu(widgetMenuRows.items("plugin:" + pid), x, y);
+    }
+    // The menu's plugin writes: a partial change rides the tile's persisted
+    // block so its position never drops.
+    function pluginPlacement(pid) {
+        return win.placementOf(pid);
+    }
+    function placePlugin(pid, scale, locked) {
+        const dw = win.placementOf(pid);
+        pluginPlace.command = [root.placeTool, pid, "desktopWidget",
+            "" + (dw.x !== undefined ? dw.x : 80), "" + (dw.y !== undefined ? dw.y : 80),
+            "" + scale, "" + locked];
+        pluginPlace.running = true;
+    }
+    function hidePlugin(pid) {
+        hide.command = [root.placeTool, pid, "enabled", "false"];
+        hide.running = true;
+    }
+    DesktopContextMenu {
+        id: desktopMenuRows
+        desktop: root
+    }
+    WidgetMenu {
+        id: widgetMenuRows
+        desktop: root
     }
 
-    // Any of the desktop right-click menus (bare wallpaper, a widget, a plugin
-    // tile) currently on screen. Drives the dedicated menu surface below so it is
-    // mapped and takes keyboard only while a menu actually shows.
-    readonly property bool menusShowing:
-        (widgetMenuLoader.item && widgetMenuLoader.item.showing === true)
-        || (desktopMenuLoader.item && desktopMenuLoader.item.showing === true)
-        || (pluginMenuLoader.item && pluginMenuLoader.item.showing === true)
+    // The desktop's right-click menu (or the dialog it opened) is on screen:
+    // drives the dedicated menu surface below so it is mapped and takes
+    // keyboard only while it shows.
+    readonly property bool menusShowing: !!menuLoader.item && menuLoader.item.showing === true
 
     // The inspector sheet currently on screen; drives its own Overlay surface so
     // it is mapped and takes keyboard only while it shows.
@@ -466,8 +470,7 @@ Scope {
             StageCfg.StageSession.inspectingBack = current || "widgets";
         StageCfg.StageSession.inspecting = value;
         StageCfg.StageSession.openSection("widget");
-        if (widgetMenuLoader.item)
-            widgetMenuLoader.item.close();
+        root.closeMenu();
         if (inspectorLoader.item)
             inspectorLoader.item.close();
     }
@@ -482,10 +485,11 @@ Scope {
     // selection, recorded so the chrome's undo brings it back.
     function stageRemoveWidget(id) {
         const p = root.stageProvider();
-        const before = p ? p.snapshot(id) : null;
         if (p) {
-            p.removeWidget(id);
-        } else if (String(id).indexOf("visualizer:") === 0) {
+            p.takeOff(id);
+            return;
+        }
+        if (String(id).indexOf("visualizer:") === 0) {
             const instanceId = String(id).slice(11);
             if (instanceId !== "")
                 VizCfg.Config.removeVisualizer(instanceId);
@@ -493,11 +497,6 @@ Scope {
             Config.setFor(root.monitorName, id + "Enabled", false);
         }
         StageCfg.StageSession.remove(id);
-        if (before)
-            Stage.GlobalStates.editHistoryPush({
-                undo: () => p.restore(id, before),
-                redo: () => p.restore(id, null)
-            });
     }
     // The Stage Editor's walk-back covers Ryoku's own gestures too: a slot
     // records the placement a drag or resize started from
@@ -572,19 +571,11 @@ Scope {
             redo: () => p.enqueue(cmd)
         });
     }
-    property var _settingsQueue: []
-    function _runSettingsQueue() {
-        if (settingsProc.running)
-            return;
-        if (!root._settingsQueue || root._settingsQueue.length === 0)
-            return;
-        settingsProc.command = root._settingsQueue.shift();
-        settingsProc.running = true;
-    }
-    // Load native, Python, iRiS and ii desktop widgets when output geometry
-    // and their own configuration are ready. Plugin discovery is independent:
-    // Registry.plugins starts empty and fills when the scan finishes.
-    // Do not hide every unrelated widget if discovery fails or stalls.
+    // Gate every widget's visibility on the layer being sized and Config +
+    // Registry loaded, so nothing flashes at its default before the real
+    // enabled flags arrive. An undefined here would short-circuit the visible
+    // bindings to undefined and leave them at their `true` default, rendering
+    // disabled widgets.
     readonly property bool reloadReady: readiness.ready
 
     ReloadReadiness {
@@ -722,6 +713,13 @@ Scope {
             function onPluginsChanged() { win.syncDesktopIds(); }
         }
 
+        // The editor card's rectangle, computed once: the card scale, and its
+        // inverse that keeps every piece of edit chrome at native pixels.
+        readonly property rect cardRect: StageEdit.EditModeInsets.cardRectFor(root.monitorName,
+            win.width, win.height,
+            Stage.GlobalStates.editProgress, Stage.GlobalStates.editDrawerProgress)
+        readonly property real cardScale: win.cardRect.width / Math.max(1, win.width)
+        readonly property real chromeScale: 1 / Math.max(0.05, win.cardScale)
 
         // on release, flash the slot's four edges plus the centre line it snapped
         // to (centre within half a grid step, the window the guides light up).
@@ -768,7 +766,8 @@ Scope {
             // covers its baked subject, Depth locks the still cut over it), and
             // yields to the ryogami-live player on its own `live` rule: forcing
             // it visible painted the still over every video wallpaper.
-            readonly property real screenDpr: (root.screen && root.screen.devicePixelRatio) ? root.screen.devicePixelRatio : 1
+            // the window's ratio: a screen's is rounded up on Wayland, 2 at scale 1.25
+            readonly property real screenDpr: win.devicePixelRatio
             screenName: root.monitorName
             wallpaperPath: root.wallpaperPath
             dpr: screenDpr
@@ -777,6 +776,8 @@ Scope {
             url: root.wallpaperUrl
             fit: root.wallpaperFit
             transition: root.wallpaperTransition
+            layout: root.wallpaperLayout
+            locked: Services.Presence.locked
             videoUrl: root.videoUrl
             live: root.wallpaperLive
             videoMuted: root.videoMuted
@@ -789,17 +790,18 @@ Scope {
             active: root.scenePointer && root.wallpaperLive
         }
 
-        // Host Gokko widgets beside the wallpaper, below ordinary windows.
-        // A Store package cannot create a second competing Bottom surface.
+        // The active item's own widgets paint beside the wallpaper, below
+        // ordinary windows, so an item never needs a second Bottom surface.
         Loader {
-            id: gokkoCanvas
+            id: itemCanvas
             z: 3
             anchors.fill: parent
-            readonly property var controller: Services.BarProducts.gokkoWidgets
-            active: root.gokkoActive && controller !== null && controller.ready
+            readonly property var controller: Services.Shells.desktopCanvas
+            active: root.itemOwnsWidgets && controller !== null && controller !== undefined
+                && controller.ready === true
                 && controller.widgetOutput === root.monitorName
-                && (controller.widgetCount > 0 || controller.editing)
-            sourceComponent: controller ? controller.desktopCanvasComponent : undefined
+                && (controller.widgetCount > 0 || controller.editing === true)
+            sourceComponent: controller ? controller.desktopCanvasComponent : null
         }
 
         StageBackdrop {
@@ -812,18 +814,12 @@ Scope {
             visible: root.stageOn
         }
 
-        Item {
-            id: vizHost
-            z: root.stageCut
-                && StageCfg.Config.isFront(root.stageMode, "visualizer") ? 5 : 1.5
-            anchors.fill: parent
-            visible: root.hostsVisualizer
-            opacity: 1 - 0.75 * root.stageFramingDim
-            Loader {
-                anchors.fill: parent
-                active: root.hostsVisualizer
-                sourceComponent: Viz.InlineVisualizer { anchors.fill: parent }
-            }
+        Viz.InlineVisualizer {
+            active: root.hostsVisualizer
+            demo: root.stageComposing
+            viewOpacity: 1 - 0.75 * root.stageFramingDim
+            depthFor: instanceId => root.stageCut
+                && StageCfg.Config.isFront(root.stageMode, "visualizer:" + instanceId) ? 5 : 1.5
         }
 
         // One grip and one frame per rendered instance. Selecting either makes
@@ -848,13 +844,17 @@ Scope {
                 }
                 onGestureStarted: root.stageVizGestureStart(vizGrip.instanceId)
                 onGestureFinished: root.stageVizGestureFinish(vizGrip.instanceId)
-                onMenuRequested: root.stageOpenSettings("visualizer:" + vizGrip.instanceId)
+                onMenuRequested: (x, y) => {
+                    const at = vizGrip.mapToItem(null, x, y);
+                    root.openWidgetMenu("visualizer:" + vizGrip.instanceId, at.x, at.y);
+                }
             }
         }
 
         Repeater {
             model: VizCfg.Config.enabled ? VizCfg.Config.count : 0
             delegate: StageOutline {
+                id: vizFrame
                 required property int index
                 readonly property string instanceId: "visualizer:" + VizCfg.Config.idAt(index)
                 // Both repeaters follow the same model, in no guaranteed order:
@@ -873,50 +873,41 @@ Scope {
                 selected: StageCfg.StageSession.contains(instanceId)
                 primary: StageCfg.StageSession.selected === instanceId
                 targetItem: gripItem
+                itemId: instanceId
+                provider: stageProviderLoader.item
                 inputBlocked: root.stageFramingHere
-                counterScale: 1 / Math.max(0.05,
-                    StageEdit.EditModeInsets.cardRectFor(root.monitorName,
-                        win.width, win.height,
-                        Stage.GlobalStates.editProgress,
-                        Stage.GlobalStates.editDrawerProgress).width / Math.max(1, win.width))
+                chromeScale: win.chromeScale
+                selection: stageSelection
+                host: composeOverlay
                 onPicked: modifiers => {
                     VizCfg.Config.setActive(VizCfg.Config.idAt(index));
                     stageSelection.pick(instanceId, modifiers);
                 }
                 onSettings: root.stageOpenSettings(instanceId)
                 onRemove: root.stageRemoveWidget(instanceId)
+                onMenuRequested: (x, y) => root.openWidgetMenu(vizFrame.instanceId, x, y)
+                onBoxChanged: root.stagePublish(instanceId, box)
             }
         }
 
-        // Glass only needs colour and broad wallpaper structure. Keep one
-        // quarter-linear decode while a visible glass consumer exists; the
-        // widget-local crop performs the blur at its final size.
-        readonly property bool glassWanted: root.widgetsEnabled && root.videoUrl === ""
+        // Glass only needs colour and broad wallpaper structure, so it samples
+        // the backdrop already on screen at quarter size rather than decoding
+        // the file a second time (~10 MB). A hidden backdrop (ryogami-live)
+        // still renders into the sample, so the glass keeps its still.
+        readonly property bool glassWanted: root.widgetsShown && root.videoUrl === ""
             && ((calendarLoader.active && calendarLoader.visible
                     && calendarLoader.item !== null && Config.calendarStyle === "glass")
                 || (musicLoader.active && musicLoader.visible
                     && musicLoader.item !== null && Config.musicStyle === "glass"))
-        Image {
+        ShaderEffectSource {
             id: glassBackdrop
             anchors.fill: parent
-            source: desktopContent.glassWanted && backdrop.decoded ? root.wallpaperUrl : ""
-            cache: false
-            asynchronous: true
+            sourceItem: desktopContent.glassWanted ? backdrop : null
+            textureSize: Qt.size(Math.max(1, Math.ceil(width * backdrop.screenDpr / 4)),
+                Math.max(1, Math.ceil(height * backdrop.screenDpr / 4)))
+            hideSource: false
             smooth: true
-            sourceSize.width: Math.max(1, Math.ceil(width * backdrop.screenDpr / 4))
-            sourceSize.height: Math.max(1, Math.ceil(height * backdrop.screenDpr / 4))
-            visible: desktopContent.glassWanted
-            fillMode: {
-                switch (root.wallpaperFit) {
-                case "Contain": return Image.PreserveAspectFit;
-                case "Fill": return Image.Stretch;
-                case "ScaleDown":
-                    return backdrop.committedImageWidth <= width
-                            && backdrop.committedImageHeight <= height
-                        ? Image.Pad : Image.PreserveAspectFit;
-                default: return Image.PreserveAspectCrop;
-                }
-            }
+            visible: false
         }
 
         StageSelection {
@@ -942,18 +933,19 @@ Scope {
         }
 
 
-        // right-click empty desktop = global menu. sits behind the widgets
+        // right-click empty desktop = the desktop menu. sits behind the widgets
         // (which own their own right-click) and only takes RightButton, so
         // left-clicks on wallpaper fall through instead of being silently
-        // swallowed.
+        // swallowed. Off while composing: the editor's toolbar owns the canvas.
         MouseArea {
             anchors.fill: parent
+            enabled: !root.stageComposing
             acceptedButtons: Qt.RightButton
             onPressed: mouse => {
                 if (desktopIcons.item
                     && desktopIcons.item.openContextAt(mouse.x, mouse.y))
                     return;
-                root.openWidgetMenu("desktop", mouse.x, mouse.y);
+                root.openDesktopMenu(mouse.x, mouse.y);
             }
         }
         // A settled band replaces both selections; Shift/Ctrl preserves their
@@ -995,18 +987,19 @@ Scope {
         DesktopGuides {
             id: guides
             anchors.fill: parent
-            active: stageSelection.dragging && !root.stageFramingHere
+            active: stageSelection.moving && !root.stageFramingHere
             showGrid: root.editGridSnap
             gridSize: root.editGridSize
             verticals: stageSelection.guideVerticals
             horizontals: stageSelection.guideHorizontals
+            lineWidth: Tokens.border * win.chromeScale
         }
 
         Loader {
             id: clockLoader
             anchors.fill: parent
             z: root.widgetZ("clock")
-            active: root.widgetsEnabled && root.reloadReady && root.widgetValue("clock", "Enabled")
+            active: root.widgetsShown && root.reloadReady && root.widgetValue("clock", "Enabled")
             sourceComponent: Component {
             Item {
                 anchors.fill: parent
@@ -1046,7 +1039,7 @@ Scope {
             id: calendarLoader
             anchors.fill: parent
             z: root.widgetZ("calendar")
-            active: root.widgetsEnabled && root.reloadReady && root.widgetValue("calendar", "Enabled")
+            active: root.widgetsShown && root.reloadReady && root.widgetValue("calendar", "Enabled")
             sourceComponent: Component {
             Item {
                 anchors.fill: parent
@@ -1093,7 +1086,7 @@ Scope {
             id: musicLoader
             anchors.fill: parent
             z: root.widgetZ("music")
-            active: root.widgetsEnabled && root.reloadReady && root.widgetValue("music", "Enabled")
+            active: root.widgetsShown && root.reloadReady && root.widgetValue("music", "Enabled")
             sourceComponent: Component {
             Item {
                 anchors.fill: parent
@@ -1143,7 +1136,7 @@ Scope {
             id: aioLoader
             anchors.fill: parent
             z: root.widgetZ("aio")
-            active: root.widgetsEnabled && root.reloadReady && root.widgetValue("aio", "Enabled")
+            active: root.widgetsShown && root.reloadReady && root.widgetValue("aio", "Enabled")
             sourceComponent: Component {
             Item {
                 anchors.fill: parent
@@ -1184,7 +1177,7 @@ Scope {
             id: statsLoader
             anchors.fill: parent
             z: root.widgetZ("stats")
-            active: root.widgetsEnabled && root.reloadReady && root.widgetValue("stats", "Enabled")
+            active: root.widgetsShown && root.reloadReady && root.widgetValue("stats", "Enabled")
             sourceComponent: Component {
             Item {
                 anchors.fill: parent
@@ -1224,7 +1217,7 @@ Scope {
             id: weatherLoader
             anchors.fill: parent
             z: root.widgetZ("weather")
-            active: root.widgetsEnabled && root.reloadReady && root.widgetValue("weather", "Enabled")
+            active: root.widgetsShown && root.reloadReady && root.widgetValue("weather", "Enabled")
             sourceComponent: Component {
             Item {
                 anchors.fill: parent
@@ -1265,7 +1258,7 @@ Scope {
             id: notesLoader
             anchors.fill: parent
             z: root.widgetZ("notes")
-            active: root.widgetsEnabled && root.reloadReady && root.widgetValue("notes", "Enabled")
+            active: root.widgetsShown && root.reloadReady && root.widgetValue("notes", "Enabled")
             sourceComponent: Component {
             Item {
                 anchors.fill: parent
@@ -1312,7 +1305,7 @@ Scope {
             id: dayprogressLoader
             anchors.fill: parent
             z: root.widgetZ("dayprogress")
-            active: root.widgetsEnabled && root.reloadReady && root.widgetValue("dayprogress", "Enabled")
+            active: root.widgetsShown && root.reloadReady && root.widgetValue("dayprogress", "Enabled")
             sourceComponent: Component {
             Item {
                 anchors.fill: parent
@@ -1351,7 +1344,7 @@ Scope {
             id: shapeLoader
             anchors.fill: parent
             z: root.widgetZ("shape")
-            active: root.widgetsEnabled && root.reloadReady && root.widgetValue("shape", "Enabled")
+            active: root.widgetsShown && root.reloadReady && root.widgetValue("shape", "Enabled")
             sourceComponent: Component {
             Item {
                 anchors.fill: parent
@@ -1386,179 +1379,96 @@ Scope {
             }
         }
 
-        // one IrisFaceWidget slot per enabled iRiS face. Same host contract as
-        // the built-ins -- WidgetSlot owns placement/size/lock/backing and the
-        // colour modes; the adapter renders the vendored inir face in Ryoku's
-        // look. Driven by the shared roster so a face is registered once.
         Repeater {
-            id: irisRepeater
-            model: IrisRoster.faces
+            id: contributedRepeater
+            // A count, not the records: a Repeater deep-copies a JS array, and every
+            // record points at its whole set, so 200 installed widgets held 130 MB a
+            // monitor with none of them shown.
+            model: root.contributedRecords.length
             delegate: Loader {
-                id: irisLoader
-                required property var modelData
+                id: contributedLoader
+                required property int index
                 anchors.fill: parent
-                z: root.widgetZ(irisLoader.modelData.prefix)
-                active: root.widgetsEnabled && root.reloadReady
-                    && (root.widgetValue(irisLoader.modelData.prefix, "Enabled") === true)
-                sourceComponent: Component {
-                    Item {
-                        anchors.fill: parent
-                        WidgetSlot {
-                            id: irisSlot
-                            widget: irisLoader.modelData.prefix
-                            monitor: root.monitorName
-                            depthV: root.widgetDepth(irisLoader.modelData.prefix)
-                            spatial: root.stageSpatial
-                            mouseNX: StageCfg.StageBackend.cursorNXFor(root.screen.name)
-                            mouseNY: StageCfg.StageBackend.cursorNYFor(root.screen.name)
-                            z: root.widgetZ(irisLoader.modelData.prefix)
-                            visible: true
-                            anchor: root.widgetValue(irisLoader.modelData.prefix, "Anchor")
-                            freeX: root.widgetValue(irisLoader.modelData.prefix, "X")
-                            freeY: root.widgetValue(irisLoader.modelData.prefix, "Y")
-                            locked: root.widgetValue(irisLoader.modelData.prefix, "Locked")
-                            composing: root.stageComposing
-                            stageController: stageSelection
-                            gridSize: root.editGridSize
-                            snapEnabled: root.editGridSnap
-                            // iNiR style: the face owns its plate, so the slot draws no
-                            // backing. Ryoku style: the slot draws the chosen backing.
-                            bg: Config[irisLoader.modelData.prefix + "Style"] === "ryoku"
-                                ? Config[irisLoader.modelData.prefix + "Bg"] : "none"
-                            scaleCfg: root.widgetValue(irisLoader.modelData.prefix, "Scale")
-                            // per-widget geometry (Ryoku-style backing / iNiR plate radius)
-                            radiusOverride: Config[irisLoader.modelData.prefix + "Radius"]
-                            pad: Config[irisLoader.modelData.prefix + "Pad"] >= 0
-                                ? Config[irisLoader.modelData.prefix + "Pad"] : 0
-                            borderWidth: Config[irisLoader.modelData.prefix + "Border"]
-                            borderOpacity: Config[irisLoader.modelData.prefix + "BorderOpacity"]
-                            backingOpacity: Config[irisLoader.modelData.prefix + "BackingOpacity"]
-                            onMenuRequested: (x, y, w) => root.openWidgetMenu(w, x, y)
-                            onDropped: (box) => { win.flashDrop(box); root.stageRecordGesture(irisSlot); }
-                            onResized: root.stageRecordGesture(irisSlot)
-                            IrisFaceWidget {
-                                faceId: irisLoader.modelData.id
-                                kind: irisLoader.modelData.kind
-                                prefix: irisLoader.modelData.prefix
-                                scaleCfg: root.widgetValue(irisLoader.modelData.prefix, "Scale")
-                                sizeCfg: root.widgetValue(irisLoader.modelData.prefix, "Size")
-                                screen: root.screen
-                                hostX: irisSlot.x
-                                hostY: irisSlot.y
-                            }
-                        }
-                    }
-                }
-            }
-        }
+                readonly property var entry: root.contributedRecords[index] ?? null
+                readonly property var set: entry?.set ?? ({})
+                readonly property var record: entry?.record ?? ({})
+                readonly property string prefix: String(record.prefix || "")
+                readonly property string defaultSize: Array.isArray(record.sizes)
+                    && record.sizes.length > 0 ? String(record.sizes[0]) : ""
+                z: root.widgetZ(prefix)
+                active: root.widgetsShown && root.reloadReady && set.prepared === true
+                    && String(set.widgetUrl || "").length > 0
+                    && root.widgetValue(prefix, "Enabled") === true
 
-        // The vendored ii widget library rides the same global slot contract:
-        // Ryoku owns placement, lock and chrome; the ii face paints inside and
-        // keeps its own per-widget options (the Stage Editor edits them).
-        Repeater {
-            id: iiRepeater
-            model: IiRoster.faces
-            delegate: Loader {
-                id: iiLoader
-                required property var modelData
-                anchors.fill: parent
-                z: root.widgetZ(iiLoader.modelData.prefix)
-                active: root.widgetsEnabled && root.reloadReady
-                    && (root.widgetValue(iiLoader.modelData.prefix, "Enabled") === true)
                 sourceComponent: Component {
                     Item {
                         anchors.fill: parent
                         WidgetSlot {
-                            id: iiSlot
-                            widget: iiLoader.modelData.prefix
+                            id: contributedSlot
+                            widget: contributedLoader.prefix
                             monitor: root.monitorName
-                            depthV: root.widgetDepth(iiLoader.modelData.prefix)
+                            depthV: root.widgetDepth(contributedLoader.prefix)
                             spatial: root.stageSpatial
                             mouseNX: StageCfg.StageBackend.cursorNXFor(root.screen.name)
                             mouseNY: StageCfg.StageBackend.cursorNYFor(root.screen.name)
-                            z: root.widgetZ(iiLoader.modelData.prefix)
-                            visible: true
-                            anchor: root.widgetValue(iiLoader.modelData.prefix, "Anchor")
-                            freeX: root.widgetValue(iiLoader.modelData.prefix, "X")
-                            freeY: root.widgetValue(iiLoader.modelData.prefix, "Y")
-                            locked: root.widgetValue(iiLoader.modelData.prefix, "Locked")
+                            z: root.widgetZ(contributedLoader.prefix)
+                            // A face may leave on its own (slotHidden); the slot fades
+                            // out with it, and stays while the desktop is being
+                            // arranged so it can still be moved.
+                            faceHidden: contributedWidget.item?.slotHidden === true
+                                && !root.stageComposing && !root.stageEditing
+                            visible: !contributedSlot.faceHidden || contributedSlot.opacity > 0
+                            anchor: root.widgetValue(contributedLoader.prefix, "Anchor")
+                            freeX: root.widgetValue(contributedLoader.prefix, "X")
+                            freeY: root.widgetValue(contributedLoader.prefix, "Y")
+                            locked: root.widgetValue(contributedLoader.prefix, "Locked")
                             composing: root.stageComposing
                             stageController: stageSelection
                             gridSize: root.editGridSize
                             snapEnabled: root.editGridSnap
-                            bg: Config[iiLoader.modelData.prefix + "Bg"]
-                            scaleCfg: root.widgetValue(iiLoader.modelData.prefix, "Scale")
-                            radiusOverride: Config[iiLoader.modelData.prefix + "Radius"]
-                            pad: Config[iiLoader.modelData.prefix + "Pad"] >= 0
-                                ? Config[iiLoader.modelData.prefix + "Pad"] : 0
-                            borderWidth: Config[iiLoader.modelData.prefix + "Border"]
-                            borderOpacity: Config[iiLoader.modelData.prefix + "BorderOpacity"]
-                            backingOpacity: Config[iiLoader.modelData.prefix + "BackingOpacity"]
+                            readonly property bool ryokuStyle:
+                                root.widgetValue(contributedLoader.prefix, "Style") === "ryoku"
+                            bg: ryokuStyle
+                                ? root.widgetValue(contributedLoader.prefix, "Bg") : "none"
+                            scaleCfg: root.widgetValue(contributedLoader.prefix, "Scale")
+                            radiusOverride: root.widgetValue(contributedLoader.prefix, "Radius")
+                            pad: root.widgetValue(contributedLoader.prefix, "Pad") >= 0
+                                ? root.widgetValue(contributedLoader.prefix, "Pad") : 0
+                            borderWidth: root.widgetValue(contributedLoader.prefix, "Border")
+                            borderOpacity: root.widgetValue(contributedLoader.prefix, "BorderOpacity")
+                            backingOpacity: root.widgetValue(contributedLoader.prefix, "BackingOpacity")
                             onMenuRequested: (x, y, w) => root.openWidgetMenu(w, x, y)
-                            onDropped: (box) => { win.flashDrop(box); root.stageRecordGesture(iiSlot); }
-                            onResized: root.stageRecordGesture(iiSlot)
-                            IiFaceWidget {
-                                faceId: iiLoader.modelData.id
-                                prefix: iiLoader.modelData.prefix
-                                scaleCfg: root.widgetValue(iiLoader.modelData.prefix, "Scale")
-                                screen: root.screen
+                            onDropped: box => {
+                                win.flashDrop(box);
+                                root.stageRecordGesture(contributedSlot);
                             }
-                        }
-                    }
-                }
-            }
-        }
+                            onResized: root.stageRecordGesture(contributedSlot)
 
-        // Serpantinum's face library uses the same global slot contract: Ryoku
-        // owns placement and chrome while the selected Python face paints inside.
-        Repeater {
-            id: pythonRepeater
-            model: PythonRoster.faces
-            delegate: Loader {
-                id: pythonLoader
-                required property var modelData
-                anchors.fill: parent
-                z: root.widgetZ(pythonLoader.modelData.prefix)
-                active: root.widgetsEnabled && root.reloadReady
-                    && (root.widgetValue(pythonLoader.modelData.prefix, "Enabled") === true)
-                sourceComponent: Component {
-                    Item {
-                        anchors.fill: parent
-                        WidgetSlot {
-                            id: pythonSlot
-                            widget: pythonLoader.modelData.prefix
-                            monitor: root.monitorName
-                            depthV: root.widgetDepth(pythonLoader.modelData.prefix)
-                            spatial: root.stageSpatial
-                            mouseNX: StageCfg.StageBackend.cursorNXFor(root.screen.name)
-                            mouseNY: StageCfg.StageBackend.cursorNYFor(root.screen.name)
-                            z: root.widgetZ(pythonLoader.modelData.prefix)
-                            visible: true
-                            anchor: root.widgetValue(pythonLoader.modelData.prefix, "Anchor")
-                            freeX: root.widgetValue(pythonLoader.modelData.prefix, "X")
-                            freeY: root.widgetValue(pythonLoader.modelData.prefix, "Y")
-                            locked: root.widgetValue(pythonLoader.modelData.prefix, "Locked")
-                            composing: root.stageComposing
-                            stageController: stageSelection
-                            gridSize: root.editGridSize
-                            snapEnabled: root.editGridSnap
-                            bg: Config[pythonLoader.modelData.prefix + "Style"] === "ryoku"
-                                ? Config[pythonLoader.modelData.prefix + "Bg"] : "none"
-                            scaleCfg: root.widgetValue(pythonLoader.modelData.prefix, "Scale")
-                            radiusOverride: Config[pythonLoader.modelData.prefix + "Radius"]
-                            pad: Config[pythonLoader.modelData.prefix + "Pad"] >= 0
-                                ? Config[pythonLoader.modelData.prefix + "Pad"] : 0
-                            borderWidth: Config[pythonLoader.modelData.prefix + "Border"]
-                            borderOpacity: Config[pythonLoader.modelData.prefix + "BorderOpacity"]
-                            backingOpacity: Config[pythonLoader.modelData.prefix + "BackingOpacity"]
-                            onMenuRequested: (x, y, w) => root.openWidgetMenu(w, x, y)
-                            onDropped: (box) => { win.flashDrop(box); root.stageRecordGesture(pythonSlot); }
-                            onResized: root.stageRecordGesture(pythonSlot)
-                            PythonFaceWidget {
-                                faceId: pythonLoader.modelData.id
-                                scaleCfg: root.widgetValue(pythonLoader.modelData.prefix, "Scale")
-                                prefix: pythonLoader.modelData.prefix
-                                screen: root.screen
+                            Loader {
+                                id: contributedWidget
+                                property string inkColorA: ""
+                                // A widget that draws its own cards and effects says so, as
+                                // a built-in does, so the slot never flattens it into its layer.
+                                readonly property bool managesOwnEffects: item?.managesOwnEffects === true
+                                source: contributedLoader.set.widgetUrl
+                            }
+                            Binding { target: contributedWidget.item; property: "faceId"; value: contributedLoader.record.id; when: contributedWidget.item !== null }
+                            Binding { target: contributedWidget.item; property: "kind"; value: contributedLoader.record.kind; when: contributedWidget.item !== null }
+                            Binding { target: contributedWidget.item; property: "prefix"; value: contributedLoader.prefix; when: contributedWidget.item !== null }
+                            Binding { target: contributedWidget.item; property: "screen"; value: root.screen; when: contributedWidget.item !== null }
+                            Binding { target: contributedWidget.item; property: "hostX"; value: contributedSlot.x; when: contributedWidget.item !== null }
+                            Binding { target: contributedWidget.item; property: "hostY"; value: contributedSlot.y; when: contributedWidget.item !== null }
+                            Binding { target: contributedWidget.item; property: "scaleCfg"; value: root.widgetValue(contributedLoader.prefix, "Scale"); when: contributedWidget.item !== null }
+                            Binding { target: contributedWidget.item; property: "sizeCfg"; value: root.widgetValue(contributedLoader.prefix, "Size") || contributedLoader.defaultSize; when: contributedWidget.item !== null }
+                            Binding { target: contributedWidget.item; property: "inkColorA"; value: contributedWidget.inkColorA; when: contributedWidget.item !== null }
+                            Binding { target: contributedWidget.item; property: "ryokuStyle"; value: contributedSlot.ryokuStyle; when: contributedWidget.item !== null }
+                            Binding { target: contributedWidget.item; property: "radiusCfg"; value: root.widgetValue(contributedLoader.prefix, "Radius"); when: contributedWidget.item !== null }
+                            Binding {
+                                target: contributedWidget.item
+                                property: "optionOverrides"
+                                value: ContributedWidgets.options(
+                                    root.widgetValue(contributedLoader.prefix, "Opts"))
+                                when: contributedWidget.item !== null
                             }
                         }
                     }
@@ -1573,7 +1483,7 @@ Scope {
         // `persist`.
         Repeater {
             id: pluginRepeater
-            model: root.widgetsEnabled ? win.desktopPluginIds : []
+            model: root.widgetsShown ? win.desktopPluginIds : []
             delegate: PluginDesktopSlot {
                 id: slot
                 required property string modelData
@@ -1623,7 +1533,7 @@ Scope {
                 freeX: slot.dw.x !== undefined ? slot.dw.x : 80
                 freeY: slot.dw.y !== undefined ? slot.dw.y : 80
                 bg: slot.dw.bg ? slot.dw.bg : ((entry && entry.manifest && entry.manifest.defaults && entry.manifest.defaults.desktopWidget && entry.manifest.defaults.desktopWidget.bg) || "card")
-                radius: slot.dw.radius || 26
+                radiusOverride: slot.dw.radius !== undefined ? slot.dw.radius : -1
                 depthV: (slot.dw && slot.dw.depth !== undefined)
                     ? Math.max(0, Math.min(1, slot.dw.depth)) : 0.5
                 spatial: root.stageSpatial
@@ -1658,11 +1568,7 @@ Scope {
                     persist.command = cmd;
                     persist.running = true;
                 }
-                onMenuRequested: (mx, my, id) => {
-                    root.openPluginMenu(id, slot.dw.locked === true, mx, my,
-                        slot.entry ? slot.entry.manifest : null,
-                        slot.entry ? slot.entry.placement : null);
-                }
+                onMenuRequested: (mx, my, id) => root.openPluginMenu(id, mx, my)
                 onSettingsRequested: root.stageOpenSettings(slot.stageId)
 
                 // when the content exposes `editing` (a focused text field),
@@ -1739,24 +1645,27 @@ Scope {
                 StageOutline {
                     parent: composeOverlay
                     visible: root.stageComposing
-                    box: Qt.rect(slot.x, slot.y, slot.width, slot.height)
+                    box: slot.stageBox
+                    radius: slot.radius
+                    design: Theme.design
                     title: (slot.entry && slot.entry.manifest
                         && slot.entry.manifest.name)
                         ? slot.entry.manifest.name : slot.pid
                     selected: StageCfg.StageSession.contains(slot.stageId)
                     primary: StageCfg.StageSession.selected === slot.stageId
                     targetItem: slot
+                    itemId: slot.stageId
+                    provider: stageProviderLoader.item
                     inputBlocked: root.stageFramingHere
-                    counterScale: 1 / Math.max(0.05,
-                        StageEdit.EditModeInsets.cardRectFor(root.monitorName,
-                            win.width, win.height,
-                            Stage.GlobalStates.editProgress,
-                            Stage.GlobalStates.editDrawerProgress).width
-                                / Math.max(1, win.width))
+                    chromeScale: win.chromeScale
+                    selection: stageSelection
+                    host: composeOverlay
                     onPicked: modifiers =>
                         stageSelection.pick(slot.stageId, modifiers)
                     onSettings: root.stageOpenSettings(slot.stageId)
                     onRemove: root.stageRemoveWidget(slot.stageId)
+                    onMenuRequested: (x, y) => root.openPluginMenu(slot.pid, x, y)
+                    onBoxChanged: root.stagePublish(slot.stageId, box)
                 }
             }
         }
@@ -1811,10 +1720,7 @@ Scope {
                 anchors.fill: parent
                 screenName: root.monitorName
                 wallpaperLight: Scheme.wallLstar >= 50
-                surfaceScale: StageEdit.EditModeInsets.cardRectFor(root.monitorName,
-                    win.width, win.height,
-                    Stage.GlobalStates.editProgress,
-                    Stage.GlobalStates.editDrawerProgress).width / Math.max(1, win.width)
+                surfaceScale: win.cardScale
                 canvas: stageSelection
                 overlayParent: desktopIconsOverlay
             }
@@ -1855,51 +1761,43 @@ Scope {
                     easing.type: Easing.OutCubic
                 }
             }
+            // The frame the one context bar rides; frames claim it themselves.
+            property StageOutline primaryFrame: null
 
-            Rectangle {
+            L.CutRect {
                 x: Math.min(stageSelection.marqueeAnchorX, stageSelection.marqueeX)
                 y: Math.min(stageSelection.marqueeAnchorY, stageSelection.marqueeY)
                 width: Math.abs(stageSelection.marqueeX - stageSelection.marqueeAnchorX)
                 height: Math.abs(stageSelection.marqueeY - stageSelection.marqueeAnchorY)
                 visible: stageSelection.marqueeActive && (width > 3 || height > 3)
-                color: Qt.alpha(Tokens.sun, 0.08)
-                border.color: Tokens.sun
-                border.width: Tokens.border
+                fill: L.Lithic.alpha(L.Lithic.sel, 0.08)
+                strokeColor: L.Lithic.sel
+                strokeWidth: Tokens.border * win.chromeScale
             }
             component WidgetFrame: StageOutline {
                 id: wf
                 property string wid: ""
-                property var slotItem: null
-                property int resolveAttempts: 0
+                // Re-resolves as the widget's loader and slot come and go.
+                readonly property var slotItem: root.slotFor(wf.wid)
                 visible: wf.slotItem !== null
-                box: wf.slotItem ? Qt.rect(wf.slotItem.x, wf.slotItem.y,
-                    wf.slotItem.width, wf.slotItem.height)
-                    : Qt.rect(0, 0, 0, 0)
+                box: wf.slotItem ? wf.slotItem.stageBox : Qt.rect(0, 0, 0, 0)
+                radius: wf.slotItem ? wf.slotItem.radius : 0
+                design: Theme.design
                 title: root.widgetTitle(wf.wid)
                 selected: StageCfg.StageSession.contains(wf.wid)
                 primary: StageCfg.StageSession.selected === wf.wid
                 targetItem: wf.slotItem
+                itemId: wf.wid
+                provider: stageProviderLoader.item
                 inputBlocked: root.stageFramingHere
-                counterScale: 1 / Math.max(0.05,
-                    StageEdit.EditModeInsets.cardRectFor(root.monitorName,
-                        win.width, win.height,
-                        Stage.GlobalStates.editProgress,
-                        Stage.GlobalStates.editDrawerProgress).width
-                            / Math.max(1, win.width))
-                Timer {
-                    interval: 16
-                    repeat: true
-                    triggeredOnStart: true
-                    running: root.reloadReady && wf.slotItem === null
-                        && wf.resolveAttempts < 60
-                    onTriggered: {
-                        wf.resolveAttempts++;
-                        wf.slotItem = root.slotFor(wf.wid);
-                    }
-                }
+                chromeScale: win.chromeScale
+                selection: stageSelection
+                host: composeOverlay
                 onPicked: modifiers => stageSelection.pick(wf.wid, modifiers)
                 onSettings: root.stageOpenSettings(wf.wid)
                 onRemove: root.stageRemoveWidget(wf.wid)
+                onMenuRequested: (x, y) => root.openWidgetMenu(wf.wid, x, y)
+                onBoxChanged: root.stagePublish(wf.wid, box)
             }
             Repeater {
                 model: root.addItems.filter(row => row.enabled
@@ -1912,29 +1810,31 @@ Scope {
                 }
             }
 
+            StageContextBar {
+                anchors.fill: parent
+                z: 150
+                frame: composeOverlay.primaryFrame
+                chromeScale: win.chromeScale
+                groupMoving: stageSelection.moving
+            }
+
             Loader {
                 id: alignBar
                 z: 200
                 active: StageCfg.StageSession.selection.filter(id =>
                     String(id).indexOf("visualizer") !== 0).length >= 2
-                    && !stageSelection.dragging && !root.stageFramingHere
-                readonly property real counterScale: 1 / Math.max(0.05,
-                    StageEdit.EditModeInsets.cardRectFor(root.monitorName,
-                        win.width, win.height,
-                        Stage.GlobalStates.editProgress,
-                        Stage.GlobalStates.editDrawerProgress).width / Math.max(1, win.width))
+                    && !stageSelection.moving && !root.stageFramingHere
                 readonly property rect selection: stageSelection.selectionRect
-                readonly property real gap: Tokens.s3 * alignBar.counterScale
-                readonly property real barHeight: alignBar.item
-                    ? alignBar.item.implicitHeight : 0
+                readonly property real gap: Tokens.s3 * win.chromeScale
                 readonly property bool below: alignBar.selection.y - alignBar.gap
-                    - alignBar.barHeight < 0
+                    - alignBar.height * win.chromeScale < 0
+                // Scaled about its edge nearest the selection, so the gap holds.
                 x: alignBar.selection.x + (alignBar.selection.width - width) / 2
                 y: alignBar.below
                     ? alignBar.selection.y + alignBar.selection.height + alignBar.gap
-                    : alignBar.selection.y - alignBar.gap - alignBar.barHeight
+                    : alignBar.selection.y - alignBar.gap - alignBar.height
                 transformOrigin: alignBar.below ? Item.Top : Item.Bottom
-                scale: alignBar.counterScale
+                scale: win.chromeScale
                 sourceComponent: StageEdit.EditAlignBar {
                     count: StageCfg.StageSession.selection.filter(id =>
                         String(id).indexOf("visualizer") !== 0).length
@@ -1958,10 +1858,7 @@ Scope {
             enabled: wallpaperFramingOverlay.shown
             sourceComponent: StageEdit.EditWallpaperFramingOverlay {
                 screenName: root.monitorName
-                contentScale: StageEdit.EditModeInsets.cardRectFor(root.monitorName,
-                    win.width, win.height,
-                    Stage.GlobalStates.editProgress,
-                    Stage.GlobalStates.editDrawerProgress).width / Math.max(1, win.width)
+                contentScale: win.cardScale
                 shown: wallpaperFramingOverlay.shown
                 cardRadius: StageIsland.Appearance.rounding.verylarge
                     * Stage.GlobalStates.editProgress
@@ -1988,7 +1885,10 @@ Scope {
             Loader {
                 anchors.fill: parent
                 active: root.plainVisualizer
-                sourceComponent: Viz.InlineVisualizer { anchors.fill: parent }
+                sourceComponent: Viz.InlineVisualizer {
+                    anchors.fill: parent
+                    demo: root.stageComposing
+                }
             }
         }
 
@@ -2005,9 +1905,7 @@ Scope {
             opacity: Math.max(0, Math.min(1, Stage.GlobalStates.editProgress))
             sourceComponent: StageBg.EditModeCard {
                 wallpaperLayer: backdrop
-                card: StageEdit.EditModeInsets.cardRectFor(root.monitorName,
-                    win.width, win.height,
-                    Stage.GlobalStates.editProgress, Stage.GlobalStates.editDrawerProgress)
+                card: win.cardRect
                 cardRadius: StageIsland.Appearance.rounding.verylarge * Stage.GlobalStates.editProgress
             }
         }
@@ -2101,28 +1999,21 @@ Scope {
             placeTool: root.placeTool
             cover: root.wallpaperFit !== "Fill"
         }
-        // separate Processes per menu action so a quick Hide-then-Lock or
-        // resize-then-Lock doesn't trample an in-flight `persist` command.
+        // the menu's plugin writes, apart from `persist` so a Remove or Lock
+        // right after a drag doesn't trample its in-flight command.
         Process { id: hide }
-        Process { id: lockProc }
-        // settings writeback from the right-click menu.
-        Process {
-            id: settingsProc
-            onRunningChanged: if (!settingsProc.running) root._runSettingsQueue()
-        }
-        Process { id: sizeProc }
-        Process { id: opacityProc }
+        Process { id: pluginPlace }
     }
 
-    // The desktop's right-click menus (bare wallpaper, a widget, a plugin tile)
-    // live on their own Overlay layer-shell surface, not inside the Bottom-layer
-    // widget window, so an open menu always draws above every window instead of
-    // being buried under whatever overlaps the click. exclusiveZone 0 keeps the
-    // surface inside the work area (the recording-island idiom), so a card clamped
-    // to it lands clear of the frame band and the dock. It is mapped only while a
-    // menu shows, so it never blocks the desktop's own input otherwise; while
-    // shown the whole surface is live (each menu carries its own click-away
-    // catcher) and takes keyboard on demand so Esc dismisses.
+    // The desktop's right-click menu lives on its own Overlay layer-shell
+    // surface, not inside the Bottom-layer widget window, so an open menu
+    // always draws above every window instead of being buried under whatever
+    // overlaps the click. exclusiveZone 0 keeps the surface inside the work
+    // area, so the menu clamps clear of the bars and the dock. It is mapped
+    // only while the menu shows, so it never blocks the desktop's own input;
+    // while shown a press anywhere outside the menu dismisses it, and it takes
+    // keyboard on demand for the menu's keys. The host is built once the
+    // desktop is ready, so the first right-click is not a synchronous build.
     PanelWindow {
         id: menuWin
         screen: root.screen
@@ -2135,101 +2026,17 @@ Scope {
         anchors { top: true; left: true; right: true; bottom: true }
 
         Loader {
-            id: widgetMenuLoader
+            id: menuLoader
             anchors.fill: parent
-            z: 90
-            active: false
-            onItemChanged: if (item && root.pendingWidgetMenu) {
-                const p = root.pendingWidgetMenu;
-                root.pendingWidgetMenu = null;
-                root.openWidgetMenu(p[0], p[1], p[2]);
+            active: root.reloadReady
+            asynchronous: true
+            onLoaded: if (root.pendingMenu) {
+                const p = root.pendingMenu;
+                root.pendingMenu = null;
+                root.showMenu(p[0], p[1], p[2]);
             }
             sourceComponent: Component {
-                WidgetMenu {
-                    monitor: root.monitorName
-                    onCustomizeRequested: (w) => root.openInspector(w)
-                }
-            }
-        }
-
-        // The system desktop right-click menu (bare wallpaper): the shared
-        // iRiS-structured surface, its own loader so it never rides the widget one.
-        Loader {
-            id: desktopMenuLoader
-            anchors.fill: parent
-            z: 90
-            active: false
-            onItemChanged: if (item && root.pendingDesktopMenu) {
-                const p = root.pendingDesktopMenu;
-                root.pendingDesktopMenu = null;
-                root.openDesktopMenu(p[0], p[1]);
-            }
-            sourceComponent: Component {
-                DesktopContextMenu { desktop: root }
-            }
-        }
-
-        // per-tile right-click menu, hoisted to PanelWindow level so the
-        // click-away catcher covers the whole desktop and a tile that
-        // vanishes (Hide) doesn't pull the menu down with it.
-        Loader {
-            id: pluginMenuLoader
-            anchors.fill: parent
-            z: 90
-            active: false
-            onItemChanged: if (item && root.pendingPluginMenu) {
-                const p = root.pendingPluginMenu;
-                root.pendingPluginMenu = null;
-                root.openPluginMenu(p[0], p[1], p[2], p[3], p[4], p[5]);
-            }
-            sourceComponent: Component {
-            PluginWidgetMenu {
-                id: pluginMenu
-                z: 90
-                onHideRequested: (id) => {
-                    hide.command = [root.placeTool, id, "enabled", "false"];
-                    hide.running = true;
-                    pluginMenu.close();
-                }
-                onLockToggled: (id) => {
-                    const dw = win.placementOf(id);
-                    const x = (dw.x !== undefined) ? dw.x : 80;
-                    const y = (dw.y !== undefined) ? dw.y : 80;
-                    const sc = (dw.scale !== undefined) ? dw.scale : 1;
-                    const lk = !(dw.locked === true);
-                    lockProc.command = [root.placeTool, id, "desktopWidget",
-                        "" + x, "" + y, "" + sc, "" + lk];
-                    lockProc.running = true;
-                }
-                onSettingChanged: (id, key, value) => {
-                    var obj = {};
-                    obj[key] = value;
-                    // queue so a two-key change (colour mode: colorAuto + color)
-                    // can't stomp itself on the single settings Process.
-                    root._settingsQueue.push([root.placeTool, id, "settings", JSON.stringify(obj)]);
-                    root._runSettingsQueue();
-                }
-                onSizeChanged: (id, sc) => {
-                    const dw = win.placementOf(id);
-                    const x = (dw.x !== undefined) ? dw.x : 80;
-                    const y = (dw.y !== undefined) ? dw.y : 80;
-                    const lk = (dw.locked === true);
-                    // scale only: opacity arg omitted -> ryoku-plugins-place keeps it.
-                    sizeProc.command = [root.placeTool, id, "desktopWidget",
-                        "" + x, "" + y, "" + sc, "" + lk];
-                    sizeProc.running = true;
-                }
-                onPlacementOpacityChanged: (id, op) => {
-                    const dw = win.placementOf(id);
-                    const x = (dw.x !== undefined) ? dw.x : 80;
-                    const y = (dw.y !== undefined) ? dw.y : 80;
-                    const lk = (dw.locked === true);
-                    // opacity only: scale left "" so the tool keeps the current one.
-                    opacityProc.command = [root.placeTool, id, "desktopWidget",
-                        "" + x, "" + y, "", "" + lk, "" + op];
-                    opacityProc.running = true;
-                }
-            }
+                DesktopPopupMenu {}
             }
         }
     }
@@ -2276,24 +2083,60 @@ Scope {
         function onStageComposingChanged() {
             if (!root.stageComposing)
                 return;
-            root.pendingWidgetMenu = null;
-            root.pendingInspector = null;
-            if (widgetMenuLoader.item)
-                widgetMenuLoader.item.close();
+            root.closeMenu();
             if (inspectorLoader.item)
                 inspectorLoader.item.close();
+        }
+    }
+
+    // X-ray and the stage strip draw widgets that live on this surface from
+    // their rectangles. Frames report every move; the reports gather and
+    // reach the provider once per event, however many widgets a gesture moves.
+    property var _publishPending: ({})
+    function stagePublish(id, box) {
+        if (!(box.width > 1 && box.height > 1))
+            return;
+        root._publishPending[id] = { x: box.x, y: box.y, width: box.width, height: box.height };
+        Qt.callLater(root._flushPublish);
+    }
+    function _flushPublish() {
+        const pending = root._publishPending;
+        root._publishPending = ({});
+        const provider = stageProviderLoader.item;
+        if (provider)
+            provider.publishRects(pending);
+    }
+    function stagePublishAll() {
+        for (const row of root.addItems) {
+            if (!row.enabled || row.id === "visualizer")
+                continue;
+            const item = root.slotFor(row.id);
+            if (item)
+                root.stagePublish(row.id, Qt.rect(item.x, item.y, item.width, item.height));
+        }
+        for (let i = 0; i < (VizCfg.Config.enabled ? VizCfg.Config.count : 0); ++i) {
+            const id = "visualizer:" + VizCfg.Config.idAt(i);
+            const item = root.slotFor(id);
+            if (item)
+                root.stagePublish(id, Qt.rect(item.x, item.y, item.width, item.height));
         }
     }
 
     // The Stage Editor's store bridge, mounted while the chrome frames this
     // screen: the ported drawer then lists and edits Ryoku's real widgets
     // (widgets.json, plugins.json, the visualizer) instead of the island's own
-    // copy of the reference's store (docs/stage.md).
+    // copy of the reference's store (docs/stage.md). It also lists the RyoStore
+    // widget sets this desktop does not have yet, beside rather than inside
+    // addItems: those rows cannot be placed until their set is installed.
     Loader {
+        id: stageProviderLoader
         active: root.stageComposing
+        onLoaded: Qt.callLater(root.stagePublishAll)
         sourceComponent: StageWidgetProvider {
             monitor: root.monitorName
+            slotFor: id => root.slotFor(id)
             rows: root.addItems
+            installedSets: root.contributedWidgetSets
             placeTool: root.placeTool
             wallpaperPath: root.wallpaperPath
         }

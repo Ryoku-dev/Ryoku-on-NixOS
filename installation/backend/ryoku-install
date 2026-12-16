@@ -51,6 +51,8 @@ source "$LIB_DIR/network.sh"
 source "$LIB_DIR/drivers.sh"
 # shellcheck source=lib/bootloader.sh
 source "$LIB_DIR/bootloader.sh"
+# shellcheck source=lib/secureboot.sh
+source "$LIB_DIR/secureboot.sh"
 # shellcheck source=lib/aur.sh
 source "$LIB_DIR/aur.sh"
 # shellcheck source=lib/snapshots.sh
@@ -59,6 +61,10 @@ source "$LIB_DIR/snapshots.sh"
 source "$LIB_DIR/offline.sh"
 # shellcheck source=lib/cachyos.sh
 source "$LIB_DIR/cachyos.sh"
+# shellcheck source=lib/universal.sh
+source "$LIB_DIR/universal.sh"
+# shellcheck source=lib/downloads.sh
+source "$LIB_DIR/downloads.sh"
 
 # probe: read-only disk inspection for the TUI. no RYOKU_* contract, no disk
 # writes, so it runs BEFORE the install-answer validation below (which dies on a
@@ -101,6 +107,11 @@ fi
 # the linux-cachyos boot entry (bootloader.sh), and the CachyOS repo wiring below.
 : "${RYOKU_VARIANT:=$(cat "$RYOKU_REPO/variant" 2>/dev/null || echo plain)}"
 export RYOKU_VARIANT
+# A manual recovery run on a damaged offline image must not silently switch
+# to network installs. Keep an explicit RYOKU_ONLINE override available.
+if [[ -z ${RYOKU_ONLINE:-} && -r $RYOKU_REPO/.payload ]] && grep -qx 'mode=offline' "$RYOKU_REPO/.payload"; then
+  RYOKU_ONLINE=0
+fi
 : "${RYOKU_ONLINE:=1}"
 # offline install (this ISO): the baked package closure the backend pacstraps
 # from. present only on an offline ISO; ryoku_offline_active also requires
@@ -112,6 +123,7 @@ export RYOKU_VARIANT
 : "${RYOKU_PASSWORD_HASH:=}"
 : "${RYOKU_ENCRYPT:=}"
 : "${RYOKU_LUKS_PASSPHRASE:=}"
+: "${RYOKU_SECUREBOOT:=}"
 : "${RYOKU_GPU_MODE:=}"
 : "${RYOKU_COMPOSITOR:=}"
 : "${RYOKU_COMPOSITOR_CONFIG_DIR:=}"
@@ -120,13 +132,13 @@ export RYOKU_VARIANT
 : "${RYOKU_LOGIN_SHELL:=}"
 : "${RYOKU_DROP_PACKAGES:=}"
 : "${RYOKU_FILE_MANAGER:=}"
-: "${RYOKU_RASHIN:=}"
 : "${RYOKU_HIDE_APPS:=}"
 : "${RYOKU_CACHYOS_LAYER:=}"
 export RYOKU_DROP_PACKAGES
 edition=Arch
 [[ $RYOKU_VARIANT != cachyos ]] || edition=CachyOS
 ryoku_choice_apply_fresh "$edition"
+ryoku_universal_target
 if [[ $RYOKU_CACHYOS_LAYER == 1 && $RYOKU_VARIANT != plain ]]; then
   log 'CachyOS layer: ignored for the %s install variant' "$RYOKU_VARIANT"
   RYOKU_CACHYOS_LAYER=0
@@ -135,7 +147,7 @@ fi
 # dropped like a deselected app, so they never land and updates never add them.
 [[ $RYOKU_VARIANT != cachyos ]] || ryoku_cachyos_drops
 export RYOKU_BROWSER RYOKU_LOGIN_SHELL RYOKU_FILE_MANAGER
-export RYOKU_RASHIN RYOKU_HIDE_APPS RYOKU_CACHYOS_LAYER RYOKU_DROP_PACKAGES
+export RYOKU_HIDE_APPS RYOKU_CACHYOS_LAYER RYOKU_DROP_PACKAGES
 : "${RYOKU_REBOOT:=}"
 : "${RYOKU_DRYRUN:=}"
 # carve (in-place resize) contract: shrink RYOKU_RESIZE_PART to free
@@ -171,20 +183,26 @@ ryoku_accounts_validate
 
 main() {
   [[ -n $RYOKU_DRYRUN ]] && log "DRY RUN: no disk is touched; commands are printed only"
-  log 'Ryoku install: disk=%s host=%s user=%s profile=%s wm=%s browser=%s shell=%s files=%s rashin=%s hidden=%s cachyos-layer=%s' "$RYOKU_DISK" "$RYOKU_HOSTNAME" "$RYOKU_USERNAME" "$RYOKU_PROFILE" "$RYOKU_COMPOSITOR" "$RYOKU_BROWSER" "$RYOKU_LOGIN_SHELL" "$RYOKU_FILE_MANAGER" "$RYOKU_RASHIN" "${RYOKU_HIDE_APPS:-none}" "$RYOKU_CACHYOS_LAYER"
+  log 'Ryoku install: disk=%s host=%s user=%s profile=%s wm=%s browser=%s shell=%s files=%s hidden=%s cachyos-layer=%s' "$RYOKU_DISK" "$RYOKU_HOSTNAME" "$RYOKU_USERNAME" "$RYOKU_PROFILE" "$RYOKU_COMPOSITOR" "$RYOKU_BROWSER" "$RYOKU_LOGIN_SHELL" "$RYOKU_FILE_MANAGER" "${RYOKU_HIDE_APPS:-none}" "$RYOKU_CACHYOS_LAYER"
 
   ryoku_preflight
+  ryoku_repo_select
   # an offline install with no usable baked repo can only fail, and it must fail
   # here rather than after the wipe (see lib/offline.sh:ryoku_offline_verify).
   ryoku_offline_verify
   ryoku_ensure_dns
+  ryoku_downloads_preflight
   ryoku_ensure_mirrors
 
   # build/verify the pacman keyring BEFORE the disk is touched: a broken keyring
   # otherwise surfaces only at pacstrap, after the wipe. offline (uses the live
   # archlinux-keyring), so it belongs in this preflight phase.
   ryoku_ensure_keyring
+  if [[ ${RYOKU_UNIVERSAL:-0} == 1 ]]; then
+    ryoku_universal_preflight
+  fi
 
+  ryoku_recheck_disk
   step partition
   # carve first when a resize was requested: shrink the chosen partition to free a
   # region, then let the alongside layout drop into it. A no-op otherwise.
@@ -201,7 +219,7 @@ main() {
   step pacstrap
   # offline install: point pacstrap at the baked [offline] repo (no-op online).
   ryoku_offline_prepare
-  ryoku_rank_mirrors
+  [[ ${RYOKU_UNIVERSAL:-0} == 1 ]] || ryoku_rank_mirrors
 
   # Mask the hooks that misbehave in the chroot BEFORE pacstrap, which is where
   # they do their damage (snapper with no config, limine-install against a /boot
@@ -243,13 +261,15 @@ main() {
   ryoku_default_browser
   ryoku_default_file_manager
 
-  # the AUR step may have installed limine-mkinitcpio-hook, whose pacman
-  # hooks rebuilt the boot menu as the UKI tree: retire the flat placeholder
-  # entry and repoint the default at the tree's newest kernel.
+  # build the unified kernel images, retire the flat placeholder entry and
+  # repoint the default at the tree's newest kernel.
   ryoku_bootloader_finalize
 
   ryoku_snapshots
   ryoku_hooks_restore
+  ryoku_install_downloads
+  ryoku_cachyos_finalize_repos
+  ryoku_secureboot
 
   log "flushing the target to disk"
   run sync
@@ -280,9 +300,11 @@ ryoku_on_exit() {
   (( rc == 0 )) && return 0
   trap - EXIT
   printf 'ERROR: install failed at stage "%s" (exit %d)\n' "${RYOKU_STAGE:-startup}" "$rc" >&2
-  ryoku_hooks_restore || true
-  ryoku_offline_chroot_off || true
-  sync || true
+  if [[ $RYOKU_STAGE != preflight ]]; then
+    ryoku_hooks_restore || true
+    ryoku_offline_chroot_off || true
+    sync || true
+  fi
   printf 'log: /var/log/ryoku-install.log & journalctl -b\n' >&2
   exit "$rc"
 }

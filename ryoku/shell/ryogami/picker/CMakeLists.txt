@@ -17,12 +17,14 @@ find_package(Qt6 6.6 REQUIRED COMPONENTS Quick ShaderTools Multimedia GuiPrivate
 find_path(VULKAN_INCLUDE_DIR vulkan/vulkan.h REQUIRED)
 
 qt_standard_project_setup(REQUIRES 6.6)
+add_subdirectory(grains)
 
 file(GLOB_RECURSE picker_sources CONFIGURE_DEPENDS
     RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
     src/*.cpp src/*.h)
 set(picker_test_sources
     "src/tests/cardinstancesanitize_test.cpp"
+    "src/tests/decklayout_test.cpp"
     "src/tests/hexlayout_test.cpp"
     "src/tests/previewyuv_test.cpp"
     "src/tests/thumbdecoder_test.cpp")
@@ -95,6 +97,12 @@ if(RYOGAMI_PICKER_TESTS)
         src/render/previewyuv.cpp)
     target_link_libraries(ryogami-previewyuv-test PRIVATE Qt6::Gui)
     add_test(NAME ryogami-previewyuv COMMAND ryogami-previewyuv-test)
+    add_executable(ryogami-decklayout-test
+        src/tests/decklayout_test.cpp
+        src/layouts/decklayout.cpp)
+    target_include_directories(ryogami-decklayout-test PRIVATE src/layouts src/render src/scene)
+    target_link_libraries(ryogami-decklayout-test PRIVATE Qt6::Gui)
+    add_test(NAME ryogami-decklayout COMMAND ryogami-decklayout-test)
     add_executable(ryogami-hexlayout-test
         src/tests/hexlayout_test.cpp
         src/layouts/hexlayout.cpp
@@ -122,4 +130,18 @@ qt_add_shaders(ryogami-picker "ryogami_shaders"
     GLSL "330,300es"
     PREFIX "/"
     FILES ${picker_shaders}
+)
+
+# The folio renders the desktop's own shader bundles. Keep relative URLs
+# intact so both hosts load exactly the same effects, including fallbacks.
+set(wallpaper_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../quickshell/shell/modules/wallpaper")
+file(GLOB wallpaper_shaders CONFIGURE_DEPENDS "${wallpaper_dir}/skwd/*.frag.qsb")
+qt_add_resources(ryogami-picker "wallpaper_reveal"
+    PREFIX "/ryogami/wallpaper"
+    BASE "${wallpaper_dir}"
+    FILES
+        "${wallpaper_dir}/WallpaperReveal.qml"
+        "${wallpaper_dir}/skwd/SandLayer.qml"
+        "${wallpaper_dir}/reveal.frag.qsb"
+        ${wallpaper_shaders}
 )

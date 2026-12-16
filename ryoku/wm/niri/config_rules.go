@@ -69,7 +69,7 @@ func writeUserLayerRule(b *strings.Builder, r LayerRule) {
 // writeWindowRules emits the global corner radius and opacity, then each user
 // window rule and per-app override niri can express. Rules niri cannot express
 // are reported unhonored by apply, not silently dropped here.
-func writeWindowRules(b *strings.Builder, a Appearance, settingsWindow SettingsWindow, rules []WindowRule, apps []AppOverride) {
+func writeWindowRules(b *strings.Builder, a Appearance, rules []WindowRule, apps []AppOverride) {
 	if a.Rounding > 0 {
 		b.WriteString("window-rule {\n")
 		fmt.Fprintf(b, "    geometry-corner-radius %d\n", a.Rounding)
@@ -77,9 +77,6 @@ func writeWindowRules(b *strings.Builder, a Appearance, settingsWindow SettingsW
 		b.WriteString("}\n\n")
 	}
 	writeOpacityRules(b, a)
-	if props := settingsWindowRuleProps(settingsWindow); len(props) > 0 {
-		writeRuleBlock(b, "", "^Ryoku Settings$", props)
-	}
 	for _, r := range builtinWindowRules {
 		writeRuleBlock(b, r.class, r.title, r.props)
 	}
@@ -105,24 +102,24 @@ type builtinRule struct {
 	props []string
 }
 
-func settingsWindowRuleProps(v SettingsWindow) []string {
-	v = normalizeSettingsWindow(v)
-	if v.Mode != "custom" {
-		return nil
-	}
-	return []string{
-		"open-floating true",
-		fmt.Sprintf("default-column-width { proportion %s; }", kdlFloat(v.Width)),
-		fmt.Sprintf("default-window-height { proportion %s; }", kdlFloat(v.Height)),
-	}
-}
-
 var builtinWindowRules = []builtinRule{
 	// Floating windows open centred. Their own screen-fit maximums clamp these
 	// designed sizes before niri places them on smaller outputs.
-	{class: "", title: "^Welcome to Ryoku$", props: []string{"open-floating true", "default-column-width { fixed 1180; }", "default-window-height { fixed 760; }"}},
-	{class: "", title: "^Rashin$", props: []string{"open-floating true", "default-column-width { fixed 1280; }", "default-window-height { fixed 820; }"}},
+	{class: "^ryoku-welcome$", title: "", props: []string{"open-floating true", "default-column-width { fixed 1180; }", "default-window-height { fixed 760; }"}},
+	// Ryoku Settings opens floating at its designed size, centred, so it reads as
+	// a panel over the desktop rather than a tiled window filling the workspace.
+	{class: "^ryoku-hub$", title: "", props: []string{"open-floating true", "default-column-width { fixed 1280; }", "default-window-height { fixed 800; }"}},
+	// The install terminal Settings and Add-ons open for a bundle carries the
+	// plain "ryostore" class, so it floats at a terminal's size. The Ryostore
+	// app itself has its own app id below.
+	{class: "^ryostore$", title: "", props: []string{"open-floating true", "default-column-width { fixed 1180; }", "default-window-height { fixed 760; }"}},
 	{class: "", title: "^ryoku-phone-.*$", props: []string{"open-floating true", "default-column-width { fixed 520; }", "default-window-height { fixed 860; }"}},
+	// Ryoport is a dashboard: it opens as a maximized column, inside the gaps,
+	// which the open-maximize tamer leaves alone (it only resets edge to edge).
+	{class: "^dev\\.ryoku\\.ryoport$", title: "", props: []string{"open-maximized true"}},
+	// Ryostore is a catalogue browser, so like Ryoport it opens as a maximized
+	// column inside the gaps.
+	{class: "^dev\\.ryoku\\.ryostore$", title: "", props: []string{"open-maximized true"}},
 	// ryoport's GUI console clients (RDP, VNC): FreeRDP is asked to carry the
 	// class below via /wm-class, and xwayland-satellite folds the X11 class
 	// into the Wayland app-id, so the patterns match anywhere. Serial and
@@ -169,9 +166,10 @@ func writeRuleBlock(b *strings.Builder, class, title string, props []string) {
 }
 
 // windowRuleProps translates one neutral window-rule action into niri property
-// lines, or returns nil when niri has no expression for it. The size and
-// background-effect actions span several lines, so they carry their own inner
-// indentation and writeRuleBlock re-indents each element by one level.
+// lines through windowRuleTable, or returns nil when niri has no expression for
+// it. The size and background-effect actions span several lines, so they carry
+// their own inner indentation and writeRuleBlock re-indents each element by one
+// level.
 func windowRuleProps(r WindowRule) []string {
 	switch r.Action {
 	case "float":

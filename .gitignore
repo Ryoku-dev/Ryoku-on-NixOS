@@ -5,29 +5,31 @@
 /installation/tests/cache/
 /installation/tui/ryoku-tui
 /ryoku/shell/ipc/ryoku-shell
+/ryoku/shell/ryoget/ryoget
+/ryoku/shell/ryoget/ryoseek
 /ryoku/wm/hyprland/ryoku-wm-hyprland
 /ryoku/wm/hyprland/hyprland
 /ryoku/wm/niri/ryoku-wm-niri
 /ryoku/wm/niri/niri
-/ryoku/wm/wayfire/ryoku-wm-wayfire
-/ryoku/wm/wayfire/wayfire
+/ryoku/wm/umbriel/ryoku-wm-umbriel
 /ryoku/hub/backend/ryoku-hub
-/ryoku/rashin/backend/ryoku-rashin
 /ryoku/cli/ryoku
 /ryoku/cli/ryoku-cli
 /ryoku/cli/ryoku-host
-/ryoku/apps/ryovm/fetch/ryovm-fetch
-/ryoku/apps/ryovm/remote/ryossh
-/ryoku/apps/ryovm/mon/ryovm-mon
 /ryoku/apps/ryostore/backend/ryostore
+/ryoku/apps/ryostore/market/build/
 /ryoku/palette-bridge/ryoku-palette-bridge
-/ryoku/rashin/app/build/
-/ryoku/rashin/web/node_modules/
 /ryoku/shell/plugin/build/
+/ryoku/dictation/build/
 /ryoku/shell/sidebarfx/build/
 /ryoku/shell/ryogami/picker/build/
+/ryoku/ui/build/
+/docs/lithic/library/qml/build/
 /ryoku/shell/plugin/dist/
 /release/repo/out/
+# makepkg keeps its download cache beside the PKGBUILD; the model is a pinned
+# source URL, not a file the repo carries
+/release/packages/*/*.gguf
 *.iso
 __pycache__/
 *.pyc
@@ -69,6 +71,11 @@ __pycache__/
 # Developer scratch: local reports and working notes, never part of Ryoku.
 /local/
 .superpowers/
+
+# Local launcher link to the standalone Ryoni checkout.
+/ryoku/apps/ryoni
+!/ryoku/apps/ryoni/
+
 # prowl-agent: derived state
 !.prowl/
 .prowl/*

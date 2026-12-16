@@ -33,31 +33,31 @@ func TestMatugenArgs(t *testing.T) {
 			"dark / saturation / 0.2",
 			matugenKnobs{Prefer: "saturation", Contrast: 0.2},
 			"dark",
-			[]string{"image", "/w.png", "-t", "scheme-tonal-spot", "-m", "dark", "--contrast", "0.20", "--lightness-dark", "0.00", "--lightness-light", "0.00", "--source-color-index", "0", "--prefer", "saturation", "--json", "hex", "--dry-run"},
+			[]string{"image", "/w.png", "-t", "scheme-tonal-spot", "-m", "dark", "--contrast", "0.20", "--lightness-dark", "-0.03", "--lightness-light", "0.00", "--source-color-index", "0", "--prefer", "saturation", "--json", "hex", "--dry-run"},
 		},
 		{
 			"light / value / +0.5 / ld+0.3 / ll-0.2 / idx2",
 			matugenKnobs{Prefer: "value", Contrast: 0.5, LightnessDark: 0.3, LightnessLight: -0.2, SourceColorIndex: 2},
 			"light",
-			[]string{"image", "/w.png", "-t", "scheme-tonal-spot", "-m", "light", "--contrast", "0.50", "--lightness-dark", "0.30", "--lightness-light", "-0.20", "--source-color-index", "2", "--prefer", "value", "--json", "hex", "--dry-run"},
+			[]string{"image", "/w.png", "-t", "scheme-tonal-spot", "-m", "light", "--contrast", "0.50", "--lightness-dark", "0.27", "--lightness-light", "-0.20", "--source-color-index", "2", "--prefer", "value", "--json", "hex", "--dry-run"},
 		},
 		{
 			"contrast clamp high",
 			matugenKnobs{Prefer: "darkness", Contrast: 5},
 			"dark",
-			[]string{"image", "/w.png", "-t", "scheme-tonal-spot", "-m", "dark", "--contrast", "1.00", "--lightness-dark", "0.00", "--lightness-light", "0.00", "--source-color-index", "0", "--prefer", "darkness", "--json", "hex", "--dry-run"},
+			[]string{"image", "/w.png", "-t", "scheme-tonal-spot", "-m", "dark", "--contrast", "1.00", "--lightness-dark", "-0.03", "--lightness-light", "0.00", "--source-color-index", "0", "--prefer", "darkness", "--json", "hex", "--dry-run"},
 		},
 		{
 			"contrast clamp low",
 			matugenKnobs{Prefer: "less-saturation", Contrast: -5},
 			"light",
-			[]string{"image", "/w.png", "-t", "scheme-tonal-spot", "-m", "light", "--contrast", "-1.00", "--lightness-dark", "0.00", "--lightness-light", "0.00", "--source-color-index", "0", "--prefer", "less-saturation", "--json", "hex", "--dry-run"},
+			[]string{"image", "/w.png", "-t", "scheme-tonal-spot", "-m", "light", "--contrast", "-1.00", "--lightness-dark", "-0.03", "--lightness-light", "0.00", "--source-color-index", "0", "--prefer", "less-saturation", "--json", "hex", "--dry-run"},
 		},
 		{
 			"dark / vibrant variant",
 			matugenKnobs{Prefer: "saturation", SchemeType: "scheme-vibrant"},
 			"dark",
-			[]string{"image", "/w.png", "-t", "scheme-vibrant", "-m", "dark", "--contrast", "0.00", "--lightness-dark", "0.00", "--lightness-light", "0.00", "--source-color-index", "0", "--prefer", "saturation", "--json", "hex", "--dry-run"},
+			[]string{"image", "/w.png", "-t", "scheme-vibrant", "-m", "dark", "--contrast", "0.00", "--lightness-dark", "-0.03", "--lightness-light", "0.00", "--source-color-index", "0", "--prefer", "saturation", "--json", "hex", "--dry-run"},
 		},
 	}
 	for _, c := range cases {
@@ -468,14 +468,6 @@ BackgroundNormal=#101010
 	}
 }
 
-// stubFolderIcons puts a no-op ryoku-cmd-folders first on PATH. matugenApply
-// starts the real helper, which on a dev box would retint and switch the icon
-// theme of the live session the test runs inside.
-func stubFolderIcons(t *testing.T, bin string) {
-	t.Helper()
-	writeShim(t, filepath.Join(bin, "ryoku-cmd-folders"), "exit 0")
-}
-
 // TestFilterMatugenConfig is the roster gate: the [config] preamble always
 // renders, an enabled block renders with its comments and post_hook, and a
 // disabled block (or a whole group like gtk) is dropped entirely, so the render
@@ -798,7 +790,6 @@ func TestMatugenApplyInvokesBinary(t *testing.T) {
 
 	bin := t.TempDir()
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	stubFolderIcons(t, bin)
 	logFile := filepath.Join(home, "matugen.argv")
 	jsonDark := filepath.Join(home, "dark.json")
 	jsonLight := filepath.Join(home, "light.json")
@@ -849,17 +840,17 @@ esac`
 	}{
 		{
 			"smart + dark wallpaper resolves -m dark", "smart", "saturation", darkWall, 0,
-			"image " + darkWall + " -t scheme-tonal-spot -m dark --contrast 0.00 --lightness-dark 0.00 --lightness-light 0.00 --source-color-index 0 --prefer saturation --json hex --dry-run",
+			"image " + darkWall + " -t scheme-tonal-spot -m dark --contrast 0.00 --lightness-dark -0.03 --lightness-light 0.00 --source-color-index 0 --prefer saturation --json hex --dry-run",
 			"#0a0a0a",
 		},
 		{
 			"smart + light wallpaper resolves -m light", "smart", "saturation", lightWall, 0,
-			"image " + lightWall + " -t scheme-tonal-spot -m light --contrast 0.00 --lightness-dark 0.00 --lightness-light 0.00 --source-color-index 0 --prefer saturation --json hex --dry-run",
+			"image " + lightWall + " -t scheme-tonal-spot -m light --contrast 0.00 --lightness-dark -0.03 --lightness-light 0.00 --source-color-index 0 --prefer saturation --json hex --dry-run",
 			"#f2f2f2",
 		},
 		{
 			"explicit light / value / +0.5", "light", "value", darkWall, 0.5,
-			"image " + darkWall + " -t scheme-tonal-spot -m light --contrast 0.50 --lightness-dark 0.00 --lightness-light 0.00 --source-color-index 0 --prefer value --json hex --dry-run",
+			"image " + darkWall + " -t scheme-tonal-spot -m light --contrast 0.50 --lightness-dark -0.03 --lightness-light 0.00 --source-color-index 0 --prefer value --json hex --dry-run",
 			"#f2f2f2",
 		},
 	}
@@ -962,12 +953,10 @@ func TestMatugenIsolatedDrive(t *testing.T) {
 
 	bin := t.TempDir()
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	stubFolderIcons(t, bin)
 	logFile := filepath.Join(home, "matugen.argv")
 	writeShim(t, filepath.Join(bin, "matugen"), `printf '%s\n' "$*" >> "`+logFile+`"; exec `+realMatugen+` "$@"`)
 	writeShim(t, filepath.Join(bin, "gsettings"), ":")
 	writeShim(t, filepath.Join(bin, "pkill"), ":")
-	writeShim(t, filepath.Join(bin, "ryoku-cmd-folders"), ":")
 	writeShim(t, filepath.Join(bin, "papirus-folders"), ":")
 
 	img := filepath.Join(home, "wall.png")
@@ -997,7 +986,7 @@ func TestMatugenIsolatedDrive(t *testing.T) {
 
 	argv, _ := os.ReadFile(logFile)
 	t.Logf("matugen argv seen by shim:\n%s", strings.TrimSpace(string(argv)))
-	wantArgs := "image " + img + " -t scheme-tonal-spot -m dark --contrast 0.20 --lightness-dark 0.00 --lightness-light 0.00 --source-color-index 0 --prefer saturation --json hex --dry-run"
+	wantArgs := "image " + img + " -t scheme-tonal-spot -m dark --contrast 0.20 --lightness-dark -0.03 --lightness-light 0.00 --source-color-index 0 --prefer saturation --json hex --dry-run"
 	if !strings.Contains(string(argv), wantArgs) {
 		t.Errorf("argv missing expected image call\n want: %s", wantArgs)
 	}
@@ -1077,6 +1066,8 @@ func gtkReloadEnv(t *testing.T, themeJSON, colorsJSON string) *[][]string {
 	if colorsJSON != "" {
 		writeFile(t, filepath.Join(cache, "colors.json"), colorsJSON)
 	}
+	// without the stub the palette nudge runs a real qs against the dev's running shell
+	stubShellIpc(t, nil)
 	var got [][]string
 	origRun, origOut := runCommand, runCommandOutput
 	t.Cleanup(func() { runCommand, runCommandOutput = origRun, origOut })
@@ -1297,7 +1288,6 @@ func TestMatugenApplyNeutralizesAchromaticWallpaper(t *testing.T) {
 
 	bin := t.TempDir()
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	stubFolderIcons(t, bin)
 
 	// The shim always emits matugen's blue fallback -- both the roles and the
 	// tonal ramps -- exactly as it does for a picture it cannot seed from.
@@ -1405,8 +1395,11 @@ func writeSolidColourPNG(t *testing.T, path string, r, g, b uint8) {
 }
 
 // paletteBorderColors maps the palette roles the shell owns onto the border:
-// color4 is the active border, background the inactive. The provider owns the
-// colour literal format, so only that role mapping is asserted here.
+// primary, the palette's accent, is the active border and background the
+// inactive; color4 (secondary) is never the border. The provider owns the colour
+// literal format, so only that role mapping is asserted here. The shipped
+// hypr-colors.lua must name the same roles, or a config reload repaints the
+// border the live push just set.
 func TestPaletteBorderColors(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -1419,12 +1412,90 @@ func TestPaletteBorderColors(t *testing.T) {
 	if _, _, ok := paletteBorderColors(); ok {
 		t.Fatal("paletteBorderColors ok with no colors.json, want not ok")
 	}
-	if err := os.WriteFile(colorsPath, []byte(`{"color4":"#12ab34","background":"#010203"}`), 0o644); err != nil {
+	if err := os.WriteFile(colorsPath, []byte(`{"primary":"#12ab34","color4":"#999999","secondary":"#999999","background":"#010203"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	active, inactive, ok := paletteBorderColors()
 	if !ok || active != "#12ab34" || inactive != "#010203" {
 		t.Fatalf("paletteBorderColors() = (%q,%q,%v), want (#12ab34,#010203,true)", active, inactive, ok)
+	}
+
+	tmpl, err := os.ReadFile("../matugen/templates/hypr-colors.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`active = "{{colors.primary.default.hex}}"`, `inactive = "{{colors.background.default.hex}}"`} {
+		if !strings.Contains(string(tmpl), want) {
+			t.Errorf("hypr-colors.lua lacks %s:\n%s", want, tmpl)
+		}
+	}
+}
+
+func TestBorderColorsForDesktop(t *testing.T) {
+	home := t.TempDir()
+	cfgDir := filepath.Join(home, ".config", "ryoku")
+	cacheDir := filepath.Join(home, ".cache", "ryoku")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	writeFile := func(path, content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(filepath.Join(cacheDir, "colors.json"), `{"primary":"#4cd9df","background":"#0d141b"}`)
+
+	// Default (ryoku colours, dark mode) returns Ryoku's signature border colours.
+	a, inact, ok := borderColorsForDesktop()
+	if !ok || a != ryokuBorderActive || inact != ryokuBorderInactiveDark {
+		t.Fatalf("default ryoku = (%q,%q,%v), want (%q,%q,true)", a, inact, ok, ryokuBorderActive, ryokuBorderInactiveDark)
+	}
+
+	// Explicit light mode in matugen.json picks Ryoku's light inactive vein colour.
+	writeFile(filepath.Join(cfgDir, "matugen.json"), `{"mode":"light"}`)
+	a, inact, ok = borderColorsForDesktop()
+	if !ok || a != ryokuBorderActive || inact != ryokuBorderInactiveLight {
+		t.Fatalf("light ryoku = (%q,%q,%v), want (%q,%q,true)", a, inact, ok, ryokuBorderActive, ryokuBorderInactiveLight)
+	}
+
+	// Sun mode with an observed daytime window picks light even with a dark colors.json background.
+	writeFile(filepath.Join(cfgDir, "matugen.json"), `{"mode":"sun"}`)
+	func() {
+		prev := daySun
+		now := time.Now()
+		daySun = &sunState{sunrise: now.Add(-time.Hour), sunset: now.Add(time.Hour), observed: true}
+		defer func() { daySun = prev }()
+		a, inact, ok = borderColorsForDesktop()
+		if !ok || a != ryokuBorderActive || inact != ryokuBorderInactiveLight {
+			t.Fatalf("sun daytime ryoku = (%q,%q,%v), want (%q,%q,true)", a, inact, ok, ryokuBorderActive, ryokuBorderInactiveLight)
+		}
+		daySun = &sunState{sunrise: now.Add(-12 * time.Hour), sunset: now.Add(-time.Hour), observed: true}
+		a, inact, ok = borderColorsForDesktop()
+		if !ok || a != ryokuBorderActive || inact != ryokuBorderInactiveDark {
+			t.Fatalf("sun nighttime ryoku = (%q,%q,%v), want (%q,%q,true)", a, inact, ok, ryokuBorderActive, ryokuBorderInactiveDark)
+		}
+	}()
+
+	// Wallpaper colours read colors.json instead of Ryoku's signature.
+	writeFile(filepath.Join(cfgDir, "shell.json"), `{"theme":{"theme":"Wallpaper","colours":"wallpaper"}}`)
+	a, inact, ok = borderColorsForDesktop()
+	if !ok || a != "#4cd9df" || inact != "#0d141b" {
+		t.Fatalf("wallpaper = (%q,%q,%v), want (#4cd9df,#0d141b,true)", a, inact, ok)
+	}
+
+	// A fixed named theme always takes the scheme's colours.json even if theme.colours is stale.
+	writeFile(filepath.Join(cfgDir, "shell.json"), `{"theme":{"theme":"Nord Dark","colours":"ryoku"}}`)
+	a, inact, ok = borderColorsForDesktop()
+	if !ok || a != "#4cd9df" || inact != "#0d141b" {
+		t.Fatalf("fixed theme = (%q,%q,%v), want (#4cd9df,#0d141b,true)", a, inact, ok)
 	}
 }
 

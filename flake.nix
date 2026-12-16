@@ -361,6 +361,17 @@
       # Keep Hyperion's prompt/cancellation behavior, but activate SDDM through
       # the NixOS helper instead of re-executing the mutable-host installer.
       hyperionHub = hyperionRyoku.hub.overrideAttrs (old: {
+        postInstall = (old.postInstall or "") + ''
+          mv "$out/bin/ryoku-hub" "$out/bin/ryoku-hub-hyperion"
+          cat > "$out/bin/ryoku-hub" <<'EOF'
+#!${hyperionPkgs.runtimeShell}
+case "$1" in
+  mobile) exec ${ryoku.hub}/bin/ryoku-hub "$@" ;;
+  *) exec "''${0%/*}/ryoku-hub-hyperion" "$@" ;;
+esac
+EOF
+          chmod +x "$out/bin/ryoku-hub"
+        '';
         installPhase = builtins.replaceStrings
           [ (toString hyperionRyoku.desktopData) ]
           [ (toString hyperionDesktopData) ]
@@ -397,6 +408,22 @@
           ./nix/patches/hyperion-release-hub.patch
         ];
         postPatch = (old.postPatch or "") + ''
+          # Keep Kit's phone panel on the shared Ryoku source. Hyperion's
+          # pinned desktop still only exposes the KDE Connect pages, while
+          # the shared panel also contains the Ryoku Hub QR pairing flow.
+          phone=ryoku/shell/quickshell/shell/modules/kit/sections/phone
+          mkdir -p "$phone"
+          cp -r ${self}/ryoku/shell/quickshell/shell/modules/kit/sections/phone/. "$phone/"
+          # NixOS owns the unit declaratively. Start it on demand without
+          # trying to enable a mutable upstream user unit.
+          substituteInPlace "$phone/HubStore.qml" \
+            --replace-fail '"enable", "--now", "ryoku-hub-mobile.service"' '"start", "ryoku-hub-mobile.service"'
+
+            # Newer Lithic has its own RowPlane, which shadows the sidebar's.
+            cards=ryoku/shell/quickshell/shell/modules/sidebar/cards
+            mv "$cards/RowPlane.qml" "$cards/PagePlane.qml"
+            sed -i 's/\bRowPlane\b/PagePlane/g' "$cards/PageRow.qml" "$cards/RadioRow.qml"
+
           for file in \
             ryoku/hub/quickshell/pages/WindowBehaviour.qml \
             ryoku/hub/quickshell/registry/provider-map.js \
@@ -483,17 +510,25 @@
         ryoku.nixUpdate
       ];
 
-      # Qt 6.11 does not expose Accessible.expanded on this control.
-      # Rebuild just the Lithic module so its embedded QML can load in Settings.
+      # The synced Phone panel requires the matching Lithic controls and tokens.
+      # Keep Hyperion's Qt toolchain and its accessibility compatibility fix.
       hyperionLithic = hyperionRyoku.lithic.overrideAttrs (old: {
         postPatch = (old.postPatch or "") + ''
+          cp -r ${./docs/lithic/library/qml/Lithic}/. qml/Lithic/
+          cp ${./docs/lithic/library/qml/CMakeLists.txt} qml/CMakeLists.txt
           substituteInPlace qml/Lithic/Disclosure.qml \
             --replace-fail '    Accessible.expanded: open' '    Accessible.description: open ? "Expanded" : "Collapsed"'
+        '';
+        postInstall = (old.postInstall or "") + ''
+          # Ui imports spatial.js through a filesystem-relative URL.
+          cp ${./docs/lithic/library/qml/Lithic}/*.js "$out/lib/qt-6/qml/Lithic/"
         '';
       });
 
       hyperionUi = hyperionRyoku.ui.overrideAttrs (old: {
         postPatch = (old.postPatch or "") + ''
+          cp ${./ryoku/ui/PathChooser.qml} PathChooser.qml
+          printf '\nPathChooser 1.0 PathChooser.qml\n' >> qmldir
           cp "${umbrielRyokuSrc}/ryoku/ui/Singletons/Wm.qml" Singletons/Wm.qml
         '';
       });
@@ -794,6 +829,14 @@
       };
 
       checks.${system} = {
+        ryoku-hyperion-phone-pairing = import ./nix/tests/hyperion-phone-pairing.nix {
+          inherit pkgs;
+          quickshell = hyperionQuickshell;
+          desktopData = hyperionDesktopData;
+          qmlRuntime = hyperionQmlRuntime;
+          hub = hyperionHub;
+        };
+
         ryoku-hyperion-umbriel = import ./nix/tests/hyperion-umbriel.nix {
           inherit pkgs;
           compositor = self.packages.${system}.umbriel;
@@ -1127,14 +1170,14 @@
           '';
 
         # Third-party QML imports of the shell against the default install's
-        # ryoku-shell.service import path. Ryoku's own QML entries are dropped
-        # from the build inputs so the check needs only the Qt packages.
+        # ryoku-shell.service import path. Keep Hyperion's runtime in the check because
+        # it supplies the Lithic module imported by the shell.
         ryoku-firstboot-qml-imports =
           let
             qmlPath = (mkIsoConfigSystem { }).config.systemd.user.services.ryoku-shell.environment.QML2_IMPORT_PATH;
             thirdParty = builtins.appendContext
               (builtins.unsafeDiscardStringContext qmlPath)
-              (nixpkgs.lib.filterAttrs (drv: _: !(nixpkgs.lib.hasInfix "-ryoku-" drv))
+              (nixpkgs.lib.filterAttrs (drv: _: (!(nixpkgs.lib.hasInfix "-ryoku-" drv) || nixpkgs.lib.hasInfix "-ryoku-hyperion-qml-runtime" drv))
                 (builtins.getContext qmlPath));
           in
           pkgs.runCommand "ryoku-firstboot-qml-imports-check"

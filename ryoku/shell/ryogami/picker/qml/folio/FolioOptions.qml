@@ -1,5 +1,6 @@
 import QtQuick
 import Ryoku.Ui.Singletons
+import "FolioActions.js" as Actions
 
 // A control names a provider in its dynamic field; optionsFor() merges base options with the live entries.
 Item {
@@ -16,7 +17,11 @@ Item {
     Connections {
         target: Library
         function onOutputsChanged() { opts.revision++ }
-        function onChanged(collection) { opts.revision++ }
+        function onChanged(collection) {
+            opts.revision++;
+            if (collection === "themes")
+                opts.reloadThemes()
+        }
     }
     Connections {
         target: Settings
@@ -36,17 +41,8 @@ Item {
         collection: "wallpapers"
     }
 
-    // Families mirror the renderer's shader grouping; keep them in step when it adds shaders.
-    readonly property var _shaderFamilies: ({
-        fade: ["crossfade", "fadecolor", "static-fade", "colour-distance", "chromatic-bloom",
-               "overexposure", "soft-warp-fade", "smoke", "ink-splash", "inkwell-drop", "plasma-flow"],
-        wipe: ["directional", "directional-wipe", "directional-scaled", "edge-transition", "circle-crop",
-               "iris", "polka-dots-curtain", "crosshatch", "polar-function", "puzzle-right"],
-        warp: ["wave-warp", "liquid-ripple", "crazy-parametric", "parametric-glitch", "zoom-blur-pull",
-               "morph", "bounce", "perlin", "flyeye", "pixelfade-wave", "heat-melt", "crosswarp"],
-        break: ["pixelate", "voronoi-shatter", "glitch", "glitch-displace", "mosaic-tumble", "randomsquares"],
-        sand: ["sand"]
-    })
+    SettingValue { id: selectedShader; key: "transition.shader" }
+    readonly property var transitions: selectedShader.spec.transitions || []
 
     function _title(s) {
         var parts = String(s).split(/[-_]/);
@@ -102,36 +98,78 @@ Item {
 
     function semanticModels() {
         var out = [];
-        var models = Settings.value("semantic.models");
-        if (Array.isArray(models)) {
-            for (var i = 0; i < models.length; i++) {
-                var m = models[i] || {};
-                var val = m.manifest !== undefined ? m.manifest : (m.id !== undefined ? m.id : "");
-                var lab = m.name !== undefined && m.name !== "" ? m.name : val;
-                if (val !== "")
-                    out.push({ value: val, label: lab });
-            }
+        var models = Actions.asList(Settings.value("semantic.models"));
+        for (var i = 0; i < models.length; i++) {
+            var m = models[i] || {};
+            var val = m.manifest !== undefined ? m.manifest : (m.id !== undefined ? m.id : "");
+            var lab = m.name !== undefined && m.name !== "" ? m.name : val;
+            if (val !== "")
+                out.push({ value: val, label: lab });
         }
         return out;
     }
 
+    function transitionName(id) {
+        switch (id) {
+        case "photo-cutout": return I18n.tr("Photo cutout");
+        case "slat-turn": return I18n.tr("Spinning photo slats");
+        case "crop-relay": return I18n.tr("Crop relay");
+        case "sunlit-arcade": return I18n.tr("Sunlit arcade");
+        case "paper-heart": return I18n.tr("Framed paper heart");
+        case "sand-mobius": return I18n.tr("Möbius strip");
+        default: return opts._title(id.replace(/^sand-/, ""));
+        }
+    }
+
     function transitionOptions() {
-        var family = String(Settings.value("transition.family") || "random");
-        var names = opts._shaderFamilies[family];
-        if (!names || names.length === 0)
-            names = opts._shaderFamilies.fade;
-        var out = [];
-        for (var i = 0; i < names.length; i++)
-            out.push({ value: names[i], label: opts._title(names[i]) });
+        opts.revision;
+        const family = String(Settings.value("transition.family") || "random");
+        const out = [];
+        for (const item of opts.transitions) {
+            if (item.family === family)
+                out.push({ value: item.id, label: opts.transitionName(item.id) });
+        }
         return out;
     }
 
+    // The shell owns the colour scheme catalog, so the fixed palette dropdown
+    // must offer exactly the names `ryoku-shell theme` will accept. The audition
+    // sheet reads the same catalog through theme.previews.
+    property var _themeOptions: []
+
+    function reloadThemes() {
+        if (!Daemon.connected)
+            return;
+        Daemon.call("theme.previews", { backend: "ryoku" }, function(res, err) {
+            if (err || !res || !res.previews || res.previews.length === 0) {
+                console.warn("folio: no colour schemes in the shell catalog", err || "");
+                return;
+            }
+            var out = [];
+            for (var i = 0; i < res.previews.length; i++) {
+                var p = res.previews[i];
+                out.push({ value: String(p.value), label: String(p.label || p.value) });
+            }
+            opts._themeOptions = out;
+        });
+    }
+
+    Connections {
+        target: Daemon
+        function onReconnected() { opts.reloadThemes() }
+        function onConnectedChanged() {
+            if (Daemon.connected && opts._themeOptions.length === 0)
+                opts.reloadThemes();
+        }
+    }
+
+    Component.onCompleted: {
+        if (Daemon.connected)
+            opts.reloadThemes();
+    }
+
     function themes() {
-        var out = [];
-        var keys = Object.keys(Theme.presets);
-        for (var i = 0; i < keys.length; i++)
-            out.push({ value: keys[i], label: opts._title(keys[i]) });
-        return out;
+        return opts._themeOptions;
     }
 
     function recolourThemes() {

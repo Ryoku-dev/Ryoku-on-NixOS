@@ -80,7 +80,7 @@ QtObject {
     }
 
     property Process catalogProcess: Process {
-        command: ["ryostore", "catalog", "--category", "barstyles"]
+        command: ["ryostore", "catalog", "--category", "barstyles", "--installed"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {

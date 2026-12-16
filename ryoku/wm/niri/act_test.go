@@ -31,8 +31,14 @@ func TestActEmitsNiriRequests(t *testing.T) {
 			`{"Action":{"FullscreenWindow":{"id":7}}}`},
 		{"window float", []string{"window.float", "7"},
 			`{"Action":{"ToggleWindowFloating":{"id":7}}}`},
+		{"window explicitly float", []string{"window.setFloating", "7", "on"},
+			`{"Action":{"MoveWindowToFloating":{"id":7}}}`},
+		{"window explicitly tile", []string{"window.setFloating", "7", "off"},
+			`{"Action":{"MoveWindowToTiling":{"id":7}}}`},
 		{"window to workspace", []string{"window.moveToWorkspace", "7", "3"},
 			`{"Action":{"MoveWindowToWorkspace":{"focus":true,"reference":{"Id":3},"window_id":7}}}`},
+		{"window to workspace without focus", []string{"window.moveToWorkspaceQuiet", "7", "3"},
+			`{"Action":{"MoveWindowToWorkspace":{"focus":false,"reference":{"Id":3},"window_id":7}}}`},
 		// A numeric handle is the stable id the state frames hand out, never the
 		// index, which renumbers as workspaces come and go.
 		{"workspace focus by id", []string{"workspace.focus", "3"},
@@ -81,15 +87,102 @@ func TestActEmitsNiriRequests(t *testing.T) {
 	}
 }
 
+func TestOutputRefreshChoosesCurrentResolution(t *testing.T) {
+	outputs := []wm.Output{{
+		Name: "eDP-1", Mode: "2560x1600@165.002",
+		Modes: []string{"1920x1200@60", "2560x1600@60.001", "2560x1600@165.002"},
+	}}
+	for _, tc := range []struct {
+		name string
+		hz   float64
+		want string
+	}{
+		{"exact", 165.002, "2560x1600@165.002"},
+		{"nearest", 60, "2560x1600@60.001"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := closestOutputMode(outputs, "eDP-1", tc.hz)
+			if err != nil || got != tc.want {
+				t.Fatalf("closestOutputMode = %q, %v; want %q", got, err, tc.want)
+			}
+		})
+	}
+	if _, err := closestOutputMode([]wm.Output{{
+		Name: "eDP-1", Mode: "3840x2160@60", Modes: []string{"2560x1600@60"},
+	}}, "eDP-1", 60); err == nil || !strings.Contains(err.Error(), "current resolution") {
+		t.Errorf("no-resolution-match error = %v", err)
+	}
+	if _, err := outputRefreshHz("sixty"); err == nil ||
+		!strings.Contains(err.Error(), "positive decimal") {
+		t.Errorf("malformed-hz error = %v", err)
+	}
+	if _, err := closestOutputMode(outputs, "DP-9", 60); err == nil ||
+		!strings.Contains(err.Error(), "does not exist") {
+		t.Errorf("missing-output error = %v", err)
+	}
+}
+
+func TestActOutputRefreshEmitsModeRequest(t *testing.T) {
+	var got string
+	restore := stubRequest(t, func(req any) (json.RawMessage, error) {
+		if query, ok := req.(string); ok {
+			switch query {
+			case "Workspaces":
+				return json.RawMessage(`{"Workspaces":[]}`), nil
+			case "Outputs":
+				return json.RawMessage(`{"Outputs":{"eDP-1":{
+					"name":"eDP-1",
+					"modes":[
+						{"width":2560,"height":1600,"refresh_rate":60001},
+						{"width":2560,"height":1600,"refresh_rate":165002}
+					],
+					"current_mode":1,
+					"logical":{"x":0,"y":0,"width":1707,"height":1067,"scale":1.5,"transform":"normal"}
+				}}}`), nil
+			}
+		}
+		body, err := json.Marshal(req)
+		if err != nil {
+			return nil, err
+		}
+		got = string(body)
+		return nil, nil
+	})
+	defer restore()
+
+	if err := runAct([]string{"output.refresh", "eDP-1", "60"}); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"Output":{"action":{"Mode":{"mode":{"Specific":{"height":1600,"refresh":60.001,"width":2560}}}},"output":"eDP-1"}}`
+	if got != want {
+		t.Errorf("request mismatch\n got: %s\nwant: %s", got, want)
+	}
+}
+
+func TestActOutputRefreshRejectsMalformedHzBeforeIPC(t *testing.T) {
+	called := false
+	restore := stubRequest(t, func(any) (json.RawMessage, error) {
+		called = true
+		return nil, nil
+	})
+	defer restore()
+	if err := runAct([]string{"output.refresh", "eDP-1", "sixty"}); err == nil {
+		t.Fatal("expected an error for malformed hz")
+	}
+	if called {
+		t.Fatal("malformed hz reached the compositor")
+	}
+}
+
 // window.summon raises an already-open window to the current workspace and
-// focuses it, matched by exact title. niri focuses by id, so the title resolves
-// to the newest matching window, which is pulled onto the focused workspace in
-// one MoveWindowToWorkspace request.
-func TestActSummonMovesNewestTitleMatch(t *testing.T) {
+// focuses it. The newest matching title or app id is pulled onto the focused
+// workspace in one MoveWindowToWorkspace request.
+func TestActSummonMovesNewestMatch(t *testing.T) {
 	const windows = `{"Windows":[
 		{"id":11,"title":"Ryoku Hub","app_id":"org.quickshell","focus_timestamp":{"secs":100,"nanos":0}},
 		{"id":22,"title":"Ryoku Hub","app_id":"org.quickshell","focus_timestamp":{"secs":200,"nanos":0}},
-		{"id":33,"title":"Other","app_id":"org.quickshell","focus_timestamp":{"secs":300,"nanos":0}}
+		{"id":33,"title":"Other","app_id":"org.quickshell","focus_timestamp":{"secs":300,"nanos":0}},
+		{"id":44,"title":"Ryoport","app_id":"dev.ryoku.ryoport","focus_timestamp":{"secs":400,"nanos":0}}
 	]}`
 	const workspaces = `{"Workspaces":[
 		{"id":3,"idx":1,"output":"eDP-1","is_active":true,"is_focused":true},
@@ -122,6 +215,15 @@ func TestActSummonMovesNewestTitleMatch(t *testing.T) {
 	want := `{"Action":{"MoveWindowToWorkspace":{"focus":true,"reference":{"Id":3},"window_id":22}}}`
 	if got != want {
 		t.Errorf("request mismatch\n got: %q\nwant: %q", got, want)
+	}
+
+	got = ""
+	if err := runAct([]string{"window.summon", "app-id:dev.ryoku.ryoport"}); err != nil {
+		t.Fatalf("summon by app id: %v", err)
+	}
+	want = `{"Action":{"MoveWindowToWorkspace":{"focus":true,"reference":{"Id":3},"window_id":44}}}`
+	if got != want {
+		t.Errorf("app-id request mismatch\n got: %q\nwant: %q", got, want)
 	}
 
 	// A title with no window is an error and emits no action, so the keybind
@@ -181,6 +283,8 @@ func TestActRejectsMissingArgs(t *testing.T) {
 		{"workspace.focus"},
 		{"workspace.moveToOutput", "3"},
 		{"output.power"},
+		{"output.refresh"},
+		{"output.refresh", "eDP-1"},
 		{"app.focus"},
 		{"window.summon"},
 	} {
@@ -380,6 +484,98 @@ func TestActNamesTheMissingCapability(t *testing.T) {
 	}
 }
 
+// A recoloured cursor keeps its theme name, and niri reloads the images only
+// when the cursor block changes value. The re-assert alternates the theme name
+// between the real theme and a persistent mirror directory holding the same
+// cursors. The size must NEVER change (niri renders size x output scale, so a
+// size nudge would visibly grow/shrink the pointer at a fractional scale), and
+// both directories must always fully exist so niri never falls back to its
+// built-in 64px cursor.
+func TestActCursorReassertForcesReload(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	dir := niriHome(t)
+	restore := stubRequest(t, func(any) (json.RawMessage, error) { return nil, nil })
+	defer restore()
+	store := writeStore(t, `{"desktop":{"cursor":{"theme":"DYNAMIC","size":24}}}`)
+
+	// Seed the real theme with a cursor file so the mirror has something to copy.
+	themeDir := filepath.Join(cursorIconsDir(), wm.CursorThemeMaterial)
+	if err := os.MkdirAll(filepath.Join(themeDir, "cursors"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(themeDir, "index.theme"), []byte("[Icon Theme]\nName=x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(themeDir, "cursors", "left_ptr"), []byte("cursor-data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	mirror := cursorMirrorName(wm.CursorThemeMaterial)
+
+	// First re-assert flips real -> mirror.
+	if err := cursorReassertWithStore(store); err != nil {
+		t.Fatalf("reassert 1: %v", err)
+	}
+	settings := readGen(t, dir, "settings.kdl")
+	if !strings.Contains(settings, `xcursor-theme "`+mirror+`"`) {
+		t.Fatalf("first re-assert did not flip to the mirror:\n%s", settings)
+	}
+	if !strings.Contains(settings, "xcursor-size 24") {
+		t.Fatalf("the re-assert changed the cursor size:\n%s", settings)
+	}
+	// The mirror must be a real directory holding the same cursor, not a symlink.
+	mirrorDir := filepath.Join(cursorIconsDir(), mirror)
+	fi, err := os.Lstat(mirrorDir)
+	if err != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
+		t.Fatalf("mirror is not a persistent real directory: %v %v", fi, err)
+	}
+	got, err := os.ReadFile(filepath.Join(mirrorDir, "cursors", "left_ptr"))
+	if err != nil || string(got) != "cursor-data" {
+		t.Fatalf("mirror does not hold the recoloured cursor: %q %v", got, err)
+	}
+
+	// Second re-assert flips mirror -> real, still size 24, mirror still present.
+	if err := cursorReassertWithStore(store); err != nil {
+		t.Fatalf("reassert 2: %v", err)
+	}
+	settings = readGen(t, dir, "settings.kdl")
+	if !strings.Contains(settings, `xcursor-theme "`+wm.CursorThemeMaterial+`"`) {
+		t.Fatalf("second re-assert did not flip back to the real theme:\n%s", settings)
+	}
+	if !strings.Contains(settings, "xcursor-size 24") {
+		t.Fatalf("the second re-assert changed the cursor size:\n%s", settings)
+	}
+	if _, err := os.Stat(mirrorDir); err != nil {
+		t.Fatalf("mirror was removed (it must persist): %v", err)
+	}
+}
+
+// A palette change under a packaged pointer must not leave a name behind that
+// overrides every later pick, which froze the pointer at the old theme.
+func TestCursorPickSurvivesPaletteChange(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	dir := niriHome(t)
+	ice := writeStore(t, `{"desktop":{"cursor":{"theme":"Bibata-Modern-Ice","size":24}}}`)
+	if err := cursorReassertWithStore(ice); err != nil {
+		t.Fatal(err)
+	}
+	if got := cursorReassertTheme(); got != "" {
+		t.Fatalf("a packaged pointer recorded the re-assert name %q", got)
+	}
+	// boxes already carry a stale name from before
+	for _, stale := range []string{"Bibata-Modern-Ice", cursorMirrorName("Bibata-Modern-Ice"), cursorMirrorName("Bibata-Modern-Classic")} {
+		if err := writeCursorReassertTheme(stale); err != nil {
+			t.Fatal(err)
+		}
+		capApply(t, writeStore(t, `{"desktop":{"cursor":{"theme":"Bibata-Modern-Classic","size":24}}}`))
+		if got := readGen(t, dir, "settings.kdl"); !strings.Contains(got, `xcursor-theme "Bibata-Modern-Classic"`) {
+			t.Fatalf("stale name %q won over the pick:\n%s", stale, got)
+		}
+	}
+}
+
 func TestActRejectsUnknownAction(t *testing.T) {
 	restore := stubRequest(t, func(any) (json.RawMessage, error) { return nil, nil })
 	defer restore()
@@ -491,27 +687,6 @@ func stubRequest(t *testing.T, fn func(any) (json.RawMessage, error)) func() {
 		request = prevRequest
 		aliveCheck = prevAlive
 		os.Setenv("NIRI_SOCKET", prevSocket)
-	}
-}
-
-// The colour temperature is clamped to the range the gamma client accepts and a
-// missing or unparseable argument falls back to the default, so a stray keybind
-// argument can never ask wlsunset for a value it would reject or for 0 K.
-func TestNightlightTempClamps(t *testing.T) {
-	for _, tc := range []struct {
-		args []string
-		want int
-	}{
-		{nil, 4000},
-		{[]string{""}, 4000},
-		{[]string{"not-a-temp"}, 4000},
-		{[]string{"4500"}, 4500},
-		{[]string{"500"}, 1000},
-		{[]string{"99999"}, 25000},
-	} {
-		if got := nightlightTemp(tc.args); got != tc.want {
-			t.Errorf("nightlightTemp(%q) = %d, want %d", tc.args, got, tc.want)
-		}
 	}
 }
 

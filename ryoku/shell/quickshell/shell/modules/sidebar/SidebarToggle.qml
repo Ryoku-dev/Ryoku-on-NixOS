@@ -2,92 +2,107 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls as QQC
-import Ryoku.Ui.Singletons
-import shell.services
+import Lithic
+import "../ask/look"
 
 QQC.AbstractButton {
     id: root
+
     property real s: 1
-    property bool compact: false
     property bool on: false
     property string detail: ""
     property string glyph: ""
+    property bool small: false
     signal toggleRequested(bool value)
 
-    implicitWidth: text === "" ? 48 * s : 200 * s
-    implicitHeight: compact ? 44 * s : Math.max(60 * s, copy.implicitHeight + Tokens.s2 * s * 2)
+    readonly property bool labelled: root.text.length > 0
+
     hoverEnabled: true
-    leftPadding: compact ? 0 : Tokens.s2 * s
-    rightPadding: compact ? 0 : Tokens.s2 * s
+    focusPolicy: Qt.StrongFocus
+    implicitHeight: root.labelled ? Math.max(Math.round(44 * root.s), copy.implicitHeight + Math.round(12 * root.s))
+        : track.height
+    implicitWidth: root.labelled ? Math.round(240 * root.s) : track.width
+    opacity: root.enabled ? 1 : Lithic.disabledOpacity
     Accessible.role: Accessible.CheckBox
-    Accessible.name: text
-    Accessible.description: detail
+    Accessible.name: root.text
+    Accessible.description: root.detail
     Accessible.checkable: true
-    Accessible.checked: on
-    onClicked: toggleRequested(!on)
-    background: Rectangle {
-        radius: Tokens.radius * root.s * 1.5
-        color: root.down ? Tokens.tint16 : root.hovered ? Tokens.tint5 : "transparent"
-        border.width: Tokens.border
-        border.color: root.visualFocus ? Tokens.bone : "transparent"
-    }
+    Accessible.checked: root.on
+    onClicked: root.toggleRequested(!root.on)
+
+    background: Item {}
+
     contentItem: Item {
-        Text {
+        Symbol {
             id: icon
-            anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-            visible: root.glyph !== ""
-            width: visible ? 24 * root.s : 0
-            text: root.glyph
-            color: Tokens.inkDim
-            font.family: "Material Symbols Rounded"
-            font.pixelSize: 22 * root.s
-            Accessible.ignored: true
+            visible: root.labelled && root.glyph.length > 0
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            s: root.s
+            name: root.glyph
+            size: 20
+            ink: Lithic.fg2
         }
+
         Column {
             id: copy
-            anchors { left: icon.right; right: track.left; verticalCenter: parent.verticalCenter }
-            anchors.leftMargin: icon.visible ? Tokens.s3 * root.s : 0
-            anchors.rightMargin: Tokens.s3 * root.s
-            spacing: Tokens.s1 * root.s
+            visible: root.labelled
+            anchors.left: icon.visible ? icon.right : parent.left
+            anchors.leftMargin: icon.visible ? Math.round(12 * root.s) : 0
+            anchors.right: track.left
+            anchors.rightMargin: Math.round(12 * root.s)
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Math.round(2 * root.s)
+
             Text {
                 width: parent.width
                 text: root.text
-                color: Tokens.ink
-                font.family: Tokens.ui
-                font.pixelSize: Tokens.fRow * root.s
+                color: Lithic.fg
+                font.family: QsLook.sans
+                font.pixelSize: Math.round(14 * root.s)
                 font.weight: Font.Medium
-                wrapMode: Text.Wrap
+                elide: Text.ElideRight
+                renderType: Text.NativeRendering
             }
             Text {
-                visible: root.detail !== ""
                 width: parent.width
+                visible: root.detail.length > 0
                 text: root.detail
-                color: Tokens.inkMuted
-                font.family: Tokens.ui
-                font.pixelSize: Tokens.fSmall * root.s
+                color: Lithic.fg2
+                font.family: QsLook.sans
+                font.pixelSize: Math.round(12 * root.s)
                 elide: Text.ElideRight
+                renderType: Text.NativeRendering
             }
         }
-        Rectangle {
+
+        Item {
             id: track
-            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-            width: 48 * root.s
-            height: 28 * root.s
-            radius: height / 2
-            color: root.on ? Tokens.bone : Tokens.tint16
-            border.width: Tokens.border
-            border.color: root.on ? Tokens.bone : Tokens.lineStrong
-            Rectangle {
-                width: 20 * root.s; height: width; radius: width / 2
-                anchors.verticalCenter: parent.verticalCenter
-                x: root.on ? track.width - width - 4 * root.s : 4 * root.s
-                color: root.on ? Tokens.inkOnBone : Tokens.inkDim
-                Behavior on x {
-                    enabled: !Motion.reduce && !Tokens.reduceMotion
-                    NumberAnimation { duration: Tokens.snap; easing.type: Tokens.easeSnap }
+            // Lithic's panel draws its switch smaller than its pages do
+            readonly property real k: root.s * (QsLook.lithic ? (root.small ? 0.68 : 0.8) : 1)
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.round(knob.implicitWidth * track.k)
+            height: Math.round(knob.implicitHeight * track.k)
+
+            Toggle {
+                id: knob
+                anchors.centerIn: parent
+                scale: track.k
+                focusPolicy: Qt.NoFocus
+                checked: root.on
+                previewState: root.down ? "pressed" : root.visualFocus ? "focus" : root.hovered ? "hover" : ""
+                Accessible.ignored: true
+                onClicked: {
+                    checked = Qt.binding(() => root.on);
+                    root.toggleRequested(!root.on);
                 }
             }
         }
     }
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
+
+    HoverHandler {
+        enabled: root.enabled
+        cursorShape: Qt.PointingHandCursor
+    }
 }

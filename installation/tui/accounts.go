@@ -157,16 +157,23 @@ func (m model) accountsTyping() bool {
 
 func (m *model) adminAccountKey(k string) {
 	a := &m.accounts
+	nextField := func(delta int) int {
+		next := a.adminField + delta
+		if m.variant == variantNixOS && next == 1 {
+			next += delta
+		}
+		return clamp(next, 0, 3)
+	}
 	switch k {
 	case "esc":
 		m.back()
 		return
 	case "tab", "down":
-		a.adminField = clamp(a.adminField+1, 0, 3)
+		a.adminField = nextField(1)
 		a.adminErr = ""
 		return
 	case "shift+tab", "up":
-		a.adminField = clamp(a.adminField-1, 0, 3)
+		a.adminField = nextField(-1)
 		a.adminErr = ""
 		return
 	case "enter":
@@ -176,7 +183,7 @@ func (m *model) adminAccountKey(k string) {
 				a.adminErr = err.Error()
 				return
 			}
-			a.adminField = 1
+			a.adminField = nextField(1)
 		case 1:
 			a.adminFullName = strings.TrimSpace(a.adminFullName)
 			if err := validateAccountFullName(a.adminFullName); err != nil {
@@ -478,13 +485,15 @@ func (m model) administratorBody(inner int) string {
 		passwordHint = i18n.T("leave blank to keep the current password")
 	}
 	lines := []string{
-		sty().Foreground(cSub).Width(inner).Render(i18n.T("This person can install apps and manage other accounts, like archinstall's sudo user.")),
+		sty().Foreground(cSub).Width(inner).Render(i18n.T("This person can install apps and manage other accounts.")),
 		"",
 		accountField(i18n.T("Username"), a.adminName, "you", false, a.adminField == 0),
-		accountField(i18n.T("Full name (optional)"), a.adminFullName, i18n.T("Your name"), false, a.adminField == 1),
-		accountField(i18n.T("Password"), a.adminPassword, passwordHint, true, a.adminField == 2),
-		accountField(i18n.T("Confirm password"), a.adminConfirm, "", true, a.adminField == 3),
 	}
+	if m.variant != variantNixOS {
+		lines = append(lines, accountField(i18n.T("Full name (optional)"), a.adminFullName, i18n.T("Your name"), false, a.adminField == 1))
+	}
+	lines = append(lines, accountField(i18n.T("Password"), a.adminPassword, passwordHint, true, a.adminField == 2),
+		accountField(i18n.T("Confirm password"), a.adminConfirm, "", true, a.adminField == 3))
 	if a.adminPassword != "" {
 		lines = append(lines, fg(cSub, i18n.T("strength: "))+strength(a.adminPassword))
 	}
@@ -632,13 +641,32 @@ func (m model) accountsEnv() ([]string, error) {
 		env = append(env, "RYOKU_HOME_LIMIT_BYTES="+strconv.FormatUint(m.accounts.defaultHomeLimit, 10))
 	}
 	if len(m.accounts.people) == 0 {
-		_ = os.Remove(filepath.Join(accountsRuntimeDir, "extra-users.tsv"))
+		if !m.dry {
+			_ = os.Remove(filepath.Join(accountsRuntimeDir, "extra-users.tsv"))
+		}
 		return env, nil
 	}
 
 	data, err := extraUsersTSV(username, m.accounts.people)
 	if err != nil {
 		return nil, err
+	}
+	if m.dry {
+		file, err := os.CreateTemp("", "ryoku-dryrun-accounts-*.tsv")
+		if err != nil {
+			return nil, err
+		}
+		path := file.Name()
+		if _, err = file.Write(data); err != nil {
+			file.Close()
+			os.Remove(path)
+			return nil, err
+		}
+		if err = file.Close(); err != nil {
+			os.Remove(path)
+			return nil, err
+		}
+		return append(env, "RYOKU_EXTRA_USERS_FILE="+path), nil
 	}
 	path, err := writeExtraUsersTSV(data)
 	if err != nil {

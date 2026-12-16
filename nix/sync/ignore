@@ -6,3 +6,5 @@
 !ryoku/rashin/wiki/
 !ryoku/cli/plugin_template/
 !ryoku/hub/backend/assets/
+!ryoku/cli/internal/agentdesktop/guide.md
+!ryoku/hub/backend/studioguide/

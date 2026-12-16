@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as QQC
+import Lithic as L
 import Ryoku.Ui
 import Ryoku.Ui.Singletons
 import "../visualizer/Singletons" as VizCfg
@@ -15,17 +16,20 @@ Item {
     readonly property var provider: StageIsland.Config.widgetProvider
     readonly property string sid: page.cfg.styleId
     readonly property bool aura: page.cfg.isAura
-    readonly property bool shapeSet: ["bars", "split", "dots", "segments", "frame", "radial", "spiral"].indexOf(page.sid) >= 0
-    readonly property bool growSet: ["bars", "split", "dots", "segments", "wave", "ribbon", "curtain", "line"].indexOf(page.sid) >= 0
-    readonly property bool polarSet: ["radial", "orb", "spiral"].indexOf(page.sid) >= 0
+    readonly property bool shapeSet: ["bars", "split", "dots", "segments", "helix", "sparks", "frame", "radial", "spiral", "petals"].indexOf(page.sid) >= 0
+    readonly property bool growSet: ["bars", "split", "dots", "segments", "wave", "ribbon", "curtain", "line", "helix", "sparks"].indexOf(page.sid) >= 0
+    readonly property bool polarSet: ["radial", "orb", "spiral", "petals"].indexOf(page.sid) >= 0
     readonly property bool bloomSet: page.sid !== "aura"
     readonly property bool segSet: page.sid === "segments"
     readonly property bool reflSet: page.growSet && page.inst.grow === "up"
     readonly property real aspect: page.provider ? page.provider.aspect() : 1
     property string tab: "Look"
+    onTabChanged: page.fieldFocusReleased()
     onAuraChanged: if (!page.aura && page.tab === "Field") page.tab = "Look"
     property var placeBefore: null
     property string placeId: ""
+    signal fieldFocusRequested(Item field)
+    signal fieldFocusReleased()
 
     function cap(s) {
         const text = "" + (s || "");
@@ -227,16 +231,43 @@ Item {
                 }
             }
             Field {
+                id: hexField
                 width: Tokens.s7 * 2
                 text: row.current
                 placeholder: "#RRGGBB"
                 tabular: true
+                clearOnEscape: false
+                function apply(value) {
+                    const hex = page.cfg.normalizeHex(value);
+                    if (hex === "" || !row.writeValue)
+                        return false;
+                    row.writeValue(hex);
+                    return true;
+                }
+                function revert() {
+                    hexField.text = Qt.binding(() => row.current);
+                }
+                function release() {
+                    page.fieldFocusReleased();
+                }
+                onEdited: value => {
+                    if (/^#?[0-9a-fA-F]{6}$/.test(String(value).trim()))
+                        hexField.apply(value);
+                }
                 onCommitted: value => {
-                    let next = String(value).trim();
-                    if (next.length > 0 && next[0] !== "#")
-                        next = "#" + next;
-                    if (/^#[0-9a-fA-F]{6}$/.test(next) && row.writeValue)
-                        row.writeValue(next);
+                    if (!hexField.apply(value))
+                        hexField.revert();
+                    hexField.release();
+                }
+                onEscaped: {
+                    hexField.revert();
+                    hexField.release();
+                }
+                TapHandler {
+                    onPressedChanged: if (pressed) {
+                        page.fieldFocusRequested(hexField);
+                        Qt.callLater(hexField.grabFocus);
+                    }
                 }
             }
         }
@@ -258,82 +289,29 @@ Item {
             width: scroll.width
             spacing: Tokens.s2
 
-            SettingRow {
+            StageVisualizerShelf {
                 width: parent.width
-                label: I18n.tr("Show")
-                controlWidth: Tokens.s7 + Tokens.s2
-                Sw {
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    on: page.cfg.enabled
-                    onToggled: page.toggleShown()
-                }
+                provider: page.provider
+                onChose: instanceId => page.selectInstance(instanceId)
+                onAdded: page.addInstance()
+                onShownToggled: page.toggleShown()
             }
 
-            SettingRow {
-                width: parent.width
-                label: I18n.tr("Instances")
-                divider: true
-                controlWidth: Tokens.s7 * 4 + Tokens.s6
-                Row {
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: Tokens.s2
-                    Chips {
-                        options: {
-                            const out = [];
-                            for (let i = 0; i < page.cfg.count; ++i)
-                                out.push(page.cfg.labelAt(i));
-                            return out;
-                        }
-                        current: page.cfg.labelAt(page.cfg.active)
-                        onChose: label => {
-                            for (let i = 0; i < page.cfg.count; ++i)
-                                if (page.cfg.labelAt(i) === label) {
-                                    page.selectInstance(page.cfg.idAt(i));
-                                    return;
-                                }
-                        }
-                    }
-                    Btn {
-                        text: I18n.tr("Add")
-                        compact: true
-                        armed: page.cfg.count < page.cfg.maxVisualizers
-                        onAct: page.addInstance()
-                    }
-                }
-            }
-
-            Chips {
-                width: parent.width
-                options: page.aura
+            L.Tabs {
+                readonly property var keys: page.aura
                     ? ["Look", "Place", "Colour", "Motion", "Shape", "Field"]
                     : ["Look", "Place", "Colour", "Motion", "Shape"]
-                current: page.tab
-                onChose: value => page.tab = value
+                width: parent.width
+                model: keys.map(key => I18n.tr(key))
+                currentIndex: Math.max(0, keys.indexOf(page.tab))
+                onActivated: index => page.tab = keys[index]
             }
 
-            SettingCard {
+            StageLookGallery {
                 visible: page.tab === "Look"
                 width: parent.width
-                title: I18n.tr("LOOK GALLERY")
-                kana: "姿"
-                collapsible: false
-                SettingRow {
-                    width: parent.width
-                    label: I18n.tr("Style")
-                    desc: VizStyles.whatOf(page.sid)
-                    block: true
-                    Gallery {
-                        width: parent.width
-                        options: VizStyles.styles.map(function (s) {
-                            return { key: s.key, origin: s.kind, draw: s.key };
-                        })
-                        painter: VizStyles
-                        current: page.sid
-                        onChose: key => page.cfg.setStyle(key)
-                    }
-                }
+                current: page.sid
+                onChose: key => page.cfg.setStyle(key)
             }
 
             SettingCard {
@@ -604,10 +582,11 @@ Item {
                 kana: "形"
                 collapsible: false
                 StepRow {
-                    label: I18n.tr("Bands")
-                    desc: I18n.tr("Frequency detail")
+                    label: page.sid === "petals" ? I18n.tr("Petals") : I18n.tr("Bands")
+                    desc: page.sid === "petals" ? I18n.tr("Petal count")
+                                                 : I18n.tr("Frequency detail")
                     amount: page.inst.bars
-                    minimum: 16
+                    minimum: page.sid === "petals" ? 4 : 16
                     maximum: 128
                     stride: 4
                     writeValue: value => page.cfg.setBars(value)

@@ -7,15 +7,6 @@ David Heinemeier Hansson and contributors (https://github.com/basecamp/omarchy).
 The beta tree was pruned and rebuilt from an empty root; its installer, shell,
 theming, boot art, tooling and system definition are Ryoku's own.
 
-The Nomarchy bar style at
-ryoku/shell/quickshell/shell/modules/bar/barstyles/nomarchy/ is adapted from the
-Omarchy quattro shell at commit d9b970dd. The port keeps its bar, panels,
-widgets, plugin ABI, menu, notifications, OSD, reminders and media services.
-Window management crosses Ryoku's neutral provider, while Ryoku keeps ownership
-of wallpaper, capture, recording, lock, clipboard, policy authentication, idle
-inhibition, night light and updates. Omarchy is released under the MIT License.
-The upstream license and a detailed notice ship beside the port.
-
 The Ryoku shell is an original, custom shell. Its frame-blob rendering (the
 Ryoku.Blobs QML/C++ plugin) and parts of its animation and motion curves are
 adapted from the Caelestia shell:
@@ -65,6 +56,16 @@ Public License version 3 or later; the ported portions keep that license (see
 the NOTICE and LICENSE beside the code), and AGPL-3.0 section 13 permits their
 combination with Ryoku's GPL-3 distribution.
 
+The wallpaper selector's Deck layout
+(ryoku/shell/ryogami/picker/qml/deck/) is adapted from kwepaperpicker by
+Black Don (https://github.com/theblack-don/kwepaperpicker, compared at commit
+6840343b37035a300b7491c00841ff578e650010): its paint-chip cards, spectrum
+ribbon, hand geometry, favourites ticks and hover glimpses are ported into
+Ryogami's picker. Ryogami keeps wallpaper ownership in its daemon and card
+field, and feeds the deck's matugen swatches from its own theme preview path.
+kwepaperpicker is released under the GNU General Public License version 3 or
+later; the adapted portions keep that license, compatible with Ryoku's GPL-3.
+
 The Stage Editor (ryoku/shell/quickshell/stage/) is based on the Edit Mode of
 ii-p3drovfx by P3DROVFX and contributors
 (https://github.com/P3DROVFX/ii-p3drovfx), which builds on ii-vynx by
@@ -74,20 +75,25 @@ version: Ryoku runs it over its own desktop, widgets, wallpaper, visualizer and
 depth services, gives it the Ryoku look, and leaves out its lock screen, bar and
 dock editing. ii-p3drovfx is released under the GNU General Public License
 version 3; the ported portions keep that license, compatible with Ryoku's GPL-3.
+The ii desktop widget faces no longer ship in Ryoku: they belong to RyoStore's
+ii-p3drovfx item, and their attribution travels with that item.
 
-The ii dock design (ryoku/shell/quickshell/shell/modules/dock/ii/) is based on
-the dock of the same shell, ii-p3drovfx by P3DROVFX, Scrimas and contributors
-(https://github.com/P3DROVFX/ii-p3drovfx), itself descended from end-4's
-illogical-impulse (https://github.com/end-4/dots-hyprland). It is a modified
-version: Ryoku reads and writes its options through its own shared dock store
-and stage configuration, takes its global state, theme, window data and
-keybinds from the Ryoku shell and window-manager seams, and adds the store
-bridge that keeps the design in sync with the other dock designs. It is
-released under the GNU General Public License version 3; the ported portions
-keep that license, compatible with Ryoku's GPL-3.
+Hyprdrive, the Hyprland plugin the ryoku-hyprdrive package builds (the
+mission-control overview, Mosaic layouts and window motion), lives in its own
+repository, https://github.com/Ryoku-dev/ryoku-hyprdrive (the ryoku branch). It
+is a fork of Hyprdrive by dragos and contributors
+(https://github.com/dragosol/Hyprdrive), itself descended from
+hyprland-plugins' scrolloverview by Vaxry and yayuuu, without its dock, its
+folder stacks and its Omarchy integration, and drawn in the desktop's Lithic
+style. It is released under the BSD 3-Clause License, which the package
+installs with it, compatible with Ryoku's GPL-3 distribution.
 
-Kit's Dev tools, Commands, Typing test and Phone tabs
-(ryoku/shell/quickshell/keys/) and the phone module behind the Phone tab
+The optional ii dock design now belongs to RyoStore's Imi subshell. Its
+attribution travels with that item.
+
+Kit's Dev tools, Commands, Typing test and Phone sections
+(ryoku/shell/quickshell/shell/modules/kit/sections/) and the phone module behind
+the Phone section
 (ryoku/shell/quickshell/shell/modules/phone/) are based on the cheatsheet pages,
 phone services and Phone sidebar of ii-p3drovfx by P3DROVFX and contributors
 (https://github.com/P3DROVFX/ii-p3drovfx). They are modified versions: Ryoku
@@ -100,7 +106,8 @@ phone packages on demand, and routes window placement through the
 window-manager seam. They are released under the GNU General Public License
 version 3; the ported portions keep that license, compatible with Ryoku's GPL-3.
 
-The word lists and key sounds under ryoku/shell/quickshell/keys/typing/assets/
+The word lists and key sounds under
+ryoku/shell/quickshell/shell/modules/kit/sections/typing/assets/
 come from Monkeytype (https://github.com/monkeytypegame/monkeytype), released
 under the GNU General Public License version 3 only; the pinned upstream commit
 is recorded in the manifests beside them.
@@ -116,30 +123,18 @@ Attribution-ShareAlike; the warning, plug, unplug and device sounds
 (dialog-warning, power-plug, power-unplug, device-added, device-removed) are by
 Ivica Bukvic, Creative Commons Attribution-ShareAlike.
 
-The QS Bar style at
-ryoku/shell/quickshell/shell/modules/bar/barstyles/qsbar/ is a port of
-Quickshell Rise by HANCORE-linux
-(https://github.com/HANCORE-linux/quickshell-dots). It is a modified version:
-Ryoku keeps Rise's island, full, fit, dock and notch forms, widgets, pop-up
-panels, settings panel and draggable editing, while replacing its Omarchy data
-and command integrations with Ryoku's wallpaper palette, neutral
-window-manager and host-service seams, package updates, wallpaper, media,
-audio, power and capture paths. Ryoku also rebrands the shell, merges its two
-runtime variants into one bar, and adds Ryoku settings and per-display
-controls. Quickshell Rise is released under the MIT License; that license is
-compatible with Ryoku's GPL-3 distribution, and the upstream license ships
-unchanged beside the port.
-
-The Redux dictation adapter (ryoku/hub/backend/assets/redux/adapter.py) is
-voxtype-redux-adapter v0.2.0 by Sipper1236
-(https://github.com/Sipper1236/voxtype-redux-adapter), shipped unmodified
-inside ryoku-hub and installed with the Redux model from the Hub's Dictation
-page. It is released under the MIT License, which ships beside it and in the
-notice the installer writes; that license is compatible with Ryoku's GPL-3
-distribution. The installer builds parakeet.cpp by the parakeet.cpp authors
-(https://github.com/mudler/parakeet.cpp, MIT) with its ggml submodule on the
-user's machine and downloads Moondream's Parakeet Redux weights, derived from
-NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0); neither ships in a Ryoku package.
+Voice typing (`ryoku-dictation`, `ryoku/dictation/`) builds
+transcribe.cpp v0.4.2 by handy-computer
+(https://github.com/handy-computer/transcribe.cpp, MIT) from a pinned release
+tarball, and runs it on ggml (MIT) with the CPU backend linked in; optional GPU
+backend packages build ggml's Vulkan module from the same source. The English
+model the package ships, parakeet-tdt_ctc-110m-Q8_0.gguf, is NVIDIA's Parakeet
+family converted and quantised by handy-computer
+(https://huggingface.co/handy-computer/parakeet-tdt_ctc-110m-gguf) under
+CC-BY-4.0, derived from NVIDIA Parakeet TDT. Models a user downloads from
+Settings carry their licence in the catalogue. The Wayland virtual-keyboard
+protocol the daemon implements is MIT, from wlroots. The full notice ships
+beside the package as `ryoku/dictation/NOTICE.md`.
 
 The default Vesktop and Equibop theme
 (ryoku/apps/vesktop/themes/ryoku-discord.theme.css) is ryoku.theme.css v3.0.0
@@ -154,6 +149,28 @@ none of that ships in a Ryoku package. It is released under the MIT License,
 which ships unchanged beside it and is installed as
 /usr/share/licenses/ryoku-desktop/LICENSE.ryoku-discord; that license is
 compatible with Ryoku's GPL-3 distribution.
+
+The Lithic Gio icons (docs/lithic/library/go/symbols/) are Material Symbols by
+Google (https://github.com/google/material-design-icons), the Sharp style at
+weight 400, taken from the official SVGs at commit 10ecc147. They are modified
+versions: the path data is converted to IconVG and the shapes are otherwise
+unchanged. They are released under the Apache License 2.0, which ships
+unchanged beside them with a NOTICE; that license is compatible with Ryoku's
+GPL-3 distribution.
+
+The Lithic type (docs/lithic/library/go/fonts/) is Geologica by Monokrom,
+Sindre Bremnes and Frode Helland (https://github.com/googlefonts/geologica)
+and Martian Mono by Roman Shamin and Evil Martians
+(https://github.com/evilmartians/mono), taken from the Google Fonts builds at
+commits a60a77e1 and c8bba5c4. They are modified versions: each variable font
+is cut into static instances, Geologica at full sharpness in Regular, Medium
+and Bold and Martian Mono at its normal width in Regular and Bold, and renamed
+to one family each; the glyphs are otherwise unchanged. They are released
+under the SIL Open Font License 1.1, which ships unchanged beside them and
+allows bundling the fonts with software under any license, so it is
+compatible with Ryoku's GPL-3 distribution. The compiled Lithic QML module
+embeds them, and the ryoku-desktop package, which ships it, installs them as
+/usr/share/licenses/ryoku-desktop/LICENSE.geologica and LICENSE.martian-mono.
 
 The Game Bar's Discord Voice widget
 (ryoku/shell/quickshell/shell/modules/gamebar/discordVoice/ and
@@ -170,3 +187,278 @@ client with Vencord. The rest of the Game Bar follows the layout of end-4's
 illogical-impulse overlay (https://github.com/end-4/dots-hyprland) without
 copying its code. ii-p3drovfx is released under the GNU General Public License
 version 3; the ported portions keep that license, compatible with Ryoku's GPL-3.
+
+The statue on Ryoku Settings' Home and system card
+(ryoku/hub/quickshell/art/caracalla.png) is derived from "Caracalla MAN
+Napoli Inv6033 n01" by Marie-Lan Nguyen
+(https://commons.wikimedia.org/wiki/File:Caracalla_MAN_Napoli_Inv6033_n01.jpg),
+a photograph of the Caracalla Farnese bust in the Museo Archeologico
+Nazionale, Naples, licensed under the Creative Commons Attribution 2.5
+Generic licence (https://creativecommons.org/licenses/by/2.5/). It was
+upscaled, cut from its background, scaled down and cropped to the marble, as
+on ryoku.dev. The credit shows beside the statue on Home and in Settings,
+About, Credits.
+
+The plates at the head of Ryoku Settings' pages
+(ryoku/hub/quickshell/art/plates/) are derived from ryoku.dev's sculpture
+plates, which are photographs on Wikimedia Commons: "Laocoon Pio-Clementino
+Inv1059-1064-1067 n6", "Thermae boxer Massimo Inv1055 n7" and "Herakles
+Farnese MAN Napoli Inv6001 n11" by Marie-Lan Nguyen (CC BY 3.0, CC BY 2.5
+and CC BY 2.5), "Belvedere Torso, Hellenistic period, Vatican Museums (1)"
+by Richard Mortel (CC BY 2.0), "Gianlorenzo bernini, ratto di proserpina,
+1621-22, 05 mano nella carne" by Sailko (CC BY 3.0), "'David' by
+Michelangelo FI Acca JBS 049" by Jörg Bittner Unna (CC BY 4.0), "Colossal
+hand, Roman, Musei Capitolini" by Daderot (CC0 1.0), and "Dying Gaul Musei
+Capitolini MC747" by Jastrow and "Atlante" by Roberto De Martino (public
+domain). They were graded to grey, cropped and scaled down, and Settings
+draws them as an ordered dither. Each credit shows under its plate, with the
+file pages in ryoku/hub/quickshell/registry/plates.js.
+
+Parts of ryoget, the download engine in ryoku/shell/ryoget, are adapted from
+Prism (prism-download-manager) by Jan Sechovec
+(https://github.com/FortoGraphy/prism-download-manager) at commit d252535.
+internal/httpdl/ takes its segmented transfer from prism-engine: bounded
+ranged requests, range splitting and racing a slow tail, ramping up
+connections and learning each host's limit, jittered backoff and Retry-After,
+checking free space and preallocating the file, syncing before the resume
+sidecar is written, the checks before a resume and reusing the final URL.
+internal/engine/categories.go takes prism-core's file-type table and folder
+choice, and internal/engine/checksum.go prism-engine's file hashing and the
+check after the file lands. internal/media/challenge.go takes the cf-mitigated
+bot-check signal, internal/links/pattern.go the range parsing,
+internal/ytdlp/jsruntime.go prism-video's handling of yt-dlp's JavaScript
+runtime, and internal/media/services/linkedin.go prism-core's list of LinkedIn
+listing pages. It is a modified version: the Rust is rewritten in Go inside
+ryoget, and Prism's desktop interface, browser extension, clipboard watcher,
+scheduler, SQLite store and self-updater are left out. Copyright (c) 2026 Jan
+Sechovec and Prism contributors. It is released under the MIT License, whose
+text is in ryoku/shell/ryoget/LICENSE.prism and which the ryoku-shell package
+installs as /usr/share/licenses/ryoku-shell/LICENSE.prism. That license is
+compatible with Ryoku's GPL-3 distribution.
+
+Ryoshot, the screenshot tool in ryoku/shell/quickshell/ryoshot/, is derived
+from rishot by Gakuseei (https://github.com/Gakuseei/rishot). It is a modified
+version, renamed from rishot to ryoshot and changed to run in the Ryoku shell.
+Copyright (c) 2026 Gakuseei. It is released under the MIT License,
+whose text is in ryoku/shell/quickshell/ryoshot/LICENSE. That license is
+compatible with Ryoku's GPL-3 distribution.
+
+The Shape desktop widget (ryoku/shell/quickshell/shell/modules/desktop/shape/)
+is ported from iRiS, part of iNiR by snowarch. Based on iNiR by snowarch
+(https://github.com/snowarch/inir). Copyright (C) 2025-2026 snowarch. It is a
+modified version, drawn by Ryoku's desktop widget host. iNiR is released under
+the GNU General Public License version 3 with additional terms under its
+section 7: keep this attribution in the README and any about or credits
+screen, mark modified versions as modified, and use none of the names "iNiR"
+and "iRiS", their logos or the Kira mascot as your own branding.
+
+The Ryogami wallpaper picker (ryoku/shell/ryogami/picker/) is a port of
+skwd-wall v2 by liixini (https://github.com/liixini/skwd-wall), and Wallpaper
+Engine playback comes from skwd-paper, packaged as skwd-paper-bin. The
+picker's own NOTICE and LICENSE list the terms, the two fonts it embeds and
+the Duel style that follows the picker in Serpantinum by ilyamiro without
+copying its code.
+
+The Hyprland animation presets (ryoku/hyprland/modules/animations/) are
+ported from dusky by dusklinux (https://github.com/dusklinux/dusky).
+Copyright (c) 2026 dusklinux, dusky. dusky is released under the MIT License,
+compatible with Ryoku's GPL-3 distribution.
+
+The key sound profiles (ryoku-keysounds-profiles) are real switch recordings
+cut from the Mechvibes packs (https://github.com/hainguyents13/mechvibes) and
+sliced by ryoku-keysounds-import. ryoku/keysounds/profiles.txt names the pack
+behind each profile. Mechvibes is released under the MIT License, and its
+license ships with the sounds as LICENSE.mechvibes.
+
+The login greeter and the in-session lock screen run qylock by Darkkal44
+(https://github.com/Darkkal44/qylock), vendored trimmed in ryoku/lockscreen/qylock/
+at commit cde4d11e9e3d385620becdc877a0521e40a55e47. It is a modified version:
+README.ryoku.md in that folder lists Ryoku's changes. qylock is released under
+the GNU General Public License version 3, whose text ships in that folder.
+The orbital skin's clock numerals use Outfit
+(https://github.com/Outfitio/Outfit-Fonts), released under the SIL Open Font
+License 1.1.
+
+The cursors are Bibata by ful1e5 (https://github.com/ful1e5/Bibata_Cursor),
+released under the GNU General Public License version 3 or later and
+packaged as ryoku-cursors, which also builds a hyprcursor copy of Bibata
+Modern Classic from the release. The optional Material cursor
+(ryoku-cursor-material) is built with the recipe from material-bibata-cursor by
+SakibShahariar (https://github.com/SakibShahariar/material-bibata-cursor, MIT)
+from the Bibata SVG sources, and ships under both licenses.
+
+The Zsh setup installs Oh My Zsh (https://github.com/ohmyzsh/ohmyzsh) at a
+pinned commit as ryoku-oh-my-zsh. It is released under the MIT License, which
+the package installs with it.
+
+The Stage Editor's morphing shapes
+(ryoku/shell/quickshell/stage/modules/common/widgets/shapes/) are a QML port of
+Knugel's rounded-polygon-ts (https://github.com/Knugel/rounded-polygon-ts),
+itself a port of the AndroidX shape library, released under the Apache License
+2.0, whose text ships beside them. Its fuzzy search
+(stage/modules/common/functions/fuzzysort.js) is fuzzysort by farzher
+(https://github.com/farzher/fuzzysort), Copyright (c) 2018 Stephen Kamenar,
+released under the MIT License.
+
+palette-bridge (ryoku/palette-bridge/), which carries wallpaper colours into
+other apps, is Copyright (c) 2026 Rayyan and released under the MIT License,
+whose text is in that folder.
+
+Card Studio's shape library (ryoku/hub/quickshell/studio/library/) includes
+modified icons from Tabler Icons (https://github.com/tabler/tabler-icons),
+Copyright (c) 2020-2026 Paweł Kuna, released under the MIT License, and from
+game-icons.net (https://game-icons.net) by Lorc, Delapouite and contributors,
+released under the Creative Commons Attribution 3.0 Unported license. Both were
+recoloured for tinting, and the game icons had their backgrounds removed. The
+license texts and per-author credits are in that folder's LICENSES/.
+
+The Stage cutout and depth models are not shipped. Each one downloads when a
+user picks it, and docs/stage.md lists them with their licenses: U-2-Net
+(https://github.com/xuebinqin/U-2-Net, Apache-2.0), Silueta (MIT), BiRefNet
+(https://github.com/ZhengPeng7/BiRefNet, MIT), run by rembg
+(https://github.com/danielgatis/rembg, MIT) on ONNX Runtime (MIT), and Depth
+Anything V2 (https://github.com/DepthAnything/Depth-Anything-V2) as exported by
+Depth-Anything-ONNX (https://github.com/fabio-sim/Depth-Anything-ONNX). Depth
+Anything V2 Small is Apache-2.0. Base and Large are CC-BY-NC-4.0 and may not
+be used commercially.
+
+Ryoku also ships apps built from their own repositories, each carrying its own
+license and notices. Ryotunes (https://github.com/Ryoku-dev/ryotunes) is a
+modified work derived from LiMusic by SimoHypers
+(https://github.com/SimoHypers/limusic), released under the GNU General Public
+License version 3 or later, and its UPSTREAM.md records what it took. Hyakki,
+the optional agent app, is an unofficial fork of T3 Code
+(https://github.com/pingdotgg/t3code) by T3 Tools, Inc. and the T3 Code
+contributors, released under the MIT License. Hyakki is not affiliated with or
+endorsed by T3 Tools, Inc. and uses none of its marks as its own branding.
+
+RyoStore's store app is built from https://github.com/Ryoku-dev/ryostore-attempt-3
+at the revision pinned in release/packages/ryoku-desktop/ryostore-source.sh. It
+descends from RyoMarket by Aether and is released under GNU GPL version 3. It
+follows Ryoku's appearance and uses the RyoStore backend. Its license ships with
+the package.
+
+Oni's pointer helper uses the wlr virtual pointer protocol
+(ryoku/oni/wayland/wlr-virtual-pointer-unstable-v1.xml), Copyright (c) 2019
+Josef Gajdusek, released under the MIT License. The license is in that file and
+ships with ryoku-shell.
+
+Oni's keyboard helper also uses the virtual keyboard protocol in
+ryoku/dictation/proto/virtual-keyboard-unstable-v1.xml, released under the MIT
+License by Kristian Høgsberg, Intel, Collabora and Purism. Its license ships
+with ryoku-shell.
+
+onid, built from ryoku/oni, links bbolt (go.etcd.io/bbolt), Copyright (c)
+2013 Ben Johnson, released under the MIT License, and the Go project's
+golang.org/x/crypto and golang.org/x/sys, Copyright The Go Authors, released
+under the BSD 3-Clause License with the Go project's patent grant; ryoni links
+golang.org/x/sys only.
+Their license texts are in ryoku/oni/vendor/ and ship with ryoku-shell. These
+licenses are compatible with Ryoku's GPL-3 distribution.
+
+The Ryoni app (ryoni-app, built from ryoku/oni/app) is built on Gio
+(https://gioui.org) and gioui.org/shader by Elias Naur and the Gio authors,
+released under the Unlicense or the MIT License. It links go-text/typesetting
+(https://github.com/go-text/typesetting), released under the Unlicense or the
+BSD 3-Clause License, whose HarfBuzz port is released under the MIT License;
+godbus/dbus (https://github.com/godbus/dbus), Copyright (c) 2013 Georg Reinke
+and Google, released under the BSD 2-Clause License; and golang.org/x/exp/shiny,
+golang.org/x/image, golang.org/x/net, golang.org/x/sys and golang.org/x/text,
+Copyright The Go Authors, released under the BSD 3-Clause License, with the
+Material Design icons in golang.org/x/exp/shiny under the Apache License 2.0
+and the Go fonts by Bigelow & Holmes in golang.org/x/image under the same
+BSD-style license as the Go project. It embeds the Lithic type and icons
+described above. The license texts are in
+ryoku/oni/app/vendor/ and ship with ryoku-shell. These licenses are
+compatible with Ryoku's GPL-3 distribution.
+
+The Ryoni app also carries work from other projects. Each is under a license
+compatible with Ryoku's GPL-3 distribution, and the license texts and
+copyright lines ship with ryoku-shell as
+/usr/share/licenses/ryoku-shell/ryoni-app/THIRD-PARTY-NOTICES (source:
+ryoku/oni/app/packaging/) and LICENSE.apache-2.0. Each one's paragraph in that
+file names the Ryoku paths and says what Ryoku changed.
+
+Prowl by neur0map (https://github.com/neur0map/prowl-engine), MIT. The provider ids,
+tiers and model entries in the app's protocol types and preview data follow
+Prowl's provider catalogue. The app's Knowledge page drives the copy of prowl
+Ryoni carries. The optional prowl-engine package installs the same program alone.
+
+Oni drives four more programs that ryoku-shell depends on and that each have
+their own package, repackaged unmodified from the upstream release: Obscura by
+h4ckf0r0day (https://github.com/h4ckf0r0day/obscura, Apache-2.0), agent-browser
+by Vercel (https://github.com/vercel-labs/agent-browser, Apache-2.0),
+claude-agent-acp (https://github.com/agentclientprotocol/claude-agent-acp,
+Apache-2.0) and codex-acp (https://github.com/agentclientprotocol/codex-acp,
+Apache-2.0, with its bundled MIT, ISC and BSD-3-Clause libraries). Each package
+ships its upstream license text.
+
+Memory (ryoku/oni/app/internal/memory/scan and render) is adapted from Hermes
+Agent by Nous Research (https://github.com/NousResearch/hermes-agent, MIT) at
+commit fe664929, OpenClaw by the OpenClaw Foundation
+(https://github.com/openclaw/openclaw, MIT) at 3978ab10, Hindsight by Vectorize
+AI (https://github.com/vectorize-io/hindsight, MIT) at 7cec128b, PicoClaw by the
+PicoClaw contributors (https://github.com/sipeed/picoclaw, MIT) at bbf6893c,
+Engram by Alan Buscaglia (https://github.com/Gentleman-Programming/engram, MIT)
+at a5d4fa7b, OpenAI Codex (https://github.com/openai/codex, Apache-2.0) at
+b75ec48a and Letta by the Letta authors (https://github.com/letta-ai/letta,
+Apache-2.0) at 56ba9c25. The files are modified versions: the threat patterns
+are rewritten for RE2, the fence uses Ryoni's own tags, budgets count
+characters instead of tokens and the wording is Ryoni's.
+
+The app's preview data (ryoku/oni/app/internal/app/demo/skills.go) quotes, cut
+short and otherwise unchanged, skills from Superpowers by Jesse Vincent
+(https://github.com/obra/superpowers, MIT) at 22f0b463, OpenSpec by the
+OpenSpec contributors (https://github.com/Fission-AI/OpenSpec, MIT) at
+d12c2817, Spec Kit by GitHub (https://github.com/github/spec-kit, MIT) at
+979b0a3c and the Elephant-Goldfish Model by Google
+(https://github.com/google/elephant-goldfish-model, Apache-2.0) at 84145300.
+
+The provider logos (ryoku/oni/app/internal/app/look/logos/) are masks rendered
+from the mono SVGs of lobe-icons by LobeHub (https://github.com/lobehub/lobe-icons,
+MIT) at commit ea434b96, with the upstream LICENSE beside them. They are
+modified versions: each mark is a 96 pixel coverage mask drawn in the app's own
+ink. The marks belong to their owners and name each provider only.
+
+The writing checks (ryoku/oni/app/internal/writing) adapt selected terms from
+write-good by Brian Ford, weasel-words by Brian Ford and too-wordy by Matt Blair
+(MIT), retext-equality by Titus Wormer and blocklint by Troy Comi (MIT) and
+proselint by Jordan Suchow, Michael Pacer and Lara A. Ross (BSD-3-Clause), as
+curated Go data, and use the Flesch and Flesch-Kincaid formulas as documented
+by textstat by Shivam Bansal (https://github.com/textstat/textstat, MIT).
+
+The grammar checker (ryoku/oni/app/internal/grammar) is a Go port of Harper
+3.2.0 by Automattic and the Harper contributors
+(https://github.com/Automattic/harper, Apache-2.0), pinned at commit
+ea9ab1b8f95be99a5d4040c53be92a6c2ad7f7f3. Its word list is Harper's, which
+began as the SCOWL-derived en_US Hunspell dictionary 2020.12.07 by Kevin
+Atkinson and contributors; the dictionary's own notice, with the SCOWL, VarCon,
+WordNet and Ispell terms, is kept verbatim in THIRD-PARTY-NOTICES. The word
+hash in grammar/dict/word_id.go is a Go version of foldhash 0.2.0 by Orson
+Peters (https://github.com/orlp/foldhash, Zlib).
+
+Oni's desktop tools (ryoku/oni/internal/system/tools, including
+atspi/onid_atspi.py) are modified versions of parts of Orca by Stably AI
+(https://github.com/stablyai/orca, release 1.4.291, MIT, Copyright (c) 2026
+Lovecast Inc.): the accessibility tree rendering and noise control, element
+signatures, secure-field redaction, the password-manager blocklist, the
+snapshot store and tree diff, the error codes and recovery steps, the key
+chord grammar and blocked system shortcuts, wait, text insertion with
+readback and bounded window pictures. They are rewritten in Go and Python for
+AT-SPI, Wayland and the window-manager seam, add absolute pointer input, numbered
+marks and Oni's own approvals, and leave out Orca's Electron and macOS parts.
+The license text ships in THIRD-PARTY-NOTICES with ryoku-shell.
+
+The typed plans of `ryoni tool plan` (ryoku/oni/internal/system/tools/plan.go)
+follow the closed step set and stall rule of typesafe-computer-use by Aaron
+Levin (https://github.com/awlevin/typesafe-computer-use, MIT, Copyright (c)
+2026 Aaron Levin), as one plan checked and approved before anything runs. No
+code is copied; the license text is in THIRD-PARTY-NOTICES.
+
+Oni's browser use downloads, only when the person asks, agent-browser 0.45.0 by
+Vercel Labs (https://github.com/vercel-labs/agent-browser, Apache-2.0) and Chrome
+for Testing by Google. The local decider can download the Julia-1 and Laya GGUF
+models (Apache-2.0, ggml-org's builds on Hugging Face of Julia-1 by
+SupersonicLabs and Laya by Convai Innovations) and runs llama-server from
+llama.cpp (https://github.com/ggml-org/llama.cpp, MIT) when it is installed.
+Ryoku ships none of them; each keeps its own license.

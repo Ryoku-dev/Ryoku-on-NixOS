@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
+	"ryoku-cli/internal/findings"
 	"ryoku-cli/internal/host"
 	"ryoku-cli/internal/sys"
 	"ryoku-cli/internal/updater"
@@ -59,7 +61,10 @@ var (
 		return host.Default().Package([]string{"available", name})
 	}
 	doctorPackageInstall = func(names ...string) int {
-		return host.Default().Package(append([]string{"install"}, names...))
+		if err := sys.Sudo(append([]string{"ryoku-host", "pkg", "install"}, names...)...); err != nil {
+			return host.ExitFailure
+		}
+		return host.ExitOK
 	}
 	doctorInstallAdvice = func(names ...string) string {
 		return host.Default().InstallAdvice(names...)
@@ -228,6 +233,23 @@ type reconciler struct {
 	run  func(checkOnly bool) recResult
 }
 
+// id names a check in every language and release: reconcileLimineKernelImages
+// is "limine-kernel-images". A check without its own function falls back to its
+// label, which only tests do.
+func (r reconciler) id() string {
+	name := runtime.FuncForPC(reflect.ValueOf(r.run).Pointer()).Name()
+	name = name[strings.LastIndexByte(name, '.')+1:]
+	if bare, ok := strings.CutPrefix(name, "reconcile"); ok {
+		name = wordStart.ReplaceAllString(bare, "$1$3-$2$4")
+	} else {
+		name = strings.ReplaceAll(r.name, " ", "-")
+	}
+	return strings.ToLower(name)
+}
+
+// The two places a word starts in a Go name: "kernelImages" and "DNSDirect".
+var wordStart = regexp.MustCompile(`([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])`)
+
 func reconcilers() []reconciler {
 	fedora := dnfHost()
 	checks := []reconciler{
@@ -273,6 +295,7 @@ func reconcilers() []reconciler {
 			reconciler{i18n.T("pacman database lock"), reconcilePacmanLock},
 			reconciler{i18n.T("pacman progress bar"), reconcilePacmanCandy},
 			reconciler{i18n.T("multilib repository"), reconcileMultilibRepo},
+			reconciler{i18n.T("BlackArch repository"), reconcileBlackArchRepo},
 			reconciler{i18n.T("conflicting Ryoku files"), reconcileConflictingRyokuFiles},
 		)
 	}
@@ -292,6 +315,9 @@ func reconcilers() []reconciler {
 		{i18n.T("default app aliases"), reconcileDefaultAppAliases},
 		{i18n.T("clickfinger default"), reconcileClickfingerDefault},
 		{i18n.T("retired cursor keys"), reconcileRetiredCursorLeaf},
+		{i18n.T("retired settings window size"), reconcileRetiredSettingsWindow},
+		{i18n.T("retired Advanced switch"), reconcileRetiredHubAdvanced},
+		{i18n.T("retired Settings colours"), reconcileRetiredHubColours},
 		{i18n.T("session target units"), reconcileSessionTarget},
 		{i18n.T("Turnstile session bus"), reconcileTurnstile},
 		{i18n.T("user service activation"), reconcileServiceManifest},
@@ -309,7 +335,7 @@ func reconcilers() []reconciler {
 		{i18n.T("Material Symbols icon font"), reconcileIconFont},
 		{i18n.T("frame bar style name"), reconcileFrameBarsStyle},
 		{i18n.T("shell config schema"), reconcileShellConfig},
-		{i18n.T("Nomarchy command activation"), reconcileNomarchyCommands},
+		{i18n.T("selected shells and parts are installed"), reconcileShellRequirements},
 		{i18n.T("login shell source"), reconcileLoginShell},
 		{i18n.T("zsh login config"), reconcileZshrc},
 		{i18n.T("shell style knobs"), reconcileLegacyStyleKnobs},
@@ -319,22 +345,38 @@ func reconcilers() []reconciler {
 		{i18n.T("retired wallpaper keys"), reconcileRetiredWallpaperKeys},
 		{i18n.T("retired wallpaper-engine keys"), reconcileRetiredPaperKeys},
 		{i18n.T("retired filter bar keys"), reconcileRetiredFilterBarKeys},
+		{i18n.T("retired matugen mode"), reconcileRetiredMatugenMode},
+		{i18n.T("retired performance look switches"), reconcileRetiredPerfKeys},
+		{i18n.T("retired launcher weather unit"), reconcileRetiredLauncherWeatherUnit},
+		{i18n.T("retired temperature unit"), reconcileRetiredTemperatureUnit},
+		{i18n.T("retired shell palette settings"), reconcileRetiredShellMatugen},
+		{i18n.T("fixed colour scheme name"), reconcileFixedThemeName},
+		{i18n.T("colour family mirror"), reconcileThemeColoursPolicy},
+		{i18n.T("retired phone microphone switch"), reconcileRetiredPhoneMicSwitch},
 		{i18n.T("window width cycle"), reconcileWidthCycle},
 		{i18n.T("Ryogami user paths"), reconcileRyogamiHome},
 		{i18n.T("ryogami wallpaper daemon"), reconcileRyogamiWallpaper},
 		{i18n.T("ryowalls app leftovers"), reconcileRyowallsRemoval},
+		{i18n.T("retired download engine leftovers"), reconcileRetiredCobalt},
 		{i18n.T("duplicate launcher entries"), reconcileLauncherDuplicates},
 		{i18n.T("quick-settings capture tab"), reconcileCaptureModule},
 		{i18n.T("quick-settings stage tab"), reconcileStageModule},
 		{i18n.T("ryostage cache"), reconcileRyostageCache},
 		{i18n.T("stage migration leftovers"), reconcileStageLeftovers},
+		{i18n.T("ii widget faces moved to RyoStore"), reconcileIiFacesStore},
 		{i18n.T("retired sidebar settings"), reconcileSidebarRework},
+		{i18n.T("Quick settings layout"), reconcileQuickSettingsLayout},
+		{i18n.T("retired clipboard panel keys"), reconcileRetiredClipboardLayout},
+		{i18n.T("retired answer bubble keys"), reconcileRetiredAskBubble},
 		{i18n.T("retired panel keybind"), reconcileAskKeybind},
 		{i18n.T("retired Shima frame music key"), reconcileShimaFrameMusic},
 		{i18n.T("retired Shima battery warning thresholds"), reconcileIrisBatteryThresholds},
 		{i18n.T("shipped app packages"), reconcileShippedApps},
 		{i18n.T("kernel header packages"), reconcileKernelHeaders},
+		{i18n.T("Hyakki and Rashin leftovers"), reconcileRetiredHyakki},
+		{i18n.T("legacy Oni and Ryoni"), reconcileRetiredOni},
 		{i18n.T("retired app packages"), reconcileRetiredApps},
+		{i18n.T("retired MJW widgets"), reconcileRetiredMjw},
 		{i18n.T("retired compositor"), reconcileRetiredCompositor},
 		{i18n.T("release control manifest"), reconcileManifest},
 		{i18n.T("ghostty theme include"), reconcileGhostty},
@@ -347,6 +389,7 @@ func reconcilers() []reconciler {
 		{i18n.T("zen browser policy"), reconcileZen},
 		{i18n.T("zen browser animations"), reconcileZenUserChrome},
 		{i18n.T("launcher local-frost default"), reconcileLauncherLocalFrostDefault},
+		{i18n.T("launcher Orpheus default"), reconcileLauncherOrpheusDefault},
 		{i18n.T("user edits overlay"), reconcileUserEdits},
 		{i18n.T("default app map"), reconcileMimeDefaults},
 		{i18n.T("keyring unlock policy"), reconcileKeyring},
@@ -356,6 +399,9 @@ func reconcilers() []reconciler {
 		{i18n.T("fastfetch readout emblem"), reconcileFastfetchEmblem},
 		{i18n.T("rice fastfetch emblem"), reconcileRiceEmblem},
 		{i18n.T("ryotunes"), reconcileRyotunes},
+		{i18n.T("ryoport"), reconcileRyoport},
+		{i18n.T("RyoManager window rendering"), reconcileRyomanagerRenderer},
+		{i18n.T("gpk version on a checkout"), reconcileGpkPin},
 		{i18n.T("fastfetch OS line"), reconcileFastfetchOSLine},
 		{i18n.T("brand mark image"), reconcileBrandLogo},
 		{i18n.T("this account's Ryoku files"), reconcileAccountSeed},
@@ -367,16 +413,14 @@ func reconcilers() []reconciler {
 		{i18n.T("follow-mouse default"), reconcileFollowMouseDefault},
 		{i18n.T("follow-wallpaper default"), reconcileThemeFollowDefault},
 		{i18n.T("quickshell runtime"), reconcileQuickshell},
+		{i18n.T("QML disk cache size"), reconcileQMLCache},
 		{i18n.T("compositor desktop variants"), reconcileCompositorVariants},
 		{i18n.T("compositor config tree"), reconcileConfigTree},
 		{i18n.T("desktop loads"), reconcileShellLoad},
 		{i18n.T("ryoku shell daemon"), reconcileShellDaemon},
 		{i18n.T("duplicate desktop instances"), reconcileShellInstances},
-		{i18n.T("rashin agent daemon"), reconcileRashinDaemon},
-		{i18n.T("hermes agent"), reconcileHermesAgent},
-		{i18n.T("AI usage collector timer"), reconcileAiUsageTimer},
-		{i18n.T("prowl for rashin"), reconcileProwl},
-		{i18n.T("Prowl gateway for rashin"), reconcileProwlGateway},
+		{i18n.T("Ryoku vault"), reconcileVault},
+		{i18n.T("retired screen gestures"), reconcileRetiredVisionSettings},
 		{i18n.T("recordings directory"), reconcileRecordingsDir},
 		{i18n.T("memory pressure"), reconcileMemoryHealth},
 		{i18n.T("failed services"), reconcileFailedUnits},
@@ -398,6 +442,7 @@ func reconcilers() []reconciler {
 		{i18n.T("NVIDIA update guard hook"), reconcileNvidiaGuardHook},
 		{i18n.T("NVIDIA sleep units"), reconcileNvidiaSleepUnits},
 		{pendingConfigCheckName(), reconcilePacnew},
+		{i18n.T("package install reasons"), reconcileInstallReason},
 		{i18n.T("orphaned packages"), reconcileOrphans},
 	}...)
 	if check, ok := nvidiaRestartCheck(); ok {
@@ -407,8 +452,13 @@ func reconcilers() []reconciler {
 }
 
 type finding struct {
+	id   string
 	name string
 	res  recResult
+}
+
+func (f finding) saved() findings.Finding {
+	return findings.Finding{ID: f.id, Name: f.name, Status: f.res.status.label(), Detail: f.res.detail, Remedy: f.res.remedy}
 }
 
 func nixIrrelevantReconcilerNames() map[string]bool {
@@ -460,18 +510,49 @@ func platformReconcilers() []reconciler {
 }
 
 func runReconcilers(checkOnly bool) []finding {
+	return runChecks(doctorReconcilers(), checkOnly, false, nil)
+}
+
+// runChecks runs each check in order. named is set when the person asked for
+// these checks by id: a dismissal does not stop a repair they pressed.
+// before and the finding are reported as they happen, for --events.
+func runChecks(checks []reconciler, checkOnly, named bool, watch *eventWriter) []finding {
 	fetchFedoraReleaseStatus := doctorFedoraReleaseStatus
 	doctorFedoraReleaseStatus = sync.OnceValues(fetchFedoraReleaseStatus)
 	defer func() { doctorFedoraReleaseStatus = fetchFedoraReleaseStatus }()
 	saved, err := loadDismissals()
 	var out []finding
 	if err != nil {
-		out = append(out, finding{name: i18n.T("doctor dismissals"), res: failRes("read dismissals: %v", err)})
+		out = append(out, finding{id: "doctor-dismissals", name: i18n.T("doctor dismissals"), res: failRes("read dismissals: %v", err)})
 	}
-	for _, r := range doctorReconcilers() {
-		out = append(out, finding{name: r.name, res: runWithDismissals(r, checkOnly, saved)})
+	if named && !checkOnly {
+		saved = nil
+	}
+	watch.start(len(checks))
+	for i, r := range checks {
+		watch.checking(r, i)
+		f := finding{id: r.id(), name: r.name, res: proveRepair(r, runWithDismissals(r, checkOnly, saved))}
+		watch.finding(f)
+		out = append(out, f)
 	}
 	return out
+}
+
+// proveRepair asks the check again after it says it repaired something. A
+// command that exits 0 is not a repair: a boot image rebuild that leaves the
+// image stale used to report "fixed" on every update.
+func proveRepair(r reconciler, res recResult) recResult {
+	if res.status != recFixed {
+		return res
+	}
+	after := r.run(true)
+	switch after.status {
+	case recWouldFix, recWarn, recFailed:
+		after.detail = i18n.Tf("the repair ran, but the problem is still there: %s", after.detail)
+		after.status = recWarn
+		return after
+	}
+	return res
 }
 
 // printFindings: one line per finding (+ its remedy). without verbose, only
@@ -547,7 +628,40 @@ func detailStyle(s recStatus, text string) string {
 
 func doctorUsage() {
 	fmt.Print(i18n.Tf("Usage: ryoku doctor [--check] [--verbose] [--report [file]] [--explain]\n\n  (no args)        check, and apply the safe automatic fixes\n  --check, -n      report what is wrong without changing anything\n  --verbose, -v    also list the checks that passed and advisory notes\n  --report [file]  write a shareable diagnostic report for the maintainers\n                   (default: %s)\n  --explain        ask your cloud model (Groq/OpenRouter) to reason over the report\n  --json           emit findings as JSON (read-only; powers the Hub System Check)\n", reportPath("")))
+	fmt.Print(i18n.T("\n  --only <check>   run one check, by its id or name (repeat for more)\n  --ask            open what is wrong with Doctor in Ryoni\n  --events         stream the run as JSON lines, asking for the password on stdin\n"))
 	fmt.Print(i18n.T("\n  --dismiss <name>  dismiss a current warn or todo by its full check name\n  --restore <name>  restore a dismissed check\n  --dismissed       list saved dismissals (also accepts --json)\n  Dismissals expire when the status, detail or remedy changes beyond whitespace.\n"))
+}
+
+// selectChecks picks checks by id or display name, preserving doctor order.
+func selectChecks(checks []reconciler, only []string) ([]reconciler, error) {
+	if len(only) == 0 {
+		return checks, nil
+	}
+	var picked []reconciler
+	for _, r := range checks {
+		if slices.Contains(only, r.id()) || slices.Contains(only, r.name) {
+			picked = append(picked, r)
+		}
+	}
+	for _, name := range only {
+		if !slices.ContainsFunc(picked, func(r reconciler) bool { return r.id() == name || r.name == name }) {
+			return nil, fmt.Errorf(i18n.T("unknown check %q; use ryoku doctor --check to list check names"), name)
+		}
+	}
+	return picked, nil
+}
+
+// saveFindings keeps the run available to the Hub and update surfaces.
+func saveFindings(fs []finding, began time.Time, partial bool) {
+	if doctorEffectiveUID() == 0 {
+		return
+	}
+	if partial {
+		_ = findings.Merge(savedFindings(fs))
+		return
+	}
+	now := time.Now()
+	_ = findings.Save(findings.Run{At: now.UnixMilli(), Took: now.Sub(began).Milliseconds(), Findings: savedFindings(fs)})
 }
 
 // MigrateShellConfig applies only deterministic shell-store migrations. NixOS
@@ -556,8 +670,8 @@ func doctorUsage() {
 // an explicit repair operation.
 func MigrateShellConfig() error {
 	findings := []finding{
-		{i18n.T("shell config schema"), reconcileShellConfig(false)},
-		{i18n.T("sidebar settings rework"), reconcileSidebarRework(false)},
+		{id: "shell-config", name: i18n.T("shell config schema"), res: reconcileShellConfig(false)},
+		{id: "sidebar-settings-rework", name: i18n.T("sidebar settings rework"), res: reconcileSidebarRework(false)},
 	}
 	_, fails := printFindings(findings, false)
 	if fails > 0 {
@@ -571,6 +685,7 @@ func MigrateShellConfig() error {
 func Run(args []string) error {
 	checkOnly, wantReport, wantExplain, wantJSON, verboseFlag := false, false, false, false, false
 	reportTo := ""
+	var only []string
 	dismissAction, dismissName := "", ""
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; a {
@@ -588,6 +703,18 @@ func Run(args []string) error {
 			verboseFlag = true
 		case "--json":
 			wantJSON = true
+		case "--only":
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") || strings.TrimSpace(args[i+1]) == "" {
+				return fmt.Errorf(i18n.T("%s requires a check name"), a)
+			}
+			i++
+			only = append(only, args[i])
+		case "--events", "--events-host":
+			return streamEvents(a == "--events-host", append(slices.Clone(args[:i]), args[i+1:]...))
+		case "--pending":
+			return printPending()
+		case "--ask":
+			return askRyoni(args[i+1:])
 		case "--dismiss", "--restore", "--dismissed":
 			if dismissAction != "" {
 				return fmt.Errorf(i18n.T("choose only one dismissal action"))
@@ -610,17 +737,13 @@ func Run(args []string) error {
 		}
 	}
 	if dismissAction != "" {
-		if checkOnly || wantReport || wantExplain || verboseFlag || wantJSON && dismissAction != "list" {
+		if checkOnly || wantReport || wantExplain || verboseFlag || len(only) > 0 || wantJSON && dismissAction != "list" {
 			return fmt.Errorf(i18n.T("dismissal actions cannot be combined with diagnostic flags"))
 		}
 		if err := configureDoctorUser(dismissAction == "list"); err != nil {
 			return err
 		}
-		var checks []reconciler
-		if dismissAction == "dismiss" {
-			checks = doctorReconcilers()
-		}
-		return manageDismissals(dismissAction, dismissName, checks, wantJSON)
+		return manageDismissals(dismissAction, dismissName, doctorReconcilers(), wantJSON)
 	}
 
 	// read-only modes never mutate; showAll also lists ok + advisory notes.
@@ -629,9 +752,19 @@ func Run(args []string) error {
 	if err := configureDoctorUser(readOnly); err != nil {
 		return err
 	}
-	findings := runReconcilers(readOnly)
+	checks, err := selectChecks(doctorReconcilers(), only)
+	if err != nil {
+		return err
+	}
+	began := time.Now()
+	events := openEventWriter()
+	found := runChecks(checks, readOnly, len(only) > 0, events)
+	saveFindings(found, began, len(only) > 0)
+	if events != nil {
+		return nil
+	}
 	if wantJSON {
-		return emitFindingsJSON(findings)
+		return emitFindingsJSON(found)
 	}
 	if sys.LithicTerminal() {
 		name := sys.ReadRelease().Name
@@ -640,14 +773,14 @@ func Run(args []string) error {
 		}
 		sys.Lithic().Header(os.Stdout, name, "Doctor · Desktop health")
 	}
-	warns, fails := printFindings(findings, showAll)
+	warns, fails := printFindings(found, showAll || len(only) > 0)
 
 	if wantExplain {
-		return explainFindings(findings)
+		return explainFindings(found)
 	}
 
 	if wantReport {
-		path, err := writeReport(reportTo, findings)
+		path, err := writeReport(reportTo, found)
 		if err != nil {
 			return fmt.Errorf(i18n.T("writing report: %w"), err)
 		}
@@ -656,22 +789,23 @@ func Run(args []string) error {
 		return nil
 	}
 
-	// couldn't fix everything. surface the AI option + a saved report so the
-	// user always has a next step and a file to share.
+	repairs := 0
+	for _, f := range found {
+		if f.res.status == recWouldFix {
+			repairs++
+		}
+	}
+	if repairs > 0 {
+		fmt.Printf("\n  %s %s\n", sys.Brand("➜"), i18n.Tf("%d of these can be repaired for you: run ryoku doctor", repairs))
+	}
 	if warns+fails > 0 {
-		path, _ := writeReport("", findings)
 		noun := i18n.T("issue")
 		if warns+fails > 1 {
 			noun = i18n.T("issues")
 		}
 		fmt.Fprintf(os.Stderr, "\n  %s %s\n", sys.Brand("➜"), sys.Bold(fmt.Sprintf(i18n.T("found %d %s"), warns+fails, noun)))
-		if rashinOn() {
-			fmt.Fprintf(os.Stderr, "    %s  %s\n", sys.Brand("ryoku-rashin fix doctor"), sys.Dim(i18n.T("let Rashin's agent investigate and fix these")))
-		}
-		fmt.Fprintf(os.Stderr, "    %s  %s\n", sys.Brand("ryoku doctor --explain"), sys.Dim(i18n.T("AI diagnosis and a suggested fix")))
-		if path != "" {
-			fmt.Fprintf(os.Stderr, "    %s\n", sys.Dim(i18n.Tf("report saved: %s", path)))
-		}
+		fmt.Fprintf(os.Stderr, "    %s     %s\n", sys.Brand("ryoku doctor --ask"), sys.Dim(i18n.T("work on them with Doctor in Ryoni")))
+		fmt.Fprintf(os.Stderr, "    %s  %s\n", sys.Brand("ryoku doctor --report"), sys.Dim(i18n.T("write a report for the maintainers")))
 	}
 	if fails > 0 {
 		return fmt.Errorf(i18n.T("%d check(s) failed"), fails)
@@ -679,28 +813,17 @@ func Run(args []string) error {
 	return nil
 }
 
-// findingJSON is the machine-readable shape of a reconciler result, emitted by
-// `ryoku doctor --json` so the Hub can render a System Check without parsing
-// the human output.
-type findingJSON struct {
-	Name   string `json:"name"`
-	Status string `json:"status"`
-	Detail string `json:"detail"`
-	Remedy string `json:"remedy,omitempty"`
+func savedFindings(fs []finding) []findings.Finding {
+	out := make([]findings.Finding, 0, len(fs))
+	for _, f := range fs {
+		out = append(out, f.saved())
+	}
+	return out
 }
 
 // emitFindingsJSON prints the findings as a JSON array on stdout.
-func emitFindingsJSON(findings []finding) error {
-	out := make([]findingJSON, 0, len(findings))
-	for _, f := range findings {
-		out = append(out, findingJSON{
-			Name:   f.name,
-			Status: f.res.status.label(),
-			Detail: f.res.detail,
-			Remedy: f.res.remedy,
-		})
-	}
-	b, err := json.MarshalIndent(out, "", "  ")
+func emitFindingsJSON(fs []finding) error {
+	b, err := json.MarshalIndent(savedFindings(fs), "", "  ")
 	if err != nil {
 		return err
 	}
@@ -2065,6 +2188,24 @@ func migrateDockStore(raw []byte) ([]byte, bool, error) {
 			return nil, false, err
 		}
 		moved := false
+		if boost, ok := qsbar["audioBoost"]; ok {
+			audio, err := decodeObject(top["audio"])
+			if err != nil {
+				return nil, false, err
+			}
+			if audio == nil {
+				audio = map[string]json.RawMessage{}
+			}
+			if _, exists := audio["boost"]; !exists {
+				audio["boost"] = boost
+				top["audio"], err = encodeObject(audio)
+				if err != nil {
+					return nil, false, err
+				}
+			}
+			delete(qsbar, "audioBoost")
+			moved = true
+		}
 		for old, want := range oldDockKeys {
 			if value, ok := qsbar[old]; ok {
 				if want == "pinned" {
@@ -2162,6 +2303,14 @@ func migrateDockStore(raw []byte) ([]byte, bool, error) {
 		}
 	}
 
+	for _, path := range retiredShellPaths {
+		removed, err := deleteJSONPath(top, path)
+		if err != nil {
+			return nil, false, err
+		}
+		changed = changed || removed
+	}
+
 	if !changed {
 		return nil, false, nil
 	}
@@ -2175,6 +2324,12 @@ func migrateDockStore(raw []byte) ([]byte, bool, error) {
 		return nil, false, err
 	}
 	return append(out, '\n'), true, nil
+}
+
+// kairos dropped its date wheel for the android glance face and its music peek for hover-to-open
+var retiredShellPaths = [][]string{
+	{"kairos", "dateWheel"},
+	{"kairos", "musicPeek"},
 }
 
 var retiredStageEditorPaths = [][]string{
@@ -2942,6 +3097,18 @@ var retiredShellKeys = []string{
 	"washiVariant",
 }
 
+func removeRetiredGameBarRadius(cfg map[string]any) bool {
+	gameBar, ok := cfg["gamebar"].(map[string]any)
+	if !ok {
+		return false
+	}
+	if _, present := gameBar["radius"]; !present {
+		return false
+	}
+	delete(gameBar, "radius")
+	return true
+}
+
 func removeRetiredShellFrameKey(cfg map[string]any) bool {
 	bars, ok := cfg["bars"].(map[string]any)
 	if !ok {
@@ -3055,6 +3222,9 @@ func migrateShellConfig(raw []byte) ([]byte, []string, error) {
 	if removeRetiredShellFrameKey(cfg) {
 		changes = append(changes, i18n.T("removed retired bars.frame.enable_frame setting"))
 	}
+	if removeRetiredGameBarRadius(cfg) {
+		changes = append(changes, i18n.T("removed retired gamebar.radius setting"))
+	}
 	if len(changes) == 0 {
 		return nil, nil, nil
 	}
@@ -3114,6 +3284,19 @@ func sessionComponentPresent(packages []string, services ...sessionService) bool
 	return false
 }
 
+func shellPolkitEnabled() bool {
+	if doctorService("--user", "is-active", "ryoku-shell") != host.ExitOK {
+		return false
+	}
+	// The runit launcher exports this unconditionally. A systemd drop-in
+	// can override it even when the caller's session environment says 1.
+	if init, err := doctorInitSystem(); err == nil && init == host.Runit {
+		return true
+	}
+	env, err := host.Default().ServiceProperty("--user", "ryoku-shell", "Environment")
+	return err == nil && slices.Contains(strings.Fields(env), "RYOKU_POLKIT_AGENT=1")
+}
+
 func reconcileSessionComponents(_ bool) recResult {
 	if sys.NixBackend() {
 		return okRes("desktop session components are managed declaratively by the Ryoku NixOS module")
@@ -3124,8 +3307,12 @@ func reconcileSessionComponents(_ bool) recResult {
 		return okRes(i18n.T("no running window manager provider"))
 	}
 	portalFix, portalPkgs := portalFrontendCheck()
-	checks := []sessionComponent{
-		{i18n.T("authentication agent"), doctorInstallAdvice("polkit-gnome"), []string{"hyprpolkitagent", "polkit-gnome", "polkit-kde-agent", "lxsession"}, nil},
+	var checks []sessionComponent
+	if !shellPolkitEnabled() {
+		checks = append(checks, sessionComponent{
+			i18n.T("authentication agent"), doctorInstallAdvice("polkit-gnome"),
+			[]string{"hyprpolkitagent", "polkit-gnome", "polkit-kde-agent", "lxsession"}, nil,
+		})
 	}
 	if len(portalPkgs) > 0 {
 		checks = append(checks, sessionComponent{
@@ -4501,11 +4688,11 @@ func hyprDropins() []hyprDropin {
 		{
 			// user-owned and seeded once, so materialize never repairs it. no
 			// generator to re-run: reseed the default layout and let the user
-			// re-pick in settings (input).
+			// re-pick in Ryoku Settings > Devices > Keyboard.
 			name:     "keyboard.lua",
 			needLive: false,
 			seed: "-- Reset by ryoku doctor after a corrupt write. Re-pick your layout in\n" +
-				"-- ryoku settings (input), or edit this file; see the wiki for variants.\n" +
+				"-- Ryoku Settings > Devices > Keyboard, or edit this file; see the wiki for variants.\n" +
 				"hl.config({\n" +
 				"    input = {\n" +
 				"        kb_layout = \"us\",\n" +
@@ -4690,7 +4877,7 @@ func reconcileDisplayModes(checkOnly bool) recResult {
 	}
 	if err := exec.Command("ryoku-monitor", "settle").Run(); err != nil {
 		return warnRes(i18n.T("a display is below its available resolution and ryoku-monitor settle did not recover it")).
-			withFix(i18n.T("open Ryoku Settings > Displays and pick the resolution, or replug the cable"))
+			withFix(i18n.T("open Ryoku Settings > Devices > Displays and pick the resolution, or replug the cable"))
 	}
 	return fixedRes(i18n.T("re-asserted a display that came up below its available resolution"))
 }
@@ -4718,8 +4905,8 @@ func repairHyprDropin(dir string, d hyprDropin, live bool) bool {
 // brackets, which a whole generated drop-in (no brackets inside its string
 // literals) never has. unreadable file is left alone, not clobbered.
 func hyprLuaParseable(path string) bool {
-	if sys.Has("luac") {
-		return exec.Command("luac", "-p", path).Run() == nil
+	if luac := sys.FindExecutable("luac"); luac != "" {
+		return exec.Command(luac, "-p", path).Run() == nil
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -5257,8 +5444,10 @@ func reconcileConflictingRyokuFiles(checkOnly bool) recResult {
 	if result, applicable := pacmanHost(i18n.T("pacman file ownership checks")); !applicable {
 		return result
 	}
-	// Only a packaged box hits the conflict. A dev checkout has no ryoku-desktop,
-	// and deploy.sh's unowned helpers there are correct, so leave them be.
+	// source updates keep the base package installed too
+	if repo := sys.ResolveRepo(); repo != "" {
+		return reconcileCheckoutAssets(checkOnly, repo, "/")
+	}
 	if !sys.PkgInstalled("ryoku-desktop") {
 		return okRes(i18n.T("dev checkout (no ryoku-desktop); deploy-seeded helpers are expected"))
 	}

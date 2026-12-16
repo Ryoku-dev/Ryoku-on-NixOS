@@ -174,23 +174,23 @@ Singleton {
     }
 
     function _finishCapture(mode, outputPath, savedPath, beautify, copied, detail) {
-        Spawn.run(["ryoku-shell", "sound", "shutter"]);
+        Bus.run("sound shutter");
         if (!copied) {
             var reason = String(detail || "").trim();
             if (reason.length === 0) reason = I18n.tr("Clipboard command failed");
             if (savedPath.length > 0)
-                root._notify(I18n.tr("Screenshot saved, but not copied"),
-                    I18n.tr("Saved to %1. %2").arg(savedPath).arg(reason));
+                SavedShot.notify(I18n.tr("Screenshot saved, but not copied"),
+                    I18n.tr("Saved to %1. %2").arg(savedPath).arg(reason), savedPath);
             else
                 root._notify(I18n.tr("Could not copy to clipboard"), reason);
         } else if (mode === "clipboard") {
             root._notify(I18n.tr("Screenshot copied to clipboard"), "");
         } else if (mode === "file") {
-            root._notify(I18n.tr("Screenshot saved"),
-                I18n.tr("Saved to %1").arg(outputPath));
+            SavedShot.notify(I18n.tr("Screenshot saved"),
+                I18n.tr("Saved to %1").arg(outputPath), outputPath);
         } else {
-            root._notify(I18n.tr("Screenshot saved & copied"),
-                I18n.tr("Saved to %1").arg(outputPath));
+            SavedShot.notify(I18n.tr("Screenshot saved & copied"),
+                I18n.tr("Saved to %1").arg(outputPath), outputPath);
         }
         if (beautify)
             Spawn.run(["env", "RYOSHOT_OPEN=" + outputPath, "ryoku-cmd-ryoshot"]);
@@ -209,42 +209,16 @@ Singleton {
             if (code !== 0)
                 return;
             if (copyWanted)
-                captureClipCopy.start(outputPath, mode, savedPath, beautify);
+                root._clipCopy(outputPath, mode, savedPath, beautify);
             else
                 root._finishCapture(mode, outputPath, savedPath, beautify, true, "");
         }
     }
 
-    Process {
-        id: captureClipCopy
-        environment: Spawn.env
-        property string mode: ""
-        property string outputPath: ""
-        property string savedPath: ""
-        property bool beautify: false
-        stderr: StdioCollector { id: captureClipCopyErr; waitForEnd: true }
-
-        function start(path, mode_, savedPath_, beautify_) {
-            mode = mode_;
-            outputPath = path;
-            savedPath = savedPath_;
-            beautify = beautify_;
-            command = ["ryoku-shell", "clip-copy", "image/png", path];
-            running = true;
-        }
-
-        onExited: (code) => {
-            var finishedMode = mode;
-            var finishedPath = outputPath;
-            var finishedSavedPath = savedPath;
-            var finishedBeautify = beautify;
-            var detail = captureClipCopyErr.text.trim();
-            mode = "";
-            outputPath = "";
-            savedPath = "";
-            beautify = false;
-            root._finishCapture(finishedMode, finishedPath, finishedSavedPath,
-                finishedBeautify, code === 0, detail);
-        }
+    function _clipCopy(path, mode, savedPath, beautify) {
+        Bus.run("clip-copy image/png " + path, (ok, output, error) => {
+            root._finishCapture(mode, path, savedPath, beautify, ok === true,
+                ok === true ? "" : "ryoku-shell: " + String(error || ""));
+        });
     }
 }

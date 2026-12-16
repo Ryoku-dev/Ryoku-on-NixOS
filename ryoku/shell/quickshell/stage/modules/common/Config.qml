@@ -322,7 +322,7 @@ Singleton {
             const path = paths[i];
             const lower = path.toLowerCase();
             // A key path is camelCase, so the words in it need separating
-            // before "automatic suspend" can match "battery.automaticSuspend".
+            // before "show percentage" can match "battery.showPercentage".
             const spaced = lower.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase() + " " + path.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/\./g, " ");
             let score = 0;
             let matchedAll = true;
@@ -1275,8 +1275,14 @@ Singleton {
             }
             payloadObject = root.mergeDeclaredValues(raw, declared, root.defaultOptions);
         }
-        configFileView.setText(JSON.stringify(payloadObject, null, 2));
+        const text = JSON.stringify(payloadObject, null, 2);
+        configFileView.setText(text);
         root._adapterMatchesDisk();
+        // a first write into a missing file reads back empty until the watcher reloads it, so the seed's own save merges onto the staged text
+        if (seedDefaults) {
+            root._stagedText = text;
+            root._stagedTextCurrent = true;
+        }
         return true;
     }
 
@@ -1448,36 +1454,7 @@ Singleton {
             console.log("[Config] Reconciled AI settings and sidebar startup policy");
         }
 
-        // v8 -> v9: the bar gained the dictation indicator. Like the recording
-        // one it takes no space until dictation is actually running, so adding
-        // it to an existing layout is invisible to anyone who never turns
-        // dictation on.
-        if (from < 9 && raw.bar?.layouts !== undefined && raw.bar.layouts !== null && typeof raw.bar.layouts === "object") {
-            const dictationLayouts = raw.bar.layouts;
-            const dictationSections = ["left", "center", "right"];
-            const dictationPresent = dictationSections.some(k => Array.isArray(dictationLayouts[k]) && dictationLayouts[k].some(e => e && e.id === "dictation_indicator"));
-            if (!dictationPresent) {
-                if (!Array.isArray(dictationLayouts.left))
-                    dictationLayouts.left = [];
-                const afterRecord = dictationLayouts.left.findIndex(e => e && e.id === "record_indicator");
-                const entry = {
-                    "centered": false,
-                    "id": "dictation_indicator",
-                    "visible": true
-                };
-                dictationLayouts.left.splice(afterRecord === -1 ? dictationLayouts.left.length : afterRecord + 1, 0, entry);
-                console.log("[Config] Migrated bar layout: added dictation_indicator");
-            }
-        }
 
-        // v9 -> v10: dictation defaults to pasting rather than typing. Typing
-        // synthesises one keystroke per character, which several applications
-        // drop under load — the words arrive a letter short. Only the old
-        // default is moved; anyone who picked "clipboard" keeps it.
-        if (from < 10 && raw.dictation !== undefined && raw.dictation !== null && typeof raw.dictation === "object" && raw.dictation.outputMode === "type") {
-            raw.dictation.outputMode = "paste";
-            console.log("[Config] Migrated dictation output mode: type -> paste");
-        }
 
         // v10 -> v11: screen recording quality stops being a raw bitrate. Mbps
         // means nothing without knowing the resolution it is spent on, so the
@@ -3189,7 +3166,7 @@ Singleton {
                     property string iconNerd: "JetBrainsMono Nerd Font"
                     property string monospace: "JetBrainsMono Nerd Font" // clipboard metadata
                     property string reading: "Readex Pro" // cookie clock quote
-                    property string expressive: "Space Grotesk" // desktop widgets font, overview workspace number, user profile config
+                    property string expressive: "Geologica" // desktop widgets font, overview workspace number, user profile config
                     property bool roundnessFull: true
                 }
                 property JsonObject transparency: JsonObject {
@@ -3450,895 +3427,10 @@ Singleton {
                 property JsonObject widgets: JsonObject {
                     // Standard snap step for the desktop wallpaper canvas is 10px.
                     property int gridStep: 10
-                    property string colorScheme: "default"
-                    property bool tintOpacityEnabled: false
-                    property real tintOpacity: 0.55
                     property bool lightweightPreviews: true
                     property bool showOnlyOnSingleMonitor: false
                     property string targetMonitor: ""
-                    property JsonObject clock_cookie: JsonObject {
-                        property bool enable: false
-                        property bool disableAnimationOnLock: false
-                        property string placementStrategy: "free"
-                        property real x: 1518.98
-                        property real y: 168.8
-                        property bool aiStyling: false
-                        property int sides: 14
-                        property string backgroundStyle: "cookie"
-                        property string backgroundShape: "Arch"
-                        property string dialNumberStyle: "full"
-                        property string hourHandStyle: "fill"
-                        property string minuteHandStyle: "medium"
-                        property string secondHandStyle: "dot"
-                        property string dateStyle: "bubble"
-                        property bool timeIndicators: true
-                        property bool hourMarks: false
-                        property bool constantlyRotate: false
-                        property bool quoteEnable: false
-                        property string quoteText: ""
-                    }
-                    property JsonObject clock_expressive_card: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                    }
-
-                    property JsonObject clock_flex: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool useAltColors: false
-                    }
-                    property JsonObject clock_digital: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool adaptiveAlignment: true
-                        property bool showDate: true
-                        property bool animateChange: true
-                        property bool vertical: false
-                        property real lineSpacing: 0
-                        property bool colorful: false
-                        property bool showColon: true
-                        property bool showSeconds: false
-                        property JsonObject font: JsonObject {
-                            property real weight: 350
-                            property real width: 100
-                            property real size: 90
-                            property real roundness: 0
-                        }
-                        property bool quoteEnable: false
-                        property string quoteText: ""
-                    }
-                    property JsonObject clock_nagasaki: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool monochrome: false
-                    }
-                    property JsonObject clock_word: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int size: 240
-                        property string backgroundStyle: "shape"
-                        property string backgroundShape: "Circle"
-                    }
-                    property JsonObject clock_dial: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool showTicks: true
-                        property bool showMinuteHand: true
-                        property bool enableShadows: true
-                        property bool enableInnerShadow: true
-                        property string hourHandStyle: "fill"
-                        property string minuteHandStyle: "medium"
-                        property bool showSecondHand: false
-                        property string secondHandStyle: "dot"
-                        property bool showNumberRing: false
-                    }
-                    property JsonObject nagasaki_text: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int size: 200
-                        property string colorStyle: "surface"
-                    }
-                    property JsonObject clock_hori: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property int widgetSize: 100
-                        property bool useAltColors: false
-                        property bool showColon: true
-                    }
-                    property JsonObject clock_ios: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool showDate: true
-                        property real dateSpacing: 0
-                        property string clockFontVariant: "bold"
-                        property string dateFontVariant: "medium"
-                        property string timeFormat: "system"
-                    }
-                    property JsonObject clock_nothing: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool use24h: true
-                        property bool showAmPmChip: true
-                        property bool showTopLabel: true
-                        property bool showDate: true
-                        property bool useAccentColor: false
-                    }
-                    property JsonObject nothing_wheel_clock: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property string timeFormat: "system"
-                        property bool showDateHeader: true
-                        property bool showMinuteNeighbors: true
-                        property bool accentMinute: true
-                    }
-                    property JsonObject media: JsonObject {
-                        property bool enable: true
-                        property string style: "circular" // circular, expressive
-                        property string placementStrategy: "free" // "free", "leastBusy", "mostBusy"
-                        property real x: 249.21
-                        property real y: 612.92
-                        property bool useAlbumColors: true
-                        property bool hideAllButtons: false
-                        property bool showPreviousToggle: true
-                        property bool tintArtCover: false
-                        property string backgroundShape: "Cookie12Sided"  // Options: MaterialShape.Shape enum values as string
-                        property bool rotateAlbumArt: true
-                        property bool showTimeInfo: true
-                        property bool showArtist: true
-                        property bool showProgressSlider: true
-                        property bool dynamicAlbumColors: false
-                        property bool showLyrics: true
-                        property bool showControls: true
-                        property bool showDevicePill: true
-                        property bool enableShadows: true
-                        property JsonObject glow: JsonObject {
-                            property bool enable: true
-                            property real brightness: 10
-                        }
-                        property JsonObject visualizer: JsonObject {
-                            property bool enable: false
-                            property real opacity: 0.15
-                            property int smoothing: 2
-                            property int blur: 1
-                        }
-                    }
-                    property JsonObject circular_media: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 249.21
-                        property real y: 612.92
-                        property bool useAlbumColors: true
-                        property bool enableGlassReflection: true
-                        property bool enableShadows: true
-                        property bool showPrevButton: true
-                        property bool showNextButton: true
-                        property bool showDevicePill: true
-                        property int widgetSize: 100
-                    }
-                    property JsonObject wearos_clock: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property bool enableGlassReflection: true
-                        property bool showDistroLogo: true
-                        property bool showSunsetComplication: true
-                        property bool showDigitalTimePill: true
-                        property bool showBatteryPill: true
-                        property bool showHourSubDial: true
-                        property bool showBedtimeIcon: true
-                        property bool showKdeConnect: true
-                        property bool showDateComplication: true
-                        property bool showMinuteHand: true
-                        property bool showOuterNumbers: true
-                        property bool showInnerNumbers: true
-                        property bool showBezelRing: true
-                        property bool enableShadows: true
-                        property int widgetSize: 100
-                    }
-                    property JsonObject wearos_arc_clock: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                        property bool blackBackground: false
-                        property bool enableGlassReflection: true
-                        property bool enableBackgroundPattern: true
-                        property string leftComplication: "weather"
-                        property string rightComplication: "battery"
-                        property string bottomComplication: "calendar"
-                        property bool enableShadows: false
-                    }
-                    property JsonObject concentric_clock: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                        property string dialStyle: "concentric"
-                        property string frameStyle: "none"
-                        property bool boldFont: false
-                        property bool use24h: true
-                        property bool showHourText: true
-                        property string hourHandStyle: "hide"
-                        property string minuteHandStyle: "hide"
-                        property string secondHandStyle: "hide"
-                        property bool showHourMarks: false
-                        property string minuteStyle: "pill_horizontal"
-                        property bool showArc24h: false
-                        property bool showHourSubDial: false
-                        property bool showSunsetDial: false
-                        property string bottomSubDialContent: "weather_temp"
-                        property bool showMinuteDot: false
-                        property bool quoteEnable: false
-                        property string quoteText: ""
-                        property int minutePillLeftMargin: 67
-                        property int subdialMarginOffset: 5
-                        property int dialMarginOffset: 3
-                        property int hourPixelSize: 30
-                        property int hourFontWeight: 600
-                        property int hourFontWidth: 85
-                        property int hourFontRound: 100
-                        property bool useBlackBg: false
-                        property bool enableGlassReflection: false
-                        property bool enableShadows: true
-                    }
-                    property JsonObject month_clock: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                        property bool showMonthRing: true
-                        property bool showDayRing: true
-                        property bool showWeekRing: true
-                        property bool showMonthPill: true
-                        property bool showDayPill: true
-                        property bool showWeekPill: true
-                        property bool showTickMarks: true
-                        property bool boldFont: true
-                        property bool useBlackBg: true
-                        property bool enableGlassReflection: false
-                        property string hourHandStyle: "hollow"
-                        property string minuteHandStyle: "bold"
-                        property string secondHandStyle: "line"
-                    }
-                    property JsonObject scallop_dot_clock: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                        property bool boldFont: true
-                        property bool useBlackBg: true
-                        property bool enableGlassReflection: false
-                        property bool showHourHand: true
-                        property bool showMinuteBubble: true
-                        property bool showDots: true
-                    }
-                    property JsonObject scallop_number_clock: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                        property bool boldFont: true
-                        property bool useBlackBg: true
-                        property bool enableGlassReflection: false
-                        property bool showHourHand: true
-                        property bool showMinuteBubble: true
-                        property bool showDots: true
-                    }
-                    property JsonObject circle_pointer_clock: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                        property bool boldFont: true
-                        property bool useBlackBg: true
-                        property bool enableGlassReflection: false
-                        property bool showDots: true
-                    }
-                    property JsonObject triple_ring_clock: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                        property bool boldFont: true
-                        property bool useBlackBg: true
-                        property bool enableGlassReflection: false
-                    }
-                    property JsonObject photo_1x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                        property string backgroundShape: "Cookie9Sided"
-                        property string imagePath: ""
-                        property string fitMode: "crop"
-                    }
-                    property JsonObject android_search_bar: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                        property string aspectRatio: "0.5x2"
-                        property string action1: "music_rec"
-                        property string action2: "ai_chat"
-                        property string action3: "search"
-                        property string icon1: ""
-                        property string icon2: ""
-                        property string icon3: ""
-                    }
-                    property JsonObject search_pill: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                        property string aspectRatio: "0.5x2"
-                        property string action1: "ai_chat"
-                        property string action2: "music_rec"
-                        property string action3: "search"
-                        property string aiLogo: "rashin"
-                        property string outerLeftIcon: "spark"
-                        property bool useMaterialSymbolForOuterLeftIcon: false
-                    }
-                    property JsonObject resource_cpu_pill: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                        property string aspectRatio: "2x0.5"
-                        property bool showDetails: true
-                    }
-                    property JsonObject resource_ram_pill: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                        property string aspectRatio: "2x0.5"
-                        property bool showDetails: true
-                    }
-                    property JsonObject resource_disk_pill: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                        property string aspectRatio: "2x0.5"
-                        property bool showDetails: true
-                    }
-                    property JsonObject resource_fill_cards: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                        property string orientation: "horizontal"
-                        property bool enableCpu: true
-                        property bool enableRam: true
-                        property bool enableDisk: true
-                    }
-                    property JsonObject resource_nothing_disk: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                        property bool useAccentColor: false
-                    }
-                    property JsonObject resource_nothing_cpu: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                        property bool useAccentColor: false
-                    }
-                    property JsonObject resource_nothing_ram: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                        property bool useAccentColor: false
-                    }
-                    property JsonObject grid_card_clock: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                    }
-                    property JsonObject at_a_glance: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 400
-                        property real y: 100
-                        property int widgetSize: 100
-                        property int widthCells: 3
-                        property bool dualColumnMode: false
-                        property list<string> servicePriority: ["media", "calendar", "todo", "email", "localsend", "kdeconnect", "fallback"]
-                        property bool enableMedia: true
-                        property bool enableCalendar: true
-                        property bool enableTodo: true
-                        property bool enableEmail: true
-                        property bool enableLocalSend: true
-                        property bool enableKdeConnect: true
-                        property bool enableWeather: true
-                        property int calendarWindowMinutes: 60
-                    }
-                    property JsonObject weather: JsonObject {
-                        property bool enable: false
-                        property string style: "default" // default, expressive
-                        property string backgroundShape: "Cookie9Sided"
-                        property string placementStrategy: "free" // "free", "leastBusy", "mostBusy"
-                        property real x: 400
-                        property real y: 100
-                        property bool expressiveColors: false
-                        property bool showTemperature: true
-                        property bool showIcon: true
-                    }
-                    property JsonObject weather_forecast: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: true
-                        property bool showForecast: true
-                        property bool showLocation: true
-                        property bool showRefresh: true
-                    }
-                    property JsonObject weather_card: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: true
-                        property bool showForecast: true
-                        property bool showLocation: true
-                    }
-                    property JsonObject weather_icon: JsonObject {
-                        property bool enable: false
-                        property string backgroundShape: "Cookie12Sided"
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: true
-                        property bool showBackground: true
-                    }
-                    property JsonObject weather_pill: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: true
-                        property bool showTemperature: true
-                        property bool showIcon: true
-                    }
-                    property JsonObject weather_circle: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: true
-                        property bool showTemperature: true
-                        property bool showLocation: true
-                    }
-                    property JsonObject nothing_weather_circle: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property bool showTemperature: false
-                    }
-                    // The EasyEffects preset hero as a desktop widget, in two shapes. What
-                    // each one shows is shared (Config.options.easyEffects.widget).
-                    property JsonObject easyeffects_preset_portrait: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                    }
-                    property JsonObject easyeffects_preset_landscape: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                    }
-                    property JsonObject volume_mute_pill: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                    }
-                    property JsonObject wifi_pill: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                    }
-                    property JsonObject bluetooth_pill: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                    }
-                    property JsonObject mic_pill: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                    }
-                    property JsonObject dark_mode_pill: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                    }
-                    property JsonObject screen_record_pill: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                    }
-                    property JsonObject easy_effects_pill: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                    }
-                    property JsonObject nothing_ring_media: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property bool enableShadows: true
-                    }
-                    property JsonObject weather_typography: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: true
-                        property bool showLocation: true
-                        property bool showFeelsLike: true
-                        property bool showCondition: true
-                    }
-                    property JsonObject weather_hourly: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: true
-                        property bool showHourly: true
-                        property bool showForecast: true
-                        property bool showLocation: true
-                    }
-                    property JsonObject date: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free" // "free", "leastBusy", "mostBusy"
-                        property real x: 100
-                        property real y: 100
-                        property bool expressiveColors: false
-                        property bool uppercaseMonth: true
-                    }
-                    property JsonObject calendar_minimal: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property string weekdayFormat: "dddd"
-                        property string monthFormat: "MMMM"
-                    }
-                    property JsonObject calendar_grid: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property string weekStart: "monday"
-                    }
-                    property JsonObject calendar_agenda: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property string weekStart: "monday"
-                        property int maxEvents: 0
-                        property bool showEventDots: true
-                    }
-                    property JsonObject calendar_next_event: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property int maxEvents: 0
-                        property bool showAddButton: true
-                    }
-                    property JsonObject calendar_pill: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property string weekdayFormat: "dddd"
-                    }
-                    property JsonObject calendar_upcoming_3days: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property int daysShown: 3
-                        property int maxEventsPerDay: 0
-                        property bool showAddButton: true
-                    }
-                    property JsonObject photo: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property string imagePath: ""
-                        property string fitMode: "crop"
-                        property bool expressiveColors: false
-                    }
-                    property JsonObject photo_weather_2x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property string imagePath: ""
-                        property string fitMode: "crop"
-                        property bool showOverlay: true
-                        property bool expressiveColors: false
-                    }
-                    property JsonObject photo_pill_2x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property string imagePath: ""
-                        property string fitMode: "crop"
-                        property bool showOverlay: true
-                        property bool expressiveColors: false
-                    }
-                    property JsonObject photo_minimal_temp_2x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property string imagePath: ""
-                        property string fitMode: "crop"
-                        property bool showOverlay: true
-                        property bool expressiveColors: false
-                    }
-                    property JsonObject bluetooth_battery: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property bool showPercentage: true
-                    }
-                    property JsonObject bluetooth_headphone: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool halfSize: true
-                        property bool expressiveColors: false
-                        property bool showPercentage: true
-                    }
-                    property JsonObject mobile_battery: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property bool showPercentage: true
-                    }
-                    property JsonObject bluetooth_headphone_cookie: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property string materialShape: "Cookie12Sided"
-                        property bool expressiveColors: false
-                        property bool showPercentage: true
-                    }
-                    property JsonObject bluetooth_fill_cards: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property int maxDevices: 4
-                        property bool showDeviceName: true
-                        property bool showPercentage: true
-                    }
-                    property JsonObject pc_battery_bars: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property bool showPercentage: true
-                        property bool showStatus: true
-                    }
-                    property JsonObject pc_battery_cable: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property bool showPercentage: true
-                        property bool showChargingIcon: true
-                    }
-                    property JsonObject devices_battery_list: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property int maxDevices: 4
-                        property bool showDeviceName: true
-                        property bool showPercentage: true
-                    }
-                    property JsonObject devices_battery_list_1x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property int maxDevices: 4
-                        property bool showDeviceName: true
-                        property bool showPercentage: true
-                    }
-                    property JsonObject bluetooth_earbuds_stem: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property bool showDeviceName: true
-                        property bool showPercentage: true
-                    }
-                    property JsonObject email_inbox: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                    }
-                    property JsonObject email_inbox_2x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                    }
-                    property JsonObject quote: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property string quoteText: ""
-                        property real fontSize: 16
-                    }
-                    property JsonObject quick_actions: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property string bottomButton1: "translator"
-                        property string bottomButton2: "phone"
-                    }
-                    property JsonObject ai_chat: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property string topIcon: "spark"
-                        property bool useMaterialSymbol: false
-                    }
-                    property JsonObject notes_widget: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                    }
-                    property JsonObject notes_widget_2x1: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                    }
-                    property JsonObject media_cd: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool dynamicAlbumColors: false
-                        property bool enableShadows: true
-                        property bool enableInnerShadow: true
-                        property int widgetSize: 100
-                    }
-                    property JsonObject compact_media: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool dynamicAlbumColors: false
-                        property bool enableShadows: true
-                        property int widgetSize: 100
-                    }
-                    property JsonObject water_reminder: JsonObject {
-                        property bool enable: false
-                        property string placementStrategy: "free"
-                        property real x: 200
-                        property real y: 200
-                        property bool expressiveColors: false
-                        property int dailyGoal: 8
-                        property int intervalHours: 2
-                        property string reminderText: "Time to hydrate! 💧"
-                    }
-                    property bool enableInnerShadow: false
-                    property bool enableShadows: false
-                    property bool enableGrid: false
                     property bool enableSnap: true
-                    property real widgetsScale: 1.0
                     property bool lockWidgetPositions: false
                 }
                 property list<var> activeWidgets: []
@@ -4363,12 +3455,12 @@ Singleton {
                 // same lattice from `origin` in `flow` order, inside the
                 // work area the margins leave.
                 property JsonObject desktopIcons: JsonObject {
-                    property string spacing: "normal" // compact (80) | normal (100) | wide (120)
+                    property string spacing: "normal" // compact (72) | normal (86) | wide (104)
                     property bool autoArrange: false // a drop lands on the nearest free cell
                     property string origin: "topLeft" // topLeft | topRight | bottomLeft | bottomRight
                     property string flow: "columns" // columns: fill down first | rows: fill across first
                     property bool avoidPanels: true // keep the bar's and the dock's edges clear
-                    property int margin: 12 // extra gap on every edge of the work area
+                    property int margin: 8 // gap from every work-area edge to the icons, 0..48
                     property string sortBy: "name" // name | type | added | used
                     property bool sortDescending: false
                     property bool keepSorted: false // re-sort whenever an icon comes or goes
@@ -4960,7 +4052,6 @@ Singleton {
                     property bool disableNotification: false
                     property bool disableOsd: false
                     property bool disableRecording: false
-                    property bool disableDictation: false
                     property bool disableTimer: false
                     property bool disableClipboard: false
                     property bool disableLocalSend: false
@@ -5389,17 +4480,6 @@ Singleton {
             property JsonObject battery: JsonObject {
                 property string style: "android16"
                 property string showPercentage: "off"
-                property int low: 20
-                property int critical: 5
-                property int full: 101
-                property bool automaticSuspend: true
-                property int suspend: 3
-                // Announce the end of charging: a firmware charge limit holding the pack counts,
-                // and 101 above means the soft "nearly there" reminder is off.
-                property bool notifyCharged: true
-                // Grace period between the low-battery warning and the suspend itself; 0 suspends
-                // immediately.
-                property int suspendWarningSeconds: 30
             }
 
             property JsonObject calendar: JsonObject {
@@ -5526,49 +4606,6 @@ Singleton {
                 property string code: "0;P;d;1;0l;10;0o;2;1b;0"
             }
 
-            // Speech typed into the focused window, through voxtype. Off by
-            // default: nothing installs voxtype or downloads a speech model on
-            // its own, so a fresh install would otherwise ship a dictation key
-            // that can only ever answer "not installed".
-            property JsonObject dictation: JsonObject {
-                property bool enabled: false
-                // "fast" (base, 142 MB) or "accurate" (large-v3-turbo, 1.6 GB).
-                // A size/latency choice; the language below picks the variant.
-                property string quality: "fast"
-                // "auto" to let Whisper detect it, a single code ("fr"), or
-                // several comma-separated ("en,fr") to detect within that set.
-                property string language: "en"
-                property bool translateToEnglish: false
-                // "paste" (clipboard + Ctrl+V), "type" (synthesised keystrokes),
-                // or "clipboard" (copy only). Paste is the default because
-                // typing races the receiving app and loses characters in
-                // plenty of them; pasting arrives in one piece.
-                property string outputMode: "paste"
-                property bool pauseMedia: true
-                property bool soundFeedback: false
-                property int maxDurationSecs: 60
-                // CPU threads for transcription. 0 leaves it to the shell,
-                // which keeps one core free; Whisper's own default is four
-                // regardless of how many the machine has.
-                property int threads: 0
-                // Primes Whisper with a punctuated sample so it punctuates in
-                // kind. Empty picks one to match the language.
-                property string punctuationHint: ""
-                // Milliseconds between synthesised keystrokes. Voxtype types
-                // with no gap by default, which silently loses characters in
-                // plenty of apps — the words arrive one letter short.
-                property int typeDelayMs: 5
-                // Voxtype's own notification carrying the finished text. Worth
-                // keeping on: with the text pasted into another window, this is
-                // the only place it can be read back if it landed somewhere
-                // unexpected.
-                property bool notifyOnTranscription: true
-                property bool showIndicator: true
-                // Keeps the microphone in the bar while idle, as a click target
-                // for anyone who would rather not reach for the keybind.
-                property bool alwaysShowIndicator: false
-                property bool showInIsland: true
-            }
 
             property JsonObject dock: JsonObject {
                 property bool enable: false
@@ -6208,12 +5245,10 @@ Singleton {
             }
 
             /**
-             * EasyEffects: the app, and how the quick switchers (island bubble, quick
-             * toggle, bar widget, keybinds) behave. Edited from the app's settings page.
+             * EasyEffects: how the quick switchers (island bubble, quick toggle, bar
+             * widget, keybinds) behave.
              */
             property JsonObject easyEffects: JsonObject {
-                property bool appEnable: true
-                property string startTab: "last" // "last" | "presets" | "effects" | "devices"
                 // What the quick switchers cycle: "device" keeps to the family of the output
                 // device's default preset ("A50 · Music" -> every "A50 · …"), "all" is every preset.
                 property string cycleScope: "device"
@@ -6224,45 +5259,6 @@ Singleton {
                 // Load the new device's default preset whenever the default output or
                 // input device changes.
                 property bool applyDeviceDefaultOnSwitch: true
-                // Knob changes in the editor are heard at once, before "Save to preset".
-                property bool liveApply: true
-                // The preset hero on the app's Presets page: the same parts as the widget's,
-                // each one switchable (Settings > Preset card).
-                property JsonObject hero: JsonObject {
-                    property bool topography: true
-                    property bool topographyReactive: true
-                    property int topographyStrength: 100
-                    property string art: "shape" // "shape" | "curve" | "none"
-                    property bool showDevice: true
-                    property bool showState: true
-                    property bool showDefault: true
-                    property bool showWave: true
-                    property bool showCaption: true
-                    property bool showName: true
-                    property bool showEffects: true
-                    property bool showButtons: true
-                }
-                // The desktop widget (modules/ii/background/widgets/system/EasyEffectsPresetWidget.qml),
-                // both its shapes. Each part of the hero can be switched off.
-                property JsonObject widget: JsonObject {
-                    property string pipeline: "output" // "output" | "input"
-                    property bool topography: true
-                    // The music (cava) drives the texture; off, it only drifts.
-                    property bool topographyReactive: true
-                    // Hold the texture still while a program is open on the workspace shown.
-                    property bool pauseOnWindows: true
-                    // Opacity of the lines, as a percentage of the usual.
-                    property int topographyStrength: 100
-                    property string art: "shape" // "shape" | "curve" | "none"
-                    property bool showDevice: true
-                    property bool showState: true
-                    property bool showDefault: true
-                    property bool showWave: true
-                    property bool showCaption: true
-                    property bool showName: true
-                    property bool showEffects: true
-                    property bool showButtons: true
-                }
             }
 
             /**
@@ -6529,16 +5525,6 @@ Singleton {
 
             property JsonObject resources: JsonObject {
                 property int updateInterval: 3000
-                property int historyLength: 60
-                // New keys (zero-cost on AMD; only NVIDIA/Intel invoke nvidia-smi one-shot)
-                property int diskInterval: 30000
-                property int gpuInterval: 3000
-                // Which GPU to monitor on hybrid iGPU+dGPU systems.
-                // "auto" (NVIDIA → AMD → Intel priority) | "nvidia" | "amd" | "intel"
-                property string gpuPreference: "auto"
-                // Mount point / path to monitor with df for disk usage.
-                // Default: "/" (root filesystem). Change to e.g. "/home" or "/mnt/data".
-                property string diskMount: "/"
                 // Toggle for Docker section popup. When false, all Docker
                 // polls (docker stats, docker ps) are suppressed and the
                 // events stream is not subscribed.
@@ -7662,8 +6648,8 @@ Singleton {
                 property string sort: "favourites"
                 property bool showAnimeResults: false // only for wallhaven service
                 property JsonObject paths: JsonObject {
-                    property string download: FileUtils.trimFileProtocol(`${Directories.home}/Pictures/Wallpapers`)
-                    property string nsfw: FileUtils.trimFileProtocol(`${Directories.home}/Pictures/Wallpapers/NSFW`)
+                    property string download: FileUtils.trimFileProtocol(`${Directories.pictures}/Wallpapers`)
+                    property string nsfw: FileUtils.trimFileProtocol(`${Directories.pictures}/Wallpapers/NSFW`)
                 }
             }
 

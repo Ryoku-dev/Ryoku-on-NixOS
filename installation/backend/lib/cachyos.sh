@@ -6,12 +6,8 @@
 # detect-architecture: znver4, else v4, else v3), and the CachyOS key trusted
 # from the installed cachyos-keyring (offline, no keyserver).
 #
-# The install ITSELF pulls every package (the CachyOS kernel, CachyOS's pacman)
-# from the baked [offline] repo (lib/offline.sh), which holds generic x86-64
-# builds so it installs on any CPU, as CachyOS's own offline install does. This
-# step wires future `pacman -Syu` to CachyOS so the box stays a CachyOS box: a
-# CPU with a tier moves onto that tier's builds on the first -Syu, since every
-# tier build carries a higher pkgrel than the generic one.
+# The offline repository and the universal installer's network check both use
+# generic x86-64 builds. The first full update moves a capable CPU to its tier.
 
 # ryoku_cachyos_replaced: the base.packages names a CachyOS install never
 # carries (system/packages/cachyos.replaces).
@@ -21,10 +17,9 @@ ryoku_cachyos_replaced() {
   grep -vE '^[[:space:]]*(#|$)' "$file"
 }
 
-# ryoku_cachyos_drops: leave the replaced names out the way a deselected app is
-# left out: RYOKU_DROP_PACKAGES keeps them out of pacstrap, and the provisioning
-# ledger it seeds (deploy.sh ryoku_seed_provisioned) keeps `ryoku update` from
-# delivering them later.
+# ryoku_cachyos_drops leaves replaced names out like deselected apps.
+# RYOKU_DROP_PACKAGES keeps them out of pacstrap, then users seed-self records
+# them in the provisioning ledger so `ryoku update` does not deliver them later.
 ryoku_cachyos_drops() {
   local p
   while IFS= read -r p; do
@@ -134,8 +129,10 @@ ryoku_cachyos_arch_check() {
 }
 
 ryoku_cachyos_repo() {
-  local conf=/mnt/etc/pacman.conf level
-  level=$(ryoku_cachyos_cpu_level)
+  local conf=${1:-/mnt/etc/pacman.conf} level=
+  # Offline transactions use a private config. Universal installs use this
+  # one, so keep the same repositories that were checked before partitioning.
+  [[ ${RYOKU_UNIVERSAL:-0} == 1 ]] || level=$(ryoku_cachyos_cpu_level)
   if [[ -n ${RYOKU_DRYRUN:-} ]]; then
     log "DRYRUN: write CachyOS's pacman.conf with the ${level:-baseline} repositories above [cachyos], populate the cachyos keyring in the target"
     ryoku_cachyos_identity
@@ -148,6 +145,27 @@ ryoku_cachyos_repo() {
   ryoku_cachyos_identity
 }
 
+ryoku_cachyos_finalize_repos() {
+  [[ ${RYOKU_UNIVERSAL:-0} == 1 && ${RYOKU_VARIANT:-} == cachyos ]] || return 0
+  local conf=${1:-/mnt/etc/pacman.conf} level tiers tmp
+  level=$(ryoku_cachyos_cpu_level)
+  log 'Selecting CachyOS update repositories (%s)' "${level:-baseline}"
+  [[ -n $level && -z ${RYOKU_DRYRUN:-} ]] || return 0
+  tiers=$(ryoku_cachyos_tier_repos "$level")
+  grep -qxF "${tiers%%$'\n'*}" "$conf" && return 0
+  # Preserve [ryoku], its signed channel and any package hook edits.
+  tmp=$(mktemp "$conf.XXXXXX") || die 'Could not stage the CachyOS update repositories.'
+  if ! awk -v tiers="$tiers" '
+    $0 == "[cachyos]" { print tiers; found = 1 }
+    { print }
+    END { if (!found) exit 1 }
+  ' "$conf" >"$tmp" || ! chmod --reference="$conf" "$tmp" || ! mv "$tmp" "$conf"; then
+    rm -f -- "$tmp"
+    die 'Could not add the CachyOS update repositories to %s.' "$conf"
+  fi
+  ryoku_cachyos_arch_check "$conf" "$level"
+}
+
 # trust the CachyOS key from the INSTALLED cachyos-keyring (no keyserver, so it
 # works offline). the recv/lsign path is the online fallback for a box without
 # the package.
@@ -156,6 +174,8 @@ ryoku_cachyos_keyring() {
     log "cachyos: trusted the CachyOS signing key via the installed keyring"
     return 0
   fi
+  [[ ${RYOKU_UNIVERSAL:-0} != 1 ]] ||
+    die 'The installed system could not trust the CachyOS package repository.'
   log "cachyos: keyring populate failed (cachyos-keyring absent?); a later -Syu can 'pacman-key --recv-keys F3B607488DB35A47 --keyserver keyserver.ubuntu.com'"
 }
 
@@ -259,10 +279,13 @@ ryoku_cachyos_refresh_kernel_assets() {
 }
 
 ryoku_cachyos_layer() {
+  # The online selector already installed the requested kernel and any gaming
+  # packages in the preflighted pacstrap transaction.
+  if [[ -n ${RYOKU_ARCH_KERNEL_PACKAGES[0]:-} ]]; then
+    ryoku_cachyos_activate_kernel
+    return
+  fi
   [[ ${RYOKU_VARIANT:-plain} == plain && ${RYOKU_CACHYOS_LAYER:-0} == 1 ]] || return 0
-  RYOKU_CACHYOS_LAYER_ACTIVE=0
-  RYOKU_CACHYOS_DEFAULT_KERNEL=0
-  export RYOKU_CACHYOS_LAYER_ACTIVE RYOKU_CACHYOS_DEFAULT_KERNEL
 
   local package_csv
   if ! package_csv=$(ryoku_cachyos_layer_packages); then
@@ -274,12 +297,8 @@ ryoku_cachyos_layer() {
 
   if [[ -n ${RYOKU_DRYRUN:-} ]]; then
     log 'DRYRUN: check the target CPU for x86-64-v3 and the CachyOS mirror for reachability, enable [cachyos-v3], [cachyos], and multilib with the shipped helpers, then run pacman -Syu for %s' "${packages[*]}"
-    log 'DRYRUN: on NVIDIA, add linux-cachyos-nvidia-open for Arch nvidia-open or verify the DKMS module with modinfo; use linux-cachyos as default when its NVIDIA module is usable'
-    ryoku_cachyos_refresh_kernel_assets
-    RYOKU_CACHYOS_LAYER_ACTIVE=1
-    RYOKU_CACHYOS_DEFAULT_KERNEL=1
-    export RYOKU_CACHYOS_LAYER_ACTIVE RYOKU_CACHYOS_DEFAULT_KERNEL
-    return 0
+    ryoku_cachyos_activate_kernel
+    return
   fi
   if ! arch-chroot /mnt sh -c \
     "/lib/ld-linux-x86-64.so.2 --help 2>/dev/null | grep -q 'x86-64-v3 (supported'"; then
@@ -301,6 +320,20 @@ ryoku_cachyos_layer() {
   log 'CachyOS layer: installing %s' "${packages[*]}"
   if ! run arch-chroot /mnt pacman -Syu --needed --noconfirm --noprogressbar "${packages[@]}"; then
     log 'CachyOS layer: its packages did not install; the install goes on without it. Add it later from Ryostore > CachyOS Layer.'
+    return 0
+  fi
+  ryoku_cachyos_activate_kernel
+}
+
+ryoku_cachyos_activate_kernel() {
+  RYOKU_CACHYOS_LAYER_ACTIVE=0
+  RYOKU_CACHYOS_DEFAULT_KERNEL=0
+  export RYOKU_CACHYOS_LAYER_ACTIVE RYOKU_CACHYOS_DEFAULT_KERNEL
+  if [[ -n ${RYOKU_DRYRUN:-} ]]; then
+    log 'DRYRUN: on NVIDIA, add linux-cachyos-nvidia-open for Arch nvidia-open or verify the DKMS module with modinfo'
+    ryoku_cachyos_refresh_kernel_assets
+    RYOKU_CACHYOS_LAYER_ACTIVE=1
+    [[ ${RYOKU_KERNEL:-linux-cachyos} == linux ]] || RYOKU_CACHYOS_DEFAULT_KERNEL=1
     return 0
   fi
   local nvidia_pci='' nvidia_ready=1
@@ -344,8 +377,7 @@ ryoku_cachyos_layer() {
     fi
   fi
 
-  RYOKU_CACHYOS_DEFAULT_KERNEL=1
-  export RYOKU_CACHYOS_DEFAULT_KERNEL
+  [[ ${RYOKU_KERNEL:-linux-cachyos} == linux ]] || RYOKU_CACHYOS_DEFAULT_KERNEL=1
 }
 
 # The helpers ship with the desktop; the payload copy covers a target that does

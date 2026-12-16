@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -156,7 +157,7 @@ func TestApplyingSystemRiceCopiesItToUserStore(t *testing.T) {
 		},
 		Look: map[string]map[string]any{
 			"hypr":     {},
-			"shell":    {"barStyle": "qsbar"},
+			"shell":    {"barStyle": "kairos"},
 			"launcher": {},
 		},
 	}
@@ -181,6 +182,11 @@ func TestApplyingSystemRiceCopiesItToUserStore(t *testing.T) {
 	userDir := filepath.Join(ricesDir(), "default")
 	if !isFile(filepath.Join(userDir, "rice.json")) || !isFile(filepath.Join(userDir, "fastfetch.jsonc")) {
 		t.Fatalf("packaged rice was not copied into %s", userDir)
+	}
+	requireCall := slices.Index(calls, "ryostore internal shells-require --install")
+	commitCall := slices.Index(calls, "ryoku-shell shells commit")
+	if requireCall < 0 || commitCall <= requireCall {
+		t.Fatalf("rice shell install/commit order is wrong: %v", calls)
 	}
 	for _, call := range calls {
 		if strings.Contains(call, "wallpaper set") {
@@ -478,7 +484,7 @@ func TestThemeAppsRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	origRun, origReload := riceRun, riceReload
-	riceRun = func(name string, args ...string) error { return nil }
+	riceRun = daemonRun
 	riceReload = func() {}
 	t.Cleanup(func() { riceRun, riceReload = origRun, origReload })
 	w := func(p, body string) {
@@ -539,7 +545,7 @@ func TestRiceTouchesAndExport(t *testing.T) {
 		CreatedWith: "0.6.8",
 		Color:       RiceColor{Mode: "fixed", Palette: "palette.json"},
 		Assets:      RiceAssets{Wallpaper: "wall.png"},
-		Look:        map[string]map[string]any{"hypr": {"rounding": 3.0}, "shell": {"frameBars": map[string]any{"style": "ryoku-frame"}}},
+		Look:        map[string]map[string]any{"hypr": {"rounding": 3.0}, "shell": {"frameBars": map[string]any{"style": "ryoku-frame"}, "python": map[string]any{"general": map[string]any{"location": map[string]any{"city": "Hometown"}}}}},
 	}
 	rdir := filepath.Join(ricesDir(), "demo")
 	if err := os.MkdirAll(rdir, 0o755); err != nil {
@@ -564,8 +570,8 @@ func TestRiceTouchesAndExport(t *testing.T) {
 		}
 		return nil
 	}
-	if h := find("hypr.json"); h == nil || !h.Provided {
-		t.Fatalf("hypr.json not reported as provided: %+v", h)
+	if h := find("desktop.json"); h == nil || !h.Provided {
+		t.Fatalf("desktop.json not reported as provided: %+v", h)
 	}
 	if l := find("launcher.json"); l == nil || l.Provided {
 		t.Fatalf("launcher.json should be present but not provided: %+v", l)
@@ -585,6 +591,9 @@ func TestRiceTouchesAndExport(t *testing.T) {
 	for _, f := range []string{"rice.json", "palette.json", "wall.png", "README.txt", filepath.Join("configs", "hypr.json"), filepath.Join("configs", "shell.json")} {
 		if !isFile(filepath.Join(out, f)) {
 			t.Fatalf("export missing %s", f)
+		}
+		if b, err := os.ReadFile(filepath.Join(out, f)); err != nil || strings.Contains(string(b), "Hometown") {
+			t.Fatalf("%s tells where its author lives (%v)", f, err)
 		}
 	}
 }
@@ -952,7 +961,7 @@ func TestRunRiceRejectsStoreCommands(t *testing.T) {
 }
 
 // The widened snapshot carries the whole desktop identity: the theme master
-// (named scheme, GTK choice), the wallpaper daemon's matugen scheme, the
+// (named scheme, GTK choice), the wallpaper daemon's palette video frame, the
 // fastfetch readout with its emblem, and the lock skin. capture bundles each and
 // apply lands them all on a recipient whose own machine tuning is left alone.
 func TestCaptureAppliesThemeFastfetchAndLock(t *testing.T) {
@@ -963,7 +972,7 @@ func TestCaptureAppliesThemeFastfetchAndLock(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 	t.Setenv("HOME", dir)
 	origRun, origReload := riceRun, riceReload
-	riceRun = func(name string, args ...string) error { return nil }
+	riceRun = daemonRun
 	riceReload = func() {}
 	t.Cleanup(func() { riceRun, riceReload = origRun, origReload })
 
@@ -982,10 +991,10 @@ func TestCaptureAppliesThemeFastfetchAndLock(t *testing.T) {
 	w(qylockThemePref(), slug+"\n")
 
 	writeDesktopStore(t, `{"appearance":{"rounding":6},"dwindle":{"mfact":0.6}}`)
-	w(shellStorePath(), `{"barStyle":"qsbar"}`)
+	w(shellStorePath(), `{"barStyle":"kairos"}`)
 	w(launcherStorePath(), `{}`)
 	w(themeStatePath(), `{"followWallpaper":false,"scheme":"mono","gtkTheme":"adwaita","themeApps":true}`)
-	w(ryogamiStorePath(), `{"matugen":{"mode":"dark","schemeType":"scheme-fidelity"},"resource_tier":"high"}`)
+	w(ryogamiStorePath(), `{"matugen":{"videoFrame":4},"resource_tier":"high"}`)
 	emblem := filepath.Join(dir, "logo.png")
 	w(emblem, "PNG")
 	w(fastfetchConfigPath(), `{"logo":{"type":"kitty-direct","source":"`+emblem+`"},"display":{"key":{"width":9}}}`)
@@ -998,8 +1007,8 @@ func TestCaptureAppliesThemeFastfetchAndLock(t *testing.T) {
 	if r.Look["theme"]["scheme"] != "mono" || r.Look["theme"]["gtkTheme"] != "adwaita" {
 		t.Fatalf("theme master not captured: %v", r.Look["theme"])
 	}
-	if mat, ok := r.Look["ryogami"]["matugen"].(map[string]any); !ok || mat["schemeType"] != "scheme-fidelity" {
-		t.Fatalf("ryogami matugen scheme not captured: %v", r.Look["ryogami"])
+	if mat, ok := r.Look["ryogami"]["matugen"].(map[string]any); !ok || mat["videoFrame"] != 4.0 {
+		t.Fatalf("ryogami palette frame not captured: %v", r.Look["ryogami"])
 	}
 	if _, ok := r.Look["ryogami"]["resource_tier"]; ok {
 		t.Fatal("machine tuning (resource_tier) must not travel")
@@ -1017,7 +1026,7 @@ func TestCaptureAppliesThemeFastfetchAndLock(t *testing.T) {
 
 	// a recipient with different everything adopts the rice's identity.
 	w(themeStatePath(), `{"followWallpaper":true,"scheme":"light","gtkTheme":"adw"}`)
-	w(ryogamiStorePath(), `{"matugen":{"mode":"light","schemeType":"scheme-tonal-spot"},"resource_tier":"low"}`)
+	w(ryogamiStorePath(), `{"matugen":{"videoFrame":1},"resource_tier":"low"}`)
 	w(fastfetchConfigPath(), `{"logo":{"type":"builtin"}}`)
 	w(qylockThemePref(), "other/skin\n")
 
@@ -1028,8 +1037,8 @@ func TestCaptureAppliesThemeFastfetchAndLock(t *testing.T) {
 	if st.Scheme != "mono" || gtkThemeChoice(st) != "adwaita" {
 		t.Fatalf("apply did not carry the theme master: %+v", st)
 	}
-	if readJSONMap(ryogamiStorePath())["matugen"].(map[string]any)["schemeType"] != "scheme-fidelity" {
-		t.Fatal("apply did not carry the matugen scheme")
+	if readJSONMap(ryogamiStorePath())["matugen"].(map[string]any)["videoFrame"] != 4.0 {
+		t.Fatal("apply did not carry the palette frame")
 	}
 	if readJSONMap(ryogamiStorePath())["resource_tier"] != "low" {
 		t.Fatal("apply must not overwrite machine tuning")
@@ -1170,7 +1179,7 @@ func TestRiceCaptureCarriesEveryVisualStore(t *testing.T) {
 	write(shellStorePath(), `{}`)
 	write(launcherStorePath(), `{}`)
 	write(themeStatePath(), `{"followWallpaper":true}`)
-	write(pluginsStorePath(), `{"mjw-calc":{"enabled":true,"host":"desktopWidget","placement":{"desktopWidget":{"x":120,"y":80}},"settings":{"digits":6}}}`)
+	write(pluginsStorePath(), `{"demo-calc":{"enabled":true,"host":"desktopWidget","placement":{"desktopWidget":{"x":120,"y":80}},"settings":{"digits":6}}}`)
 	write(stageStorePath(), `{"edge":0.15,"quality":"fine"}`)
 	write(matugenStorePath(), `{"schemeType":"scheme-vibrant","themeRyokuApps":true}`)
 	write(ryogamiStorePath(), `{"transition":{"shader":"morph"},"performance":{"gpuDevice":"uuid:deadbeef"},"monitor":"eDP-1","integrations":[{"name":"wallhaven"}]}`)
@@ -1180,7 +1189,7 @@ func TestRiceCaptureCarriesEveryVisualStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	plugins := r.Look["plugins"]
-	calc, _ := plugins["mjw-calc"].(map[string]any)
+	calc, _ := plugins["demo-calc"].(map[string]any)
 	if calc == nil {
 		t.Fatalf("plugin roster not captured: %v", plugins)
 	}
@@ -1375,10 +1384,10 @@ func TestRiceApplyLeavesExactlyItsWidgets(t *testing.T) {
 		}
 	}
 	w(widgetsStorePath(), `{"clockEnabled":true,"calendarEnabled":true,"monitors":{"eDP-1":{"shapeEnabled":true}}}`)
-	w(pluginsStorePath(), `{"mjw-sticker":{"enabled":true,"host":"desktopWidget","settings":{"size":200}}}`)
+	w(pluginsStorePath(), `{"demo-sticker":{"enabled":true,"host":"desktopWidget","settings":{"size":200}}}`)
 	w(ricePath("desk"), `{"schema":1,"slug":"desk","name":"Desk","look":{
 	  "widgets":{"weatherEnabled":true,"weatherX":900},
-	  "plugins":{"mjw-calc":{"enabled":true,"host":"desktopWidget"}}}}`)
+	  "plugins":{"demo-calc":{"enabled":true,"host":"desktopWidget"}}}}`)
 	if err := applyRice("desk", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -1390,10 +1399,10 @@ func TestRiceApplyLeavesExactlyItsWidgets(t *testing.T) {
 		t.Fatalf("the recipient's forks survived the apply: %v", monitors)
 	}
 	plugins := readJSONMap(pluginsStorePath())
-	if sticker, _ := plugins["mjw-sticker"].(map[string]any); sticker["enabled"] != false {
+	if sticker, _ := plugins["demo-sticker"].(map[string]any); sticker["enabled"] != false {
 		t.Fatalf("a plugin widget the rice lacks stayed on: %v", sticker)
 	}
-	if calc, _ := plugins["mjw-calc"].(map[string]any); calc["enabled"] != true {
+	if calc, _ := plugins["demo-calc"].(map[string]any); calc["enabled"] != true {
 		t.Fatalf("the rice's plugin widget did not land: %v", calc)
 	}
 
@@ -1460,6 +1469,181 @@ func TestApplyRefreshesOnlyUntouchedPackagedCopies(t *testing.T) {
 		record, _ := os.ReadFile(filepath.Join(ricesDir(), c.slug, packagedRiceRecord))
 		if string(readout) != "v2 readout" || strings.TrimSpace(string(record)) != sum(manifest(c.slug, "v2")) {
 			t.Fatalf("%s: refreshed copy has readout %q and record %q", c.slug, readout, record)
+		}
+	}
+}
+
+// treeBytes reads every file under root, so a test can prove a failed write changed none
+func treeBytes(t *testing.T, root string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, path)
+		files[rel] = string(b)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+// the wallpaper daemon down at the matugen step fails the apply after the shell and
+// launcher layers landed; it must roll back, so the Retry keeps the original as .previous
+func TestFailedRiceApplyRollsBackAndUndoKeepsTheOriginal(t *testing.T) {
+	dir := matugenHome(t)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	t.Setenv("RYOKU_SYSTEM_RICES_DIR", t.TempDir())
+	daemonDown := true
+	origRun, origReload := riceRun, riceReload
+	riceRun = func(name string, args ...string) error {
+		if name == "ryogami" && daemonDown {
+			return fmt.Errorf("ryogami: the daemon is not running")
+		}
+		return nil
+	}
+	riceReload = func() {}
+	t.Cleanup(func() { riceRun, riceReload = origRun, origReload })
+
+	writeDesktopStore(t, `{"appearance":{"rounding":2}}`)
+	writeTestFile(t, shellStorePath(), string(mustJSON(map[string]any{"roundness": 3})))
+	writeTestFile(t, launcherStorePath(), string(mustJSON(map[string]any{"radius": 3})))
+	writeTestFile(t, themeStatePath(), string(mustJSON(map[string]any{"followWallpaper": true})))
+	writeTestFile(t, matugenStorePath(), string(mustJSON(map[string]any{"contrast": 0.4})))
+	// the daemon's theme.json lock exists on any box that has run it
+	writeTestFile(t, themeStatePath()+".lock", "")
+	for _, slot := range []string{".previous", "setup"} {
+		if err := os.MkdirAll(filepath.Join(ricesDir(), slot), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// an earlier apply's undo point must outlive a failed apply untouched
+	writeTestFile(t, filepath.Join(ricesDir(), ".previous", "launcher.json"), `{"radius":1}`)
+	writeTestFile(t, ricePath("setup"), `{"schema":1,"slug":"setup","name":"Setup","color":{"mode":"wallpaper"},
+	  "look":{"hypr":{},"shell":{"roundness":12},"launcher":{"radius":16},"visualizer":{"bars":40},
+	          "matugen":{"contrast":0.9}}}`)
+	before := treeBytes(t, dir)
+
+	if err := applyRice("setup", nil); err == nil || !strings.Contains(err.Error(), "matugen") {
+		t.Fatalf("apply with the daemon down = %v, want the matugen step's error", err)
+	}
+	after := treeBytes(t, dir)
+	for path, body := range before {
+		if after[path] != body {
+			t.Errorf("the failed apply changed %s: %q, was %q", path, after[path], body)
+		}
+	}
+	for path := range after {
+		if _, ok := before[path]; !ok {
+			t.Errorf("the failed apply left %s behind", path)
+		}
+	}
+
+	daemonDown = false
+	if err := applyRice("setup", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := readJSONMap(launcherStorePath())["radius"]; got != float64(16) {
+		t.Fatalf("the retry did not land: launcher radius %v", got)
+	}
+	if err := restoreRice(".previous"); err != nil {
+		t.Fatal(err)
+	}
+	undone := treeBytes(t, dir)
+	for path, body := range before {
+		if !strings.HasPrefix(path, filepath.Join("ryoku", "rices")) && undone[path] != body {
+			t.Errorf("undo left %s as %q, the original was %q", path, undone[path], body)
+		}
+	}
+	if isFile(visualizerStorePath()) {
+		t.Error("undo kept the visualizer store the apply created")
+	}
+}
+
+// A capture whose manifest cannot be written (a full disk, here a file-size
+// limit the bare first draft fits under) lists no half-made rice and leaves an
+// earlier rice of the same name exactly as it was.
+func TestFailedRiceCaptureLeavesNoRice(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "cache"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
+	t.Setenv("RYOKU_SYSTEM_RICES_DIR", filepath.Join(root, "system-rices"))
+	if err := os.MkdirAll(ryokuConfigDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(themeStatePath(), []byte(`{"followWallpaper":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// the lock slug is recorded only in the finished manifest, so it alone makes
+	// that manifest larger than the bare draft
+	if err := os.MkdirAll(filepath.Dir(qylockThemePref()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(qylockThemePref(), []byte(strings.Repeat("s", 400)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := captureRice("Probe A", nil); err != nil {
+		t.Fatal(err)
+	}
+	earlier, err := os.ReadFile(ricePath("probe-a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := ricesDir()
+	aside := dir + ".aside"
+	if err := os.Rename(dir, aside); err != nil {
+		t.Fatal(err)
+	}
+	restored := false
+	t.Cleanup(func() {
+		if restored {
+			return
+		}
+		_ = os.Remove(dir)
+		_ = os.Rename(aside, dir)
+	})
+	if err := os.WriteFile(dir, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, errNew := captureRice("Probe B", nil)
+	_, errAgain := captureRice("Probe A", nil)
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(aside, dir); err != nil {
+		t.Fatal(err)
+	}
+	restored = true
+
+	if errNew == nil || errAgain == nil {
+		t.Fatalf("captures past the size limit succeeded: %v, %v", errNew, errAgain)
+	}
+	if _, err := os.Stat(filepath.Join(ricesDir(), "probe-b")); !os.IsNotExist(err) {
+		t.Errorf("a failed capture left rices/probe-b behind: %v", err)
+	}
+	if got, _ := os.ReadFile(ricePath("probe-a")); string(got) != string(earlier) {
+		t.Errorf("a failed recapture changed the earlier rice:\n%s\nwant\n%s", got, earlier)
+	}
+	var names []string
+	for _, r := range listRices() {
+		names = append(names, r.Slug)
+	}
+	if !reflect.DeepEqual(names, []string{"probe-a"}) {
+		t.Errorf("listed rices = %v, want only the earlier probe-a", names)
+	}
+	entries, _ := os.ReadDir(ricesDir())
+	for _, e := range entries {
+		if e.Name() != "probe-a" {
+			t.Errorf("a failed capture left %s in the rices folder", e.Name())
 		}
 	}
 }

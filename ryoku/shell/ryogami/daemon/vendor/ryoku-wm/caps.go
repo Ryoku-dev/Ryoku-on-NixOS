@@ -55,20 +55,33 @@ const (
 	// an HDR/wide-gamut colour pipeline. Named for the behaviour so the Hub gates
 	// the control on the capability, never on which compositor is running.
 	CapOutputMirror Capability = "outputMirror"
+	CapOutputVrr    Capability = "outputVrr"
 	CapOutputHdr    Capability = "outputHdr"
 	CapWindowFloat  Capability = "windowFloat"
-	CapTiledLayout  Capability = "tiledLayout"
+	// CapTitleBar lets the window manager draw a title bar for apps without their own.
+	CapTitleBar Capability = "titleBar"
+	// CapWindowPlace is set when the provider can also put a floating window at
+	// an exact output-relative rectangle through window.place. It is separate
+	// from CapWindowFloat because a compositor can float a window without
+	// offering any way to position or size one: claiming windowFloat alone
+	// would promise a placement the desktop then fails.
+	CapWindowPlace Capability = "windowPlace"
+	CapTiledLayout Capability = "tiledLayout"
+	// CapStackingLayout is set when the provider can tile in a stacking
+	// layout (windows overlap in a pile, moved between slots) as a shared
+	// layout-picker choice beside split, main-and-stack and scrolling.
+	// Only Umbriel's layout set has it; without it the picker offers the
+	// three shared layouts.
+	CapStackingLayout Capability = "stackingLayout"
+	// CapTargetedWindowControl covers explicit float/tile and quiet workspace moves.
+	CapTargetedWindowControl Capability = "targetedWindowControl"
 	// CapPerWorkspaceLayout is set when the provider can give each workspace its
 	// own tiling layout live, so one output can differ from the rest. Without it
 	// the layout is one global choice and per-output layout is not offered.
 	CapPerWorkspaceLayout Capability = "perWorkspaceLayout"
 	// CapColumnFill is set when the provider can tell the active window spans
 	// its output's width, the full-width column a scrolling tiler makes.
-	CapColumnFill Capability = "columnFill"
-	// CapDeckLayout is set when the compositor can arrange a workspace as an
-	// overlapping deck with the focused card raised. It gates the deck controls
-	// without exposing which compositor plugin supplies that behaviour.
-	CapDeckLayout  Capability = "deckLayout"
+	CapColumnFill  Capability = "columnFill"
 	CapSessionExit Capability = "sessionExit"
 	// CapNightLight is set when the provider can warm the screen to a colour
 	// temperature and restore it, through the nightlight.on and nightlight.off
@@ -107,11 +120,32 @@ const (
 	// toolbar and catalogue) asks for on-demand focus there instead, and takes
 	// the keyboard as the pointer crosses it.
 	CapKeyboardGrabSharesPointer Capability = "keyboardGrabSharesPointer"
-	// CapSystemLidEdgeSource is set when the compositor receives switch devices
-	// but exposes no ordered lid binding or IPC event. The active session's
-	// clamshell owner then watches physical state and routes both edges through
-	// the neutral output action.
-	CapSystemLidEdgeSource Capability = "systemLidEdgeSource"
+	// CapNestedSession is set when the provider can run a session of its
+	// compositor inside a hidden parent through the nest verb: a screen of
+	// its own for a program such as an agent that drives apps, which the
+	// user's desktop never shows and the program's input never leaves. The
+	// session must take virtual pointer and keyboard input and answer
+	// wlr-screencopy, so a caller can drive it and see it.
+	CapNestedSession Capability = "nestedSession"
+	// CapPointerPosition is set when the provider can say where the pointer is
+	// through the pointer.locate action. A shell surface that opens under a
+	// pointer that is not moving asks for it, because a compositor may send no
+	// pointer enter to a newly mapped surface until the pointer moves, and the
+	// surface would otherwise never learn where to appear.
+	CapPointerPosition Capability = "pointerPosition"
+	// CapScreenCastPixels is set when the desktop's ScreenCast portal sizes a
+	// scaled screen's stream in pixels instead of logical points. A libei
+	// server pairs its regions with those streams, so it sizes a lone
+	// output's region in pixels too and the client's aim lands.
+	CapScreenCastPixels Capability = "screenCastPixels"
+	// CapHyprdrive is set when the provider offers Hyprdrive, the compositor
+	// plugin with a mission-control overview, Mosaic layouts and window
+	// motion, through the hyprdrive verb.
+	CapHyprdrive Capability = "hyprdrive"
+	// CapReleaseBinds is set when a shortcut can run as its keys are let go,
+	// beside one that runs as the same keys go down (push to talk). Without it
+	// every shortcut runs on the press and the choice is not offered.
+	CapReleaseBinds Capability = "releaseBinds"
 )
 
 // All is every capability, so a caps payload can carry an explicit boolean for
@@ -126,10 +160,12 @@ func All() []Capability {
 		CapAnimations, CapCursorSet, CapNativeOverview, CapOverviewBackdrop,
 		CapOverviewState, CapOutputPower,
 		CapKeyboardLayoutSwitch, CapMonitorConfig, CapOutputMirror,
-		CapOutputHdr, CapWindowFloat,
-		CapTiledLayout, CapPerWorkspaceLayout, CapColumnFill, CapDeckLayout, CapSessionExit, CapNightLight,
+		CapOutputVrr,
+		CapOutputHdr, CapWindowFloat, CapTitleBar, CapWindowPlace, CapTargetedWindowControl,
+		CapTiledLayout, CapStackingLayout, CapPerWorkspaceLayout, CapColumnFill, CapSessionExit, CapNightLight,
 		CapTouchpadToggle, CapPaletteBorder, CapPersistentScreenCapture,
-		CapKeyboardGrabSharesPointer, CapSystemLidEdgeSource,
+		CapKeyboardGrabSharesPointer, CapNestedSession, CapPointerPosition, CapHyprdrive,
+		CapReleaseBinds, CapScreenCastPixels,
 	}
 }
 
@@ -193,6 +229,10 @@ type Caps struct {
 	// compositor accepts a different set, so the window-rules editor lists only
 	// what the active one can actually apply, never a control that writes nothing.
 	WindowRuleActions []string `json:"windowRuleActions,omitempty"`
+	// AppOverrideFields are the desktop.appOverrides fields (opacity, rounding,
+	// borderSize, blur, shadow, dim, anim, opaque) this provider's config writer
+	// applies, so App rules shows a look override only where it takes effect.
+	AppOverrideFields []string `json:"appOverrideFields,omitempty"`
 }
 
 // Has reports whether the provider can honour want. A zero Caps supports

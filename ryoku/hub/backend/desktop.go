@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -26,7 +27,7 @@ import (
 //	desktop cursors|icons|layouts       enumerate installed choices
 //	desktop icon-theme                  print the applied icon theme
 //	desktop icon-theme set <theme>      validate, remember and apply a theme
-//	desktop icon-theme apply            reapply the remembered theme
+//	desktop icon-theme apply            reapply the remembered theme (or sync the GTK default)
 //	desktop variants <layout>           list keyboard variants
 //	desktop plugins <verb>              compositor plugin subsystem
 
@@ -93,6 +94,9 @@ func runDesktop(args []string) error {
 	case "schema":
 		return forwardSchema()
 	case "unhonored":
+		if len(args) > 1 {
+			return forwardDraftUnhonored(args[1])
+		}
 		return forwardUnhonored()
 	case "save":
 		if len(args) < 2 {
@@ -118,6 +122,8 @@ func runDesktop(args []string) error {
 		return setRebind(args[1], chosen)
 	case "plugins":
 		return pluginsDesktop(args[1:])
+	case "hyprdrive":
+		return hyprdriveDesktop(args[1:])
 	case "cursors":
 		return printJSON(listCursorThemes())
 	case "icons":
@@ -135,7 +141,7 @@ func runDesktop(args []string) error {
 		case "apply":
 			theme := storedIconTheme()
 			if theme == "" {
-				return nil
+				return syncDefaultIconTheme()
 			}
 			return applyIconTheme(theme)
 		default:
@@ -247,6 +253,43 @@ func forwardUnhonored() error {
 	return printJSON(out)
 }
 
+// forwardDraftUnhonored is forwardUnhonored for a draft that is not saved: the
+// settings the active provider would drop were that document the store. A
+// preset apply asks it so a compositor that cannot express a key is never
+// handed one. Writes nothing.
+func forwardDraftUnhonored(raw string) error {
+	var m map[string]any
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return fmt.Errorf("parse desktop JSON: %w", err)
+	}
+	if m == nil {
+		return fmt.Errorf("desktop settings must be a JSON object")
+	}
+	if !desktopClient().Available() {
+		return fmt.Errorf("no window manager provider answers")
+	}
+	f, err := os.CreateTemp("", "ryoku-desktop-draft-*.json")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if _, err := f.Write(mustJSON(m)); err != nil {
+		f.Close()
+		return err
+	}
+	f.Close()
+	rep, err := desktopClient().DryRun(tmp)
+	if err != nil {
+		return err
+	}
+	out := rep.Unhonored
+	if out == nil {
+		out = []wm.Unhonored{}
+	}
+	return printJSON(out)
+}
+
 // saveDesktop persists the draft the GUI sent and applies it live.
 func saveDesktop(raw string) error {
 	var m map[string]any
@@ -258,11 +301,14 @@ func saveDesktop(raw string) error {
 	}
 	return withDesktopLock(func() error {
 		before, _ := effectiveCursor()
-		if err := atomicWrite(desktopStorePath(), mustJSON(m), 0o644); err != nil {
+		preview, err := snapshotFiles(desktopPreviewPath())
+		if err != nil {
 			return err
 		}
 		os.Remove(desktopPreviewPath())
-		if err := applyLive(); err != nil {
+		if err := commitDesktopStore(mustJSON(m), applyLive); err != nil {
+			// the save never happened, so the live draft is still the hub's to re-assert
+			_ = preview.restore()
 			return err
 		}
 		after, _ := effectiveCursor()
@@ -369,10 +415,7 @@ func setRebind(def, chosen string) error {
 			d["keybindRebinds"] = rb
 		}
 		m["desktop"] = d
-		if err := atomicWrite(desktopStorePath(), mustJSON(m), 0o644); err != nil {
-			return err
-		}
-		return applyDesktop()
+		return commitDesktopStore(mustJSON(m), applyDesktop)
 	})
 }
 
@@ -405,6 +448,41 @@ func pluginsDesktop(args []string) error {
 		fmt.Println()
 	}
 	return nil
+}
+
+// hyprdriveDesktop forwards Hyprdrive's status (its binds and what each would
+// take over) or a layout cycle to the window manager that offers it.
+func hyprdriveDesktop(args []string) error {
+	b, err := desktopClient().Hyprdrive(args...)
+	if err != nil {
+		return err
+	}
+	os.Stdout.Write(b)
+	if len(b) == 0 || b[len(b)-1] != '\n' {
+		fmt.Println()
+	}
+	return nil
+}
+
+// commitDesktopStore writes desktop.json and runs apply; a refused apply puts the
+// previous store back and re-applies it, so no later session loads the refused value
+func commitDesktopStore(b []byte, apply func() error) error {
+	before, err := snapshotFiles(desktopStorePath())
+	if err != nil {
+		return err
+	}
+	if err := atomicWrite(desktopStorePath(), b, 0o644); err != nil {
+		return err
+	}
+	err = apply()
+	if err == nil {
+		return nil
+	}
+	if rerr := before.restore(); rerr != nil {
+		return errors.Join(err, fmt.Errorf("restore desktop.json: %w", rerr))
+	}
+	_ = apply()
+	return err
 }
 
 // --- provider facade ------------------------------------------------------
@@ -442,6 +520,9 @@ func setLiveCursor(theme string, size int) {
 		return
 	}
 	_ = desktopClient().Act(wm.ActionCursorSet, theme, strconv.Itoa(size))
+	// GTK draws its own pointer from GSettings, which not every compositor fills.
+	_ = runIconCommand("gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", theme)
+	_ = runIconCommand("gsettings", "set", "org.gnome.desktop.interface", "cursor-size", strconv.Itoa(size))
 }
 
 func setLiveCursorFromStore() {
@@ -674,11 +755,32 @@ func applyAnimPreset(name string) error {
 	if !animPresets[name] {
 		return fmt.Errorf("unknown animation preset %q", name)
 	}
+	before, err := snapshotFiles(animPresetPath())
+	if err != nil {
+		return err
+	}
 	if err := atomicWrite(animPresetPath(), []byte(name+"\n"), 0o644); err != nil {
 		return err
 	}
-	reloadDesktop()
-	return nil
+	err = reloadAnimPreset()
+	if err == nil {
+		return nil
+	}
+	if rerr := before.restore(); rerr != nil {
+		return errors.Join(err, fmt.Errorf("restore anim-preset: %w", rerr))
+	}
+	_ = reloadAnimPreset()
+	return err
+}
+
+// reloadAnimPreset treats a provider with no reload (niri watches its config and
+// has no preset loader) or no provider at all as done, like the updater's reload
+func reloadAnimPreset() error {
+	err := desktopClient().Act(wm.ActionConfigReload)
+	if errors.Is(err, wm.ErrUnsupported) || errors.Is(err, wm.ErrNoProvider) {
+		return nil
+	}
+	return err
 }
 
 // freshCaps probes the provider without the shared client's process-lifetime
@@ -714,18 +816,4 @@ func generatedConfigWrites() []pendingWrite {
 		out = append(out, pendingWrite{path: path, content: data})
 	}
 	return out
-}
-
-// clearGeneratedConfig removes what the provider's apply authors. Used when a
-// restore leaves no store: the emitted config is a pure function of the store,
-// so an absent store means absent config, not defaults.
-func clearGeneratedConfig() {
-	caps, err := freshCaps()
-	if err != nil {
-		return
-	}
-	base := configHome()
-	for _, rel := range caps.GeneratedFiles {
-		_ = os.Remove(filepath.Join(base, rel))
-	}
 }

@@ -1,6 +1,17 @@
 package host
 
-import "fmt"
+import (
+	"fmt"
+)
+
+// AppsUsage is the `apps` section of the help. Its verbs live in
+// internal/ryokuapps, which cmd/ryoku-host routes `apps` to: they install Ryoku's
+// GitHub-released apps through apprelease, which itself builds on this package.
+const AppsUsage = `Apps (pkexec action dev.ryoku.apps.manage; NDJSON progress events on stdout):
+  apps install --manager <pacman|dnf|xbps> <name>...
+  apps remove --manager <pacman|dnf|xbps> [--with-deps] <name>...
+  apps ryoku <install|update|remove> <app-id>
+`
 
 const Usage = `Usage: ryoku-host <verb> [arguments]
        ryoku-host --help
@@ -9,10 +20,13 @@ Host detection:
   init
   pkgmgr
   snapshots [create <description>]
+  snapshots keep [<2-100>]
   capabilities
   repo channel
   repo set-channel <stable|testing|TAG>
   repo sync
+  repo enable <terra|universal>
+  repo enable universal --offline-key-dir DIR
 
 Services:
   svc reconcile <--system|--user> [--check]
@@ -41,29 +55,54 @@ Network:
   network kill <status|on|off>
   network wifi-backend get
   network wifi-backend set <iwd|wpa_supplicant>
+
 Phone:
   phone status
   phone enable|disable
   phone plan-enable|plan-disable
 
+Profiles:
+  profile api
+  profile status [--account <name>]
+  profile plan --source <dir> --account <name> [--component <c>]... [--no-component <c>]... [--extra <pkg>]...
+  profile apply --source <dir> --account <name> [selection options] --digest <hex>
+  profile plan-remove --account <name> [--keep-account] [--erase-files]
+  profile remove --account <name> [--keep-account] [--erase-files] --digest <hex>
+  profile reset --account <name> [--dry-run]
+  profile checkpoint save --account <name> [--label <s>]
+  profile checkpoint list --account <name>
+  profile checkpoint revert --account <name> --id <id>
+  profile checkpoint delete --account <name> --id <id>
+  profile refresh
+
+Lab hosts:
+  hosts list
+  hosts add <ip> <name>...
+  hosts remove <name>...
+  hosts clear
+
 Users:
   users list
   users caps
-  users add <name> --full-name <s> --role <admin|standard> [--perm id]... [--limit bytes]
+  users add <name> --full-name <s> --role <admin|standard> [--perm id]... [--limit bytes] [--no-provision]
   users delete <name> <--keep-files|--erase-files>
   users set-role <name> <admin|standard>
   users set-perms <name> <id,id,...>
   users set-password <name>
   users set-limit <name> <bytes|0>
+  users provision <name> [--rice <slug>] [--hide-app <id>]... [--skip-welcome]
+  users seed-self [--rice <slug>] [--hide-app <id>]... [--skip-welcome]
 
+` + AppsUsage + `
 Packages (names use the Arch/Ryoku catalogue):
   pkg [--overlay TABLE] <verb> ...   TABLE (or RYOKU_HOST_PKG_OVERLAY) maps names
                                      Ryoku's edition table does not list
   pkg installed <name>...
   pkg installed-at <name>
   pkg available [--aur] <name>...
+  pkg install-plan <ryoku-package>   report install, refresh or upgrade without changing installed packages
   pkg status <name>...               name<TAB>installed|available|unavailable<TAB>repo|aur<TAB>reason
-  pkg install [--upgrade] [--aur] [--overwrite GLOB]... <name>...
+  pkg install [--upgrade] [--refresh (dnf)] [--aur] [--overwrite GLOB]... <name>...
   pkg install-file <path>...
   pkg remove <name>...
   pkg explicit <name>...
@@ -76,7 +115,7 @@ Packages (names use the Arch/Ryoku catalogue):
 
 System settings:
   power <poweroff|reboot|suspend|hibernate>
-  power <capabilities|profile|idle|charge-limit|aspm> [arguments...]
+  power <capabilities|profile|idle|lid|charge-limit|aspm> [arguments...]
   time zone
   time zones
   time set-zone <Area/City>
@@ -169,6 +208,10 @@ func (a *App) Execute(args []string) int {
 		return a.Phone(args[1:])
 	case "users":
 		return a.Users(args[1:])
+	case "profile":
+		return a.Profile(args[1:])
+	case "hosts":
+		return a.Hosts(args[1:])
 	default:
 		fmt.Fprint(a.cfg.Stderr, Usage)
 		return ExitUsage

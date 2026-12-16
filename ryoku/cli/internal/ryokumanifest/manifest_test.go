@@ -60,3 +60,4 @@ func TestForCachyOSKeepsAnOlderManifestUnchanged(t *testing.T) {
 		t.Errorf("a manifest without cachyosReplaces changed: %+v", got)
 	}
 }
+

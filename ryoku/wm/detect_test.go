@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -68,7 +69,7 @@ func TestSessionGap(t *testing.T) {
 	t.Setenv("PATH", bin)
 
 	entries := t.TempDir()
-	if err := os.WriteFile(filepath.Join(entries, "niri.desktop"), []byte("[Desktop Entry]\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(entries, "niri.desktop"), []byte("[Desktop Entry]\nExec=niri\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	orig := sessionEntryDirs

@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Wayland
 import shell.services
 import Ryoku.Ui.Singletons
+import Lithic
 import "look"
 import "cards"
 import "recording.js" as Recording
@@ -23,7 +24,7 @@ PanelWindow {
     readonly property int fadeMs: Motion.dur(win.cfg.fade)
 
     readonly property var catalogue: [
-        { id: "capture", label: I18n.tr("Capture"), symbol: "screenshot_region" },
+        { id: "capture", label: I18n.tr("Capture"), symbol: "photo_camera" },
         { id: "performance", label: I18n.tr("Performance"), symbol: "speed" },
         { id: "resources", label: I18n.tr("Resources"), symbol: "monitoring" },
         { id: "tasks", label: I18n.tr("Tasks"), symbol: "checklist" },
@@ -57,9 +58,27 @@ PanelWindow {
         tasks: { w: 350, h: 270 },
         media: { w: 358, h: 235 },
         voice: { w: 358, h: 336 },
-        audio: { w: 350, h: 326 },
+        audio: { w: 350, h: 282 },
         gallery: { w: 350, h: 290 }
     })
+    property var cardPreferred: ({})
+
+    function reportPreferred(id, value) {
+        if (win.cardPreferred[id] === value)
+            return;
+        const next = Object.assign({}, win.cardPreferred);
+        next[id] = value;
+        win.cardPreferred = next;
+    }
+
+    function extentFor(id) {
+        const size = win.sizeFor(id);
+        const preferred = win.cardPreferred[id] || 0;
+        if (preferred <= size.h)
+            return size;
+        return { w: size.w, h: Math.max(size.h, Math.min(preferred, win.height - win.us)) };
+    }
+
     readonly property real maxCardW: 358 * win.us
     readonly property real maxCardH: 356 * win.us
     readonly property real gap: 12 * win.us
@@ -79,7 +98,7 @@ PanelWindow {
 
     // Only cards that can resize carry limits; the rest keep their drawn size.
     readonly property var cardLimits: ({
-        voice: { minW: 300, minH: 280, maxW: 640, maxH: 640 },
+        voice: { minW: 280, minH: 240, maxW: 1100, maxH: 640 },
         media: { minW: 300, minH: 200, maxW: 640, maxH: 560 },
         audio: { minW: 300, minH: 240, maxW: 640, maxH: 640 }
     })
@@ -93,7 +112,23 @@ PanelWindow {
     }
 
     function limitsFor(id) {
-        return win.cardLimits[id] || { minW: 220, minH: 160, maxW: 800, maxH: 700 };
+        const base = win.cardLimits[id] || { minW: 220, minH: 160, maxW: 800, maxH: 700 };
+        if (id !== "voice")
+            return base;
+        // A horizontal card can spread across the output. A vertical stack
+        // only needs one column, so cap it at the avatar plus the widest name
+        // the current settings can draw, with padding and spacing.
+        var wanted = base.maxW;
+        if (win.cfg.voiceVertical !== false) {
+            const avatar = VoiceLayout.avatar(win.cfg.voiceAvatarSize);
+            const gap = VoiceLayout.NAME_GAP;
+            const chars = typeof win.cfg.voiceNameChars === "number" ? win.cfg.voiceNameChars : 12;
+            const cell = VoiceLayout.cell(avatar, true, win.voiceNameSide(), gap, chars);
+            wanted = cell + 32 + 4;
+        }
+        const screenW = Math.floor((win.width - win.sidePad * 2) / win.us);
+        return { minW: base.minW, minH: base.minH, maxH: base.maxH,
+            maxW: Math.max(base.minW, Math.min(wanted, screenW)) };
     }
 
     function minimalCard(id) {
@@ -104,26 +139,109 @@ PanelWindow {
         return false;
     }
 
+    // Must match VoiceCard.namePosition: horizontal puts names below, and a
+    // vertical stack puts them opposite the aligned avatars.
+    function voiceNameSide() {
+        if (win.cfg.voiceVertical === false)
+            return "below";
+        return (win.cfg.voiceAlign || "left") === "right" ? "left" : "right";
+    }
+
+    // How many avatars fit below the strip. Each surface has its own avatar
+    // size, chrome and row spacing, so the cap is calculated per surface.
+    function voiceAvatarLimit(avatar, chrome, spacing, cols) {
+        const want = Math.max(1, Math.min(8, win.cfg.voiceAvatars || 8));
+        const gap = VoiceLayout.NAME_GAP;
+        const rowH = VoiceLayout.rowHeight(avatar, true, win.voiceNameSide(), gap);
+        const available = Math.max(rowH, (win.height - win.topPad - win.gap * 2) / win.us);
+        return Math.max(1, Math.min(want, cols * VoiceLayout.maxRows(chrome, rowH, spacing, available)));
+    }
+
+    // While a card is being resized the live width is the one it actually has.
+    // The content floor follows that width, so the avatar limits must too.
+    function voiceLimitWidth() {
+        return (win.resizeCard === "voice" ? win.liveW : win.fullSizeFor("voice").w) / win.us;
+    }
+
+    function voiceOpenAvatarLimit(width) {
+        const avatar = VoiceLayout.avatar(win.cfg.voiceAvatarSize);
+        const gap = VoiceLayout.NAME_GAP;
+        const chars = typeof win.cfg.voiceNameChars === "number" ? win.cfg.voiceNameChars : 12;
+        const cell = VoiceLayout.cell(avatar, true, win.voiceNameSide(), gap, chars);
+        const stageW = Math.max(0, width - 32);
+        const cols = win.cfg.voiceVertical === false
+            ? Math.max(1, Math.min(8, Math.floor((stageW + 4) / (cell + 4)))) : 1;
+        return win.voiceAvatarLimit(avatar, 46 + 56 + 8 + 4 + 56 + 24, 4, cols);
+    }
+
+    function voicePinnedAvatarLimit(width) {
+        const avatar = VoiceLayout.avatar(win.cfg.voiceAvatarSize);
+        const names = win.cfg.voiceNames !== false;
+        const vertical = win.cfg.voiceVertical !== false;
+        const gap = VoiceLayout.NAME_GAP;
+        const chars = typeof win.cfg.voiceNameChars === "number" ? win.cfg.voiceNameChars : 12;
+        const cols = VoiceLayout.columns(width, Math.max(1, Math.min(8, win.cfg.voiceAvatars || 8)),
+            avatar, names, vertical, win.voiceNameSide(), gap, chars);
+        return win.voiceAvatarLimit(avatar, VoiceLayout.PAD * 2 + VoiceLayout.HEADER + VoiceLayout.GAP,
+            VoiceLayout.SPACE, cols);
+    }
+
     // A pinned minimal card shrinks to what it draws, so it can meet a screen
     // edge instead of stopping where the full card would.
     function compactSizeFor(id) {
         if (!win.minimalCard(id))
             return null;
         const avatars = Math.max(1, Math.min(8, win.cfg.voiceAvatars || 8));
-        const count = Math.min(avatars, DiscordVoice.participantCount);
+        const fullWidth = win.voiceLimitWidth();
+        const count = Math.min(avatars, DiscordVoice.participantCount,
+            win.voicePinnedAvatarLimit(fullWidth));
         const avatar = VoiceLayout.avatar(win.cfg.voiceAvatarSize);
         const names = win.cfg.voiceNames !== false;
-        return VoiceLayout.size(win.fullSizeFor(id).w / win.us, count, avatar, names);
+        const vertical = win.cfg.voiceVertical !== false;
+        const namePosition = win.voiceNameSide();
+        const gap = VoiceLayout.NAME_GAP;
+        const chars = typeof win.cfg.voiceNameChars === "number" ? win.cfg.voiceNameChars : 12;
+        return VoiceLayout.size(fullWidth, count, avatar, names, vertical, namePosition, gap, chars);
+    }
+
+    // The smallest size the open Voice card can take without its contents
+    // touching. Both the saved size and a live resize are floored by this.
+    function voiceContentSize(width) {
+        const count = Math.min(Math.max(1, Math.min(8, win.cfg.voiceAvatars || 8)),
+            DiscordVoice.participantCount, win.voiceOpenAvatarLimit(width));
+        const avatar = VoiceLayout.avatar(win.cfg.voiceAvatarSize);
+        const pos = win.voiceNameSide();
+        const gap = VoiceLayout.NAME_GAP;
+        const chars = typeof win.cfg.voiceNameChars === "number" ? win.cfg.voiceNameChars : 12;
+        const cell = VoiceLayout.cell(avatar, true, pos, gap, chars);
+        const stageW = Math.max(0, width - 32);
+        const cols = win.cfg.voiceVertical !== false ? 1
+            : Math.max(1, Math.min(8, Math.floor((stageW + 4) / (cell + 4))));
+        const rows = Math.ceil(count / cols);
+        const gridH = rows * VoiceLayout.rowHeight(avatar, true, pos, gap) + Math.max(0, rows - 1) * 4;
+        return {
+            // Card padding plus one avatar spacing on each side.
+            w: Math.max(280, cols * cell + (cols - 1) * 4 + 32 + 4),
+            // title area + header + stage margins + grid + footer + bottom pad
+            h: Math.max(240, 46 + 56 + 8 + gridH + 4 + 56 + 24)
+        };
     }
 
     function fullSizeFor(id) {
         const e = win.cardSizes[id] || { w: 320, h: 300 };
         const saved = GameBarStore.sizeFor(id);
         const lim = win.limitsFor(id);
-        const w = Math.max(lim.minW, Math.min(lim.maxW,
+        let w = Math.max(lim.minW, Math.min(lim.maxW,
             saved && typeof saved.w === "number" ? saved.w : e.w));
-        const h = Math.max(lim.minH, Math.min(lim.maxH,
+        let h = Math.max(lim.minH, Math.min(lim.maxH,
             saved && typeof saved.h === "number" ? saved.h : e.h));
+        if (id === "voice") {
+            const floor = win.voiceContentSize(w);
+            w = Math.max(w, Math.min(Math.max(lim.maxW, floor.w), floor.w));
+            // A full vertical stack needs more height than the old max; never
+            // cap the content floor or the last rows spill out of the card.
+            h = Math.max(h, floor.h);
+        }
         return { w: w * win.us, h: h * win.us };
     }
 
@@ -184,13 +302,13 @@ PanelWindow {
     }
 
     function clampPos(id, x, y) {
-        return win.clampTo(win.sizeFor(id), x, y);
+        return win.clampTo(win.extentFor(id), x, y);
     }
 
     // With snapping on, a released card settles onto the nearest edge or centre
     // line; otherwise it stays where it was let go.
     function snapPosition(id, x, y) {
-        const size = win.sizeFor(id);
+        const size = win.extentFor(id);
         if (!win.cfg.snap)
             return win.clampPos(id, x, y);
 
@@ -212,7 +330,7 @@ PanelWindow {
             if (other === id)
                 continue;
             const o = win.positionFor(other);
-            const os = win.sizeFor(other);
+            const os = win.extentFor(other);
             xs.push(o.x, o.x + os.w, o.x - size.w, o.x + os.w - size.w);
             ys.push(o.y, o.y + os.h, o.y - size.h, o.y + os.h - size.h);
         }
@@ -264,7 +382,7 @@ PanelWindow {
     }
 
     function defaultPos(id) {
-        return win.defaultPosFor(id, win.sizeFor(id));
+        return win.defaultPosFor(id, win.extentFor(id));
     }
 
     // The pinned card is placed against its full frame. When it shrinks, anchor
@@ -274,23 +392,10 @@ PanelWindow {
         const saved = GameBarStore.positionFor(id);
         if (!saved || typeof saved.x !== "number" || typeof saved.y !== "number")
             return win.defaultPosFor(id, win.sizeFor(id));
-        const full = win.fullSizeFor(id);
-        const compact = win.sizeFor(id);
-        // A saved spot can belong to a monitor that is gone or resized; clamp
-        // the full frame it was placed on before anchoring the compact panel.
-        const frame = win.clampTo(full, saved.x, saved.y);
-        const rightEdge = frame.x + full.w;
-        const bottomEdge = frame.y + full.h;
-        const reach = 120 * win.us;
-        const right = win.width - rightEdge <= reach;
-        const left = frame.x <= reach;
-        const bottom = win.height - bottomEdge <= reach;
-        const top = frame.y <= reach;
-        const x = right ? rightEdge - compact.w
-            : (left ? frame.x : frame.x + (full.w - compact.w) / 2);
-        const y = bottom ? bottomEdge - compact.h
-            : (top ? frame.y : frame.y + (full.h - compact.h) / 2);
-        return win.clampPos(id, x, y);
+        // Keep the panel at the card's saved spot. Anchoring it to the card's
+        // edge made it jump sideways when a layout change altered its size.
+        const k = typeof saved.us === "number" && saved.us > 0 ? win.us / saved.us : 1;
+        return win.clampPos(id, saved.x * k, saved.y * k);
     }
 
     function positionFor(id) {
@@ -300,8 +405,10 @@ PanelWindow {
                 && win.minimalCard(id))
             return win.compactPositionFor(id);
         const saved = GameBarStore.positionFor(id);
-        if (saved && typeof saved.x === "number" && typeof saved.y === "number")
-            return win.clampPos(id, saved.x, saved.y);
+        if (saved && typeof saved.x === "number" && typeof saved.y === "number") {
+            const k = typeof saved.us === "number" && saved.us > 0 ? win.us / saved.us : 1;
+            return win.clampPos(id, saved.x * k, saved.y * k);
+        }
         return win.defaultPos(id);
     }
 
@@ -332,14 +439,14 @@ PanelWindow {
         const settled = win.snapPosition(id, win.liveX, win.liveY);
         // Store the settled spot while liveX/liveY still pin the card, then
         // clear the drag so the slot's spring animates into place.
-        GameBarStore.place(id, settled.x, settled.y);
+        GameBarStore.place(id, settled.x, settled.y, win.us);
         win.settlingCard = id;
         settleTimer.restart();
         win.dragCard = "";
     }
 
     function beginResize(id) {
-        const size = win.sizeFor(id);
+        const size = win.extentFor(id);
         win.settlingCard = "";
         settleTimer.stop();
         win.liveW = size.w;
@@ -353,10 +460,17 @@ PanelWindow {
         if (win.resizeCard !== id)
             return;
         const lim = win.limitsFor(id);
-        win.liveW = Math.round(Math.max(lim.minW * win.us,
+        let nextW = Math.round(Math.max(lim.minW * win.us,
             Math.min(lim.maxW * win.us, win.resizeFromW + dx)));
-        win.liveH = Math.round(Math.max(lim.minH * win.us,
+        let nextH = Math.round(Math.max(lim.minH * win.us,
             Math.min(lim.maxH * win.us, win.resizeFromH + dy)));
+        if (id === "voice") {
+            const floor = win.voiceContentSize(nextW / win.us);
+            nextW = Math.max(nextW, floor.w * win.us);
+            nextH = Math.max(nextH, floor.h * win.us);
+        }
+        win.liveW = nextW;
+        win.liveH = nextH;
     }
 
     function endResize(id) {
@@ -368,9 +482,10 @@ PanelWindow {
         // to persist the nudge a larger card needs at a screen edge.
         const saved = GameBarStore.positionFor(id);
         if (saved && typeof saved.x === "number" && typeof saved.y === "number") {
-            const clamped = win.clampPos(id, saved.x, saved.y);
-            if (clamped.x !== saved.x || clamped.y !== saved.y)
-                GameBarStore.place(id, clamped.x, clamped.y);
+            const k = typeof saved.us === "number" && saved.us > 0 ? win.us / saved.us : 1;
+            const clamped = win.clampPos(id, saved.x * k, saved.y * k);
+            if (clamped.x !== saved.x * k || clamped.y !== saved.y * k)
+                GameBarStore.place(id, clamped.x, clamped.y, win.us);
         }
     }
 
@@ -413,24 +528,48 @@ PanelWindow {
             win.shownCards = win.cards;
     }
     onCardsChanged: if (win.active) win.shownCards = win.cards
+    function migrateLayout() {
+        const list = GameBarStore.layout;
+        const out = [];
+        let migrated = false;
+        for (let i = 0; i < list.length; i++) {
+            const entry = list[i];
+            if (!entry || typeof entry.x !== "number" || typeof entry.y !== "number") {
+                out.push(entry);
+                continue;
+            }
+            if (typeof entry.us === "number" && entry.us > 0) {
+                out.push(entry);
+                continue;
+            }
+            migrated = true;
+            out.push({ id: entry.id, x: entry.x, y: entry.y, us: win.us });
+        }
+        if (migrated)
+            GameBarStore.setLayout(out);
+    }
+
     Component.onCompleted: {
         win.live = win.active;
         if (win.active)
             win.shownCards = win.cards;
         if (!win.cfg.enabled)
             GameBarStore.closeBar();
+        win.migrateLayout();
     }
 
     readonly property bool wanted: win.active && !win.suppressed
     // Input follows the open state, not the fade: a closing bar hands the
     // pointer back at once while the strip may still be fading out. A pinned
     // card left after close takes nothing.
-    readonly property bool takingInput: win.wanted && GameBarStore.open
+    // Leave the voice bridge alive while the user confirms inside Discord.
+    readonly property bool authorizing: DiscordVoice.status === "authorizing"
+    readonly property bool takingInput: win.wanted && GameBarStore.open && !win.authorizing
     // the loader keeps the surface through a fade and a recording it must restore
     readonly property bool holding: win.live || win.recordingCycle || win.suppressed
 
     screen: modelData
-    visible: win.live && !win.suppressed
+    visible: win.live && !win.suppressed && !win.authorizing
     color: "transparent"
     // A negative exclusive zone makes the surface span the whole output, over
     // the bar and the dock.
@@ -490,8 +629,8 @@ PanelWindow {
     Rectangle {
         id: scrim
         anchors.fill: parent
-        color: "#000000"
-        opacity: (win.stripUp ? win.cfg.dim : 0) * win.reveal
+        color: Qt.rgba(GameBarTone.scrim.r, GameBarTone.scrim.g, GameBarTone.scrim.b, win.cfg.dim)
+        opacity: (win.stripUp ? 1 : 0) * win.reveal
 
         Behavior on opacity {
             NumberAnimation {
@@ -508,7 +647,7 @@ PanelWindow {
         visible: win.dragCard !== "" && win.cfg.snap && win.cfg.guideGrid
         opacity: win.reveal
 
-        readonly property color line: Qt.rgba(GameBarLook.accent.r, GameBarLook.accent.g, GameBarLook.accent.b, win.cfg.gridAlpha)
+        readonly property color line: Lithic.alpha(Lithic.fg3, win.cfg.gridAlpha)
 
         Repeater {
             model: grid.visible && win.gridLine > 0 ? Math.ceil(win.width / win.gridLine) + 1 : 0
@@ -546,8 +685,12 @@ PanelWindow {
 
             readonly property string cardId: slot.modelData.id
             readonly property bool on: win.shown(slot.cardId)
-            readonly property var size: win.sizeFor(slot.cardId)
+            readonly property var size: win.extentFor(slot.cardId)
             readonly property var pos: win.positionFor(slot.cardId)
+
+            readonly property real preferred: cardLoader.item ? cardLoader.item.preferredHeight : 0
+            onPreferredChanged: win.reportPreferred(slot.cardId, slot.preferred)
+            Component.onCompleted: win.reportPreferred(slot.cardId, slot.preferred)
 
             visible: slot.on
             width: size.w
@@ -796,7 +939,9 @@ PanelWindow {
     }
     Component {
         id: voiceComp
-        VoiceCard { s: win.us; host: win; cardId: "voice"; minimalWhenPinned: win.minimalCard("voice") }
+        VoiceCard { s: win.us; host: win; cardId: "voice"; minimalWhenPinned: win.minimalCard("voice")
+            visibleAvatars: win.voiceOpenAvatarLimit(win.voiceLimitWidth())
+            miniVisibleAvatars: win.voicePinnedAvatarLimit(win.voiceLimitWidth()) }
     }
     Component {
         id: audioComp

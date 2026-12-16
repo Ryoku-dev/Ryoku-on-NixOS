@@ -22,6 +22,8 @@ Item {
     // preview, selection, or governor state.
     required property string instanceId
     required property int index
+    // A preview beat on silence, for the Stage Editor (Motion.demo).
+    property bool demo: false
 
     readonly property string style: root.cfg.styleId
     readonly property bool aura: root.style === "aura"
@@ -38,6 +40,7 @@ Item {
     AuraMotion {
         id: auraMotion
         cfg: root.cfg
+        demo: root.demo
         active: root.visible && Config.enabled && root.aura
     }
 
@@ -45,6 +48,7 @@ Item {
         id: motion
         cfg: root.cfg
         style: root.style
+        demo: root.demo
         active: root.visible && Config.enabled && !root.aura
     }
 
@@ -142,6 +146,8 @@ Item {
         tiltX: root.cfg.tiltX
         tiltY: root.cfg.tiltY
         spin: motion.spinDeg
+        flipped: root.cfg.mirror
+        phase: motion.phase
     }
 
     // The edge field: one pass over the whole screen, lit by the same wallpaper
@@ -206,6 +212,6 @@ Item {
         primaryColor: root.auraTriad[0]
         secondaryColor: root.auraTriad[1]
         tertiaryColor: root.auraTriad[2]
-        opacity: root.cfg.auraOpacity
+        opacity: root.cfg.auraOpacity * auraMotion.fade
     }
 }

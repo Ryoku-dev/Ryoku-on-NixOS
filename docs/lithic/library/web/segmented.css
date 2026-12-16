@@ -1,0 +1,108 @@
+.l-segmented {
+  --l-fill: var(--lithic-paint-segment-track);
+  --l-stroke: var(--lithic-paint-segment-stroke);
+  --l-stroke-width: var(--lithic-size-hairline);
+  --l-cut: min(var(--lithic-corner-segment-track), calc(var(--lithic-size-segment-height) / 2));
+  --l-segment-count: 2;
+  --l-segment-index: 0;
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  height: var(--lithic-size-segment-height);
+  padding: var(--lithic-size-segment-inset);
+  vertical-align: middle;
+}
+
+.l-segmented::before {
+  transition: background-color var(--lithic-motion-focus-out) var(--lithic-motion-curve);
+}
+
+[data-l-keyboard] .l-segmented:focus-within,
+.l-segmented[data-l-state="focus"] {
+  --l-stroke: var(--lithic-paint-focus);
+}
+
+[data-l-keyboard] .l-segmented:focus-within::before,
+.l-segmented[data-l-state="focus"]::before {
+  transition-duration: var(--lithic-motion-focus-in);
+}
+
+/* segmented.js places it on the selected segment and glides it; this is where it rests without the script */
+.l-segmented-thumb {
+  --l-cut: var(--lithic-corner-segment-on);
+  --l-fill: var(--lithic-paint-segment-on);
+  position: absolute;
+  z-index: 0;
+  inset-block-start: var(--lithic-size-segment-inset);
+  inset-inline-start: var(--lithic-size-segment-inset);
+  width: calc((100% - 2 * var(--lithic-size-segment-inset)) / var(--l-segment-count));
+  height: calc(100% - 2 * var(--lithic-size-segment-inset));
+  transform: translateX(calc(100% * var(--l-segment-index)));
+  pointer-events: none;
+}
+
+/* the label is two inks, onSel under the selection plane and fg2 beside it; segmented.js moves the split with the plane */
+.l-segment {
+  --l-ink-from: 0px;
+  --l-ink-to: 0px;
+  position: relative;
+  z-index: 1;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 var(--lithic-size-segment-label-inset);
+  border: 0;
+  background: linear-gradient(90deg,
+    var(--lithic-paint-segment-ink) var(--l-ink-from),
+    var(--lithic-paint-segment-on-ink) var(--l-ink-from) var(--l-ink-to),
+    var(--lithic-paint-segment-ink) var(--l-ink-to));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font: var(--lithic-type-label-weight) var(--lithic-type-label-size)/var(--lithic-type-label-line) var(--lithic-type-label-family);
+  white-space: nowrap;
+  outline: none;
+  cursor: pointer;
+}
+
+.l-segment::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--l-segment-plane, transparent);
+  clip-path: var(--l-cut-on) polygon(
+    var(--lithic-corner-segment) 0,
+    calc(100% - var(--lithic-corner-segment)) 0,
+    100% var(--lithic-corner-segment),
+    100% calc(100% - var(--lithic-corner-segment)),
+    calc(100% - var(--lithic-corner-segment)) 100%,
+    var(--lithic-corner-segment) 100%,
+    0 calc(100% - var(--lithic-corner-segment)),
+    0 var(--lithic-corner-segment)
+  );
+  pointer-events: none;
+  transition: background-color var(--lithic-motion-hover-out) var(--lithic-motion-curve);
+}
+
+.l-segment:is(:hover, [data-l-state="hover"]):not([aria-checked="true"]):not(:disabled):not([aria-disabled="true"])::before {
+  --l-segment-plane: color-mix(in srgb, var(--lithic-fg2) calc(var(--lithic-alpha-hover-fill) * 100%), transparent);
+  transition-duration: var(--lithic-motion-hover-in);
+}
+
+.l-segment[aria-checked="true"] {
+  --l-ink-to: 100%;
+  cursor: default;
+}
+
+.l-segmented:is([aria-disabled="true"], [data-disabled="true"]),
+.l-segment:is(:disabled, [aria-disabled="true"]) {
+  opacity: var(--lithic-alpha-disabled);
+  pointer-events: none;
+}
+
+.l-segmented:is([aria-disabled="true"], [data-disabled="true"]) .l-segment {
+  opacity: 1;
+}

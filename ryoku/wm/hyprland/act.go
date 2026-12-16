@@ -3,12 +3,12 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	wm "ryoku-wm"
@@ -67,10 +67,20 @@ func runAct(args []string) error {
 		}
 		return dispatch(`hl.dsp.window.float({ action = "toggle", window = ` + luaStr("address:"+id) + ` })`)
 
+	case wm.ActionWindowSetFloating:
+		id, err := arg(rest, 0, "window id")
+		if err != nil {
+			return err
+		}
+		if len(rest) != 2 || (rest[1] != "on" && rest[1] != "off") {
+			return fmt.Errorf("act %s: expected window id and on or off", action)
+		}
+		return dispatch(`hl.dsp.window.float({ action = ` + luaStr(rest[1]) + `, window = ` + luaStr("address:"+id) + ` })`)
+
 	case wm.ActionWindowPlace:
 		return placeWindow(rest)
 
-	case wm.ActionWindowMoveToWorkspace:
+	case wm.ActionWindowMoveToWorkspace, wm.ActionWindowMoveToWorkspaceQuiet:
 		id, err := arg(rest, 0, "window id")
 		if err != nil {
 			return err
@@ -79,14 +89,18 @@ func runAct(args []string) error {
 		if err != nil {
 			return err
 		}
-		return dispatch(`hl.dsp.window.move({ workspace = ` + luaStr(ws) + `, window = ` + luaStr("address:"+id) + ` })`)
+		follow := ""
+		if action == wm.ActionWindowMoveToWorkspaceQuiet {
+			follow = ", follow = false"
+		}
+		return dispatch(`hl.dsp.window.move({ workspace = ` + luaStr(ws) + `, window = ` + luaStr("address:"+id) + follow + ` })`)
 
 	case wm.ActionWindowSummon:
-		title, err := arg(rest, 0, "window title")
+		selector, err := arg(rest, 0, "window selector")
 		if err != nil {
 			return err
 		}
-		return summon(title)
+		return summon(selector)
 
 	case wm.ActionAppFocus:
 		class, err := arg(rest, 0, "app id")
@@ -143,10 +157,10 @@ func runAct(args []string) error {
 			return err
 		}
 		if id == "focused" {
-			// The workspace helper owns the focused case: a silent move still
+			// The workspaces module owns the focused case: a silent move still
 			// pulls focus into the scratchpad, so it closes the special
 			// workspace again and refocuses where the window came from.
-			return runWorkspaceHelper("hide")
+			return evalLua(`require("modules.workspaces").hide()`)
 		}
 		return dispatch(`hl.dsp.window.move({ workspace = "special:` + scratchName + `", window = ` + luaStr("address:"+id) + `, follow = false })`)
 
@@ -240,6 +254,9 @@ func runAct(args []string) error {
 		}
 		return evalLua(fmt.Sprintf(`hl.config({ cursor = { invisible = %t } })`, invisible))
 
+	case wm.ActionPointerLocate:
+		return locatePointer()
+
 	case wm.ActionScreenShader:
 		// A shader NAME, not a path: callers must not know the config layout.
 		// Empty clears.
@@ -274,6 +291,16 @@ func runAct(args []string) error {
 		layout, err := arg(rest, 1, "layout name")
 		if err != nil {
 			return err
+		}
+		// Hyprland rejects a layout it does not know, and Mosaic exists only
+		// while the plugin is in.
+		if layout == layoutMosaic {
+			if _, loaded := loadedPlugins()["hyprdrive"]; !loaded {
+				layout = coreLayout(layout)
+			}
+		}
+		if layout == "stacking" {
+			layout = coreLayout(layout)
 		}
 		return evalLua(`hl.workspace_rule({ workspace = ` + luaStr(ws) + `, layout = ` + luaStr(layout) + ` })`)
 
@@ -310,10 +337,10 @@ func runAct(args []string) error {
 		return fmt.Errorf("act %s: state must be on or off, got %q", action, state)
 
 	case wm.ActionNightLightOn:
-		return nightlightStart("hyprsunset", "-t", strconv.Itoa(nightlightTemp(rest)))
+		return wm.NightlightStart("hyprsunset", "-t", strconv.Itoa(wm.NightlightTemp(rest)))
 
 	case wm.ActionNightLightOff:
-		nightlightStop("hyprsunset")
+		wm.NightlightStop("hyprsunset")
 		return nil
 
 	case wm.ActionInputTouchpad:
@@ -346,53 +373,110 @@ func runAct(args []string) error {
 			return evalLua(`hl.monitor({ output = ` + luaStr(conn) + `, disabled = true })`)
 		}
 		return fmt.Errorf("act %s: state must be on or off, got %q", action, state)
+
+	case wm.ActionOutputRefresh:
+		conn, err := arg(rest, 0, "connector")
+		if err != nil {
+			return err
+		}
+		hzArg, err := arg(rest, 1, "hz")
+		if err != nil {
+			return err
+		}
+		hz, err := outputRefreshHz(hzArg)
+		if err != nil {
+			return err
+		}
+		monitors, err := readMonitors()
+		if err != nil {
+			return err
+		}
+		mode, err := closestOutputMode(monitorOutputs(monitors, true), conn, hz)
+		if err != nil {
+			return err
+		}
+		// hl.monitor copies the current rule, so these are the only fields
+		// needed to change refresh without touching the layout.
+		return evalLua(`hl.monitor({ output = ` + luaStr(conn) + `, mode = ` + luaStr(mode) + ` })`)
 	}
 
 	return fmt.Errorf("act: unknown action %q", action)
 }
 
-// summon raises an already-open window to the current workspace and focuses it,
-// matched by exact title. Ported from ryoku-summon: a single-instance app
-// strands its window on whatever workspace it first opened on, and every
-// Quickshell window shares one app id, so the title is the only handle. The live
-// title is matched first and the initial title second, so a window that retitles
-// itself is still found. No match is an error, which is what lets the keybind
-// fall through to launching the app; a found window is always focused, so a
-// partial raise never triggers a duplicate launch.
-func summon(title string) error {
+func outputRefreshHz(raw string) (float64, error) {
+	hz, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil || hz <= 0 || math.IsNaN(hz) || math.IsInf(hz, 0) {
+		return 0, fmt.Errorf("act %s: hz must be a positive decimal, got %q", wm.ActionOutputRefresh, raw)
+	}
+	return hz, nil
+}
+
+func closestOutputMode(outputs []wm.Output, connector string, hz float64) (string, error) {
+	for _, output := range outputs {
+		if output.Name != connector {
+			continue
+		}
+		if mode, ok := wm.ClosestRefreshMode(output.Mode, output.Modes, hz); ok {
+			return mode, nil
+		}
+		return "", fmt.Errorf("act %s: output %q has no advertised mode at its current resolution", wm.ActionOutputRefresh, connector)
+	}
+	return "", fmt.Errorf("act %s: output %q does not exist", wm.ActionOutputRefresh, connector)
+}
+
+// summon raises an already-open window to the current workspace and focuses it.
+// Titles remain the default selector for Quickshell surfaces that share one app
+// id; native applications can select their stable app id explicitly.
+func summon(selector string) error {
 	raw, err := query("clients")
 	if err != nil {
 		return err
 	}
 	var clients []struct {
 		Address      string `json:"address"`
+		Class        string `json:"class"`
+		InitialClass string `json:"initialClass"`
 		Title        string `json:"title"`
 		InitialTitle string `json:"initialTitle"`
 	}
 	if err := json.Unmarshal(raw, &clients); err != nil {
 		return err
 	}
+
+	value := selector
+	byAppID := false
+	if appID, ok := strings.CutPrefix(selector, "app-id:"); ok {
+		value, byAppID = appID, true
+	} else if title, ok := strings.CutPrefix(selector, "title:"); ok {
+		value = title
+	}
+	if value == "" {
+		return fmt.Errorf("act %s: empty window selector", wm.ActionWindowSummon)
+	}
+
 	addr := ""
 	for _, c := range clients {
-		if c.Title == title {
+		if (!byAppID && c.Title == value) || (byAppID && c.Class == value) {
 			addr = c.Address
 			break
 		}
 	}
 	if addr == "" {
 		for _, c := range clients {
-			if c.InitialTitle == title {
+			if (!byAppID && c.InitialTitle == value) || (byAppID && c.InitialClass == value) {
 				addr = c.Address
 				break
 			}
 		}
 	}
 	if addr == "" {
-		return fmt.Errorf("act %s: no window titled %q", wm.ActionWindowSummon, title)
+		if byAppID {
+			return fmt.Errorf("act %s: no window with app id %q", wm.ActionWindowSummon, value)
+		}
+		return fmt.Errorf("act %s: no window titled %q", wm.ActionWindowSummon, value)
 	}
 	sel := luaStr("address:" + addr)
-	// The active workspace is best effort, matching the script: the window is
-	// only moved when the current workspace reads, then always focused.
+	// The active workspace is best effort: a found window is always focused.
 	if raw, err := query("activeworkspace"); err == nil {
 		var ws struct {
 			ID int `json:"id"`
@@ -401,8 +485,7 @@ func summon(title string) error {
 			_ = dispatch(`hl.dsp.window.move({ workspace = ` + strconv.Itoa(ws.ID) + `, window = ` + sel + ` })`)
 		}
 	}
-	_ = dispatch(`hl.dsp.focus({ window = ` + sel + ` })`)
-	return nil
+	return dispatch(`hl.dsp.focus({ window = ` + sel + ` })`)
 }
 
 // touchpad locks or unlocks every touchpad the FN touchpad key drives. Ported
@@ -437,6 +520,12 @@ func touchpad(args []string) error {
 		// Login and reload re-enable every pad (the state is a runtime override,
 		// not config), so a stored off is pushed back. A reload stays silent; at
 		// login the lock is named once, so a pad left off is never a mystery.
+		// The pads' own speed is a runtime override too, so it is pushed back first.
+		if names, err := touchpadNames(); err == nil {
+			if lua := padSpeedLua(loadStore(desktopStorePath()).Input, names); lua != "" {
+				_ = evalLua(lua)
+			}
+		}
 		if !touchpadOff() {
 			return nil
 		}
@@ -491,6 +580,20 @@ func setPads(enable bool) (found bool, err error) {
 	return found, nil
 }
 
+// padSpeedLua gives every touchpad its own pointer speed. Hyprland has only the
+// global input:sensitivity, so a touchpad speed is a per-device override, which
+// needs each pad's name; with none stored the pads follow the global value.
+func padSpeedLua(in Input, pads []string) string {
+	if in.TouchSensitivity == nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, name := range pads {
+		fmt.Fprintf(&b, "hl.device({ name = %s, sensitivity = %s })\n", luaStr(name), luaNum(*in.TouchSensitivity))
+	}
+	return b.String()
+}
+
 // touchpadNames lists every touchpad libinput exposes. Its device name carries
 // the "touchpad" suffix (asuf1204:00-2808:0201-touchpad), which the
 // trackpoint/mouse half lacks, so the name is the filter.
@@ -540,6 +643,8 @@ var touchpadNotify = func(title, body string) {
 
 // eval, not keyword: under the Lua config provider a reload re-runs
 // decoration.lua and reverts col.active_border to the login value.
+// hypr-colors.lua is updated first so a simultaneous config reload picks up
+// the new colours rather than the previous values from decoration.lua.
 func setBorderColors(active, inactive string) error {
 	var parts []string
 	if rgb := hyprRGB(active); rgb != "" {
@@ -551,7 +656,42 @@ func setBorderColors(active, inactive string) error {
 	if len(parts) == 0 {
 		return fmt.Errorf("act %s: no usable colour in %q/%q", wm.ActionBorderColors, active, inactive)
 	}
+	if hyprRGB(active) != "" && hyprRGB(inactive) != "" {
+		// A full or unwritable cache directory must not leave the live borders
+		// stale; the config reload would pick the cache up on the next write.
+		if err := writeHyprColorsLua(active, inactive); err != nil {
+			fmt.Fprintf(os.Stderr, "ryoku-wm: %s: %v\n", wm.ActionBorderColors, err)
+		}
+	}
 	return evalLua("hl.config({general={" + strings.Join(parts, ",") + "}})")
+}
+
+// writeHyprColorsLua keeps ~/.cache/ryoku/hypr-colors.lua consistent with the
+// live border so a config reload (decoration.lua) picks up the right colours
+// rather than reverting to the previous session's values. The file is skipped
+// when its content already matches, to avoid unnecessary inotify churn.
+func writeHyprColorsLua(active, inactive string) error {
+	body := []byte(fmt.Sprintf("return {\n    active = %q,\n    inactive = %q,\n}\n", active, inactive))
+	path := hyprColorsPath()
+	if cur, err := os.ReadFile(path); err == nil && string(cur) == string(body) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("create hypr-colors cache dir: %w", err)
+	}
+	if err := atomicWrite(path, body, 0o644); err != nil {
+		return fmt.Errorf("write hypr-colors.lua: %w", err)
+	}
+	return nil
+}
+
+// hyprColorsPath returns the path to hypr-colors.lua inside the Ryoku cache.
+func hyprColorsPath() string {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		cache = filepath.Join(os.Getenv("HOME"), ".cache")
+	}
+	return filepath.Join(cache, "ryoku", "hypr-colors.lua")
 }
 
 // Empty for a non-hex value, so a missing role is skipped not mis-set.
@@ -602,6 +742,57 @@ func cursorVisibility() (string, error) {
 		return "hidden", nil
 	}
 	return "visible", nil
+}
+
+// locatePointer answers where the pointer is. A layer surface Hyprland maps
+// under a still pointer gets no pointer enter until the pointer moves, so a
+// surface that has to appear beside the pointer asks here instead.
+// cursorpos and monitor origins share the global logical space.
+func locatePointer() error {
+	raw, err := query("cursorpos")
+	if err != nil {
+		return fmt.Errorf("act %s: %w", wm.ActionPointerLocate, err)
+	}
+	var cursor struct {
+		X float64 `json:"x"`
+		Y float64 `json:"y"`
+	}
+	if err := json.Unmarshal(raw, &cursor); err != nil {
+		return fmt.Errorf("act %s: decode cursor position: %w", wm.ActionPointerLocate, err)
+	}
+	monitors, err := readMonitors()
+	if err != nil {
+		return fmt.Errorf("act %s: read outputs: %w", wm.ActionPointerLocate, err)
+	}
+	position, ok := pointerOnMonitor(cursor.X, cursor.Y, monitors)
+	if !ok {
+		return fmt.Errorf("act %s: the pointer is on no output", wm.ActionPointerLocate)
+	}
+	out, err := json.Marshal(position)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(stdout, string(out))
+	return err
+}
+
+// pointerOnMonitor finds the output holding a global logical point. A rotated
+// output swaps its logical width and height.
+func pointerOnMonitor(x, y float64, monitors []hyprMonitor) (wm.PointerPosition, bool) {
+	for _, m := range monitors {
+		if monitorDisabled(m) || m.Scale <= 0 {
+			continue
+		}
+		width, height := float64(m.Width)/m.Scale, float64(m.Height)/m.Scale
+		if m.Transform%2 == 1 {
+			width, height = height, width
+		}
+		localX, localY := x-float64(m.X), y-float64(m.Y)
+		if localX >= 0 && localY >= 0 && localX < width && localY < height {
+			return wm.PointerPosition{Output: m.Name, X: localX, Y: localY}, true
+		}
+	}
+	return wm.PointerPosition{}, false
 }
 
 // placeWindow applies the neutral output-local rectangle without ever falling
@@ -709,74 +900,6 @@ func arg(args []string, i int, name string) (string, error) {
 	return args[i], nil
 }
 
-// nightlightTemp parses the colour temperature, defaulting to 4000 K and
-// clamping to the range the gamma client accepts, so a stray keybind argument
-// can never ask for a value it would reject.
-func nightlightTemp(args []string) int {
-	t := 4000
-	if len(args) > 0 {
-		if v, err := strconv.Atoi(strings.TrimSpace(args[0])); err == nil {
-			t = v
-		}
-	}
-	if t < 1000 {
-		t = 1000
-	}
-	if t > 25000 {
-		t = 25000
-	}
-	return t
-}
-
-// nightlightStart replaces any running backend with a fresh one warmed to the
-// temperature. The backend is detached (its own session, stdio to /dev/null,
-// released) so it outlives this short-lived invocation and holds the gamma
-// until it is killed; Hyprland restores the gamma when it goes away.
-func nightlightStart(argv ...string) error {
-	nightlightStop(argv[0])
-	null, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
-	if err != nil {
-		return err
-	}
-	defer null.Close()
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = null, null, null
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	return cmd.Process.Release()
-}
-
-// nightlightStop signals every process of this uid whose comm is name, which is
-// how nightlight.off stops the backend without a pkill fork. comm truncates at
-// 15 characters; the backend name fits, so an exact compare is right.
-func nightlightStop(name string) {
-	ents, err := os.ReadDir("/proc")
-	if err != nil {
-		return
-	}
-	for _, e := range ents {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil {
-			continue
-		}
-		b, err := os.ReadFile("/proc/" + e.Name() + "/comm")
-		if err != nil {
-			continue
-		}
-		if strings.TrimSpace(string(b)) == name {
-			_ = syscall.Kill(pid, syscall.SIGTERM)
-		}
-	}
-}
-
-// scratchName is the special workspace the shipped scratchpad binds use; the
-// workspace helper names it the same way.
+// scratchName is the special workspace the shipped scratchpad binds use;
+// modules/workspaces.lua names it the same way.
 const scratchName = "scratch"
-
-// runWorkspaceHelper runs the shipped workspace helper the scratchpad binds
-// call, so window.hide on the focused window behaves exactly like Super+H.
-var runWorkspaceHelper = func(args ...string) error {
-	return exec.Command(filepath.Join(hyprConfigDir(), "scripts", "ryoku-workspace"), args...).Run()
-}

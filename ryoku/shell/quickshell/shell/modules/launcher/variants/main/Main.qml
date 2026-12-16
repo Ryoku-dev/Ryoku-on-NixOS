@@ -1,6 +1,3 @@
-//@ pragma UseQApplication
-//@ pragma DefaultEnv QSG_RENDER_LOOP = basic
-
 import QtQuick
 import QtQuick.Effects
 import Quickshell
@@ -24,13 +21,6 @@ Scope {
     readonly property bool open: openMon !== ""
     readonly property bool shown: open
         || (activeSurface !== null && activeSurface.visible)
-
-    // launcher weather units from the config: "auto" follows the locale.
-    Binding {
-        target: Weather
-        property: "unitOverride"
-        value: LauncherConfig.weatherUnit === "auto" ? "" : LauncherConfig.weatherUnit
-    }
 
     function focusedMonitor() {
         var name = Wm.focusedOutput;

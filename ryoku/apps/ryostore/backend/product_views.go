@@ -48,7 +48,7 @@ func (v productViews) path(id string, receipt Receipt) string {
 // ensure leaves a verified view untouched and rebuilds a missing or damaged one
 // from the installed product, swapping it in only once the copy verifies.
 func (v productViews) ensure(id, view string, receipt Receipt) error {
-	destination, _, err := productDestination(v.category, id)
+	destination, _, err := sourceProductDestination(receipt.Source, v.category, id)
 	if err != nil {
 		return err
 	}
@@ -80,7 +80,15 @@ func (v productViews) ensure(id, view string, receipt Receipt) error {
 		return err
 	}
 	defer os.RemoveAll(temporary)
+	if receipt.Shell != nil {
+		if err := verifyShellBundle(filepath.Join(destination, shellBundleName), receipt, temporary); err != nil {
+			return err
+		}
+	}
 	for _, file := range receipt.Files {
+		if file.ArchiveMember {
+			continue
+		}
 		source := filepath.Join(destination, filepath.FromSlash(file.Destination))
 		staged := filepath.Join(temporary, filepath.FromSlash(file.Destination))
 		if err := os.MkdirAll(filepath.Dir(staged), 0o755); err != nil {

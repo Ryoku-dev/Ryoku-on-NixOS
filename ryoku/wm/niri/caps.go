@@ -13,9 +13,10 @@ import (
 //
 // The absences are niri's design, not gaps to fill later:
 //
-// CapWindowGeometry: tiled windows still have no on-screen position, so the
-// shell cannot draw a general overview. Floating windows do report position and
-// size for persistence, while CapNativeOverview supplies the general overview.
+// CapWindowGeometry: niri (26.04) reports no on-screen position for tiled
+// windows, so the shell cannot draw a general overview. Floating windows do
+// report position and size, and a tiled window niri places is reported too
+// (Window.Placed); CapNativeOverview supplies the general overview.
 //
 // CapWorkspaceFullscreenState: niri's IPC windows carry no fullscreen field.
 // The shell instead enriches the active workspace from the matching
@@ -32,7 +33,8 @@ import (
 // watches it, so there is nothing to evaluate and nothing to trigger.
 //
 // CapCursorSet: the cursor is a config block, so apply sets it and niri picks
-// it up. There is no imperative call to re-assert it after a reload.
+// it up. Re-asserting recoloured images under an unchanged theme name needs a
+// forced reload (cursorReassert), not an imperative call.
 //
 // CapTiledLayout: the layout is scrollable tiling, with no per-workspace choice
 // to make.
@@ -45,6 +47,10 @@ import (
 // (quickshell#1094). One capture is enough to segfault the shell. grim and
 // other out-of-process captures are fine. A niri release that ships
 // ext-image-copy-capture can claim this again.
+//
+// CapPointerPosition: niri's IPC has no pointer query. It needs none: niri
+// sends pointer enter to a surface mapped under a still pointer, so a shell
+// surface learns where the pointer is the moment it opens.
 var foreignAPIs = []wm.ForeignAPI{}
 
 var capsManifest = []wm.Capability{
@@ -61,9 +67,12 @@ var capsManifest = []wm.Capability{
 	wm.CapOverviewState,
 	wm.CapColumnFill,
 	wm.CapOutputPower,
+	wm.CapOutputVrr,
 	wm.CapKeyboardLayoutSwitch,
 	wm.CapMonitorConfig,
 	wm.CapWindowFloat,
+	wm.CapWindowPlace,
+	wm.CapTargetedWindowControl,
 	wm.CapSessionExit,
 	wm.CapNightLight,
 	wm.CapTouchpadToggle,
@@ -71,18 +80,15 @@ var capsManifest = []wm.Capability{
 	// niri routes the pointer by input region whatever holds the keyboard, so
 	// an exclusive grab leaves every other surface clickable.
 	wm.CapKeyboardGrabSharesPointer,
+	// nest runs niri inside a headless weston; niri takes virtual pointer and
+	// keyboard input and answers wlr-screencopy there as on a desktop.
+	wm.CapNestedSession,
 }
 
-// windowRuleActions are the neutral window-rule action ids niri's config writer
-// honours, in the order the Hub offers them. niri models a different set from
-// Hyprland (no pin, its own tabbed/scroll mechanics instead), so the window-rules
-// editor lists only what this compositor can actually apply.
-var windowRuleActions = []string{
-	"float", "tile", "fullscreen", "maximize", "norounding", "opacity",
-	"workspace", "noborder", "noshadow", "blur", "noblur", "xray",
-	"columnwidth", "minsize", "maxsize", "scrollfactor", "tiledstate",
-	"babaisfloat", "blockout",
-}
+// appOverrideFields are the per-app look fields appOverrideProps writes. niri
+// has no per-window dim, animation or force-opaque switch, and a shadow is
+// dropped through the noshadow window rule instead, so those stay off the list.
+var appOverrideFields = []string{"opacity", "rounding", "borderSize", "blur"}
 
 // The packages ryoku-desktop-niri is made of: the variant package itself, niri,
 // the xwayland-satellite X11 bridge, and the GNOME portal backend its caps
@@ -124,6 +130,7 @@ func runCaps() error {
 		NightLightProcess: "wlsunset",
 		Packages:          compositorPackages,
 		WindowRuleActions: windowRuleActions,
+		AppOverrideFields: appOverrideFields,
 	}
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")

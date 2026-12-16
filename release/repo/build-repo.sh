@@ -120,8 +120,8 @@ build_pkg() {
 # the mirror already serves is not built at all: its served bytes are copied
 # in and re-signed. this is what makes a release a promotion of the testing
 # build (same commit, same names, same bytes) instead of a rebuild, and spares
-# a pinned external (ryotunes, prowl) its compile on every
-# push. shipping a change to a fixed-version package means bumping pkgrel.
+# pinned externals like ryotunes from compiling on every push, a change to a
+# fixed-version package still needs a pkgrel bump
 MIRROR=${RYOKU_REPO_MIRROR:-https://repo.ryoku.dev/stable/$REPO_ARCH}
 
 # from the mirror URL on a dev box, or from a directory when CI pre-fetched
@@ -199,9 +199,12 @@ done
 # Import after mirror adoption: verified official bytes must not be replaced by
 # a cached distro build. The shared importer verifies checksum/identity/epoch
 # and re-signs the unchanged package; the scheduled refresh uses it too.
-log "Importing ryotunes from its GitHub release channel"
-RYOKU_REPO_KEY="$KEY_ID" "$SCRIPT_DIR/import-ryotunes.sh" "$ARCH_DIR" >/dev/null \
-  || die "could not import the official ryotunes release into $ARCH_DIR"
+for app in ryotunes ryoport ryomanager ryoni; do
+  log "Importing $app from its GitHub release channel"
+  RYOKU_APP=$app RYOKU_REPO_KEY="$KEY_ID" \
+    "$SCRIPT_DIR/import-ryotunes.sh" "$ARCH_DIR" >/dev/null \
+    || die "could not import the official $app release into $ARCH_DIR"
+done
 
 # 4. collect built packages, confirm each is signed before indexing.
 packages=("$ARCH_DIR"/*.pkg.tar.zst)

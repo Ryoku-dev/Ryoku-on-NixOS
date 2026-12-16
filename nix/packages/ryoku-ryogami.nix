@@ -37,6 +37,16 @@ pkgs.stdenv.mkDerivation {
     name = "ryoku-ryogami-source";
   };
 
+  # The daemon tests cross-check the Dolphin menu and the shell's shaders
+  # using paths relative to ryoku/shell/ryogami/daemon.
+  postUnpack = ''
+    mkdir -p ryoku/shell ryoku/apps
+    mv "$sourceRoot" ryoku/shell/ryogami
+    sourceRoot=ryoku/shell/ryogami
+    ln -s ${src}/ryoku/apps/dolphin ryoku/apps/dolphin
+    ln -s ${src}/ryoku/shell/quickshell ryoku/shell/quickshell
+  '';
+
   dontWrapQtApps = true;
   dontConfigure = true;
 

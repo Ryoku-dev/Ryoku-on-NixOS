@@ -3,6 +3,7 @@
 #
 #	ryoku-app terminal              open the terminal
 #	ryoku-app terminal -- btop      run btop inside it
+#	ryoku-app files -- ~/Work       open the file manager at a folder
 #
 # The choice lives in the Hub's store (~/.config/ryoku/desktop.json,
 # "desktop.apps"); the Default Apps page (Ryoku Settings) writes it. Reading it
@@ -13,20 +14,20 @@ set -euo pipefail
 # Everything the desktop opens through here inherits this environment, and a
 # Quickshell instance that has crashed once leaves __QUICKSHELL_CRASH_INFO_FD in
 # it: the memfd of the config it came back from. Quickshell reads that variable
-# before it parses arguments, so `qs -c ryovm` run in the terminal we exec
-# would draw a second desktop instead of the app. Drop the handle once, here.
+# before it parses arguments, so a Quickshell app started in the terminal we
+# exec would draw a second desktop instead. Drop the handle once, here.
 unset __QUICKSHELL_CRASH_INFO_FD __QUICKSHELL_CRASH_DUMP_PID \
 	__QUICKSHELL_CRASH_DUMP_FD __QUICKSHELL_CRASH_LOG_FD __QUICKSHELL_CRASH_SIGNAL
 
 role="${1:-}"
-[ -n "$role" ] || { echo "usage: ryoku-app <role> [-- <program> [arg...]]" >&2; exit 2; }
+[ -n "$role" ] || { echo "usage: ryoku-app <role> [-- <program or target> [arg...]]" >&2; exit 2; }
 shift
 
 inner=()
 if [ "${1:-}" = "--" ]; then
 	shift
 	inner=("$@")
-	[ ${#inner[@]} -gt 0 ] || { echo "ryoku-app: -- needs a program to run" >&2; exit 2; }
+	[ ${#inner[@]} -gt 0 ] || { echo "ryoku-app: -- needs something to hand over" >&2; exit 2; }
 fi
 
 conf="${XDG_CONFIG_HOME:-$HOME/.config}/ryoku"
@@ -77,14 +78,14 @@ fi
 [ -n "$cmd" ] || cmd="$(fallback "$role")"
 
 if [ -z "$cmd" ]; then
-	notify-send "Ryoku" "No app set for \"$role\". Pick one in Settings > Default Apps." 2>/dev/null || true
+	notify-send "Ryoku" "No app set for \"$role\". Pick one in Ryoku Settings > Apps > Default apps." 2>/dev/null || true
 	exit 1
 fi
 if (( stored )); then
 	read -r -a command_argv <<<"$cmd"
 	command_bin="${command_argv[0]:-}"
 	if [ -z "$command_bin" ] || ! command -v "$command_bin" >/dev/null 2>&1; then
-		notify-send "Ryoku" "The app set for \"$role\" is unavailable. Pick another in Settings > Default Apps." 2>/dev/null || true
+		notify-send "Ryoku" "The app set for \"$role\" is unavailable. Pick another in Ryoku Settings > Apps > Default apps." 2>/dev/null || true
 		exit 1
 	fi
 fi
@@ -93,11 +94,15 @@ if [ ${#inner[@]} -eq 0 ]; then
 	exec sh -c "$cmd"
 fi
 
-# Handing a program over is per-emulator: kitty and foot take trailing argv.
+# What follows -- is handed to the app. A terminal runs it as a program, and how
+# it takes one is per-emulator: kitty and foot take trailing argv. Every other
+# role takes it as plain arguments: a folder for files, an address for browser.
 read -r -a argv <<<"$cmd"
-case "${argv[0]##*/}" in
-kitty | foot) ;;
-wezterm) argv+=(start --) ;;
-*) argv+=(-e) ;;
-esac
+if [ "$role" = terminal ]; then
+	case "${argv[0]##*/}" in
+	kitty | foot) ;;
+	wezterm) argv+=(start --) ;;
+	*) argv+=(-e) ;;
+	esac
+fi
 exec "${argv[@]}" "${inner[@]}"

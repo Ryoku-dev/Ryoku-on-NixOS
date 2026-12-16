@@ -1,4 +1,5 @@
 module Ryoku.Ui
+BtDeviceModel 1.0 BtDeviceModel.qml
 CardColumns 1.0 CardColumns.qml
 Cell 1.0 Cell.qml
 Section 1.0 Section.qml
@@ -21,6 +22,7 @@ Slid 1.0 Slid.qml
 Seg 1.0 Seg.qml
 Anim 1.0 Anim.qml
 Entrance 1.0 Entrance.qml
+Chip 1.0 Chip.qml
 Chips 1.0 Chips.qml
 Multi 1.0 Multi.qml
 PickBar 1.0 PickBar.qml
@@ -39,6 +41,7 @@ DitherImage 1.0 DitherImage.qml
 HeroCrop 1.0 HeroCrop.qml
 PickFile 1.0 PickFile.qml
 FileDialogHost 1.0 FileDialogHost.qml
+PathChooser 1.0 PathChooser.qml
 DeferredFileView 1.0 DeferredFileView.qml
 AppPicker 1.0 AppPicker.qml
 AuraField 1.0 AuraField.qml
@@ -46,8 +49,14 @@ SpectrumField 1.0 SpectrumField.qml
 Keycap 1.0 Keycap.qml
 KeyChord 1.0 KeyChord.qml
 KeypressStack 1.0 KeypressStack.qml
+BusTopic 1.0 BusTopic.qml
+BusIpcHandler 1.0 BusIpcHandler.qml
+ShellSetting 1.0 ShellSetting.qml
+PackageJob 1.0 PackageJob.qml
 SpectrumMath 1.0 lib/spectrum.js
 PlaceMath 1.0 lib/place.js
 KeypressMath 1.0 lib/keypress.js
 BtName 1.0 lib/bluetooth.js
+BtFeed 1.0 lib/bluetoothfeed.js
 AuraMath 1.0 lib/aura.js
+JobEvents 1.0 lib/jobevents.js

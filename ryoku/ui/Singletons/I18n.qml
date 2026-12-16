@@ -2,6 +2,8 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Ryoku.Text
+import "buspath.js" as BusPath
 
 // The one translation lookup, shared by every Ryoku surface (Hub, shell, apps,
 // the wallpaper picker, the greeter). Source-string-as-key:
@@ -12,10 +14,11 @@ import Quickshell.Io
 // ever writes English.
 //
 // The language is a global shell setting (shell.json "language"), set from the
-// Hub's Global page and watched here, so changing it retranslates every open
-// surface live -- no relogin. The same catalog serves the Go installers and the
-// installer's shell (ryoku/i18n/i18n.go, installation/backend/lib/i18n.sh), so
-// there is one set of strings for the whole system, at /usr/share/ryoku/i18n
+// Settings' Time & language page and read off the settings frame, so changing it
+// retranslates every open surface live -- no relogin. The same catalog serves
+// the Go installers and the installer's shell (ryoku/i18n/i18n.go,
+// installation/backend/lib/i18n.sh), so there is one set of strings for the
+// whole system, at /usr/share/ryoku/i18n
 // (a dev checkout points RYOKU_I18N_DIR at ryoku/i18n/catalog). Brand kana
 // (力, 描画, seals) are never wrapped, so they stay put.
 Singleton {
@@ -105,8 +108,6 @@ Singleton {
         return out;
     }
 
-    property var map: ({})       // shipped translations
-    property var genMap: ({})    // user/AI-generated, layered on top
 
     // Where the shipped catalog lives, most specific first: an explicit
     // override (tests, a CI run), a dev checkout's `ryoku/i18n/install.sh`
@@ -130,16 +131,13 @@ Singleton {
         return (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/i18n/" + l + ".json";
     }
 
-    // the global config; language lives under "language", watched for live switch.
-    FileView {
-        id: cfg
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/shell.json"
-        blockLoading: true
-        watchChanges: true
-        atomicWrites: true
-        printErrors: false
-        onFileChanged: { reload(); i18n._loadCfg(); }
-        onLoadFailed: i18n.configLang = "auto"
+    // the global config; language lives under "language".
+    Connections {
+        target: ShellSettings
+        function onChanged(paths) {
+            if (BusPath.touches("language", paths))
+                i18n._loadCfg();
+        }
     }
 
     // the language table. Loaded before anything else needs it (blockLoading),
@@ -169,27 +167,17 @@ Singleton {
     }
 
     // the active language's string map; path rebinds when `lang` changes.
-    FileView {
-        id: tf
-        path: i18n._trPath(i18n.lang)
-        blockLoading: true
-        watchChanges: true
-        printErrors: false
-        onLoaded: i18n._loadMap()
-        onFileChanged: { reload(); i18n._loadMap(); }
-        onLoadFailed: i18n.map = ({})      // no file (e.g. English) -> keys are the strings
+    // en.json maps every string to itself, and parsing it cost ~20 MB in every
+    // QML process, so English skips the file and tr() hands keys back as-is.
+    TextCatalog {
+        id: shipped
+        path: i18n.lang === "en" ? "" : i18n._trPath(i18n.lang)
     }
 
     // the user/AI-generated overlay for the active language; empty when absent.
-    FileView {
-        id: gen
+    TextCatalog {
+        id: generated
         path: i18n._genPath(i18n.lang)
-        blockLoading: true
-        watchChanges: true
-        printErrors: false
-        onLoaded: i18n._loadGen()
-        onFileChanged: { reload(); i18n._loadGen(); }
-        onLoadFailed: i18n.genMap = ({})
     }
 
     Component.onCompleted: { i18n._loadLangs(); i18n._loadCfg(); }
@@ -203,39 +191,22 @@ Singleton {
         }
     }
     function _loadCfg() {
-        try {
-            i18n.configLang = (JSON.parse(cfg.text()) || {}).language || "auto";
-        } catch (e) {
-            i18n.configLang = "auto";
-        }
-    }
-    function _loadMap() {
-        try {
-            var t = tf.text();
-            i18n.map = t ? (JSON.parse(t) || {}) : ({});
-        } catch (e) {
-            i18n.map = ({});
-        }
-    }
-    function _loadGen() {
-        try {
-            var t = gen.text();
-            i18n.genMap = t ? (JSON.parse(t) || {}) : ({});
-        } catch (e) {
-            i18n.genMap = ({});
-        }
+        const v = ShellSettings.get("language", "auto");
+        i18n.configLang = typeof v === "string" && v ? v : "auto";
     }
 
     // the lookup. English key in, translated (or the key) out. A user/AI-generated
     // string wins over the shipped one, which wins over the English key.
     function tr(s) {
+        void (shipped.revision + generated.revision);
         if (s === undefined || s === null || s === "")
             return s;
         var k = "" + s;
-        var g = i18n.genMap[k];
-        if (g !== undefined && g !== "")
-            return g;
-        var v = i18n.map[k];
-        return v === undefined ? s : v;
+        if (generated.contains(k)) {
+            var g = generated.value(k);
+            if (g !== "")
+                return g;
+        }
+        return shipped.contains(k) ? shipped.value(k) : s;
     }
 }

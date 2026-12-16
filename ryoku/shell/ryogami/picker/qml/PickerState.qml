@@ -16,8 +16,12 @@ QtObject {
     }
 
     // The setting decides how each open starts; the keymap toggle flips it until the picker hides.
-    property bool filterBarToggled: false
-    readonly property bool filterBarShown: state._bool(state._barAlwaysVisible) !== state.filterBarToggled
+    property var filterBarOverride: null
+    property bool overFilterBar: false
+    readonly property string barMode: String(state._barVisibility.value || "always")
+    readonly property bool filterBarShown: state.searchOpen || state.filtersOpen
+        || (state.filterBarOverride ?? (state.barMode === "always" || (state.barMode === "hover" && state.overFilterBar)))
+    onBarModeChanged: state.filterBarOverride = null
     property bool filtersReady: false
     property bool _startPending: false
     property bool searchOpen: false
@@ -29,13 +33,43 @@ QtObject {
     // True while an open sheet wants the card scene visible through it (a folio design section).
     property bool sceneThrough: false
 
+    property bool filtersOpen: false
+
+    // Shared with the island layer, which draws every sheet and drawer in one blob field.
+    property real chromeBottom: 0
+    property real chromeRight: 0
+    property real settingsAnchorX: 0
+    property real downloadAnchorX: 0
+    property string drawerKey: ""
+    property real drawerAnchorX: 0
+    property rect drawerTarget: Qt.rect(0, 0, 0, 0)
+    property real drawerProgress: 0
+    readonly property real drawerGap: 14
+    readonly property rect drawerNow: {
+        var p = Math.max(0, Math.min(1, state.drawerProgress))
+        var t = state.drawerTarget
+        var bud = 56
+        var x0 = state.drawerAnchorX - bud / 2
+        var y0 = state.chromeBottom + state.drawerGap
+        function mix(a, b, k) { return a + (b - a) * k }
+        var pw = Math.min(1, p * 1.25)
+        return Qt.rect(mix(x0, t.x, pw), mix(y0, t.y, p), mix(bud, t.width, pw), mix(0, t.height, p))
+    }
+
+    property rect searchIsland: Qt.rect(0, 0, 0, 0)
+    property rect searchPanelNow: Qt.rect(0, 0, 0, 0)
+    property real searchProgress: 0
+
     property bool themeBarOpen: false
     property bool riceWorkshopOpen: false
     property var riceEntry: null
     // The rice share dialog: "save" names a capture of this desktop, "export" writes
-    // riceShareEntry to a folder, "import" installs a folder someone shared.
+    // riceShareEntry to a folder, "import" installs a folder someone shared, "submit" sends
+    // riceShareEntry to the Store.
     property string riceShare: ""
     property var riceShareEntry: null
+    // Hidden for a picture or a sign-in, and about to come back to the same dialog.
+    property bool away: false
     property bool multipickerOpen: false
     property int multipickerRow: -1
 
@@ -63,15 +97,24 @@ QtObject {
     }
     property bool shown: false
 
-    readonly property string hoverKey: (state.field && state.view && state.field.hoveredIndex >= 0)
-        ? (state.view.get(state.field.hoveredIndex).key || "")
-        : ""
-    readonly property string hoverType: (state.field && state.view && state.field.hoveredIndex >= 0)
-        ? (state.view.get(state.field.hoveredIndex).type || "static")
-        : ""
+    // Restoring the last card and mapping the window under a stationary
+    // pointer are not requests to repaint the desktop.
+    property int previewRow: -1
+    readonly property var previewEntry: state.view && state.previewRow >= 0 && state.previewRow < state.view.count
+        ? state.view.get(state.previewRow) : null
+    readonly property string hoverKey: state.previewEntry?.key || ""
+    readonly property string hoverType: state.previewEntry?.type || "static"
+    property Connections _browse: Connections {
+        target: state.field
+        function onBrowsed(row) {
+            if (state._hoverActive)
+                state.previewRow = row
+        }
+    }
 
     signal toastRequested(string message, string kind)
     signal hideRequested()
+    signal showRequested()
 
     property SettingValue _applyOnMonitor: SettingValue { key: "general.applyOnPickerMonitor" }
     property SettingValue _closeOnSelection: SettingValue { key: "general.closeOnSelection" }
@@ -79,7 +122,7 @@ QtObject {
     property SettingValue _lastApplied: SettingValue { key: "components.wallpaperSelector.lastAppliedKey" }
     property SettingValue _livePreview: SettingValue { key: "selector.livePreview" }
     property SettingValue _shellHover: SettingValue { key: "shell.hoverPreview" }
-    property SettingValue _barAlwaysVisible: SettingValue { key: "general.filterBarAlwaysVisible" }
+    property SettingValue _barVisibility: SettingValue { key: "general.filterBarVisibility" }
 
     property Connections _livePreviewConn: Connections {
         target: state._livePreview
@@ -102,7 +145,15 @@ QtObject {
             state.view.collection = name
     }
 
+    // Editors still being rebuilt for the new picker. Their entry points show Soon.
+    readonly property var comingSoon: ["themeDesigner", "playlists", "schedule", "effects"]
+    function isComingSoon(name) { return state.comingSoon.indexOf(name) >= 0 }
+
     function openSheet(name, args) {
+        if (state.isComingSoon(name)) {
+            state.toast(I18n.tr("Coming soon"), "info")
+            return
+        }
         state.sheetArgs = args || ({})
         state.sheet = name
     }
@@ -122,6 +173,10 @@ QtObject {
     function openRiceShare(mode, entry) {
         state.riceShareEntry = entry || null
         state.riceShare = mode
+    }
+    function openStore() {
+        Quickshell.execDetached(["ryostore", "open", "rices"])
+        state.hideRequested()
     }
     function closeRiceShare() {
         state.riceShare = ""
@@ -218,6 +273,7 @@ QtObject {
 
     function closeTopLayer() {
         if (state.sheet !== "") { state.closeSheet(); return true }
+        if (state.filtersOpen) { state.filtersOpen = false; return true }
         if (state.multipickerOpen) { state.multipickerOpen = false; return true }
         if (state.riceShare !== "") { state.closeRiceShare(); return true }
         if (state.riceWorkshopOpen) { state.riceWorkshopOpen = false; return true }
@@ -274,7 +330,16 @@ QtObject {
         state._settleStartPosition(false)
     }
 
-    onFiltersReadyChanged: if (state.filtersReady) state._settleStartPosition(false)
+    function openInitialSearch() {
+        if (state.shown && state.filtersReady && state.sheet === "" && Settings.value("general.searchAlwaysVisible"))
+            state.searchOpen = true
+    }
+    onFiltersReadyChanged: {
+        if (state.filtersReady) {
+            state._settleStartPosition(false)
+            state.openInitialSearch()
+        }
+    }
 
     property Connections _libraryConn: Connections {
         target: Library
@@ -282,7 +347,7 @@ QtObject {
         function onChanged(collection) { state._settleStartPosition(false) }
     }
 
-    readonly property bool _hoverActive: state.shown && state.sheet === "" && !state.multipickerOpen
+    readonly property bool _hoverActive: state.shown && state.sheet === "" && !state.searchOpen && !state.multipickerOpen
     property Timer _hoverDwell: Timer {
         interval: 50
         onTriggered: state._pushHover()
@@ -309,11 +374,13 @@ QtObject {
     }
 
     function _pushHover() {
+        if (!state._hoverActive)
+            return
         var key = state.hoverKey
         if (state._bool(state._livePreview)) {
             if (key) {
                 Daemon.call("palette.preview", { key: key }, function(result, error) {
-                    if (state.hoverKey !== key)
+                    if (!state._hoverActive || !state._bool(state._livePreview) || state.hoverKey !== key)
                         return
                     Theme.previewPalette = (!error && result) ? state._chromePalette(result) : null
                 })
@@ -333,11 +400,15 @@ QtObject {
     }
 
     onShownChanged: {
-        if (state.shown) {
-            state.filterBarToggled = false
+        if (state.shown && state.away) {
+            state.away = false
+        } else if (state.shown) {
+            state.filterBarOverride = null
             state.applyStartPosition()
+            state.openInitialSearch()
         } else {
             state._startPending = false
+            state.previewRow = -1
             state._hoverDwell.stop()
             if (Theme.previewPalette)
                 Theme.previewPalette = null
@@ -351,7 +422,8 @@ QtObject {
             state.searchOpen = false
             state.themeBarOpen = false
             state.riceWorkshopOpen = false
-            state.closeRiceShare()
+            if (!state.away)
+                state.closeRiceShare()
         }
     }
 

@@ -88,6 +88,37 @@ func TestMaterializePreservesGeneratedAndUserFiles(t *testing.T) {
 	wantFile(t, filepath.Join(dest, "kitty/current-theme.conf"), "3a5f8a")
 }
 
+// Every package upgrade runs `ryoku materialize` for each user. A box that
+// builds from a checkout runs that checkout's shell, and the installed
+// package's base is another line: laying it swapped the deployed QML for the
+// package's until the next update. Only an explicit base may touch such a box.
+func TestMaterializeCommandLeavesCheckoutConfig(t *testing.T) {
+	work := t.TempDir()
+	mustGit(t, "", "init", "-q", work)
+	t.Setenv("RYOKU_REPO", work)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+
+	dest := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dest)
+	t.Setenv("RYOKU_CONFIG_BASE", "")
+	writeFile(t, filepath.Join(dest, "quickshell/shell/shell.qml"), "deployed\n")
+	if err := MaterializeCommand(); err != nil {
+		t.Fatalf("materialize on a checkout box: %v", err)
+	}
+	wantFile(t, filepath.Join(dest, "quickshell/shell/shell.qml"), "deployed\n")
+	if sys.Exists(filepath.Join(dest, "ryoku")) {
+		t.Fatal("materialize laid the package base over a checkout box")
+	}
+
+	base := t.TempDir()
+	t.Setenv("RYOKU_CONFIG_BASE", base)
+	writeFile(t, filepath.Join(base, "quickshell/shell/shell.qml"), "explicit base\n")
+	if err := MaterializeCommand(); err != nil {
+		t.Fatalf("materialize from an explicit base: %v", err)
+	}
+	wantFile(t, filepath.Join(dest, "quickshell/shell/shell.qml"), "explicit base\n")
+}
+
 func TestMaterializeSeedsExoPreferenceOnce(t *testing.T) {
 	base, dest := t.TempDir(), t.TempDir()
 	t.Setenv("RYOKU_CONFIG_BASE", base)
@@ -259,6 +290,8 @@ func TestMaterializeSweepsStaleQuickshell(t *testing.T) {
 	// quickshell that must survive.
 	writeFile(t, filepath.Join(dest, "quickshell/shell/Removed.qml"), "OLD\n")
 	writeFile(t, filepath.Join(dest, "quickshell/plugins/shell.qml"), "OLD\n")
+	writeFile(t, filepath.Join(dest, "quickshell/keys/shell.qml"), "OLD KIT\n")
+	writeFile(t, filepath.Join(dest, "quickshell/keys/typing/words.json"), "[]\n")
 	writeFile(t, filepath.Join(dest, "hypr/user.lua"), "USER\n")
 
 	if err := Materialize(); err != nil {
@@ -270,6 +303,9 @@ func TestMaterializeSweepsStaleQuickshell(t *testing.T) {
 	}
 	if sys.Exists(filepath.Join(dest, "quickshell/plugins")) {
 		t.Error("emptied stale quickshell dir should be pruned")
+	}
+	if sys.Exists(filepath.Join(dest, "quickshell/keys")) {
+		t.Error("retired Kit tree should be pruned without a manifest entry")
 	}
 	wantFile(t, filepath.Join(dest, "hypr/user.lua"), "USER")
 }
@@ -752,135 +788,6 @@ func TestApplyGeneratedCompletesLaidTrees(t *testing.T) {
 	uninstalled = incomplete
 	if got := run(t, lay(t, true, incomplete)); len(got) != 0 {
 		t.Fatalf("a laid tree whose provider is uninstalled must be skipped, got %v", got)
-	}
-}
-
-// A provider that composes its entire config marks the render with the shipped
-// baseline digest. Materialize repairs raw or old output, leaves current output
-// untouched, and never replaces a user_edits fork.
-func TestMaterializeRefreshesProviderGeneratedBaseline(t *testing.T) {
-	provider := ""
-	for _, name := range wm.Providers() {
-		if wm.GeneratedConfigBaselineMarker(name, []byte("probe")) != "" {
-			provider = name
-			break
-		}
-	}
-	if provider == "" {
-		t.Skip("no provider declares a generated baseline marker")
-	}
-
-	base, dest := t.TempDir(), t.TempDir()
-	t.Setenv("RYOKU_CONFIG_BASE", base)
-	t.Setenv("XDG_CONFIG_HOME", dest)
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-
-	entry := wm.ConfigEntry(provider)
-	dir := wm.ConfigDir(provider)
-	overlayRel := ""
-	for _, rel := range wm.GeneratedConfig(provider) {
-		if d, _, ok := strings.Cut(rel, "/"); !ok || d != dir {
-			overlayRel = rel
-			break
-		}
-	}
-	if entry == "" || overlayRel == "" {
-		t.Fatal("marked provider does not declare its live and overlay outputs")
-	}
-
-	baseline := []byte("# shipped baseline\n")
-	writeFile(t, filepath.Join(base, entry), string(baseline))
-	writeFile(t, filepath.Join(dest, entry), string(baseline))
-	writeFile(t, filepath.Join(dest, "ryoku", "desktop.json"), "{}\n")
-
-	var calls []string
-	installed := true
-	oldApply, oldInstalled := applyProvider, providerInstalled
-	applyProvider = func(name, store string) error {
-		calls = append(calls, name)
-		current, err := os.ReadFile(filepath.Join(base, entry))
-		if err != nil {
-			return err
-		}
-		body := wm.GeneratedConfigBaselineMarker(name, current) + "\n# provider render\n"
-		writeFile(t, filepath.Join(dest, entry), body)
-		writeFile(t, filepath.Join(dest, overlayRel), body)
-		return nil
-	}
-	providerInstalled = func(name string) bool { return installed }
-	t.Cleanup(func() { applyProvider, providerInstalled = oldApply, oldInstalled })
-
-	if err := Materialize(); err != nil {
-		t.Fatalf("materialize raw baseline: %v", err)
-	}
-	if len(calls) != 1 || calls[0] != provider {
-		t.Fatalf("raw baseline apply calls = %v, want %s", calls, provider)
-	}
-
-	current, err := os.ReadFile(filepath.Join(dest, entry))
-	if err != nil {
-		t.Fatal(err)
-	}
-	calls = nil
-	if err := Materialize(); err != nil {
-		t.Fatalf("materialize current render: %v", err)
-	}
-	if len(calls) != 0 {
-		t.Fatalf("current render must not be rewritten, got apply calls %v", calls)
-	}
-	unchanged, err := os.ReadFile(filepath.Join(dest, entry))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(unchanged, current) {
-		t.Fatal("current provider render changed without an apply")
-	}
-
-	baseline = []byte("# newer shipped baseline\n")
-	writeFile(t, filepath.Join(base, entry), string(baseline))
-	calls = nil
-	if err := Materialize(); err != nil {
-		t.Fatalf("materialize old digest: %v", err)
-	}
-	if len(calls) != 1 || calls[0] != provider {
-		t.Fatalf("old digest apply calls = %v, want %s", calls, provider)
-	}
-	wantFile(t, filepath.Join(dest, entry), wm.GeneratedConfigBaselineMarker(provider, baseline))
-
-	if err := os.Remove(filepath.Join(dest, "ryoku", "desktop.json")); err != nil {
-		t.Fatal(err)
-	}
-	fork := "# my whole-file fork\n"
-	writeFile(t, filepath.Join(dest, overlayRel), fork)
-	writeFile(t, filepath.Join(dest, entry), fork)
-	baseline = []byte("# third shipped baseline\n")
-	writeFile(t, filepath.Join(base, entry), string(baseline))
-	calls = nil
-	if err := Materialize(); err != nil {
-		t.Fatalf("materialize user fork: %v", err)
-	}
-	if len(calls) != 0 {
-		t.Fatalf("user_edits fork triggered apply calls %v", calls)
-	}
-	wantFile(t, filepath.Join(dest, entry), "my whole-file fork")
-
-	oldRender := wm.GeneratedConfigBaselineMarker(provider, []byte("# older baseline\n")) + "\n# provider render\n"
-	writeFile(t, filepath.Join(dest, overlayRel), oldRender)
-	writeFile(t, filepath.Join(dest, entry), oldRender)
-	installed = false
-	calls = nil
-	if err := Materialize(); err != nil {
-		t.Fatalf("materialize without provider binary: %v", err)
-	}
-	if len(calls) != 0 {
-		t.Fatalf("an uninstalled provider with a stale render must be skipped, got apply calls %v", calls)
-	}
-	got, err := os.ReadFile(filepath.Join(dest, entry))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, []byte(oldRender)) {
-		t.Fatal("unavailable provider changed the stale render")
 	}
 }
 

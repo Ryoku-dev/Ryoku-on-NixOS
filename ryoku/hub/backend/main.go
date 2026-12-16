@@ -22,6 +22,16 @@ func main() {
 	}
 
 	switch args[0] {
+	case "account":
+		if err := runCardAccount(args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
+			os.Exit(1)
+		}
+	case "media":
+		if err := runCardMedia(args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
+			os.Exit(1)
+		}
 	case "keybinds":
 		b, err := json.Marshal(keybinds())
 		if err != nil {
@@ -31,6 +41,13 @@ func main() {
 		os.Stdout.Write(b)
 		fmt.Println()
 	case "apps":
+		if len(args) > 1 && args[1] == "entries" {
+			if err := runAppEntries(args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
+				os.Exit(1)
+			}
+			return
+		}
 		if err := printApps(); err != nil {
 			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
 			os.Exit(1)
@@ -81,13 +98,13 @@ func main() {
 			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
 			os.Exit(1)
 		}
-	case "voxtype":
-		if err := runVoxtype(args[1:]); err != nil {
+	case "dictation":
+		if err := runDictation(args[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
 			os.Exit(1)
 		}
-	case "rashin":
-		if err := runRashin(args[1:]); err != nil {
+	case "mobile":
+		if err := runMobile(args[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
 			os.Exit(1)
 		}
@@ -113,6 +130,26 @@ func main() {
 		}
 	case "profile":
 		if err := runProfile(args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
+			os.Exit(1)
+		}
+	case "badge":
+		if err := badgeCommand(args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
+			os.Exit(1)
+		}
+	case "design":
+		if err := designCommand(args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
+			os.Exit(1)
+		}
+	case "cards":
+		if err := runCards(args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
+			os.Exit(1)
+		}
+	case "studio":
+		if err := runStudio(args[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
 			os.Exit(1)
 		}
@@ -143,6 +180,11 @@ func main() {
 		}
 	case "clipboard":
 		if err := runClipboard(args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
+			os.Exit(1)
+		}
+	case "activity":
+		if err := runActivity(args[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
 			os.Exit(1)
 		}
@@ -190,6 +232,9 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  ryoku-hub keybinds")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub config get <key>")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub config set <key> <value>")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub account status|signin|poll|cancel|signout|website|link|unlink|submission")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub badge status|activate|sync|issue|revoke|inspect|holder|list")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub design check|pack|upload-pending|fetch|approve")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub shell get|set|loaders <fish|bash|zsh>")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub desktop get|defaults|cursors|icons|layouts")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub desktop icon-theme [set <theme>|apply]")
@@ -201,9 +246,9 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  ryoku-hub desktop plugins rebuild [--all|--stale] [--checkout <dir>] [<id>...]")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub desktop plugins add [--inspect] <git-url> [<plugin>...]")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub desktop plugins remove <id>")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub rashin status|on|off")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub mobile serve|status|pair|cancel|revoke|allow|send|capture|tune|reveal|clear|withdraw")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub phone status|on|off|plan-enable|plan-disable|devices|pair|unpair")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub wifi connect <ssid>   (passphrase on stdin)")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub wifi connect <ssid> [--eap peap|ttls --phase2 <auth> --ca-cert <path> --domain <suffix>]   (passphrase on stdin, then an enterprise username)")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub wm list")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub wm preview <name>")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub outputs [list]")
@@ -225,9 +270,9 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  ryoku-hub lighting follow <device>|--all on|off")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub lighting accent [#RRGGBB]")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub lighting save|release <device>")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub voxtype get|ensure")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub voxtype set <json>")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub voxtype download|rmmodel <preset-key>")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub dictation get|models")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub dictation set <json>")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub dictation install|remove <model-id>")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub palette-bridge status|install|service|integration|doctor [<source>]")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub share status")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub rice list|preflight|capture|apply|restore|save|fork|delete|import|publish|setwall|files|export")
@@ -239,6 +284,20 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  ryoku-hub reload-cover import <path>")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub reload-cover prune [<managed-path>]")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub clipboard stats|prune")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub activity [<days>]")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub profile get [path]|set <path>=<value>...|unset <path>")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub profile export <path>")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub profile import <path.ryoprofile>")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub profile card <rendered.png> <path>|--copy")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub profile picture <path>")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub profile cutout <path>|--clear")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub profile wallpaper")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub profile code [--threads N --ram GB --refresh HZ --width PX --gpu-class N --gpu NAME --distro ID --wm ID --design]")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub cards add|scan <path>|--clipboard")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub cards render own|<id> still|moving <absolute-output>")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub cards list|refresh")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub cards remove <id>")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub studio help                  design the system card; ryoku-hub studio guide explains it")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub import scan <path|url>")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub import apply <decisions.json|->")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub import undo [<ts>]")

@@ -22,6 +22,9 @@ import (
 // browser closes stdin. Framing is the native-messaging standard: a 4-byte
 // native-endian length prefix then UTF-8 JSON. See ryoku/browser.
 func runBrowserHost() int {
+	if mark := browserConnectionMark(browserIdentify(os.Getppid(), os.Args[2:])); mark != "" {
+		defer os.Remove(mark)
+	}
 	return serveBrowserHost(os.Stdin, os.Stdout, matugenColorsPath())
 }
 

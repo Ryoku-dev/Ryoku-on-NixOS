@@ -137,7 +137,7 @@ func TestRecStatusLabels(t *testing.T) {
 }
 
 func TestGatherReportIncludesFindings(t *testing.T) {
-	fs := []finding{{"swap kept out of snapshots", warnRes("swapfile in @").withFix("ryoku doctor")}}
+	fs := []finding{{name: "swap kept out of snapshots", res: warnRes("swapfile in @").withFix("ryoku doctor")}}
 	rep := gatherReport(fs)
 	for _, want := range []string{"Ryoku diagnostic report", "swap kept out of snapshots", "swapfile in @", "fix: ryoku doctor", "## system", "## memory", "## packages"} {
 		if !strings.Contains(rep, want) {
@@ -1310,7 +1310,8 @@ func TestHyprFollowMouseNotDefault(t *testing.T) {
 func TestMigrateShellConfig(t *testing.T) {
 	legacy := []byte(`{
         "barEnabled": false, "barPosition": "bottom", "barHeight": 26, "atollVariant": "ryoku",
-        "sidebarLeftPanes": ["stash"], "sidebarRightPanes": ["weather", "calendar", "media"], "sidebarWidth": 360
+        "sidebarLeftPanes": ["stash"], "sidebarRightPanes": ["weather", "calendar", "media"], "sidebarWidth": 360,
+        "gamebar": {"radius": 14, "snap": true}
     }`)
 	out, changes, err := migrateShellConfig(legacy)
 	if err != nil || len(changes) == 0 {
@@ -1354,6 +1355,16 @@ func TestMigrateShellConfig(t *testing.T) {
 		if _, ok := cfg[key]; ok {
 			t.Errorf("retired key %s survived migration", key)
 		}
+	}
+	gameBar, ok := cfg["gamebar"].(map[string]any)
+	if !ok {
+		t.Fatal("gamebar settings must survive migration")
+	}
+	if _, ok := gameBar["radius"]; ok {
+		t.Error("retired gamebar.radius survived migration")
+	}
+	if _, ok := gameBar["snap"]; !ok {
+		t.Error("live gamebar settings must survive migration")
 	}
 	out, changes, err = migrateShellConfig(out)
 	if err != nil || out != nil || changes != nil {
@@ -1671,6 +1682,64 @@ func TestBarStyleDefaultsToKaruma(t *testing.T) {
 		if bs := barStyleOf([]byte(result)); bs != c.want {
 			t.Errorf("%s: barStyle = %q, want %q", c.name, bs, c.want)
 		}
+	}
+}
+
+func TestMigrateRetiresKairosKeys(t *testing.T) {
+	out, changed, err := migrateDockStore([]byte(`{"kairos":{"dateWheel":false,"musicPeek":120,"scale":1.1},"dock":{"pinned":["kitty"]}}`))
+	if err != nil || !changed {
+		t.Fatalf("migrateDockStore: changed=%v err=%v", changed, err)
+	}
+	var config map[string]any
+	if err := json.Unmarshal(out, &config); err != nil {
+		t.Fatal(err)
+	}
+	kairos := config["kairos"].(map[string]any)
+	if _, ok := kairos["dateWheel"]; ok {
+		t.Fatalf("kairos.dateWheel survived: %v", kairos)
+	}
+	if _, ok := kairos["musicPeek"]; ok {
+		t.Fatalf("kairos.musicPeek survived: %v", kairos)
+	}
+	if kairos["scale"] != 1.1 {
+		t.Fatalf("kairos.scale changed: %v", kairos)
+	}
+	if pins := config["dock"].(map[string]any)["pinned"].([]any); len(pins) != 1 || pins[0] != "kitty" {
+		t.Fatalf("dock pins changed: %v", pins)
+	}
+	if _, again, err := migrateDockStore(out); err != nil || again {
+		t.Fatalf("migration is not idempotent: changed=%v err=%v", again, err)
+	}
+}
+
+func TestMigrateAudioBoost(t *testing.T) {
+	out, changed, err := migrateDockStore([]byte(`{"qsbar":{"audioBoost":true,"barGapTop":3},"audio":{}}`))
+	if err != nil || !changed {
+		t.Fatalf("migrateDockStore: changed=%v err=%v", changed, err)
+	}
+	var config map[string]any
+	if err := json.Unmarshal(out, &config); err != nil {
+		t.Fatal(err)
+	}
+	if config["audio"].(map[string]any)["boost"] != true {
+		t.Fatalf("audio.boost was not migrated: %v", config)
+	}
+	if _, exists := config["qsbar"].(map[string]any)["audioBoost"]; exists {
+		t.Fatalf("qsbar.audioBoost survived: %v", config)
+	}
+	if _, again, err := migrateDockStore(out); err != nil || again {
+		t.Fatalf("migration is not idempotent: changed=%v err=%v", again, err)
+	}
+
+	out, changed, err = migrateDockStore([]byte(`{"qsbar":{"audioBoost":true},"audio":{"boost":false}}`))
+	if err != nil || !changed {
+		t.Fatalf("existing target migration: changed=%v err=%v", changed, err)
+	}
+	if err := json.Unmarshal(out, &config); err != nil {
+		t.Fatal(err)
+	}
+	if config["audio"].(map[string]any)["boost"] != false {
+		t.Fatalf("existing audio.boost was overwritten: %v", config)
 	}
 }
 
@@ -2982,28 +3051,6 @@ func TestUpgradeFastfetchOSLine(t *testing.T) {
 	}
 }
 
-func TestStaleUserRyotunesSpotsTheWrapperOnly(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "share"))
-	bin := filepath.Join(dir, "ryotunes")
-	os.WriteFile(bin, []byte("#!/usr/bin/env bash\nexec chromium --app=https://music.youtube.com\n"), 0o755)
-	if got := staleUserRyotunes(bin); got != "the Chromium YouTube Music wrapper" {
-		t.Fatalf("wrapper not recognised: %q", got)
-	}
-	os.WriteFile(bin, []byte("\x7fELF..."), 0o755)
-	if got := staleUserRyotunes(bin); got != "" {
-		t.Fatalf("a user's own binary must be left alone, got %q", got)
-	}
-	os.MkdirAll(filepath.Join(dir, "share", "ryoku"), 0o755)
-	os.WriteFile(filepath.Join(dir, "share", "ryoku", "ryotunes.commit"), []byte("abc\n"), 0o644)
-	if got := staleUserRyotunes(bin); got != "a locally built ryotunes" {
-		t.Fatalf("dev-deploy build not recognised: %q", got)
-	}
-	if got := staleUserRyotunes(filepath.Join(dir, "missing")); got != "" {
-		t.Fatalf("missing file must be nothing, got %q", got)
-	}
-}
-
 // The portal frontend a session needs is the one its compositor declares
 // (wm.Caps.PortalBackend): a niri box must not be told to install Hyprland's.
 func TestPortalFrontendCheckFollowsTheDeclaredBackend(t *testing.T) {
@@ -3206,6 +3253,37 @@ func TestSessionComponentUsesPackageAndServiceSeams(t *testing.T) {
 	}
 	if sessionComponentPresent([]string{"missing"}, sessionService{"--user", "down"}) {
 		t.Fatal("missing package and down service were accepted")
+	}
+}
+
+func TestSessionComponentsRecogniseTheShellPolkitAgent(t *testing.T) {
+	oldInstalled, oldService := doctorPackageInstalled, doctorService
+	t.Cleanup(func() { doctorPackageInstalled, doctorService = oldInstalled, oldService })
+	doctorPackageInstalled = func(name string) bool { return name == "pipewire" || name == "networkmanager" }
+	t.Setenv("RYOKU_WM", "")
+	t.Setenv("XDG_CURRENT_DESKTOP", wm.ProviderNiri)
+	t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
+	t.Setenv("RYOKU_HOST_INIT", "systemd")
+	t.Setenv("RYOKU_POLKIT_AGENT", "1")
+	stubPath(t, map[string]string{
+		"systemctl": `case "$*" in *" -p Environment --value ryoku-shell.service") echo "RYOKU_POLKIT_AGENT=$TEST_ENABLED";; *) exit 1;; esac`,
+	})
+	for _, tc := range []struct {
+		active  bool
+		enabled string
+		want    bool
+	}{{true, "1", true}, {false, "1", false}, {true, "0", false}} {
+		t.Setenv("TEST_ENABLED", tc.enabled)
+		doctorService = func(args ...string) int {
+			if tc.active && strings.Join(args, " ") == "--user is-active ryoku-shell" {
+				return host.ExitOK
+			}
+			return host.ExitFalse
+		}
+		r := reconcileSessionComponents(true)
+		if tc.want && r.status != recOK || !tc.want && (r.status != recWarn || !strings.Contains(r.detail, "authentication agent")) {
+			t.Fatalf("active=%t enabled=%s: %+v", tc.active, tc.enabled, r)
+		}
 	}
 }
 

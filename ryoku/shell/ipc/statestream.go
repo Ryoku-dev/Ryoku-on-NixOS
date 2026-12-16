@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -31,25 +32,44 @@ import (
 // State flows one way (daemon to QML) through subscribe; intent flows the other
 // (QML to daemon) through call.
 
-// stateTopic fans a subsystem's state out to subscribers. Ordinary state
-// topics coalesce unread snapshots; ordered topics retain every event and apply
-// bounded backpressure instead, because a later keypress cannot replace an
-// earlier one.
+// a slow reader loses its oldest events instead of stalling the producer
+const eventQueueDepth = 256
+
 type topicSubscriber struct {
 	frames   chan []byte
 	done     chan struct{}
 	stopOnce sync.Once
+	dropped  int // events lost to a full queue; guarded by the topic mutex
+
+	bus  *busConn
+	name string
 }
 
 func (s *topicSubscriber) stop() {
 	s.stopOnce.Do(func() { close(s.done) })
 }
 
+type topicMsg struct {
+	rev   uint64
+	base  uint64
+	data  []byte
+	patch []byte
+}
+
+// ordered topics keep every event because a later keypress can't replace an earlier one
 type stateTopic struct {
 	mu      sync.Mutex
 	subs    map[*topicSubscriber]struct{}
 	last    []byte
 	ordered bool
+	delta   bool
+	rev     uint64
+	lastMsg topicMsg
+	busSubs int
+
+	demandFn func(active bool)
+	demandQ  []bool
+	draining bool
 }
 
 func newStateTopic() *stateTopic {
@@ -60,78 +80,191 @@ func newEventTopic() *stateTopic {
 	return &stateTopic{subs: map[*topicSubscriber]struct{}{}, ordered: true}
 }
 
+func newDeltaTopic() *stateTopic {
+	return &stateTopic{subs: map[*topicSubscriber]struct{}{}, delta: true}
+}
+
+func (t *stateTopic) onDemand(fn func(active bool)) {
+	t.mu.Lock()
+	t.demandFn = fn
+	if len(t.subs) > 0 {
+		t.demandQ = append(t.demandQ, true)
+	}
+	t.mu.Unlock()
+	t.drainDemand()
+}
+
+func (t *stateTopic) count() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.subs)
+}
+
+// whoever finds the queue idle drains it, so a callback that subscribes again queues instead of deadlocking
+func (t *stateTopic) drainDemand() {
+	t.mu.Lock()
+	if t.draining {
+		t.mu.Unlock()
+		return
+	}
+	t.draining = true
+	for len(t.demandQ) > 0 {
+		active := t.demandQ[0]
+		t.demandQ = t.demandQ[1:]
+		fn := t.demandFn
+		t.mu.Unlock()
+		if fn != nil {
+			fn(active)
+		}
+		t.mu.Lock()
+	}
+	t.draining = false
+	t.mu.Unlock()
+}
+
+func (t *stateTopic) addLocked(sub *topicSubscriber) {
+	t.subs[sub] = struct{}{}
+	if sub.bus != nil {
+		t.busSubs++
+	}
+	if len(t.subs) == 1 && t.demandFn != nil {
+		t.demandQ = append(t.demandQ, true)
+	}
+}
+
+func (t *stateTopic) removeLocked(sub *topicSubscriber) bool {
+	if _, ok := t.subs[sub]; !ok {
+		return false
+	}
+	delete(t.subs, sub)
+	if sub.bus != nil {
+		t.busSubs--
+	}
+	if len(t.subs) == 0 && t.demandFn != nil {
+		t.demandQ = append(t.demandQ, false)
+	}
+	return true
+}
+
 func (t *stateTopic) subscribe() *topicSubscriber {
 	depth := 1
 	if t.ordered {
-		depth = 64
+		depth = eventQueueDepth
 	}
 	sub := &topicSubscriber{
 		frames: make(chan []byte, depth),
 		done:   make(chan struct{}),
 	}
 	t.mu.Lock()
-	t.subs[sub] = struct{}{}
+	t.addLocked(sub)
 	if t.last != nil {
 		sub.frames <- t.last
 	}
 	t.mu.Unlock()
+	t.drainDemand()
 	return sub
 }
 
 func (t *stateTopic) unsubscribe(sub *topicSubscriber) {
 	t.mu.Lock()
-	delete(t.subs, sub)
+	t.removeLocked(sub)
 	t.mu.Unlock()
 	sub.stop()
+	t.drainDemand()
+}
+
+// replay under the same lock so no publish slips in between
+func (t *stateTopic) subscribeBus(c *busConn, name string) *topicSubscriber {
+	sub := &topicSubscriber{done: make(chan struct{}), bus: c, name: name}
+	t.mu.Lock()
+	t.addLocked(sub)
+	t.replayLocked(sub)
+	t.mu.Unlock()
+	t.drainDemand()
+	return sub
+}
+
+func (t *stateTopic) resync(sub *topicSubscriber) {
+	t.mu.Lock()
+	if _, ok := t.subs[sub]; ok {
+		t.replayLocked(sub)
+	}
+	t.mu.Unlock()
+}
+
+func (t *stateTopic) replayLocked(sub *topicSubscriber) {
+	if t.last == nil {
+		sub.bus.out.resetState(sub.name)
+		return
+	}
+	if t.ordered {
+		sub.bus.out.pushEvent(sub.name, t.lastMsg)
+		return
+	}
+	full := t.lastMsg
+	full.patch = nil
+	sub.bus.out.resetState(sub.name)
+	sub.bus.out.pushState(sub.name, full)
 }
 
 func (t *stateTopic) publish(frame []byte) {
 	t.mu.Lock()
+	defer t.mu.Unlock()
 	if !t.ordered && bytes.Equal(frame, t.last) {
-		t.mu.Unlock()
 		return
 	}
-	t.last = frame
-	subs := make([]*topicSubscriber, 0, len(t.subs))
-	for sub := range t.subs {
-		subs = append(subs, sub)
+	prev := t.last
+	t.rev++
+	msg := topicMsg{rev: t.rev, data: frame}
+	if t.delta && prev != nil && t.busSubs > 0 {
+		msg.base = t.rev - 1
+		if patch := framePatch(prev, frame); patch != nil && 2*len(patch) <= len(frame) {
+			msg.patch = patch
+		}
 	}
-	ordered := t.ordered
-	t.mu.Unlock()
+	t.last = frame
+	t.lastMsg = msg
+	for sub := range t.subs {
+		t.deliverLocked(sub, msg)
+	}
+}
 
-	for _, sub := range subs {
-		if ordered {
-			select {
-			case sub.frames <- frame:
-			case <-sub.done:
-			}
-			continue
+func (t *stateTopic) deliverLocked(sub *topicSubscriber, msg topicMsg) {
+	if sub.bus != nil {
+		if t.ordered {
+			sub.bus.out.pushEvent(sub.name, msg)
+		} else {
+			sub.bus.out.pushState(sub.name, msg)
 		}
-		select {
-		case <-sub.done:
-			continue
-		case sub.frames <- frame:
-		default:
-			select {
-			case <-sub.frames:
-			default:
-			}
-			select {
-			case sub.frames <- frame:
-			case <-sub.done:
-			default:
-			}
+		return
+	}
+	// every send happens under t.mu so after one receive there is room
+	select {
+	case sub.frames <- msg.data:
+		return
+	default:
+	}
+	select {
+	case <-sub.frames:
+		if t.ordered {
+			sub.dropped++
 		}
+	default:
+	}
+	select {
+	case sub.frames <- msg.data:
+	default:
 	}
 }
 
 func (d *daemon) installTopic(name string, topic *stateTopic) *stateTopic {
 	d.topicsMu.Lock()
-	defer d.topicsMu.Unlock()
 	if d.topics == nil {
 		d.topics = map[string]*stateTopic{}
 	}
 	d.topics[name] = topic
+	d.topicsMu.Unlock()
+	busReg.topicInstalled(d, name, topic)
 	return topic
 }
 
@@ -143,6 +276,10 @@ func (d *daemon) registerTopic(name string) *stateTopic {
 
 func (d *daemon) registerEventTopic(name string) *stateTopic {
 	return d.installTopic(name, newEventTopic())
+}
+
+func (d *daemon) registerDeltaTopic(name string) *stateTopic {
+	return d.installTopic(name, newDeltaTopic())
 }
 
 func (d *daemon) topic(name string) *stateTopic {
@@ -265,4 +402,78 @@ func callReply(id json.RawMessage, result any, err error) string {
 		return `{"ok":false,"error":"reply marshal failed"}`
 	}
 	return string(b)
+}
+
+func framePatch(prev, next []byte) []byte {
+	if !isJSONObject(prev) || !isJSONObject(next) {
+		return nil
+	}
+	var ops bytes.Buffer
+	ops.WriteByte('[')
+	if !diffJSON(&ops, nil, prev, next) {
+		return nil
+	}
+	ops.WriteByte(']')
+	return ops.Bytes()
+}
+
+func isJSONObject(b []byte) bool {
+	b = bytes.TrimLeft(b, " \t\r\n")
+	return len(b) > 0 && b[0] == '{'
+}
+
+func diffJSON(ops *bytes.Buffer, path []string, prev, next json.RawMessage) bool {
+	if bytes.Equal(prev, next) {
+		return true
+	}
+	if len(path) > 0 && (!isJSONObject(prev) || !isJSONObject(next)) {
+		writePatchOp(ops, path, next)
+		return true
+	}
+	var a, b map[string]json.RawMessage
+	if json.Unmarshal(prev, &a) != nil || json.Unmarshal(next, &b) != nil {
+		return false
+	}
+	keys := make([]string, 0, len(a)+len(b))
+	for k := range a {
+		keys = append(keys, k)
+	}
+	for k := range b {
+		if _, ok := a[k]; !ok {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		sub := append(path[:len(path):len(path)], k)
+		va, inA := a[k]
+		vb, inB := b[k]
+		switch {
+		case !inB:
+			writePatchOp(ops, sub, nil)
+		case !inA:
+			writePatchOp(ops, sub, vb)
+		default:
+			if !diffJSON(ops, sub, va, vb) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func writePatchOp(ops *bytes.Buffer, path []string, value json.RawMessage) {
+	if ops.Len() > 1 {
+		ops.WriteByte(',')
+	}
+	p, _ := json.Marshal(path)
+	ops.WriteString(`{"p":`)
+	ops.Write(p)
+	if value == nil {
+		ops.WriteString(`,"x":true}`)
+		return
+	}
+	ops.WriteString(`,"v":`)
+	ops.Write(value)
+	ops.WriteByte('}')
 }

@@ -1,8 +1,6 @@
 package main
 
-import (
-	wm "ryoku-wm"
-)
+import wm "ryoku-wm"
 
 // The keybind legend the Hub keybinds page and the Super+K cheatsheet draw. It
 // is the effective legend the active window-manager provider reports through the

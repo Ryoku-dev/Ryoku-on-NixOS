@@ -2,14 +2,16 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import Ryoku.Ui
 
-// QML view of the daemon `osd` topic. The volume and mic OSDs read PipeWire
-// directly (Ryoku owns the audio graph in QML), but brightness has no
+// QML view of the daemon `osd` and `audio` topics. Brightness has no
 // QML-observable source: the media keys and the brightness verb both drive the
 // backlight directly, so the daemon watches the primary backlight and pushes
-// {brightness:{seq,value}} here. The brightness OSD shows when `brightnessSeq`
-// advances and binds `brightness` (0..1) to its bar. Contract 12 sec 3, sec 9.
+// {brightness:{seq,value}} here. The brightness OSD shows when
+// `brightnessSeq` advances and binds `brightness` (0..1) to its bar. Default
+// sink/source levels arrive on the `audio` topic, read from PipeWire by the
+// daemon, so the volume and mic OSDs need no Pipewire object either.
+// Contract 12 sec 3, sec 9.
 Singleton {
     id: root
 
@@ -18,6 +20,26 @@ Singleton {
     property int previewSeq: 0
     property real expectedMicVolume: -1
     property double expectedMicVolumeAt: 0
+
+    // Default-device levels from the daemon `audio` topic. A -1 in the frame
+    // means the server was unreadable at read time; the last real value stays.
+    property real volume: 0
+    property bool muted: false
+    property real micVolume: 0
+    property bool micMuted: false
+    property string sinkName: ""
+    property string sourceName: ""
+
+    // The lock-key readout (Caps, Num, Win, Fn, Scroll) is the one OSD with no
+    // daemon topic behind it: its state comes from the compositor or a
+    // keyboard LED, so LockKeys pushes the finished line here.
+    property string lockText: ""
+    property string lockIcon: ""
+    property int lockSeq: 0
+    // The lock OSD is built 1.5s after the shell starts. A press in that gap
+    // is still shown. A window created after this span does not replay it.
+    readonly property int lockReplayMs: 3000
+    property double lockAt: 0
 
     function expectMicVolume(value) {
         root.expectedMicVolume = value
@@ -35,16 +57,28 @@ Singleton {
     signal brightnessRequested()
     signal micRequested()
     signal keyboardRequested()
+    signal lockRequested()
     signal mediaRequested(string action)
     signal hideRequested()
 
-    IpcHandler {
+    // The label and the glyph are fixed at request time, so a later lock change
+    // never rewrites the pop-up that is still showing.
+    function showLock(text, icon) {
+        root.lockText = text;
+        root.lockIcon = icon;
+        root.lockAt = Date.now();
+        root.lockSeq = root.lockSeq + 1;
+        root.lockRequested();
+    }
+
+    BusIpcHandler {
         target: "osd"
         function preview(): void { root.previewSeq++; }
         function volume(): void { root.volumeRequested(); }
         function brightness(): void { root.brightnessRequested(); }
         function mic(): void { root.micRequested(); }
         function keyboard(): void { root.keyboardRequested(); }
+        function lock(text: string, icon: string): void { root.showLock(text, icon); }
         function media(action: string): string {
             const normalized = action.length === 0 ? "play" : action
             if (!["play", "pause", "next", "previous"].includes(normalized))
@@ -54,43 +88,43 @@ Singleton {
         }
         function hide(): void { root.hideRequested(); }
     }
-    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
 
-    function apply(line) {
-        try {
-            const b = JSON.parse(line).brightness;
-            if (b) {
-                if (typeof b.value === "number")
-                    root.brightness = Math.max(0, Math.min(1, b.value));
-                if (typeof b.seq === "number")
-                    root.brightnessSeq = b.seq;
-            }
-        } catch (e) {
-            // A malformed frame must never wedge the OSD; keep the last value.
+    function apply(frame) {
+        const b = frame ? frame.brightness : null;
+        if (b) {
+            if (typeof b.value === "number")
+                root.brightness = Math.max(0, Math.min(1, b.value));
+            if (typeof b.seq === "number")
+                root.brightnessSeq = b.seq;
         }
+    }
+
+    function applyAudio(frame) {
+        if (!frame)
+            return;
+        if (typeof frame.volume === "number" && frame.volume >= 0)
+            root.volume = frame.volume;
+        root.muted = frame.muted === true;
+        if (typeof frame.mic_volume === "number" && frame.mic_volume >= 0)
+            root.micVolume = frame.mic_volume;
+        root.micMuted = frame.mic_muted === true;
+        if (typeof frame.sink === "string")
+            root.sinkName = frame.sink;
+        if (typeof frame.source === "string")
+            root.sourceName = frame.source;
     }
 
     // Subscribe once for the whole shell; every screen's brightness OSD reads
-    // this singleton rather than opening its own socket.
-    Socket {
-        id: sub
-        path: root.sockPath
-        parser: SplitParser { onRead: line => root.apply(line) }
-        Component.onCompleted: connected = true
-        onConnectionStateChanged: {
-            if (connected) {
-                write("subscribe osd\n");
-                flush();
-            } else {
-                retry.restart();
-            }
-        }
+    // this singleton rather than subscribing itself.
+    BusTopic {
+        id: topicFeed
+        topic: "osd"
+        onUpdated: root.apply(topicFeed.data)
     }
 
-    // The daemon may be down at load or restart under the shell; retry quietly.
-    Timer {
-        id: retry
-        interval: 2000
-        onTriggered: if (!sub.connected) sub.connected = true
+    BusTopic {
+        id: audioFeed
+        topic: "audio"
+        onUpdated: root.applyAudio(audioFeed.data)
     }
 }

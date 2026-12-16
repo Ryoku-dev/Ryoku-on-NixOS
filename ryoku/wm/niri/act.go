@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net"
 	"os"
 	"os/exec"
@@ -96,10 +97,24 @@ func runAct(args []string) error {
 		}
 		return perform(action("ToggleWindowFloating", map[string]any{"id": id}))
 
+	case wm.ActionWindowSetFloating:
+		id, err := argID(rest, 0, "window id")
+		if err != nil {
+			return err
+		}
+		if len(rest) != 2 || (rest[1] != "on" && rest[1] != "off") {
+			return fmt.Errorf("act %s: expected window id and on or off", act)
+		}
+		name := "MoveWindowToFloating"
+		if rest[1] == "off" {
+			name = "MoveWindowToTiling"
+		}
+		return perform(action(name, map[string]any{"id": id}))
+
 	case wm.ActionWindowPlace:
 		return placeWindow(rest)
 
-	case wm.ActionWindowMoveToWorkspace:
+	case wm.ActionWindowMoveToWorkspace, wm.ActionWindowMoveToWorkspaceQuiet:
 		id, err := argID(rest, 0, "window id")
 		if err != nil {
 			return err
@@ -108,19 +123,18 @@ func runAct(args []string) error {
 		if err != nil {
 			return err
 		}
-		// Follows the window, matching what the same action does on Hyprland.
 		return perform(action("MoveWindowToWorkspace", map[string]any{
 			"window_id": id,
 			"reference": workspaceRef(ws),
-			"focus":     true,
+			"focus":     act == wm.ActionWindowMoveToWorkspace,
 		}))
 
 	case wm.ActionWindowSummon:
-		title, err := arg(rest, 0, "window title")
+		selector, err := arg(rest, 0, "window selector")
 		if err != nil {
 			return err
 		}
-		return summon(title)
+		return summon(selector)
 
 	case wm.ActionAppFocus:
 		appID, err := arg(rest, 0, "app id")
@@ -197,11 +211,11 @@ func runAct(args []string) error {
 	case wm.ActionNightLightOn:
 		// -T must sit strictly above -t or wlsunset refuses the config; the
 		// fixed high keeps the run pinned at the user's temperature (see
-		// nightlightStart).
-		return nightlightStart("wlsunset", "-t", strconv.Itoa(nightlightTemp(rest)), "-T", "30000")
+		// wm.NightlightStart).
+		return wm.NightlightStart("wlsunset", "-t", strconv.Itoa(wm.NightlightTemp(rest)), "-T", "30000")
 
 	case wm.ActionNightLightOff:
-		nightlightStop("wlsunset")
+		wm.NightlightStop("wlsunset")
 		return nil
 
 	case wm.ActionInputTouchpad:
@@ -229,6 +243,37 @@ func runAct(args []string) error {
 			return perform(outputRequest(conn, "Off"))
 		}
 		return fmt.Errorf("act %s: state must be on or off, got %q", act, state)
+
+	case wm.ActionOutputRefresh:
+		conn, err := arg(rest, 0, "connector")
+		if err != nil {
+			return err
+		}
+		hzArg, err := arg(rest, 1, "hz")
+		if err != nil {
+			return err
+		}
+		hz, err := outputRefreshHz(hzArg)
+		if err != nil {
+			return err
+		}
+		workspaces, err := readWorkspaces()
+		if err != nil {
+			return err
+		}
+		outputs, err := readOutputs(workspaces, true)
+		if err != nil {
+			return err
+		}
+		mode, err := closestOutputMode(outputs, conn, hz)
+		if err != nil {
+			return err
+		}
+		modeAction, err := niriModeAction(mode)
+		if err != nil {
+			return err
+		}
+		return perform(outputRequest(conn, modeAction))
 	}
 
 	// A known action this compositor cannot perform names the capability, so a
@@ -452,11 +497,53 @@ func reassertCursor() error {
 	return nil
 }
 
-// outputRequest is niri's top-level Output request, not an Action: it turns one
-// named connector on or off. The action is a unit variant, so it serialises as
-// a bare string ("On" | "Off"), the shape act_test pins.
-func outputRequest(name, action string) map[string]any {
+// Niri encodes power actions as strings and mode changes as objects.
+func outputRequest(name string, action any) map[string]any {
 	return map[string]any{"Output": map[string]any{"output": name, "action": action}}
+}
+
+func outputRefreshHz(raw string) (float64, error) {
+	hz, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil || hz <= 0 || math.IsNaN(hz) || math.IsInf(hz, 0) {
+		return 0, fmt.Errorf("act %s: hz must be a positive decimal, got %q", wm.ActionOutputRefresh, raw)
+	}
+	return hz, nil
+}
+
+func closestOutputMode(outputs []wm.Output, connector string, hz float64) (string, error) {
+	for _, output := range outputs {
+		if output.Name != connector {
+			continue
+		}
+		if mode, ok := wm.ClosestRefreshMode(output.Mode, output.Modes, hz); ok {
+			return mode, nil
+		}
+		return "", fmt.Errorf("act %s: output %q has no advertised mode at its current resolution", wm.ActionOutputRefresh, connector)
+	}
+	return "", fmt.Errorf("act %s: output %q does not exist", wm.ActionOutputRefresh, connector)
+}
+
+func niriModeAction(mode string) (map[string]any, error) {
+	at := strings.LastIndexByte(mode, '@')
+	x := strings.IndexByte(mode, 'x')
+	if x <= 0 || at <= x+1 || at == len(mode)-1 {
+		return nil, fmt.Errorf("act %s: malformed advertised mode %q", wm.ActionOutputRefresh, mode)
+	}
+	width, widthErr := strconv.Atoi(mode[:x])
+	height, heightErr := strconv.Atoi(mode[x+1 : at])
+	refresh, refreshErr := strconv.ParseFloat(mode[at+1:], 64)
+	if widthErr != nil || heightErr != nil || refreshErr != nil {
+		return nil, fmt.Errorf("act %s: malformed advertised mode %q", wm.ActionOutputRefresh, mode)
+	}
+	return map[string]any{
+		"Mode": map[string]any{
+			"mode": map[string]any{
+				"Specific": map[string]any{
+					"width": width, "height": height, "refresh": refresh,
+				},
+			},
+		},
+	}, nil
 }
 
 // touchpadAct locks or unlocks the touchpad the FN touchpad key drives. niri has
@@ -536,6 +623,40 @@ func touchpadStatePath() string {
 func touchpadDisabled() bool {
 	_, err := os.Stat(touchpadStatePath())
 	return err == nil
+}
+
+// cursorReassert forces niri to re-read the cursor images after a recolour,
+// without ever changing the rendered size. niri reloads the cursor only when
+// the config's cursor block changes value, and a recolour keeps the theme name,
+// so regenerating an identical tree would leave the old pixels cached. The
+// theme name alternates between the real theme and a persistent mirror directory
+// holding the same cursors: the block changes (forcing a reload), the size does
+// not, and both directories always fully exist, so niri never falls back to its
+// built-in 64px cursor. One flip per call, no transient symlink to race a reload.
+func cursorReassert() error {
+	return cursorReassertWithStore(storePath())
+}
+
+func cursorReassertWithStore(store string) error {
+	c := loadStore(store).Cursor
+	// Every palette change asks for this, but only a recoloured theme, which
+	// lives in the user icon root, has new images to read.
+	if c.Theme == "" || !hasCursors(c.Theme) {
+		return nil
+	}
+	if err := syncCursorMirror(c.Theme); err != nil {
+		return runApply([]string{store})
+	}
+	// Flip to whichever of the two themes the config does not currently name.
+	current := cursorReassertTheme()
+	next := c.Theme
+	if current != cursorMirrorName(c.Theme) {
+		next = cursorMirrorName(c.Theme)
+	}
+	if err := writeCursorReassertTheme(next); err != nil {
+		return err
+	}
+	return runApply([]string{store})
 }
 
 // setBorderPalette records the live palette's border colours and regenerates
@@ -755,16 +876,11 @@ func newestWindowOf(appID string) (uint64, error) {
 	return best.ID, nil
 }
 
-// summon raises an already-open window to the current workspace and focuses it,
-// matched by exact title. niri focuses by id, so the title is resolved to a
-// window here and the newest match wins, mirroring newestWindowOf. Ported from
-// ryoku-summon: a single-instance app strands its window on the workspace it
-// first opened on, and every Quickshell window shares one app id, so the title
-// is the only handle. No match is an error, which lets the keybind fall through
-// to launching the app. MoveWindowToWorkspace pulls the window onto the focused
-// workspace and focuses it in one request, the shape window.moveToWorkspace pins.
-func summon(title string) error {
-	id, err := newestWindowByTitle(title)
+// summon raises an already-open window to the current workspace and focuses it.
+// MoveWindowToWorkspace pulls the selected window onto the focused workspace
+// and focuses it in one request.
+func summon(selector string) error {
+	id, err := newestWindowBySelector(selector)
 	if err != nil {
 		return err
 	}
@@ -779,9 +895,18 @@ func summon(title string) error {
 	}))
 }
 
-// newestWindowByTitle resolves an exact window title to a window id, newest
-// focused match first: the title twin of newestWindowOf.
-func newestWindowByTitle(title string) (uint64, error) {
+func newestWindowBySelector(selector string) (uint64, error) {
+	value := selector
+	byAppID := false
+	if appID, ok := strings.CutPrefix(selector, "app-id:"); ok {
+		value, byAppID = appID, true
+	} else if title, ok := strings.CutPrefix(selector, "title:"); ok {
+		value = title
+	}
+	if value == "" {
+		return 0, fmt.Errorf("act %s: empty window selector", wm.ActionWindowSummon)
+	}
+
 	wins, err := readWindows()
 	if err != nil {
 		return 0, err
@@ -789,7 +914,7 @@ func newestWindowByTitle(title string) (uint64, error) {
 	best := niriWindow{}
 	found := false
 	for _, w := range wins {
-		if w.Title != title {
+		if (!byAppID && w.Title != value) || (byAppID && w.AppID != value) {
 			continue
 		}
 		if !found || w.FocusTimestamp.after(best.FocusTimestamp) {
@@ -797,7 +922,10 @@ func newestWindowByTitle(title string) (uint64, error) {
 		}
 	}
 	if !found {
-		return 0, fmt.Errorf("act %s: no window titled %q", wm.ActionWindowSummon, title)
+		if byAppID {
+			return 0, fmt.Errorf("act %s: no window with app id %q", wm.ActionWindowSummon, value)
+		}
+		return 0, fmt.Errorf("act %s: no window titled %q", wm.ActionWindowSummon, value)
 	}
 	return best.ID, nil
 }
@@ -938,69 +1066,4 @@ func decode(raw json.RawMessage, key string, dst any) error {
 		return fmt.Errorf("niri %s: missing from reply", key)
 	}
 	return json.Unmarshal(body, dst)
-}
-
-// nightlightTemp parses the colour temperature, defaulting to 4000 K and
-// clamping to the range the gamma client accepts, so a stray keybind argument
-// can never ask for a value it would reject.
-func nightlightTemp(args []string) int {
-	t := 4000
-	if len(args) > 0 {
-		if v, err := strconv.Atoi(strings.TrimSpace(args[0])); err == nil {
-			t = v
-		}
-	}
-	if t < 1000 {
-		t = 1000
-	}
-	if t > 25000 {
-		t = 25000
-	}
-	return t
-}
-
-// nightlightStart replaces any running backend with a fresh one warmed to the
-// temperature. wlsunset with no location computes a polar-night trajectory and
-// sits at its low temperature (-t) until killed, so the night light is exactly
-// as warm as the user set, day or night; the fixed high (-T) only satisfies
-// the validation that high must exceed low. The backend is detached (its own
-// session, stdio to /dev/null, released) to outlive this short-lived
-// invocation; niri restores the gamma when it goes away.
-func nightlightStart(argv ...string) error {
-	nightlightStop(argv[0])
-	null, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
-	if err != nil {
-		return err
-	}
-	defer null.Close()
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = null, null, null
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	return cmd.Process.Release()
-}
-
-// nightlightStop signals every process of this uid whose comm is name, which is
-// how nightlight.off stops the backend without a pkill fork. comm truncates at
-// 15 characters; the backend name fits, so an exact compare is right.
-func nightlightStop(name string) {
-	ents, err := os.ReadDir("/proc")
-	if err != nil {
-		return
-	}
-	for _, e := range ents {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil {
-			continue
-		}
-		b, err := os.ReadFile("/proc/" + e.Name() + "/comm")
-		if err != nil {
-			continue
-		}
-		if strings.TrimSpace(string(b)) == name {
-			_ = syscall.Kill(pid, syscall.SIGTERM)
-		}
-	}
 }

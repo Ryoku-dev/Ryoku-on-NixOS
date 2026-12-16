@@ -1,0 +1,1111 @@
+.l-popover,
+.l-menu,
+.l-tooltip {
+  margin: 0;
+  inset: auto;
+  color: var(--lithic-fg);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.l-popover {
+  --l-cut: var(--lithic-corner-menu);
+  --l-fill: var(--lithic-paint-menu);
+  --l-stroke: var(--lithic-paint-menu-stroke);
+  --l-stroke-width: var(--lithic-size-hairline);
+  position: fixed;
+  z-index: 1000;
+}
+
+/* overlays.js unfolds it from the trigger edge with a clip path; there is no fade or slide */
+.l-popover:popover-open,
+.l-popover[data-l-open],
+.l-popover[data-l-static-open] {
+  display: block;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.l-menu:is([data-l-open], [data-l-static-open]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.l-popover[data-l-closing] {
+  pointer-events: none;
+}
+
+@supports (position-area: bottom) and (position-anchor: --lithic-anchor) {
+  .l-tooltip[data-l-native-anchor] {
+    position: fixed;
+    position-area: top center;
+    position-try-fallbacks: flip-block, flip-inline;
+    margin-block-end: var(--lithic-size-tooltip-anchor-gap);
+  }
+}
+
+.l-menu {
+  --l-cut: var(--lithic-corner-menu);
+  --l-fill: var(--lithic-paint-menu);
+  --l-stroke: var(--lithic-paint-menu-stroke);
+  --l-stroke-width: var(--lithic-size-hairline);
+  --l-menu-cap: calc(var(--lithic-size-menu-item) * var(--lithic-size-menu-visible-items-count) + 2 * var(--lithic-size-menu-padding-vertical));
+  width: max-content;
+  min-width: min(var(--lithic-size-menu-width-min), calc(100vw - var(--lithic-space-s4)));
+  max-width: min(var(--lithic-size-menu-width-max), calc(100vw - var(--lithic-space-s4)));
+  padding-inline: 0;
+  padding-block: var(--lithic-size-menu-padding-vertical);
+  max-block-size: min(var(--l-menu-cap), var(--l-menu-available, var(--l-menu-cap)));
+  box-sizing: border-box;
+  overflow: hidden;
+  clip-path: var(--l-cut-on) polygon(
+    var(--l-actual-tl, var(--lithic-cut-menu)) 0,
+    calc(100% - var(--l-actual-tr, var(--lithic-cut-menu))) 0,
+    100% var(--l-actual-tr, var(--lithic-cut-menu)),
+    100% calc(100% - var(--l-actual-br, var(--lithic-cut-menu))),
+    calc(100% - var(--l-actual-br, var(--lithic-cut-menu))) 100%,
+    var(--l-actual-bl, var(--lithic-cut-menu)) 100%,
+    0 calc(100% - var(--l-actual-bl, var(--lithic-cut-menu))),
+    0 var(--l-actual-tl, var(--lithic-cut-menu))
+  );
+}
+
+.l-menu:has(> .l-menu__viewport) {
+  padding-block: 0;
+}
+
+.l-menu__viewport {
+  max-block-size: min(var(--l-menu-cap), var(--l-menu-available, var(--l-menu-cap)));
+  box-sizing: border-box;
+  padding-block: min(var(--lithic-size-menu-padding-vertical), calc(var(--l-menu-available, var(--l-menu-cap)) / 2));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.l-popover:has(> .l-menu) {
+  overflow: hidden;
+}
+
+.l-popover:not(.l-menu):has(> .l-menu) > .l-menu {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* hover, press, focus and the checked row are planes cut inside the menu; ::before holds the
+   plane and its ring as three contours, so the trailing check keeps ::after */
+.l-menu-item {
+  --l-menu-container: color-mix(in srgb, var(--lithic-sel) 16%, transparent);
+  --l-plane-fill: transparent;
+  --l-ring-color: transparent;
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  min-height: var(--lithic-size-menu-item);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--lithic-size-menu-icon-gap);
+  padding-inline: var(--lithic-size-menu-inset);
+  border: 0;
+  background: transparent;
+  color: var(--lithic-fg);
+  outline: none;
+  text-align: start;
+  cursor: pointer;
+  font: var(--lithic-type-label-weight) var(--lithic-type-label-size)/var(--lithic-type-label-line) var(--lithic-type-label-family);
+  transition: --l-plane-fill var(--lithic-motion-hover-out) var(--lithic-motion-curve), --l-ring-color var(--lithic-motion-focus-out) var(--lithic-motion-curve);
+}
+
+:where(:root[data-l-mode="light"]) .l-menu-item {
+  --l-menu-container: color-mix(in srgb, var(--lithic-sel) 14%, transparent);
+}
+
+.l-menu-item::before {
+  --l-ring-width: var(--lithic-size-focus-ring-width);
+  --l-ring-gap: var(--lithic-size-focus-ring-gap);
+  --l-ring-cut: var(--lithic-cut-small);
+  --l-ring-grown: calc(var(--l-ring-cut) + min(var(--l-ring-cut), var(--lithic-size-focus-cut-grow)));
+  --l-ring-outer: calc(var(--l-ring-grown) + var(--l-ring-width) + var(--l-ring-gap));
+  --l-ring-inner: calc(var(--l-ring-width) + var(--l-ring-grown) + var(--l-ring-gap));
+  --l-row-out: calc(var(--l-ring-width) + var(--l-ring-gap));
+  --l-row-cut: var(--lithic-cut-small);
+  --l-row-mid: calc(var(--l-ring-width) + var(--l-ring-gap) / 2);
+  --l-row-leg: calc(var(--l-row-cut) + var(--l-ring-gap) * 0.292893);
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--l-row-out)) calc(var(--lithic-space-s1) - var(--l-row-out));
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--l-plane-fill), var(--l-plane-fill)) var(--l-row-mid) calc(var(--l-row-mid) + var(--l-row-leg)) / calc(100% - 2 * var(--l-row-mid)) calc(100% - 2 * var(--l-row-mid) - 2 * var(--l-row-leg)) no-repeat,
+    linear-gradient(var(--l-plane-fill), var(--l-plane-fill)) calc(var(--l-row-mid) + var(--l-row-leg)) var(--l-row-mid) / calc(100% - 2 * var(--l-row-mid) - 2 * var(--l-row-leg)) calc(100% - 2 * var(--l-row-mid)) no-repeat,
+    linear-gradient(135deg, transparent 50%, var(--l-plane-fill) 50%) left var(--l-row-mid) top var(--l-row-mid) / var(--l-row-leg) var(--l-row-leg) no-repeat,
+    linear-gradient(225deg, transparent 50%, var(--l-plane-fill) 50%) right var(--l-row-mid) top var(--l-row-mid) / var(--l-row-leg) var(--l-row-leg) no-repeat,
+    linear-gradient(315deg, transparent 50%, var(--l-plane-fill) 50%) right var(--l-row-mid) bottom var(--l-row-mid) / var(--l-row-leg) var(--l-row-leg) no-repeat,
+    linear-gradient(45deg, transparent 50%, var(--l-plane-fill) 50%) left var(--l-row-mid) bottom var(--l-row-mid) / var(--l-row-leg) var(--l-row-leg) no-repeat,
+    var(--l-ring-color);
+  clip-path: var(--l-cut-on) polygon(evenodd,
+    var(--l-ring-outer) 0,
+    calc(100% - var(--l-ring-outer)) 0,
+    100% var(--l-ring-outer),
+    100% calc(100% - var(--l-ring-outer)),
+    calc(100% - var(--l-ring-outer)) 100%,
+    var(--l-ring-outer) 100%,
+    0 calc(100% - var(--l-ring-outer)),
+    0 var(--l-ring-outer),
+    var(--l-ring-outer) 0,
+    var(--l-ring-inner) var(--l-ring-width),
+    var(--l-ring-width) var(--l-ring-inner),
+    var(--l-ring-width) calc(100% - var(--l-ring-inner)),
+    var(--l-ring-inner) calc(100% - var(--l-ring-width)),
+    calc(100% - var(--l-ring-inner)) calc(100% - var(--l-ring-width)),
+    calc(100% - var(--l-ring-width)) calc(100% - var(--l-ring-inner)),
+    calc(100% - var(--l-ring-width)) var(--l-ring-inner),
+    calc(100% - var(--l-ring-inner)) var(--l-ring-width),
+    var(--l-ring-inner) var(--l-ring-width),
+    calc(var(--l-row-out) + var(--l-row-cut)) var(--l-row-out),
+    calc(100% - var(--l-row-out) - var(--l-row-cut)) var(--l-row-out),
+    calc(100% - var(--l-row-out)) calc(var(--l-row-out) + var(--l-row-cut)),
+    calc(100% - var(--l-row-out)) calc(100% - var(--l-row-out) - var(--l-row-cut)),
+    calc(100% - var(--l-row-out) - var(--l-row-cut)) calc(100% - var(--l-row-out)),
+    calc(var(--l-row-out) + var(--l-row-cut)) calc(100% - var(--l-row-out)),
+    var(--l-row-out) calc(100% - var(--l-row-out) - var(--l-row-cut)),
+    var(--l-row-out) calc(var(--l-row-out) + var(--l-row-cut)),
+    calc(var(--l-row-out) + var(--l-row-cut)) var(--l-row-out),
+    var(--l-ring-inner) var(--l-ring-width),
+    var(--l-ring-outer) 0
+  );
+}
+
+.l-menu-item:is([aria-checked="true"], [role="option"][aria-selected="true"]) {
+  --l-plane-fill: var(--l-menu-container);
+}
+
+.l-menu-item:is(:hover, [data-l-state="hover"]) {
+  --l-plane-fill: color-mix(in srgb, var(--lithic-fg) calc(var(--lithic-alpha-hover-plane) * 100%), var(--lithic-stone4));
+  transition-duration: var(--lithic-motion-hover-in), var(--lithic-motion-focus-out);
+}
+
+.l-menu-item:is([aria-checked="true"], [role="option"][aria-selected="true"]):is(:hover, [data-l-state="hover"]) {
+  --l-plane-fill: color-mix(in srgb, var(--lithic-fg) calc(var(--lithic-alpha-hover-plane) * 100%), var(--l-menu-container));
+}
+
+.l-menu-item:is(:active, [data-l-state="pressed"]) {
+  --l-plane-fill: color-mix(in srgb, var(--lithic-fg) calc(var(--lithic-alpha-press-row) * 100%), var(--lithic-stone4));
+}
+
+.l-menu-item:is([aria-checked="true"], [role="option"][aria-selected="true"]):is(:active, [data-l-state="pressed"]) {
+  --l-plane-fill: color-mix(in srgb, var(--lithic-fg) calc(var(--lithic-alpha-press-row) * 100%), var(--l-menu-container));
+}
+
+[data-l-keyboard] .l-menu-item:focus-visible,
+.l-menu-item[data-l-state="focus"] {
+  --l-ring-color: var(--lithic-fg2);
+  transition-duration: var(--lithic-motion-hover-out), var(--lithic-motion-focus-in);
+}
+
+.l-menu-item > .l-glyph {
+  width: var(--lithic-size-menu-icon);
+  height: var(--lithic-size-menu-icon);
+  font-size: var(--lithic-size-menu-icon);
+}
+
+.l-menu-item-label {
+  min-width: 0;
+  block-size: var(--lithic-type-label-line);
+  line-height: var(--lithic-type-label-line);
+  transform: translateY(var(--l-menu-label-shift, 0px));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.l-menu-shortcut {
+  margin-inline-start: var(--lithic-size-menu-shortcut-gap);
+  color: var(--lithic-fg3);
+  white-space: nowrap;
+  font: var(--lithic-type-mono-sm-weight) var(--lithic-type-mono-sm-size)/var(--lithic-type-mono-sm-line) var(--lithic-type-mono-sm-family);
+}
+
+.l-menu-item.l-danger {
+  color: var(--lithic-jasper);
+}
+
+.l-menu-item:is(:disabled, [aria-disabled="true"]) {
+  color: var(--lithic-fg3);
+  cursor: default;
+  pointer-events: none;
+}
+
+.l-menu-item:is([aria-checked="true"], [role="option"][aria-selected="true"])::after {
+  content: "check";
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  width: var(--lithic-size-menu-icon);
+  height: var(--lithic-size-menu-icon);
+  color: var(--lithic-fg);
+  font-family: var(--lithic-font-icons);
+  font-size: var(--lithic-size-menu-icon);
+  font-style: normal;
+  font-weight: 400;
+  font-feature-settings: "liga";
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.l-menu-divider {
+  height: var(--lithic-size-hairline);
+  margin: var(--lithic-size-menu-padding-vertical) var(--lithic-size-menu-divider-inset);
+  border: 0;
+  background: var(--lithic-vein);
+}
+
+.l-picker {
+  --l-cut: var(--lithic-corner-field);
+  --l-fill: var(--lithic-paint-field);
+  --l-stroke: var(--lithic-paint-field-stroke);
+  --l-stroke-width: var(--lithic-size-hairline);
+  min-width: var(--lithic-size-picker-width-min);
+  min-height: var(--lithic-size-picker-height);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "label arrow" "value arrow";
+  align-items: center;
+  column-gap: var(--lithic-size-picker-arrow-gap);
+  padding-inline: var(--lithic-size-picker-inset);
+  color: var(--lithic-fg);
+  text-align: start;
+  cursor: pointer;
+}
+
+.l-picker::before {
+  transition: background-color var(--lithic-motion-focus-out) var(--lithic-motion-curve);
+}
+
+.l-picker:hover,
+.l-picker[data-l-state="hover"] {
+  --l-fill: color-mix(in srgb, var(--lithic-fg) calc(var(--lithic-alpha-hover-plane) * 100%), var(--lithic-field));
+}
+
+[data-l-keyboard] .l-picker:focus-visible,
+.l-picker:is([data-l-state="focus"], [aria-expanded="true"]) {
+  --l-stroke: var(--lithic-fg2);
+  outline: none;
+}
+
+[data-l-keyboard] .l-picker:focus-visible::before,
+.l-picker:is([data-l-state="focus"], [aria-expanded="true"])::before {
+  transition-duration: var(--lithic-motion-focus-in);
+}
+
+.l-picker:is(:active, [data-l-state="pressed"]):not(:disabled):not([aria-disabled="true"]) {
+  --l-cut-depth: var(--lithic-size-control-press-cut-grow);
+  transform: translateY(var(--lithic-size-control-press-sink));
+}
+
+.l-picker-label {
+  grid-area: label;
+  color: var(--lithic-fg2);
+  font: var(--lithic-type-detail-weight) var(--lithic-type-detail-size)/var(--lithic-type-detail-line) var(--lithic-type-detail-family);
+}
+
+.l-picker-value {
+  grid-area: value;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--lithic-type-body-weight) var(--lithic-type-body-size)/var(--lithic-type-body-line) var(--lithic-type-body-family);
+}
+
+.l-picker > .l-glyph {
+  grid-area: arrow;
+  width: var(--lithic-size-picker-arrow);
+  height: var(--lithic-size-picker-arrow);
+  color: var(--lithic-fg2);
+  font-size: var(--lithic-size-picker-arrow);
+}
+
+.l-picker[aria-expanded="true"] > .l-glyph {
+  transform: rotate(180deg);
+}
+
+.l-dialog {
+  --l-cut: var(--lithic-corner-dialog);
+  --l-fill: var(--lithic-paint-dialog);
+  --l-stroke: var(--lithic-paint-dialog-stroke);
+  --l-stroke-width: var(--lithic-size-hairline);
+  width: min(var(--l-dialog-width, var(--lithic-size-dialog-width)), calc(100vw - 2 * var(--lithic-size-dialog-margin)));
+  max-height: calc(100vh - 2 * var(--lithic-size-dialog-margin));
+  margin: auto;
+  padding: var(--lithic-size-dialog-padding);
+  border: 0;
+  overflow: auto;
+  color: var(--lithic-fg);
+  opacity: 0;
+  transform: translateY(var(--lithic-size-dialog-enter-travel));
+  transition:
+    opacity var(--lithic-motion-dialog-out) var(--lithic-motion-curve),
+    transform var(--lithic-motion-dialog-out) var(--lithic-motion-curve);
+}
+
+.l-dialog[open],
+.l-dialog[data-l-static-open] {
+  opacity: 1;
+  transform: translateY(0);
+  transition-duration: var(--lithic-motion-dialog-in);
+}
+
+.l-dialog[data-l-closing] {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(var(--lithic-size-dialog-exit-travel));
+  transition-duration: var(--lithic-motion-dialog-out);
+}
+
+.l-dialog::backdrop {
+  background: var(--lithic-scrim);
+  opacity: var(--l-scrim-amount, 1);
+}
+
+/* .l-cut makes a plane relative; a modal card stays in the viewport, so opening it never scrolls the page */
+.l-dialog:modal {
+  position: fixed;
+}
+
+/* while the card grows out of its opener, overlays.js draws the one silhouette and clips the content */
+.l-dialog[data-l-morph],
+.l-dialog[data-l-morph][data-l-closing] {
+  overflow: visible;
+  opacity: 1;
+  transform: none;
+  transition: none;
+}
+
+.l-dialog-opener {
+  position: absolute;
+  inset: auto;
+  margin: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* a side drawer: the seam on the window edge stays straight, the free edge unfolds */
+.l-dialog.l-drawer {
+  --l-cut: var(--lithic-corner-drawer);
+  --l-cut-tr: 0px;
+  --l-cut-br: 0px;
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(26rem, 100%);
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  transition: none;
+}
+
+.l-dialog.l-drawer:is([open], [data-l-closing]) {
+  opacity: 1;
+  transform: none;
+}
+
+.l-dialog-title {
+  margin: 0 0 var(--lithic-size-dialog-title-gap);
+  font: var(--lithic-type-sentence-weight) var(--lithic-type-sentence-size)/var(--lithic-type-sentence-line) var(--lithic-type-sentence-family);
+}
+
+.l-dialog-body {
+  color: var(--lithic-fg2);
+  font: var(--lithic-type-body-weight) var(--lithic-type-body-size)/var(--lithic-type-body-line) var(--lithic-type-body-family);
+}
+
+.l-dialog-body > :first-child {
+  margin-block-start: 0;
+}
+
+.l-dialog-body > :last-child {
+  margin-block-end: 0;
+}
+
+.l-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: var(--lithic-size-dialog-action-gap);
+  margin-block-start: var(--lithic-size-dialog-actions-gap);
+}
+
+.l-confirm .l-confirm-field {
+  margin-block-start: var(--lithic-size-dialog-confirm-field-gap);
+}
+
+.l-tooltip {
+  --l-cut: var(--lithic-corner-tooltip);
+  --l-fill: var(--lithic-paint-tooltip);
+  --l-stroke: var(--lithic-paint-tooltip-stroke);
+  --l-stroke-width: var(--lithic-size-hairline);
+  position: fixed;
+  z-index: 1100;
+  max-width: min(var(--lithic-size-tooltip-width-max), calc(100vw - var(--lithic-space-s4)));
+  padding: var(--lithic-size-tooltip-padding-vertical) var(--lithic-size-tooltip-padding-horizontal);
+  color: var(--lithic-paint-tooltip-ink);
+  transform: translateY(var(--lithic-size-tooltip-travel));
+  transition:
+    opacity var(--lithic-motion-tooltip-in) var(--lithic-motion-curve),
+    transform var(--lithic-motion-tooltip-in) var(--lithic-motion-curve);
+  font: var(--lithic-type-caption-weight) var(--lithic-type-caption-size)/var(--lithic-type-caption-line) var(--lithic-type-caption-family);
+}
+
+.l-tooltip[data-l-open],
+.l-tooltip[data-l-static-open] {
+  display: block;
+  opacity: 1;
+  pointer-events: none;
+  transform: translateY(0);
+}
+
+.l-placard-stack {
+  position: fixed;
+  z-index: 1200;
+  inset-inline: var(--lithic-space-s4);
+  bottom: var(--lithic-size-placard-bottom);
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: var(--lithic-size-placard-stack-gap);
+  pointer-events: none;
+}
+
+.l-placard {
+  --l-cut: var(--lithic-corner-snackbar);
+  --l-fill: var(--lithic-paint-snackbar);
+  --l-stroke: var(--lithic-paint-snackbar-stroke);
+  --l-stroke-width: var(--lithic-size-hairline);
+  position: relative;
+  width: min(100%, var(--lithic-size-placard-width-max));
+  min-height: var(--lithic-size-placard-height);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--lithic-size-placard-trailing-inset);
+  padding-inline: var(--lithic-size-placard-inset) var(--lithic-size-placard-trailing-inset);
+  color: var(--lithic-paint-snackbar-ink);
+  pointer-events: auto;
+  opacity: 0;
+}
+
+/* overlays.js swells it in from the foot and curls it out; the words stay at full contrast */
+.l-placard[data-l-open],
+.l-placard[data-l-leaving],
+.l-placard[data-l-static-open] {
+  opacity: 1;
+}
+
+.l-placard[data-l-leaving] {
+  pointer-events: none;
+}
+
+.l-placard-message {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--lithic-type-label-weight) var(--lithic-type-label-size)/var(--lithic-type-label-line) var(--lithic-type-label-family);
+}
+
+.l-placard-action {
+  --l-cut: var(--lithic-cut-small);
+  --l-fill: var(--lithic-on-sel);
+  min-height: var(--lithic-size-placard-action-height);
+  padding-inline: var(--lithic-size-placard-action-inset);
+  border: 0;
+  color: var(--lithic-sel);
+  cursor: pointer;
+  font: var(--lithic-type-label-weight) var(--lithic-type-label-size)/var(--lithic-type-label-line) var(--lithic-type-label-family);
+}
+
+.l-placard-action:is(:hover, [data-l-state="hover"], [data-l-state="focus"]) {
+  --l-fill: color-mix(in srgb, var(--lithic-on-sel), white calc(var(--lithic-alpha-hover-fill) * 100%));
+}
+
+.l-placard-action:is(:active, [data-l-state="pressed"]) {
+  --l-cut-depth: var(--lithic-size-control-press-cut-grow);
+  transform: translateY(var(--lithic-size-control-press-sink));
+}
+
+.l-placard-blade {
+  position: absolute;
+  inset-inline-start: 0;
+  bottom: 0;
+  width: calc(var(--l-fraction, 1) * 100%);
+  height: var(--lithic-size-placard-blade);
+  background: var(--lithic-on-sel);
+  transform-origin: left;
+}
+
+.l-placard[data-l-draining] .l-placard-blade {
+  animation: l-placard-drain var(--lithic-motion-placard-life) linear forwards;
+}
+
+/* the blade stands still while the pointer or focus holds the placard */
+.l-placard[data-l-held] .l-placard-blade {
+  animation-play-state: paused;
+}
+
+@keyframes l-placard-drain {
+  from { width: 100%; }
+  to { width: 0; }
+}
+
+.l-rail {
+  position: relative;
+  width: var(--lithic-size-rail-expanded);
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--lithic-size-rail-home-top) 0 var(--lithic-size-rail-item-bottom-inset);
+  background: var(--lithic-stone1);
+  color: var(--lithic-fg2);
+}
+
+.l-rail > :not(.l-rail-selection) {
+  position: relative;
+  z-index: 1;
+}
+
+/* overlays.js glides it as a liquid mark and writes its box */
+.l-rail-selection {
+  --l-cut: var(--lithic-corner-rail-item);
+  --l-fill: var(--lithic-paint-rail-on);
+  position: absolute;
+  display: block;
+  inset: 0 auto auto 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.l-app-frame[data-l-size-class="compact"] .l-rail-selection {
+  --l-cut: var(--lithic-cut-small);
+}
+
+.l-rail-home,
+.l-rail-destination {
+  --l-cut: var(--lithic-cut-mid);
+  --l-fill: transparent;
+  width: var(--lithic-size-rail-destination-expanded);
+  min-height: var(--lithic-size-rail-destination-expanded);
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: var(--lithic-size-rail-item-label-gap);
+  padding: 0;
+  color: var(--lithic-fg2);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.l-rail-home {
+  width: var(--lithic-size-rail-home-expanded);
+  min-height: var(--lithic-size-rail-home-expanded);
+}
+
+/* every expanded tile shares the width the widest label needs; overlays.js measures it */
+.l-rail-destination {
+  width: var(--l-rail-tile-width, var(--lithic-size-rail-destination-expanded));
+  min-height: calc(var(--lithic-size-rail-destination-expanded) + var(--lithic-type-caption-line) * var(--l-rail-extra-lines, 0));
+  grid-template-columns: minmax(0, 1fr);
+  padding-inline: var(--lithic-space-s1);
+}
+
+.l-rail-destination:hover,
+.l-rail-home:hover,
+.l-rail-destination[data-l-state="hover"],
+.l-rail-home[data-l-state="hover"],
+.l-rail-destination[data-l-state="focus"],
+.l-rail-home[data-l-state="focus"] {
+  --l-fill: var(--lithic-stone3);
+}
+
+.l-rail-destination[aria-current="page"] {
+  --l-fill: var(--lithic-sel);
+  color: var(--lithic-on-sel);
+}
+
+.l-rail[data-l-selection-ready] .l-rail-destination[aria-current="page"] {
+  --l-fill: transparent;
+}
+
+.l-rail-destination:is(:active, [data-l-state="pressed"]),
+.l-rail-home:is(:active, [data-l-state="pressed"]) {
+  --l-fill: color-mix(in srgb, var(--lithic-fg) calc(var(--lithic-alpha-press-row) * 100%), var(--lithic-stone3));
+}
+
+.l-rail-destination > .l-glyph {
+  width: var(--lithic-size-rail-destination-icon);
+  height: var(--lithic-size-rail-destination-icon);
+  font-size: var(--lithic-size-rail-destination-icon);
+}
+
+.l-rail-label {
+  max-inline-size: 100%;
+  color: var(--lithic-fg3);
+  font: var(--lithic-type-caption-weight) var(--lithic-type-caption-size)/var(--lithic-type-caption-line) var(--lithic-type-caption-family);
+  text-align: center;
+  overflow-wrap: break-word;
+}
+
+.l-rail-destination[aria-current="page"] .l-rail-label {
+  color: var(--lithic-on-sel);
+}
+
+.l-new-plaque .l-rail-label {
+  color: var(--lithic-on-gold);
+}
+
+.l-rail-primary {
+  width: 100%;
+  display: grid;
+  justify-items: center;
+  gap: var(--lithic-size-rail-tile-gap);
+  margin-block-start: calc(var(--lithic-size-rail-start-expanded) - var(--lithic-size-rail-home-expanded) - var(--lithic-size-rail-home-top));
+}
+
+.l-rail-primary > .l-new-plaque {
+  margin-block-end: calc(var(--lithic-size-rail-destination-expanded) - var(--lithic-size-new-plaque-height));
+}
+
+.l-rail-settings {
+  margin-block-start: auto;
+}
+
+.l-rail-foot {
+  width: 100%;
+  display: grid;
+  justify-items: center;
+  gap: var(--lithic-size-rail-tile-gap);
+  margin-block-start: auto;
+}
+
+.l-rail-foot > .l-rail-settings {
+  margin-block-start: 0;
+}
+
+:is(.l-rail, .l-app-frame)[data-l-show-new="false"] .l-new-plaque {
+  display: none;
+}
+
+/* the update marker on a rail tile is amber */
+.l-rail-destination.l-notch {
+  --l-notch-color: var(--lithic-amber);
+}
+
+.l-brand-mark {
+  --l-brand-cut: calc(var(--lithic-size-brand-cut-ratio) * 100%);
+  width: var(--lithic-size-brand-mark);
+  height: var(--lithic-size-brand-mark);
+  display: grid;
+  place-items: center;
+  background: var(--lithic-sel);
+  color: var(--lithic-on-sel);
+  clip-path: var(--l-cut-on) polygon(
+    var(--l-brand-cut) 0,
+    calc(100% - var(--l-brand-cut)) 0,
+    100% var(--l-brand-cut),
+    100% calc(100% - var(--l-brand-cut)),
+    calc(100% - var(--l-brand-cut)) 100%,
+    var(--l-brand-cut) 100%,
+    0 calc(100% - var(--l-brand-cut)),
+    0 var(--l-brand-cut)
+  );
+}
+
+.l-brand-mark svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* a host mark sits inside the square inset by its cut and paints with currentColor */
+.l-brand-mark > svg:not([data-l-brand="library"]) {
+  width: calc(100% * (1 - 2 * var(--lithic-size-brand-cut-ratio)));
+  height: calc(100% * (1 - 2 * var(--lithic-size-brand-cut-ratio)));
+  overflow: hidden;
+}
+
+.l-brand-mark__accent {
+  color: var(--lithic-jasper);
+}
+
+.l-brand-mark-octagon {
+  fill: none;
+  stroke: var(--lithic-on-sel);
+  stroke-width: var(--lithic-size-brand-outline);
+  vector-effect: non-scaling-stroke;
+}
+
+.l-brand-mark-point {
+  fill: var(--lithic-on-sel);
+}
+
+.l-brand-mark-pointer {
+  fill: var(--lithic-jasper);
+}
+
+.l-new-plaque {
+  --l-cut: var(--lithic-corner-fab);
+  --l-fill: var(--lithic-gold);
+  width: var(--lithic-size-new-plaque-width);
+  min-height: var(--lithic-size-new-plaque-height);
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: var(--lithic-size-new-plaque-label-gap);
+  padding: 0;
+  color: var(--lithic-on-gold);
+  cursor: pointer;
+}
+
+.l-new-plaque:is(:hover, [data-l-state="hover"], [data-l-state="focus"]) {
+  --l-fill: color-mix(in srgb, var(--lithic-gold), white calc(var(--lithic-alpha-hover-fill) * 100%));
+}
+
+.l-new-plaque:is(:active, [data-l-state="pressed"]) {
+  --l-cut-depth: var(--lithic-size-control-press-cut-grow);
+  transform: translateY(var(--lithic-size-control-press-sink));
+}
+
+.l-new-plaque > .l-glyph {
+  width: var(--lithic-size-new-plaque-icon);
+  height: var(--lithic-size-new-plaque-icon);
+  font-size: var(--lithic-size-new-plaque-icon);
+}
+
+.l-new-plaque .l-new-close,
+.l-new-plaque[aria-expanded="true"] .l-new-add {
+  display: none;
+}
+
+.l-new-plaque[aria-expanded="true"] .l-new-close {
+  display: inline-flex;
+}
+
+.l-section-index {
+  position: sticky;
+  top: var(--lithic-size-settings-inset-vertical);
+  width: var(--lithic-size-section-index-width);
+  display: grid;
+  align-content: start;
+  gap: var(--lithic-size-section-index-row-gap);
+}
+
+.l-section-index > :is(a, button) {
+  --l-cut: var(--lithic-corner-nav);
+  --l-fill: transparent;
+  min-height: var(--lithic-size-section-index-row);
+  display: flex;
+  align-items: center;
+  padding-inline: var(--lithic-size-section-index-inset);
+  border: 0;
+  color: var(--lithic-fg2);
+  text-decoration: none;
+  cursor: pointer;
+  font: var(--lithic-type-label-weight) var(--lithic-type-label-size)/var(--lithic-type-label-line) var(--lithic-type-label-family);
+}
+
+.l-section-index > :is(a, button):is(:hover, [data-l-state="hover"], [data-l-state="focus"]) {
+  --l-fill: var(--lithic-stone3);
+}
+
+.l-section-index > :is(a, button)[aria-current="true"] {
+  --l-fill: var(--lithic-sel);
+  color: var(--lithic-on-sel);
+}
+
+/* overlays.js glides one plane under the current section; the link itself stays clear */
+.l-section-index__mark {
+  --l-cut: var(--lithic-cut-small);
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.l-section-index[data-l-selection-ready] > :is(a, button)[aria-current="true"] {
+  --l-fill: transparent;
+}
+
+.l-section-index:is([data-l-size-class="medium"], [data-l-size-class="compact"]) > .l-section-index__mark,
+.l-app-frame:is([data-l-size-class="medium"], [data-l-size-class="compact"]) .l-section-index > .l-section-index__mark {
+  display: none;
+}
+
+.l-section-index > :is(a, button):is(:active, [data-l-state="pressed"]) {
+  --l-fill: color-mix(in srgb, var(--lithic-fg) calc(var(--lithic-alpha-press-row) * 100%), var(--lithic-stone3));
+}
+
+.l-section-index-picker {
+  display: none;
+}
+
+.l-section-index:is([data-l-size-class="medium"], [data-l-size-class="compact"]),
+.l-app-frame:is([data-l-size-class="medium"], [data-l-size-class="compact"]) .l-section-index {
+  position: static;
+  width: 100%;
+}
+
+.l-section-index:is([data-l-size-class="medium"], [data-l-size-class="compact"]) > :is(a, button),
+.l-app-frame:is([data-l-size-class="medium"], [data-l-size-class="compact"]) .l-section-index > :is(a, button) {
+  display: none;
+}
+
+.l-section-index:is([data-l-size-class="medium"], [data-l-size-class="compact"]) > .l-section-index-picker,
+.l-app-frame:is([data-l-size-class="medium"], [data-l-size-class="compact"]) .l-section-index > .l-section-index-picker {
+  display: grid;
+}
+
+.l-section-index-picker > .l-picker {
+  width: 100%;
+}
+
+.l-engraved-chart {
+  margin: 0;
+  color: var(--lithic-fg);
+}
+
+.l-engraved-chart svg,
+svg.l-engraved-chart {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.l-engraved-chart-hatch {
+  fill: none;
+  stroke: color-mix(in srgb, var(--lithic-fg) calc(var(--lithic-alpha-hatch) * 100%), transparent);
+  stroke-width: var(--lithic-size-chart-hatch-line);
+  vector-effect: non-scaling-stroke;
+}
+
+.l-engraved-chart-field {
+  fill: url(#lithic-chart-hatch);
+}
+
+.l-engraved-chart-line {
+  fill: none;
+  stroke: var(--lithic-fg);
+  stroke-width: var(--lithic-size-chart-line);
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+  vector-effect: non-scaling-stroke;
+}
+
+.l-engraved-chart-baseline,
+.l-engraved-chart-tick {
+  stroke: var(--lithic-vein);
+  stroke-width: var(--lithic-size-chart-baseline);
+  vector-effect: non-scaling-stroke;
+}
+
+.l-engraved-chart-label {
+  fill: var(--lithic-fg3);
+  font: var(--lithic-type-mono-sm-weight) var(--lithic-type-mono-sm-size)/var(--lithic-type-mono-sm-line) var(--lithic-type-mono-sm-family);
+}
+
+.l-engraved-chart-empty {
+  min-height: var(--lithic-space-s6);
+  display: grid;
+  place-items: center;
+  color: var(--lithic-fg3);
+  font: var(--lithic-type-caption-weight) var(--lithic-type-caption-size)/var(--lithic-type-caption-line) var(--lithic-type-caption-family);
+}
+
+.l-app-frame {
+  width: 100%;
+  min-width: min(100%, var(--lithic-size-window-min-width));
+  min-height: min(100vh, var(--lithic-size-window-min-height));
+  display: grid;
+  grid-template-columns: var(--lithic-size-rail-expanded) var(--lithic-size-list-expanded) minmax(0, 1fr);
+  gap: var(--lithic-size-pane-gap);
+  padding-block-start: var(--lithic-size-pane-top);
+  padding-inline-end: var(--lithic-size-pane-right-web);
+  overflow: hidden;
+  background: var(--lithic-ground);
+  color: var(--lithic-fg);
+  container-type: inline-size;
+}
+
+.l-app-frame[data-l-no-list] {
+  grid-template-columns: var(--lithic-size-rail-expanded) minmax(0, 1fr);
+}
+
+.l-app-frame-window-controls {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  min-height: var(--lithic-size-pane-decor-strip);
+  display: flex;
+  align-items: center;
+  gap: var(--lithic-space-s1);
+}
+
+.l-app-frame-pane {
+  --l-cut: var(--lithic-corner-pane);
+  --l-cut-br: 0px;
+  --l-cut-bl: 0px;
+  min-width: 0;
+  min-height: 100%;
+  overflow: auto;
+}
+
+.l-app-frame .l-app-frame-list {
+  --l-fill: var(--lithic-paint-list-pane);
+  --l-stroke: var(--lithic-paint-pane-stroke);
+  --l-stroke-width: var(--lithic-size-hairline);
+  padding: var(--lithic-size-list-inset);
+}
+
+.l-app-frame .l-app-frame-work {
+  --l-fill: var(--lithic-paint-pane);
+  --l-stroke: var(--lithic-paint-pane-stroke);
+  --l-stroke-width: var(--lithic-size-hairline);
+  padding: var(--lithic-size-work-content-inset);
+}
+
+.l-app-frame[data-l-size-class="medium"] {
+  grid-template-columns: var(--lithic-size-rail-medium) var(--lithic-size-list-medium) minmax(0, 1fr);
+}
+
+.l-app-frame[data-l-size-class="medium"] .l-rail {
+  width: var(--lithic-size-rail-medium);
+}
+
+.l-app-frame[data-l-size-class="medium"] .l-rail-destination {
+  width: var(--lithic-size-rail-destination-medium);
+  min-height: var(--lithic-size-rail-destination-medium);
+}
+
+.l-app-frame[data-l-size-class="medium"] .l-rail-home {
+  width: var(--lithic-size-rail-home-medium);
+  min-height: var(--lithic-size-rail-home-medium);
+}
+
+.l-app-frame[data-l-size-class="medium"] .l-rail-label {
+  display: none;
+}
+
+.l-app-frame[data-l-size-class="medium"] .l-rail-primary {
+  margin-block-start: calc(var(--lithic-size-rail-start-medium) - var(--lithic-size-rail-home-medium) - var(--lithic-size-rail-home-top));
+}
+
+.l-app-frame[data-l-size-class="medium"] .l-new-plaque {
+  width: var(--lithic-size-new-plaque-width-compact);
+  min-height: var(--lithic-size-new-plaque-height-compact);
+}
+
+.l-app-frame[data-l-size-class="medium"] .l-rail-primary > .l-new-plaque {
+  margin-block-end: calc(var(--lithic-size-rail-destination-medium) - var(--lithic-size-new-plaque-height-compact));
+}
+
+.l-app-frame[data-l-size-class="medium"][data-l-no-list] {
+  grid-template-columns: var(--lithic-size-rail-medium) minmax(0, 1fr);
+}
+
+.l-app-frame[data-l-size-class="compact"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) var(--lithic-size-rail-bottom-height);
+  padding-inline-end: 0;
+  padding-block-end: 0;
+}
+
+.l-app-frame[data-l-size-class="compact"] .l-app-frame-list {
+  display: none;
+}
+
+.l-app-frame[data-l-size-class="compact"] .l-app-frame-work {
+  grid-row: 1;
+  margin-block-end: var(--lithic-size-pane-gap);
+}
+
+.l-app-frame[data-l-size-class="compact"] .l-rail {
+  grid-row: 2;
+  width: 100%;
+  min-height: var(--lithic-size-rail-bottom-height);
+  display: grid;
+  grid-template-columns: repeat(var(--lithic-size-rail-bottom-columns), minmax(0, 1fr));
+  padding: 0;
+}
+
+.l-app-frame[data-l-size-class="compact"] .l-rail-primary {
+  display: contents;
+  margin: 0;
+}
+
+.l-app-frame[data-l-size-class="compact"] .l-rail-primary > .l-new-plaque {
+  margin: 0;
+}
+
+.l-app-frame[data-l-size-class="compact"] .l-rail-home,
+.l-app-frame[data-l-size-class="compact"] .l-rail-destination,
+.l-app-frame[data-l-size-class="compact"] .l-new-plaque {
+  width: 100%;
+  min-height: var(--lithic-size-rail-destination-compact);
+}
+
+.l-app-frame[data-l-size-class="compact"] .l-rail-home { grid-column: 1; }
+.l-app-frame[data-l-size-class="compact"] .l-rail-primary > :nth-child(1) { grid-column: 2; }
+.l-app-frame[data-l-size-class="compact"] .l-new-plaque { grid-column: 3; grid-row: 1; }
+.l-app-frame[data-l-size-class="compact"] .l-rail-primary > :nth-child(3) { grid-column: 4; }
+.l-app-frame[data-l-size-class="compact"] .l-rail-settings { grid-column: 5; grid-row: 1; margin: 0; }
+.l-app-frame[data-l-size-class="compact"] .l-rail-foot { display: contents; }
+.l-app-frame[data-l-size-class="compact"] .l-rail-foot > .l-rail-settings { grid-column: auto; }
+
+.l-app-frame[data-l-size-class="compact"][data-l-compact-bar="false"] {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.l-app-frame[data-l-size-class="compact"][data-l-compact-bar="false"] .l-rail {
+  display: none;
+}
+
+.l-app-frame[data-l-size-class="compact"][data-l-compact-bar="false"] .l-app-frame-work {
+  margin-block-end: 0;
+}
+
+.l-app-frame[data-l-size-class="compact"] .l-rail-label {
+  display: block;
+}
+
+.l-app-frame[data-l-size-class="compact"] .l-brand-mark {
+  width: var(--lithic-size-brand-mark-compact);
+  height: var(--lithic-size-brand-mark-compact);
+}
+
+.l-app-frame[data-l-size-class="compact"] .l-new-plaque {
+  --l-cut: var(--lithic-cut-small);
+  max-width: var(--lithic-size-new-plaque-width-compact);
+  min-height: var(--lithic-size-new-plaque-height-compact);
+  justify-self: center;
+  align-self: center;
+}
+
+.l-app-frame[data-l-size-class="compact"] .l-new-plaque > .l-glyph {
+  width: var(--lithic-size-new-plaque-icon-compact);
+  height: var(--lithic-size-new-plaque-icon-compact);
+  font-size: var(--lithic-size-new-plaque-icon-compact);
+}
+
+[data-l-reduce] .l-placard[data-l-draining] .l-placard-blade {
+  animation: none;
+  width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .l-placard[data-l-draining] .l-placard-blade {
+    animation: none;
+    width: 100%;
+  }
+}

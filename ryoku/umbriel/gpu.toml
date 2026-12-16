@@ -1,0 +1,8 @@
+# Written at runtime by the GPU tooling when a machine has more than one GPU and
+# Umbriel's own pick is wrong. Empty means Umbriel discovers devices itself,
+# which is right on a single-GPU box.
+#
+# A [drm] table here needs an empty [drm] declared in config.toml as well:
+# Umbriel refuses a partial GPU exclusion policy loaded from an include. Adding
+# one without the other breaks the session, so prefer user.toml for a lasting
+# pin. Hand edits are lost on the next GPU reset.
