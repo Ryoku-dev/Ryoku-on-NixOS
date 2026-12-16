@@ -16,7 +16,7 @@
     };
     ryomarket.url = "github:Ryoku-dev/ryomarket/feature/hyperion-v2";
     ryostoreUnified = {
-      url = "github:Ryoku-dev/ryostore-attempt-3/f2c58e742e4600bc0082f6c24ef9a70ba0a48d26";
+      url = "github:Ryoku-dev/ryostore/unstable-dev";
       flake = false;
     };
 
