@@ -10,21 +10,42 @@ import shell.modules.phone as Phone
 // newest-first lists with NO app grouping:
 //   history  the panel list: every tracked, non-transient notification, newest
 //            first, kept until dismissed or closed by its sender.
-//   popups   the transient popup list: newest first (insert at 0), gated by DND,
+//   popups   the transient popup list: newest first (insert at 0), gated by DND
+//            (a critical notification passes, unless Game Mode is on),
 //            dedup-then-front by id, each with its own display timer.
 // Critical notifications persist until dismissed. Other urgency levels only pick
-// the arrival cue; DND is shell-owned (bound from Flags.dnd in shell.qml) and
-// suppresses popups and their cue while history still fills.
+// the arrival cue; DND is shell-owned (bound from Flags.dnd in ShellBody.qml) and
+// suppresses popups and their cue while history still fills. A critical
+// notification is one the user has to act on (a pairing code, a failing disk),
+// so it gets through DND; Game Mode turns DND on to keep popups off a fullscreen
+// game, so there it does not.
 Singleton {
     id: root
 
     // Shell-owned Do Not Disturb; gates popups only.
     property bool dnd: false
+    // Shell-owned Game Mode (bound from Flags.gameMode in ShellBody.qml). Its DND
+    // holds back critical notifications too.
+    property bool gameMode: false
+    // The Hub's "critical alerts break through Do Not Disturb" switch (on by
+    // default); Game Mode holds them back either way.
+    readonly property bool criticalPassesDnd: !root.gameMode
+        && Config.notifications?.critical_bypass_dnd !== false
+
+    // Whether DND keeps this notification's popup and cue back. Game Mode holds
+    // back everything.
+    function heldByDnd(n) {
+        if (!root.dnd)
+            return false;
+        if (!root.criticalPassesDnd)
+            return true;
+        return n.urgency !== NotificationUrgency.Critical;
+    }
 
     // popup_duration: the reference wayle builder default unless the active
-    // bar style supplies its own fallback.
-    readonly property int popupDuration: Config.styleNotificationMs > 0
-        ? Config.styleNotificationMs : 5000
+    // subshell or bar style draws the banners with its own duration.
+    readonly property int popupDuration: Shells.notificationMs > 0
+        ? Shells.notificationMs : 5000
 
 
     // Arrival wall-clock per id, for newest-first ordering and expiry math.
@@ -130,7 +151,7 @@ Singleton {
         if (hints["suppress-sound"] === true)
             return;
         const critical = n.urgency === NotificationUrgency.Critical;
-        Quickshell.execDetached(["ryoku-shell", "sound", critical ? "notification-critical" : "notification"]);
+        Bus.run("sound " + (critical ? "notification-critical" : "notification"));
     }
 
     function addPopup(n) {
@@ -178,6 +199,41 @@ Singleton {
         if (!ts)
             return "";
         return TimeFormat.format(new Date(ts));
+    }
+
+    // A popup's time, short: "now" for its first minute, then minutes, then the
+    // clock time once it is an hour old. `nowMs` is the caller's clock tick.
+    function shortTimeLabel(n, nowMs) {
+        if (!n)
+            return "";
+        var ts = root.arrivalMs[n.id];
+        if (!ts)
+            return "";
+        var minutes = Math.floor(Math.max(0, nowMs - ts) / 60000);
+        if (minutes < 1)
+            return I18n.tr("now");
+        if (minutes < 60)
+            return I18n.tr("%1 min").arg(minutes);
+        return TimeFormat.format(new Date(ts));
+    }
+
+    // A notification's image or app icon as a URL an Image can load: a path, a
+    // file or image URL as given, or a themed icon name through the icon theme.
+    function imageUrl(value, themed) {
+        var raw = String(value || "");
+        if (raw.length === 0)
+            return "";
+        if (raw.indexOf("image://icon/") === 0) {
+            raw = decodeURIComponent(raw.substring(13));
+            themed = true;
+        }
+        if (raw.charAt(0) === "/" || raw.indexOf("file:") === 0)
+            return raw.indexOf("file:") === 0 ? raw : "file://" + raw;
+        if (raw.indexOf("image://icon/") === 0)
+            return Icons.path(raw, true);
+        if (raw.indexOf(":") > 0)
+            return raw;
+        return themed ? Icons.path(raw, true) : raw;
     }
 
     // Popup reaper: remove popups past their deadline. A transient popup is
@@ -268,6 +324,13 @@ Singleton {
         }
 
         onNotification: function(n) {
+            // Another NotificationServer starting (Stage's, on first use)
+            // re-offers every live notification; one this shell already holds
+            // only needs tracking again, not a second banner and chime.
+            if (n.lastGeneration && root.arrivalMs[n.id] !== undefined) {
+                n.tracked = true;
+                return;
+            }
             const mirrored = root.isKdeConnectNotification(n)
             if (mirrored && Phone.KdeConnectService.considerTransferNotification(n)) {
                 n.tracked = false
@@ -281,11 +344,12 @@ Singleton {
             var a = Object.assign({}, root.arrivalMs);
             a[n.id] = Date.now();
             root.arrivalMs = a;
-            if (root.dnd)
+            const held = root.heldByDnd(n);
+            if (held)
                 root.markSeen(a[n.id]);
             n.tracked = true;
             root.hookClosed(n);
-            if (!root.dnd) {
+            if (!held) {
                 root.addPopup(n);
                 root.chime(n);
             }

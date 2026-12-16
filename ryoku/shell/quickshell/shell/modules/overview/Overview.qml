@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import Ryoku.Bus
 import "Singletons"
 import Ryoku.Ui.Singletons
 
@@ -42,11 +43,12 @@ Item {
     signal requestClose()
 
     // ---- monitor geometry (logical layout coordinates) ------------------------
+    // The seam reports each output's logical rectangle, the space window
+    // geometry uses, so its size is the viewport as it is.
     readonly property var mon: Wm.outputByName(root.screenName)
     readonly property var monObj: root.mon
-    readonly property real monScale: (root.monObj && root.monObj.scale > 0) ? root.monObj.scale : 1
-    readonly property real monLW: (root.monObj && root.monObj.width  > 0) ? root.monObj.width  / root.monScale : 2560
-    readonly property real monLH: (root.monObj && root.monObj.height > 0) ? root.monObj.height / root.monScale : 1600
+    readonly property real monLW: (root.monObj && root.monObj.width  > 0) ? root.monObj.width  : 2560
+    readonly property real monLH: (root.monObj && root.monObj.height > 0) ? root.monObj.height : 1600
     // Window geometry is global layout coordinates, so the mini-map origin is the
     // output's own top-left, taken from its screen.
     readonly property var screen: {
@@ -134,7 +136,7 @@ Item {
         var out = [];
         for (var i = 0; i < root.allWsIds.length; i++)
             if (root.deskOf(root.allWsIds[i]) === d)
-                out.push(root.wsHasWindows(root.allWsIds[i]));
+                out.push({ busy: root.wsHasWindows(root.allWsIds[i]), here: root.allWsIds[i] === root.activeWsId });
         return out;
     }
     function switchToDesktop(d) {
@@ -186,6 +188,12 @@ Item {
         return out;
     }
     readonly property int slotCount: root.slotModel.length
+    BusListModel {
+        id: slotRows
+        key: "wsId"
+        roles: ["pos", "wsId", "add", "full"]
+        rows: root.slotModel
+    }
 
     // ---- desktop card geometry (shared with DesktopStrip + the drag hit-test) -
     readonly property real deskCardW: 122 * root.s
@@ -446,19 +454,19 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 1 * root.s
             Text {
-                text: I18n.tr("OVERVIEW")
+                text: Theme.soft ? I18n.tr("Overview") : I18n.tr("OVERVIEW")
                 color: Theme.cream
                 font.family: Theme.mono
                 font.pixelSize: 12 * root.s
-                font.letterSpacing: 3 * root.s
+                font.letterSpacing: 3 * root.s * Theme.tracking
                 font.weight: Font.DemiBold
             }
             Text {
-                text: I18n.tr("DESKTOP %1").arg(("0" + (root.viewedDesktop + 1)).slice(-2))
+                text: (Theme.soft ? I18n.tr("Desktop") + " %1" : I18n.tr("DESKTOP %1")).arg(("0" + (root.viewedDesktop + 1)).slice(-2))
                 color: Theme.faint
                 font.family: Theme.mono
                 font.pixelSize: 9 * root.s
-                font.letterSpacing: 2 * root.s
+                font.letterSpacing: 2 * root.s * Theme.tracking
             }
         }
     }
@@ -488,7 +496,7 @@ Item {
         height: root.availH
 
         Repeater {
-            model: root.slotModel
+            model: slotRows
             delegate: WorkspaceCell {
                 id: cell
                 required property var modelData
@@ -520,7 +528,7 @@ Item {
         color: Theme.faint
         font.family: Theme.mono
         font.pixelSize: 10 * root.s
-        font.letterSpacing: 2 * root.s
+        font.letterSpacing: 2 * root.s * Theme.tracking
         opacity: 0.85
     }
 

@@ -52,7 +52,7 @@ ryoku_network_backend() {
   write_file /mnt/etc/NetworkManager/conf.d/wifi-backend.conf <<EOF
 # Ryoku pins NetworkManager's Wi-Fi backend. iwd is the default; wpa_supplicant
 # is carried over when the install needed it (WPA3-SAE / phone hotspots iwd can
-# not associate with). Switch it in Settings -> Connections (ryoku-wifi-backend).
+# not associate with). Switch it in Ryoku Settings > Connections > Wi-Fi & internet (ryoku-wifi-backend).
 [device]
 wifi.backend=$backend
 EOF
@@ -210,10 +210,10 @@ ryoku_ensure_mirrors() {
   fi
   [[ ${RYOKU_ONLINE:-1} == 1 ]] || { log "mirrors: offline install, skipping the reachability check"; return 0; }
 
-  local url host healed=0
+  local url host healed=0 server=${RYOKU_REPO_SERVER:-}
   for url in ${RYOKU_MIRROR_PROBE_URLS:-\
 https://geo.mirror.pkgbuild.com/core/os/x86_64/core.db \
-https://repo.ryoku.dev/stable/x86_64/ryoku.db}; do
+${server//\$arch/x86_64}/ryoku.db}; do
     host=${url#*://}
     host=${host%%[/:]*}
     if [[ $host == ryoku.dev || $host == *.ryoku.dev ]] && ryoku_dns_filtered "$host"; then

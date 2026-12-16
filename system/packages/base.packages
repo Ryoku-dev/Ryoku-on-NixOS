@@ -41,7 +41,7 @@ networkmanager
 iwd
 # wpa_supplicant: the alternate NetworkManager Wi-Fi backend. iwd stays the
 # default, but its WPA3-SAE support is incomplete (WPA3 / mixed networks like
-# Android phone hotspots fail to associate); Settings -> Connections can flip
+# Android phone hotspots fail to associate); Ryoku Settings > Wi-Fi & internet can flip
 # the backend to this one via ryoku-wifi-backend.
 wpa_supplicant
 # wireless-regdb: regulatory database; without it the WiFi domain caps at world-00 (low TX power)
@@ -139,6 +139,11 @@ gst-plugins-ugly
 # gst-plugins-{good,bad} cannot demux or decode on their own.
 gst-libav
 
+# Card imports decode pictures in a bubblewrap sandbox with the WebP tools
+bubblewrap
+libwebp-utils
+libsecret
+
 # Wayland tools
 # matugen: the material-you palette engine the shell daemon runs on every
 # wallpaper / scheme change to author colors.json and fan it into app configs.
@@ -166,22 +171,13 @@ nautilus
 # nautilus-python: runs the Ryoku stash actions in the file-manager right-click menu
 nautilus-python
 
-# Virtual machines (Ryoku Settings > GPU > Machine): a windowed VM runs in QEMU
+# Virtual machines (Ryoku Settings > System > Graphics): a windowed VM runs in QEMU
 # on the host GPU. edk2-ovmf is the UEFI firmware and virglrenderer the host-GL
 # acceleration; the optional GPU-passthrough stack (Looking Glass) installs on
 # demand from Ryoku Settings.
 qemu-desktop
 edk2-ovmf
 virglrenderer
-
-# Containers: the runtime behind the stash "Cobalt engine" switch, which runs
-# downloads through a local cobalt instance (cobalt ships only as a Docker
-# image). The service is deliberately NOT enabled here: a box that never opens
-# that switch should not pay for a running dockerd, a docker0 bridge and its
-# iptables rules. `ryoku-docker provision`, which the setup wizard drives,
-# enables it on first use. No docker-compose: the cobalt lifecycle is a single
-# `docker run` (ryoku/hyprland/scripts/stash-cobalt-server.sh).
-docker
 
 # Gaming (Bazzite-style stack): gamescope is a nested micro-compositor that runs
 # a game isolated from the desktop, bypassing the XWayland compositing that is
@@ -303,8 +299,8 @@ zbar
 # of ryoku-desktop, so the ISO carries it either way.
 gpu-screen-recorder
 
-# Voice dictation (pill Super+`, Voxtype from voxtype-bin): wtype types the
-# transcription into the focused app on Wayland.
+# Voice typing types its transcription into the focused app through wtype on
+# Wayland; Ryoku dictation has its own virtual-keyboard client (ryoku-dictation).
 wtype
 
 # Fonts
@@ -322,6 +318,12 @@ ttf-material-symbols-variable
 # kept current by `ryoku update`. Its AUR pkgbase builds with fontforge and could
 # not bake headless in the ISO CI, so it lives here as a reliable repo package.
 otf-space-grotesk
+# ttf-geologica: the Geologica UI sans the shell/Hub render for the brand type
+# stack. Ships from [ryoku] (release/packages/ttf-geologica), vendored from the
+# checkout's cuts (docs/lithic/library/go/fonts) so the system face byte-matches
+# the one the shell and Hub embed; pacstrapped on every install and kept current
+# by `ryoku update`.
+ttf-geologica
 # ttf-maple-mono-nf: Maple Mono (Nerd Font) monospace face offered for the
 # terminal and code. Ships from [ryoku] (release/packages/ttf-maple-mono-nf) as
 # the upstream prebuilt NF release, so it pacstraps on install and updates with

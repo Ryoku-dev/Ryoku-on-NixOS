@@ -350,7 +350,7 @@ func TestUsersAddUsesTheAdministratorsShell(t *testing.T) {
 		app.cfg.HomeRoot = t.TempDir()
 		app.cfg.Stdin = strings.NewReader("secret\n")
 		app.cfg.UID, app.cfg.UIDSet = 0, true
-		if code := app.Users([]string{"add", "carol", "--full-name", "Carol", "--role", "standard"}); code != ExitOK {
+		if code := app.Users([]string{"add", "carol", "--full-name", "Carol", "--role", "standard", "--no-provision"}); code != ExitOK {
 			t.Fatalf("add exit = %d, output = %s", code, stdout.String())
 		}
 		shell := ""

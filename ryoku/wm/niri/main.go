@@ -14,6 +14,7 @@ import (
 //
 //	caps            capability manifest
 //	act <id> [args] one neutral action
+//	serve           act and caps as JSON lines on stdin, until EOF
 //	watch           state frames, newline-delimited JSON
 //	apply <store>   write the config from the neutral store, report what it
 //	                could not honour
@@ -38,6 +39,8 @@ func main() {
 		err = runCaps()
 	case "act":
 		err = runAct(os.Args[2:])
+	case "serve":
+		err = runServe(os.Stdin, os.Stdout)
 	case "watch":
 		err = runWatch(os.Args[2:])
 	case "apply":
@@ -58,6 +61,8 @@ func main() {
 		err = runImportVerb(os.Args[2:])
 	case "environment":
 		err = runEnvironment(os.Args[2:])
+	case "nest":
+		err = runNest(os.Args[2:])
 	case "-h", "--help", "help":
 		usage()
 	default:
@@ -78,6 +83,7 @@ func usage() {
 
   caps             capability manifest (JSON)
   act <id> [args]  perform a neutral action
+  serve            answer act and caps requests on stdin (JSON lines)
   state            one state snapshot (JSON)
   session          the wayland-session desktop entry
   schema           exclusive settings rows the Hub renders (JSON)
@@ -88,6 +94,8 @@ func usage() {
   import metadata|scan <source>
                    describe or scan a foreign config tree for the Hub
   environment <pid> export this provider's session handle (NUL-delimited)
+  nest <dir> <width>x<height>
+                   run a hidden nested session in dir until stdin closes
 
 Consumers should go through wm.Client rather than exec this directly.
 `)

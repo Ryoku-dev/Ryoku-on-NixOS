@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import Lithic
 import Ryoku.Ui.Singletons
 import "FolioLayout.js" as Layout
 import "FolioActions.js" as Actions
@@ -16,6 +17,7 @@ Item {
     property int rev: 0
     property string jumpControlId: ""
     property var expandedGroups: ({})
+    property bool showClose: true
 
     function setGroupExpanded(id, expanded) {
         var next = Object.assign({}, page.expandedGroups);
@@ -63,8 +65,9 @@ Item {
     }
 
     property real _reveal: 1
-    onSectionChanged: { page._reveal = 0; revealAnim.restart(); }
-    onTabChanged: { page._reveal = 0; revealAnim.restart(); }
+    // a new page opens at its top; a deep link scrolls on from there
+    onSectionChanged: { page._reveal = 0; revealAnim.restart(); flick.contentY = 0; }
+    onTabChanged: { page._reveal = 0; revealAnim.restart(); flick.contentY = 0; }
     NumberAnimation { id: revealAnim; target: page; property: "_reveal"; from: 0; to: 1
         duration: Theme.standard; easing.type: Theme.revealEasing }
 
@@ -77,14 +80,29 @@ Item {
                 return;
             }
         }
+        if (page._placeRow(id)) {
+            page.flashId = id;
+            flashTimer.restart();
+        }
+    }
+    function _placeRow(id) {
         for (var i = 0; i < bodyRepeater.count; i++) {
             var d = bodyRepeater.itemAt(i);
             if (d && d.cid === id) {
                 flick.contentY = Math.max(0, Math.min(d.y - 12 * Theme.scale,
                     Math.max(0, flick.contentHeight - flick.height)));
-                return;
+                return true;
             }
         }
+        return false;
+    }
+    // a deep link or search result marks where it landed for a moment
+    property string flashId: ""
+    Timer { id: flashTimer; interval: 2400; onTriggered: page.flashId = "" }
+    // rows that fill in after the jump (the app list, display cards) must not push the landed row away
+    Connections {
+        target: body
+        function onHeightChanged() { if (flashTimer.running) page._placeRow(page.flashId) }
     }
     onJumpControlIdChanged: if (page.jumpControlId.length > 0) Qt.callLater(function () { page.scrollToControl(page.jumpControlId); })
 
@@ -93,9 +111,9 @@ Item {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.leftMargin: 38 * Theme.scale
-        anchors.rightMargin: 38 * Theme.scale
-        anchors.topMargin: 34 * Theme.scale
+        anchors.leftMargin: 32 * Theme.scale
+        anchors.rightMargin: 32 * Theme.scale
+        anchors.topMargin: 26 * Theme.scale
         height: headCol.implicitHeight
 
         Column {
@@ -114,15 +132,18 @@ Item {
                     anchors.rightMargin: 16 * Theme.scale
                     anchors.top: parent.top
                     text: page.section ? page.section.title : ""
-                    font.family: Theme.display
-                    font.pixelSize: Theme.fontSection
+                    font.family: Lithic.font.sans
+                    font.weight: Font.Bold
+                    font.pixelSize: Theme.fs(28)
                     lineHeight: 1.0
-                    color: Theme.withAlpha(Theme.surfaceText, page._reveal)
+                    color: Theme.surfaceText
                     wrapMode: Text.WordWrap
                     renderType: Text.NativeRendering
                 }
                 FolioAction {
                     id: closeBtn
+                    visible: page.showClose
+                    width: page.showClose ? implicitWidth : 0
                     anchors.right: parent.right
                     anchors.top: parent.top
                     label: "\u00d7"
@@ -137,25 +158,25 @@ Item {
                 font.family: Theme.sans
                 font.weight: Font.Medium
                 font.pixelSize: Theme.fontBase
-                color: Theme.withAlpha(Theme.surfaceText, 0.56 * page._reveal)
+                color: Theme.withAlpha(Theme.surfaceText, 0.56)
                 lineHeight: 1.4
                 wrapMode: Text.WordWrap
                 renderType: Text.NativeRendering
             }
-            FolioRule { width: parent.width; alpha: 0.58; reveal: page._reveal }
+            Rectangle { width: parent.width; height: 1; color: Lithic.vein }
         }
     }
 
+    // A new page is uncovered from the top at full contrast as its viewport opens.
     Flickable {
         id: flick
         anchors.top: head.bottom
         anchors.topMargin: 18 * Theme.scale
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.leftMargin: 38 * Theme.scale
-        anchors.rightMargin: 38 * Theme.scale
-        anchors.bottomMargin: 48 * Theme.scale
+        anchors.leftMargin: 32 * Theme.scale
+        anchors.rightMargin: 32 * Theme.scale
+        height: Math.max(0, page.height - head.height - 64 * Theme.scale) * page._reveal
         contentWidth: width
         contentHeight: body.height
         clip: true
@@ -165,9 +186,7 @@ Item {
         Column {
             id: body
             width: flick.width
-            spacing: 28 * Theme.scale
-            opacity: page._reveal
-            y: (1 - page._reveal) * 10 * Theme.scale
+            spacing: 22 * Theme.scale
 
             Repeater {
                 id: bodyRepeater
@@ -180,6 +199,26 @@ Item {
                     implicitHeight: Math.max(groupLoader.height, dispLoader.height, listLoader.height, ctlLoader.height)
                     height: implicitHeight
                     visible: !dele.modelData.group || !!page.expandedGroups[dele.modelData.group]
+
+                    Rectangle {
+                        visible: dele.y > 0 && dele.modelData.type === "control"
+                        y: -11 * Theme.scale
+                        width: parent.width
+                        height: 1
+                        color: Lithic.vein
+                    }
+
+                    CutRect {
+                        anchors.fill: parent
+                        anchors.margins: -10 * Theme.scale
+                        cut: LithicTokens.cut.small * Theme.scale
+                        fill: Theme.withAlpha(Theme.primary, 0.14)
+                        strokeWidth: 1
+                        strokeColor: Theme.withAlpha(Theme.primary, 0.5)
+                        opacity: page.flashId.length > 0 && page.flashId === dele.cid ? 1 : 0
+                        visible: opacity > 0
+                        Behavior on opacity { NumberAnimation { duration: Theme.standard } }
+                    }
 
                     Loader {
                         id: groupLoader
@@ -247,7 +286,7 @@ Item {
 
                                     Repeater {
                                         model: ctlArea._shader && page.options
-                                            ? (page.options.revision >= 0 ? page.options.transitionOptions() : [])
+                                            ? page.options.transitionOptions()
                                             : []
                                         delegate: FolioControl {
                                             required property var modelData
@@ -258,8 +297,10 @@ Item {
                                                         help: ctlArea.c.help, options: ctlArea.c.options })
                                             bound: false
                                             boundValue: {
-                                                var m = Settings.value("transition.shaderScopes");
-                                                return (m && m[modelData.value] !== undefined) ? m[modelData.value] : "all";
+                                                var m = (page.rev, Settings.value("transition.shaderScopes"));
+                                                if (m && m[modelData.value] !== undefined)
+                                                    return m[modelData.value];
+                                                return modelData.value.startsWith("sand-") && Settings.value("transition.sandScope") === "primary" ? "primary" : "all";
                                             }
                                             onEdited: (v) => Actions.setMapField(Settings, "transition.shaderScopes", modelData.value, v)
                                         }

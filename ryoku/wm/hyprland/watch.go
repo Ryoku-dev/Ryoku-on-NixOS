@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -307,6 +308,8 @@ func configuredHyprVRR() map[string]bool {
 
 // Position always rides the frame because Wm.windows uses global logical
 // geometry and consumers need an output origin to recover output-local placement.
+// Width and Height are the logical rectangle the seam promises (Hyprland's own
+// width and height are the mode's pixels); the physical mode rides Mode.
 // full adds rotation, VRR and physical modes for the display editor.
 func monitorOutputs(mons []hyprMonitor, full bool) []wm.Output {
 	outputs := make([]wm.Output, 0, len(mons))
@@ -315,10 +318,11 @@ func monitorOutputs(mons []hyprMonitor, full bool) []wm.Output {
 		configuredVRR = configuredHyprVRR()
 	}
 	for _, m := range mons {
+		width, height := logicalSize(m)
 		o := wm.Output{
 			Name:            m.Name,
-			Width:           m.Width,
-			Height:          m.Height,
+			Width:           width,
+			Height:          height,
 			Scale:           m.Scale,
 			Focused:         m.Focused,
 			ActiveWorkspace: workspaceKey(m.ActiveWorkspace.ID, m.ActiveWorkspace.Name),
@@ -341,13 +345,28 @@ func monitorOutputs(mons []hyprMonitor, full bool) []wm.Output {
 			}
 			o.Modes = modes
 			o.Mode = currentHyprMode(m, modes)
-			o.Mirror = mirrorName(m.MirrorOf)
+			o.Mirror = mirrorName(m.MirrorOf, mons)
 			o.ColorMode = hyprColorMode(m.ColorManagementPreset)
 			o.SdrBrightness = m.SdrBrightness
 		}
 		outputs = append(outputs, o)
 	}
 	return outputs
+}
+
+// logicalSize is the rectangle an output covers in the global layout: its mode
+// divided by its scale, turned on its side by a quarter-turn transform, as
+// Hyprland lays it out (its x and y are already logical). A scale Hyprland does
+// not report leaves the mode as it is.
+func logicalSize(m hyprMonitor) (int, int) {
+	w, h := float64(m.Width), float64(m.Height)
+	if m.Scale > 0 {
+		w, h = w/m.Scale, h/m.Scale
+	}
+	if m.Transform%2 == 1 {
+		w, h = h, w
+	}
+	return int(math.Round(w)), int(math.Round(h))
 }
 
 // hyprModeString strips Hyprland's trailing "Hz" so an advertised mode reads the
@@ -376,11 +395,25 @@ func currentHyprMode(m hyprMonitor, modes []string) string {
 	return fmt.Sprintf("%dx%d@%d", m.Width, m.Height, want)
 }
 
-// mirrorName drops Hyprland's "none" sentinel so an un-mirrored output reads as
-// the empty string the neutral shape uses.
-func mirrorName(s string) string {
+// mirrorName turns Hyprland's mirrorOf into the source output's name. Hyprland
+// reports the source's numeric monitor ID, but the editor and hl.monitor's
+// mirror field key outputs by name, and an ID saved as a mirror can point at
+// another display after a replug. The "none" sentinel reads as the empty
+// string the neutral shape uses; a value that is already a name, or an ID no
+// listed output holds, passes through.
+func mirrorName(s string, mons []hyprMonitor) string {
 	if s == "" || s == "none" {
 		return ""
+	}
+	for _, m := range mons {
+		if m.Name == s {
+			return s
+		}
+	}
+	for _, m := range mons {
+		if strconv.Itoa(m.ID) == s {
+			return m.Name
+		}
 	}
 	return s
 }
@@ -503,6 +536,7 @@ func decodeWindows(raw []byte, mons []hyprMonitor) []wm.Window {
 		}
 		if len(c.At) == 2 {
 			w.X, w.Y = c.At[0], c.At[1]
+			w.Placed = true
 		}
 		if len(c.Size) == 2 {
 			w.Width, w.Height = c.Size[0], c.Size[1]

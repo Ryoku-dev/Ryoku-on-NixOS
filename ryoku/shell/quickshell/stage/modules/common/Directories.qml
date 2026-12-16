@@ -23,7 +23,7 @@ Singleton {
     readonly property string coverArt: FileUtils.trimFileProtocol(`${root.cache}/ryoku/media/coverart`)
     Component.onCompleted: Quickshell.execDetached(["mkdir", "-p", root.coverArt])
     readonly property string documents: StandardPaths.standardLocations(StandardPaths.DocumentsLocation)[0] || ""
-    readonly property string pictures: StandardPaths.standardLocations(StandardPaths.PicturesLocation)[0] || ""
+    readonly property string pictures: Quickshell.env("XDG_PICTURES_DIR") || StandardPaths.standardLocations(StandardPaths.PicturesLocation)[0] || (home + "/Pictures")
     readonly property string videos: StandardPaths.standardLocations(StandardPaths.MoviesLocation)[0] || ""
 
     // The editor's config home and its store file (the widget-instance list).
@@ -41,7 +41,6 @@ Singleton {
             ? `${root._shellDir}/scripts`
             : `${root.config}/quickshell/shell/scripts`)
     readonly property string stageScriptPath: FileUtils.trimFileProtocol(Qt.resolvedUrl("../../scripts"))
-    readonly property string iiAssetsPath: FileUtils.trimFileProtocol(Quickshell.shellPath("modules/dock/ii/assets"))
 
     // Wallpaper + theme caches the copied services write into.
     // Ryogami owns the wallpaper library and its generated 640×360 stills.

@@ -50,6 +50,7 @@ const (
 
 	wxPollInterval    = 15 * time.Minute
 	wxRecoverInterval = 30 * time.Second
+	wxPlaceGraceKM    = 25.0
 	wxMaxRetries      = 3
 	wxRetryBase       = 5 * time.Second
 	wxRateWait        = 60 * time.Second
@@ -466,6 +467,8 @@ type wxCurrent struct {
 	Temp      int `json:"temp"`
 	Feels     int `json:"feels"`
 	WindValue int `json:"windValue"`
+	// a tenth of a degree so the other scale converts the reading, not a rounded number
+	TempC float64 `json:"tempC"`
 }
 
 type wxHour struct {
@@ -543,35 +546,68 @@ type wxState struct {
 	sun        *sunState // the day window published to the sun-following features
 	sunChanged func()
 
-	mu  sync.Mutex
-	cfg wxConfig
-	loc *wxLocation // last resolved place, reused while the query is unchanged
+	mu       sync.Mutex
+	cfg      wxConfig
+	loc      *wxLocation // last resolved place, reused while the query is unchanged
+	active   bool        // the topic has subscribers
+	relocate bool        // recheck the automatic location on the next fetch
 
-	wake chan struct{}
-	quit chan struct{}
+	wake    chan struct{}
+	demand  chan struct{}   // the subscriber count crossed zero
+	sunWant <-chan struct{} // a sun-following feature found no window
+	quit    chan struct{}
+
+	now   func() time.Time
+	after func(time.Duration) (<-chan time.Time, func() bool)
+	fetch func() bool
+
+	// owned by run
+	sunNeed     bool
+	healthy     bool // the last attempt landed a loaded frame
+	lastAttempt time.Time
+	lastOK      time.Time
 }
 
-// hasSubscribers reports whether any client is subscribed to the topic, so a
-// poll tick can be skipped when the menu is closed (reference behavior).
-func (t *stateTopic) hasSubscribers() bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return len(t.subs) > 0
+var sunWindowWanted = make(chan struct{}, 1)
+
+// sun theme and night light ask for a forecast here until a window lands, even with no weather subscriber
+func wantSunWindow() {
+	select {
+	case sunWindowWanted <- struct{}{}:
+	default:
+	}
+}
+
+func wallTimer(d time.Duration) (<-chan time.Time, func() bool) {
+	t := time.NewTimer(d)
+	return t.C, t.Stop
+}
+
+func newWxState(topic *stateTopic, sun *sunState, quit chan struct{}) *wxState {
+	s := &wxState{
+		topic:   topic,
+		client:  &http.Client{Timeout: wxHTTPTimeout},
+		cfg:     wxConfig{unit: "auto", clock24: true},
+		sun:     sun,
+		wake:    make(chan struct{}, 1),
+		demand:  make(chan struct{}, 1),
+		sunWant: sunWindowWanted,
+		quit:    quit,
+		now:     time.Now,
+		after:   wallTimer,
+	}
+	s.fetch = s.fetchOnce
+	return s
 }
 
 // startWeather registers the weather topic and its control calls, publishes the
 // initial loading frame, and starts the poll loop.
 func (d *daemon) startWeather() {
-	s := &wxState{
-		topic:      d.registerTopic("weather"),
-		client:     &http.Client{Timeout: wxHTTPTimeout},
-		cfg:        wxConfig{unit: "auto", clock24: true},
-		sun:        d.sun,
-		sunChanged: d.kickSunMode,
-		wake:       make(chan struct{}, 1),
-		quit:       d.quit,
-	}
+	s := newWxState(d.registerTopic("weather"), d.sun, d.quit)
+	s.sunChanged = d.kickSunMode
+	d.weather = s
 	s.publishFrame(wxFrame{Status: "loading", Hourly: []wxHour{}, Daily: []wxDay{}})
+	s.topic.onDemand(s.setActive)
 
 	d.registerCall("weather.configure", func(raw json.RawMessage) (any, error) {
 		var a struct {
@@ -602,11 +638,21 @@ func (d *daemon) startWeather() {
 	})
 
 	d.registerCall("weather.retry", func(json.RawMessage) (any, error) {
-		s.signalWake()
+		s.requestRelocate()
 		return map[string]any{"ok": true}, nil
 	})
 
 	go s.run()
+}
+
+func (s *wxState) setActive(active bool) {
+	s.mu.Lock()
+	s.active = active
+	s.mu.Unlock()
+	select {
+	case s.demand <- struct{}{}:
+	default:
+	}
 }
 
 // configure swaps the live config. A changed location query drops the cached
@@ -617,6 +663,7 @@ func (s *wxState) configure(next wxConfig) {
 	locChanged := next.query != s.cfg.query || next.lat != s.cfg.lat || next.lon != s.cfg.lon
 	s.cfg = next
 	if locChanged {
+		s.relocate = false
 		s.loc = nil
 	}
 	s.mu.Unlock()
@@ -632,68 +679,139 @@ func (s *wxState) signalWake() {
 	}
 }
 
-// run is the poll loop. It fetches immediately, then on the 15-minute poll
-// (skipped when nothing is subscribed) and whenever configure/retry wake it. A
-// fetch that does not land a loaded frame - the common case is the daemon
-// starting before the network is up at login - arms a short recovery ticker that
-// re-tries every wxRecoverInterval until data lands, so the readout heals on its
-// own instead of waiting out the 15-minute poll or a manual retry.
-func (s *wxState) run() {
-	poll := time.NewTicker(wxPollInterval)
-	defer poll.Stop()
-	heal := time.NewTicker(wxRecoverInterval)
-	heal.Stop()
-	defer heal.Stop()
-	recovering := false
-	arm := func(loaded bool) {
-		want := !loaded
-		if want == recovering {
-			return
-		}
-		recovering = want
-		if want {
-			heal.Reset(wxRecoverInterval)
-		} else {
-			heal.Stop()
-		}
+// A manual refresh always wakes the poller. Travel only invalidates an
+// automatic place and never wakes an unused weather service.
+func (s *wxState) requestRelocate() {
+	s.recheckPlace(true)
+}
+
+func (s *wxState) recheckPlace(manual bool) {
+	s.mu.Lock()
+	auto := s.cfg.query == "" && s.cfg.lat == 0 && s.cfg.lon == 0
+	if auto {
+		s.relocate = true
 	}
-	arm(s.fetchOnce())
+	wake := manual || (auto && (s.active || s.loc != nil && s.sun != nil && s.sun.windowObserved()))
+	s.mu.Unlock()
+	if wake {
+		s.signalWake()
+	}
+}
+
+func (d *daemon) weatherNetworkChanged() {
+	if d.weather != nil {
+		d.weather.recheckPlace(false)
+	}
+}
+
+func (d *daemon) resumeRefresh() {
+	d.kickSunMode()
+	d.weatherNetworkChanged()
+}
+
+// a missed fetch (network not up yet at login) retries every wxRecoverInterval while demand lasts
+func (s *wxState) run() {
 	for {
+		wait, armed := s.plan(s.now())
+		if armed && wait <= 0 {
+			s.attempt()
+			continue
+		}
+		var fire <-chan time.Time
+		stop := func() bool { return false }
+		if armed {
+			fire, stop = s.after(wait)
+		}
 		select {
 		case <-s.quit:
+			stop()
 			return
 		case <-s.wake:
-			arm(s.fetchOnce())
-		case <-poll.C:
-			if !s.topic.hasSubscribers() {
-				continue
-			}
-			arm(s.fetchOnce())
-		case <-heal.C:
-			arm(s.fetchOnce())
+			stop()
+			s.attempt()
+		case <-s.demand:
+			stop()
+		case <-s.sunWant:
+			stop()
+			s.sunNeed = true
+		case <-fire:
+			s.attempt()
 		}
+	}
+}
+
+func (s *wxState) plan(now time.Time) (wait time.Duration, armed bool) {
+	s.mu.Lock()
+	active := s.active
+	s.mu.Unlock()
+	if s.sunNeed && (s.sun == nil || s.sun.windowObserved()) {
+		s.sunNeed = false
+	}
+	if !active && !s.sunNeed {
+		return 0, false
+	}
+	if !s.healthy {
+		if s.lastAttempt.IsZero() {
+			return 0, true
+		}
+		return s.lastAttempt.Add(wxRecoverInterval).Sub(now), true
+	}
+	return s.lastOK.Add(wxPollInterval).Sub(now), true
+}
+
+func (s *wxState) attempt() {
+	ok := s.fetch()
+	now := s.now()
+	s.lastAttempt = now
+	s.healthy = ok
+	if ok {
+		s.lastOK = now
 	}
 }
 
 // fetchOnce resolves the location if needed and fetches the forecast with the
 // retry ladder, publishing the loaded frame or an error frame. It reports
-// whether a loaded frame was published, so run can arm its recovery ticker.
+// whether a loaded frame was published, so run can schedule its recovery retry.
 func (s *wxState) fetchOnce() bool {
 	s.mu.Lock()
 	cfg := s.cfg
 	loc := s.loc
+	relocate := s.relocate
+	s.relocate = false
 	s.mu.Unlock()
 
 	unit := resolveUnit(cfg.unit)
 
-	if loc == nil {
+	if loc == nil || relocate {
+		prev := loc
 		resolved, kind, err := s.resolveLocation(cfg)
-		if err != nil {
+
+		s.mu.Lock()
+		if s.cfg.query != cfg.query || s.cfg.lat != cfg.lat || s.cfg.lon != cfg.lon {
+			// A configure landed while the lookup ran. Its wake resolves the
+			// new city or coordinates; writing this place back would make the
+			// next fetch skip that resolve.
+			s.mu.Unlock()
+			return false
+		}
+		if err != nil && prev == nil {
+			s.mu.Unlock()
 			s.publishError(kind)
 			return false
 		}
-		loc = resolved
-		s.mu.Lock()
+		switch {
+		case err != nil:
+			// A re-check that cannot reach the provider keeps the place it
+			// already has and stays pending, so the next poll tries the lookup
+			// again. A network change often lands before DNS and TLS are
+			// usable.
+			loc = prev
+			s.relocate = true
+		case prev != nil && samePlace(prev, resolved):
+			loc = prev
+		default:
+			loc = resolved
+		}
 		s.loc = loc
 		s.mu.Unlock()
 	}
@@ -747,6 +865,31 @@ func (s *wxState) resolveLocation(cfg wxConfig) (*wxLocation, string, error) {
 		return &wxLocation{lat: cfg.lat, lon: cfg.lon}, "", nil
 	}
 	return s.ipLocate()
+}
+
+// samePlace reports whether a re-check found the place the frame already uses.
+// A different city or country is a move. The same label still has to fall
+// within the grace radius, so a same-named town in another region is adopted
+// while provider jitter is not.
+func samePlace(a, b *wxLocation) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	if a.city != "" && b.city != "" && (a.city != b.city || a.country != b.country) {
+		return false
+	}
+	return wxDistanceKM(a.lat, a.lon, b.lat, b.lon) <= wxPlaceGraceKM
+}
+
+// wxDistanceKM is the great-circle distance between two points in kilometres.
+func wxDistanceKM(lat1, lon1, lat2, lon2 float64) float64 {
+	const earthKM = 6371.0
+	rad := math.Pi / 180
+	dLat := (lat2 - lat1) * rad
+	dLon := (lon2 - lon1) * rad
+	a := math.Sin(dLat/2)*math.Sin(dLat/2) +
+		math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLon/2)*math.Sin(dLon/2)
+	return 2 * earthKM * math.Asin(math.Sqrt(math.Min(1, a)))
 }
 
 func (s *wxState) geocode(name string) (*wxLocation, string, error) {
@@ -1062,6 +1205,7 @@ func buildFrame(data *wxForecastResponse, air *wxAirResponse, loc wxLocation, un
 			Temp:        tempInt(celsius, unit),
 			Feels:       tempInt(feels, unit),
 			WindValue:   int(math.Round(windKmhInUnit(windKmh, unit))),
+			TempC:       math.Round(celsius*10) / 10,
 		}
 	}
 

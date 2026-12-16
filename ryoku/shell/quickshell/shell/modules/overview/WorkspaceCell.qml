@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Widgets
+import Ryoku.Bus
 import "Singletons"
 import Ryoku.Ui.Singletons
 import shell.services as Svc
@@ -46,6 +47,13 @@ Item {
         running: !!cell.ov && cell.ov.active && cell.ov.dataReady && !cell.appeared
         repeat: false
         onTriggered: cell.appeared = true
+    }
+    // cells outlive the overview closing, so they settle back out and every open plays the entrance again
+    Timer {
+        interval: Motion.window
+        running: !!cell.ov && !cell.ov.active && cell.appeared
+        repeat: false
+        onTriggered: cell.appeared = false
     }
     opacity: cell.appeared ? 1 : 0
     scale: cell.appeared ? 1 : 0.92
@@ -102,9 +110,16 @@ Item {
     readonly property bool tape: cell.geom.tape
     readonly property var viewportFrac: cell.geom.vp
 
+    BusListModel {
+        id: cardRows
+        key: "addr"
+        roles: ["addr", "tl", "cls", "fx", "fy", "fw", "fh"]
+        rows: cell.cards
+    }
+
     // distinct app icons open on this workspace (dedup by class, capped), for the
     // small roster under the number badge.
-    readonly property var appIcons: {
+    readonly property var _liveAppIcons: {
         var seen = ({});
         var out = [];
         for (var i = 0; i < cell.cards.length && out.length < 6; i++) {
@@ -112,13 +127,20 @@ Item {
             if (!c || seen[c])
                 continue;
             seen[c] = true;
-            var e = DesktopEntries.heuristicLookup(c);
-            var p = (e && e.icon) ? Svc.Icons.path(e.icon, true) : Svc.Icons.path(c, true);
+            var p = Svc.Icons.appIcon(c);
             if (p)
                 out.push(p);
         }
         return out;
     }
+    property var appIcons: []
+    function _adoptAppIcons() {
+        var next = cell._liveAppIcons;
+        if (next.join("\u0000") !== cell.appIcons.join("\u0000"))
+            cell.appIcons = next;
+    }
+    on_LiveAppIconsChanged: cell._adoptAppIcons()
+    Component.onCompleted: cell._adoptAppIcons()
 
     // hard offset shadow behind EVERY cell (solid black, no blur; the depth is
     // the offset, per docs/ui-ux.md). Deepens as the cell lifts.
@@ -140,7 +162,7 @@ Item {
         id: mini
         anchors.fill: parent
         radius: Theme.radius
-        color: cell.active ? Qt.alpha(Theme.brand, 0.08) : Theme.cardBot
+        color: cell.active ? Theme.lit(0.08) : Theme.cardBot
         border.width: (cell.active || cell.hot || cell.selected) ? 2 : 1
         border.color: cell.hot ? Theme.brand
             : cell.active ? Theme.brand
@@ -155,19 +177,25 @@ Item {
         // wallpaper backdrop: the real desktop background, cropped to the cell and
         // dimmed so the windows (and the number/icons) read on top. Backmost
         // child, above the flat fill. The add cell stays flat.
-        Image {
+        ClippingRectangle {
             anchors.fill: parent
             visible: !cell.isAdd && Config.wallpaper.length > 0
-            source: Config.wallpaper
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            cache: true
-            smooth: true
-            sourceSize.width: Math.round(parent.width * 1.2)
-            opacity: cell.active ? 0.62 : 0.42
-            Behavior on opacity { NumberAnimation { duration: Motion.highlight } }
-            // a thin dim veil so bright wallpapers never wash out the previews.
-            Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.28) }
+            radius: Theme.radius
+            color: "transparent"
+
+            Image {
+                anchors.fill: parent
+                source: Config.wallpaper
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                cache: true
+                smooth: true
+                sourceSize.width: Math.round(parent.width * 1.2)
+                opacity: cell.active ? 0.62 : 0.42
+                Behavior on opacity { NumberAnimation { duration: Motion.highlight } }
+                // a thin dim veil so bright wallpapers never wash out the previews.
+                Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.28) }
+            }
         }
 
         // Ryoku-style workspace numeral: a bold zero-padded mono ordinal in the
@@ -255,7 +283,7 @@ Item {
             color: Theme.faint
             font.family: Theme.mono
             font.pixelSize: 10 * cell.s
-            font.letterSpacing: 2 * cell.s
+            font.letterSpacing: 2 * cell.s * Theme.tracking
         }
 
         // scrolling tape: the slice currently on screen, framed within the whole
@@ -305,7 +333,7 @@ Item {
 
         // ---- live window tiles ----
         Repeater {
-            model: cell.cards
+            model: cardRows
             delegate: Rectangle {
                 id: tile
                 required property var modelData
@@ -339,14 +367,7 @@ Item {
                 IconImage {
                     anchors.centerIn: parent
                     implicitSize: Math.max(16 * cell.s, Math.min(48 * cell.s, Math.min(tile.width, tile.height) * 0.5))
-                    source: {
-                        var c = tile.modelData.cls;
-                        var e = c ? DesktopEntries.heuristicLookup(c) : null;
-                        var p = (e && e.icon) ? Svc.Icons.path(e.icon, true) : "";
-                        if (!p && c)
-                            p = Svc.Icons.path(c, true);
-                        return p;
-                    }
+                    source: Svc.Icons.appIcon(tile.modelData.cls)
                 }
 
                 // A one-shot capture (not live): the overview is a momentary

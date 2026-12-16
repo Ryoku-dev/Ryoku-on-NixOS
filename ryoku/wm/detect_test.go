@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -68,7 +69,7 @@ func TestSessionGap(t *testing.T) {
 	t.Setenv("PATH", bin)
 
 	entries := t.TempDir()
-	if err := os.WriteFile(filepath.Join(entries, "niri.desktop"), []byte("[Desktop Entry]\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(entries, "niri.desktop"), []byte("[Desktop Entry]\nExec=niri\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	orig := sessionEntryDirs
@@ -96,6 +97,7 @@ func TestSessionGap(t *testing.T) {
 	}
 }
 
+<<<<<<< port (migration/single-branch)
 func TestDetectUsesLiveSystemdManagerHandle(t *testing.T) {
 	for _, key := range SessionHandles() {
 		t.Setenv(key, "")
@@ -119,5 +121,111 @@ func TestDetectUsesLiveSystemdManagerHandle(t *testing.T) {
 	got := Detect()
 	if got.Name != ProviderNiri || !got.Live || got.Source != "systemd:NIRI_SOCKET" {
 		t.Fatalf("Detect() = %+v, want live niri from systemd manager environment", got)
+=======
+func TestSessionOfferedByDistributionLauncher(t *testing.T) {
+	for _, variant := range []struct{ provider, bin, launcher string }{
+		{ProviderHyprland, "Hyprland", "start-hyprland"},
+		{ProviderNiri, "niri", "niri-session"},
+		{ProviderUmbriel, "umbriel", "start-umbriel"},
+	} {
+		t.Run(variant.provider, func(t *testing.T) {
+			bin, entries := t.TempDir(), t.TempDir()
+			t.Setenv("PATH", bin)
+			orig := sessionEntryDirs
+			t.Cleanup(func() { sessionEntryDirs = orig })
+			sessionEntryDirs = func() []string { return []string{entries} }
+			for _, name := range []string{variant.bin, variant.launcher} {
+				if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			launcher := variant.launcher
+			if variant.provider == ProviderHyprland {
+				launcher = filepath.Join(bin, launcher)
+			}
+			body := "[Desktop Entry]\nName=Wayland\nExec=" + launcher + "\n"
+			if err := os.WriteFile(filepath.Join(entries, "alternate.desktop"), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if !SessionOffered(variant.provider, []string{entries}) || !SessionReady(variant.provider) {
+				t.Fatalf("session rejected with entry %q", body)
+			}
+			state := t.TempDir()
+			t.Setenv("RYOKU_GREETER_STATE_DIR", state)
+			if err := PublishGreeterSession(variant.provider); err != nil {
+				t.Fatal(err)
+			}
+			pick, _ := os.ReadFile(filepath.Join(state, "greeter-session"))
+			if want := filepath.Join(entries, "alternate.desktop") + "\n"; string(pick) != want {
+				t.Fatalf("greeter pick = %q, want %q", pick, want)
+			}
+			ClearGreeterSession()
+			if pick, _ := os.ReadFile(filepath.Join(state, "greeter-session")); len(pick) != 0 {
+				t.Fatalf("withdrawn greeter pick = %q", pick)
+			}
+			if err := os.Remove(filepath.Join(bin, variant.launcher)); err != nil {
+				t.Fatal(err)
+			}
+			if got := SessionGap(variant.provider); got != "entry" {
+				t.Fatalf("missing launcher: gap = %q, want entry", got)
+			}
+		})
+	}
+}
+
+func TestProvidersOfferEveryKnownCompositor(t *testing.T) {
+	if got := strings.Join(Providers(), ","); got != "hyprland,niri,umbriel" {
+		t.Fatalf("Providers() = %s, want hyprland,niri,umbriel", got)
+	}
+	if got := strings.Join(AllProviders(), ","); got != strings.Join(Providers(), ",") {
+		t.Fatalf("AllProviders() = %s diverges from the offer list", got)
+	}
+}
+
+func TestConfigReadyRequiresEntryAndGeneratedIncludes(t *testing.T) {
+	for _, name := range Providers() {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			dir := ConfigDir(name)
+			if err := os.MkdirAll(filepath.Join(home, dir), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			entry := filepath.Join(home, ConfigEntry(name))
+			if err := os.WriteFile(entry, []byte("entry"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			optional := name == ProviderHyprland
+			if ConfigReady(name, home) != optional {
+				t.Fatal("static entry does not match this provider's include rules")
+			}
+			for _, rel := range ConfigSeeds(name) {
+				if err := os.WriteFile(filepath.Join(home, rel), nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if ConfigReady(name, home) != optional {
+				t.Fatal("unexpected readiness without generated includes")
+			}
+			for _, rel := range GeneratedConfig(name) {
+				if filepath.Dir(rel) == dir {
+					if err := os.WriteFile(filepath.Join(home, rel), nil, 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if !ConfigReady(name, home) {
+				t.Fatal("complete config refused without optional user_edits copies")
+			}
+			if err := os.Remove(entry); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(entry, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if ConfigReady(name, home) {
+				t.Fatal("directory accepted as config entry")
+			}
+		})
+>>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	}
 }

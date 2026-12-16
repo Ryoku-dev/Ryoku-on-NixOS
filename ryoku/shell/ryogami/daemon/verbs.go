@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -61,6 +62,19 @@ func (d *daemon) wallpaperVerb(line string) string {
 			return "err wallpaper: " + err.Error()
 		}
 		return "ok"
+	case "import":
+		path := strings.TrimSpace(strings.TrimPrefix(rest, mode))
+		if path == "" {
+			return "err wallpaper: import requires a path"
+		}
+		kept, err := d.importToLibrary(path)
+		if err != nil {
+			return "err wallpaper: " + err.Error()
+		}
+		if err := d.applyWallpaper(typeOf(kept), kept, "set", d.setTargets(screen), nil, nil); err != nil {
+			return "err wallpaper: " + err.Error()
+		}
+		return "ok"
 	case "preview":
 		path := strings.TrimSpace(strings.TrimPrefix(rest, mode))
 		if path == "" {
@@ -111,9 +125,18 @@ func (d *daemon) wallpaperVerb(line string) string {
 		d.restoreOutputs()
 		return "ok"
 	case "ui":
-		if strings.TrimSpace(strings.TrimPrefix(rest, mode)) == "rices" {
-			if d.ui.ensure("RYOGAMI_START_RICES=1") {
-				d.broadcast("ryogami.wall.rices", map[string]interface{}{})
+		arg := strings.TrimSpace(strings.TrimPrefix(rest, mode))
+		if arg == "rices" {
+			if err := d.openCollection("rices"); err != nil {
+				return "err wallpaper: " + err.Error()
+			}
+			return "ok"
+		}
+		// A wallpaper picker chosen in Hub takes the bind. `ui builtin` is
+		// how the shell reaches this picker while that choice is not loaded.
+		if arg != "builtin" && selectedWallpaperPicker() != "" {
+			if err := openShellPicker(); err != nil {
+				return "err wallpaper: " + err.Error()
 			}
 			return "ok"
 		}
@@ -127,11 +150,24 @@ func (d *daemon) wallpaperVerb(line string) string {
 		}
 		return "ok"
 	case "settings":
-		tab := ""
-		if f := strings.Fields(rest); len(f) > 1 {
-			tab = f[1]
+		// settings [tab] [section] [control]; "-" skips a slot
+		f := strings.Fields(rest)
+		slot := func(i int) string {
+			if len(f) > i && f[i] != "-" {
+				return f[i]
+			}
+			return ""
 		}
-		d.openSettings(tab)
+		d.openSettings(slot(1), slot(2), slot(3))
+		return "ok"
+	case "collection":
+		f := strings.Fields(rest)
+		if len(f) < 2 {
+			return "err wallpaper: collection expects " + strings.Join(pickerCollections, "|")
+		}
+		if err := d.openCollection(f[1]); err != nil {
+			return "err wallpaper: " + err.Error()
+		}
 		return "ok"
 	case "resource":
 		f := strings.Fields(rest)
@@ -361,5 +397,27 @@ func (d *daemon) setTargets(screen string) []string {
 	if focused := focusedOutputName(); focused != "" {
 		return []string{focused}
 	}
+	return nil
+}
+
+// selectedWallpaperPicker is shell.json designs.wallpaperPicker: the store
+// wallpaper picker chosen in Hub, empty for this one.
+func selectedWallpaperPicker() string {
+	var shell struct {
+		Designs struct {
+			WallpaperPicker string `json:"wallpaperPicker"`
+		} `json:"designs"`
+	}
+	loadJSON(filepath.Join(ryokuConfigDir(), "shell.json"), &shell)
+	return strings.TrimSpace(shell.Designs.WallpaperPicker)
+}
+
+// openShellPicker hands the toggle to the shell, which hosts the chosen picker.
+var openShellPicker = func() error {
+	cmd := exec.Command("ryoku-shell", "wallpaper-picker")
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
 	return nil
 }

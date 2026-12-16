@@ -29,8 +29,8 @@ import (
 // pipeline idle so it never fights the static palette the theme daemon owns.
 //
 // One knob store, one renderer: ~/.config/ryoku/matugen.json holds mode,
-// contrast, prefer, the per-app roster and the app-suite toggle. The
-// Hub appearance page writes that file; the daemon reads it and watches it, so a
+// contrast, prefer, the per-app roster and the app-suite toggle. Ryogami
+// writes that file; the daemon reads it and watches it, so a
 // knob save retints exactly as a wallpaper change does. There is no second knob
 // source and no second renderer.
 //
@@ -72,6 +72,11 @@ var matugenPrefers = map[string]bool{
 	"darkness": true, "lightness": true, "saturation": true,
 	"less-saturation": true, "value": true, "closest-to-fallback": true,
 }
+
+// matugen returns the 2021 dark tones; Android 16 (the 2025 spec) draws its surfaces darker.
+// This shift brings surface and its containers to within a tone or two of those, as Ryoku's own
+// colours are (docs/material/palette.md). The reader's lightnessDark stays relative to it.
+const matugenDarkBaseline = -0.03
 
 // The default scheme Ryoku generates with. A variant picker (matugen.json
 // schemeType) lets a user pick another; tonal-spot stays the default because the
@@ -181,7 +186,7 @@ func matugenArgs(img string, k matugenKnobs, mode string) ([]string, error) {
 		"-t", scheme,
 		"-m", mode,
 		"--contrast", f(c),
-		"--lightness-dark", f(k.LightnessDark),
+		"--lightness-dark", f(k.LightnessDark + matugenDarkBaseline),
 		"--lightness-light", f(k.LightnessLight),
 		"--source-color-index", strconv.Itoa(k.SourceColorIndex),
 		"--prefer", k.Prefer,
@@ -552,13 +557,13 @@ func matugenFollows() bool {
 
 // refreshFolderIcons retints the folder icons to the palette the shell just
 // committed. Folder icons are a desktop surface, not a Qt or optional
-// app-theme template. The rebuild takes a few hundred milliseconds and waits
-// on its own lock, so it runs beside the template fan-out instead of in front
-// of it. The helper reads colors.json once it holds that lock, so a burst of
-// palette changes always ends on the newest one.
+// app-theme template. A rebuild waits on its own lock, so it runs beside the
+// template fan-out instead of in front of it. The palette is read once that
+// lock is held, so a burst of palette changes always ends on the newest one.
 func refreshFolderIcons() {
+	tint := defaultFolderTint()
 	go func() {
-		if err := runCommand("ryoku-cmd-folders"); err != nil {
+		if _, err := tint.apply("", false); err != nil {
 			fmt.Fprintf(os.Stderr, "matugen: folder icons: %v\n", err)
 		}
 	}()
@@ -613,15 +618,13 @@ func (d *daemon) matugenApply(img string) error {
 	}
 
 	// Fan the same palette into the app suite through matugen's templating pass,
-	// gated by the per-app roster and the app-suite toggle. Nomarchy's generated
-	// theme is published only after the template pass completes.
-	if matugenRenderTemplates(matugenShellPalette(activePal), matugenShellPalette(darkPal), matugenShellPalette(lightPal), mode, readMatugenKnobs(), true) {
-		refreshNomarchyWallpaperTheme()
-	}
+	// gated by the per-app roster and the app-suite toggle.
+	matugenRenderTemplates(matugenShellPalette(activePal), matugenShellPalette(darkPal), matugenShellPalette(lightPal), mode, readMatugenKnobs())
 
 	// Toolkit nudges so running apps re-read the regenerated configs. Hyprland is
 	// reloaded by the caller (paintWorker).
 	matugenReload(mode, d.kdePaletteEmitter())
+	d.runActivePaletteHook()
 	return nil
 }
 
@@ -714,8 +717,9 @@ func (d *daemon) matugenApplyStatic(name string) error {
 	refreshFolderIcons()
 	k := readMatugenKnobs()
 	fixed := matugenShellPalette(shell)
-	matugenRenderTemplates(fixed, fixed, fixed, staticPaletteMode(shell), k, false)
+	matugenRenderTemplates(fixed, fixed, fixed, staticPaletteMode(shell), k)
 	matugenReload(staticPaletteMode(shell), d.kdePaletteEmitter())
+	d.runActivePaletteHook()
 	// A catalog theme has no ramps, so the last wallpaper's are now wrong. The
 	// file's absence is the gate: Ink re-lights the theme's own roles instead.
 	_ = os.Remove(matugenTonesPath())
@@ -1009,8 +1013,8 @@ func matugenShellPalette(pal map[string]string) map[string]string {
 }
 
 // matugenRoleKeys maps matugen's snake_case Material 3 roles to the camelCase
-// keys Theme.qml resolves, so the shell palette JSON keys line up with the 30
-// roles (plus shadow and scrim) the pill reads.
+// keys Theme.qml and the Lithic library resolve, so the shell palette JSON keys line
+// up with the roles they read.
 var matugenRoleKeys = [][2]string{
 	{"surface", "surface"},
 	{"surface_variant", "surfaceVariant"},
@@ -1021,6 +1025,7 @@ var matugenRoleKeys = [][2]string{
 	{"surface_container_highest", "surfaceContainerHighest"},
 	{"inverse_surface", "inverseSurface"},
 	{"inverse_on_surface", "inverseOnSurface"},
+	{"inverse_primary", "inversePrimary"},
 	{"surface_tint", "surfaceTint"},
 	{"primary", "primary"},
 	{"primary_container", "primaryContainer"},
@@ -1155,29 +1160,22 @@ func expandMatugenHome(toml string) string {
 	).Replace(toml)
 }
 
-// matugenRenderTemplates fans the palette into the deployed templates. The core
-// surface (config.toml: kitty, the window frame, btop, Qt) always themes,
-// per-app roster gated. The GTK / GUI-app suite (apps.toml) themes only when the
-// app-suite toggle is on; off blanks the GTK stylesheets so those apps fall back
-// to stock. includeNomarchy is false for fixed Ryoku schemes: Nomarchy's
-// Wallpaper theme follows wallpaper generation, not Ryoku's independent scheme
-// picker.
-func matugenRenderTemplates(shell, dark, light map[string]string, mode string, k matugenKnobs, includeNomarchy bool) bool {
+// matugenRenderTemplates writes the core palette, with the dark and light looks
+// beside the active one, and, when the app-suite toggle is on, every enabled
+// application template.
+func matugenRenderTemplates(shell, dark, light map[string]string, mode string, k matugenKnobs) {
 	dir := matugenTemplateDir()
 	matugenEnsureDirs()
 	carrierPath := filepath.Join(matugenCacheHome(), "ryoku", "matugen-carrier.json")
 	if err := writeJSONFile(carrierPath, matugenCarrier(shell, dark, light, mode)); err != nil {
 		fmt.Fprintf(os.Stderr, "matugen carrier: %v\n", err)
-		return false
+		return
 	}
 	// A roster key the user explicitly turned off stays off; a group ABSENT from
 	// their roster is one that shipped after they last saved it, and defaults on.
 	// Absent-means-off would have kept every app added from here on dark for
 	// everyone who had ever opened the appearance page.
 	enabled := func(group string) bool {
-		if group == "nomarchy" {
-			return includeNomarchy
-		}
 		if group == "steam" && !steamThemeReady() {
 			return false
 		}
@@ -1186,7 +1184,7 @@ func matugenRenderTemplates(shell, dark, light map[string]string, mode string, k
 		}
 		return true
 	}
-	coreRendered := matugenRenderFiltered(filepath.Join(dir, "config.toml"), carrierPath, enabled)
+	matugenRenderFiltered(filepath.Join(dir, "config.toml"), carrierPath, enabled)
 	// Two switches gate the app suite and both have to agree: the appearance
 	// page's per-group roster (themeRyokuApps) and the master "Theme apps" in
 	// theme.json. The Hub blanks the stylesheets when the master goes off, so
@@ -1204,7 +1202,6 @@ func matugenRenderTemplates(shell, dark, light map[string]string, mode string, k
 	} else {
 		blankGtk(matugenConfigHome())
 	}
-	return coreRendered
 }
 
 // nudgeObsidian re-links the palette snippet inside every registered Obsidian
@@ -1282,38 +1279,6 @@ func matugenRender(config, carrier string) bool {
 	return true
 }
 
-func refreshNomarchyWallpaperTheme() {
-	choice := ""
-	for _, path := range []string{
-		filepath.Join(matugenConfigHome(), "omarchy", "current-theme"),
-		filepath.Join(matugenStateHome(), "omarchy", "current", "theme.name"),
-	} {
-		if data, err := os.ReadFile(path); err == nil {
-			choice = strings.TrimSpace(string(data))
-			if choice != "" {
-				break
-			}
-		}
-	}
-	if choice != "" && choice != "ryoku" {
-		return
-	}
-
-	root := os.Getenv("OMARCHY_PATH")
-	if root == "" {
-		root = filepath.Join(matugenDataHome(), "ryoku", "nomarchy")
-	}
-	helper := filepath.Join(root, "bin", "omarchy-theme-set")
-	if info, err := os.Stat(helper); err != nil || info.IsDir() {
-		return
-	}
-	cmd := exec.Command(helper, "ryoku")
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "nomarchy wallpaper theme: %v\n", err)
-	}
-}
-
 // runCommand / runCommandOutput are the process shims the reload and luminance
 // steps go through, so a test can record the invocations without spawning
 // anything.
@@ -1359,50 +1324,110 @@ func matugenReload(mode string, emitter kdePaletteSignalEmitter) {
 	nudgePalette()
 }
 
-// nudgePalette tells the shell's bar to re-read the palette just written to
-// colors.json. The bar and frame chrome otherwise learn of a palette change only
-// through a colors.json file watch, which can miss an atomic-rename replacement
-// and strand them on a stale palette until the next change (or a manual
-// re-theme). This socket push over the bar's `theme` IpcHandler is the reliable
-// path; the file watch stays as a best-effort fallback. Fire-and-forget so a
-// restarting or absent bar never stalls the paint worker.
+// the colors.json file watch can miss an atomic-rename replacement, so push the reload too
 func nudgePalette() {
-	go ipcCall("shell", "theme", "reload", "")
+	go shellIpc("reloadPalette")
 }
 
-// applyBorderColors lands the palette's border colours on the live compositor
-// when the provider can recolour the border from the palette. It reads the roles
-// the caller just wrote to colors.json; the provider owns the colour literal
-// format and whether the store has pinned a fixed colour (then the act no-ops).
+const (
+	// Ryoku signature border colours, matching LithicTokens.signature (gold & vein).
+	ryokuBorderActive        = "#ce5e32"
+	ryokuBorderInactiveDark  = "#46433f"
+	ryokuBorderInactiveLight = "#cac7c3"
+)
+
+// shellColours reads theme.colours from shell.json ("ryoku" or "wallpaper"),
+// matching settingsStore's default when the file or key is absent.
+func shellColours() string {
+	b, err := os.ReadFile(filepath.Join(ryokuConfigDir(), "shell.json"))
+	if err != nil {
+		return "ryoku"
+	}
+	var s struct {
+		Theme struct {
+			Colours string `json:"colours"`
+		} `json:"theme"`
+	}
+	if json.Unmarshal(b, &s) != nil {
+		return "ryoku"
+	}
+	if s.Theme.Colours == "wallpaper" {
+		return "wallpaper"
+	}
+	return "ryoku"
+}
+
+// ryokuSignatureIsLight mirrors Lithic's light/dark decision when Ryoku colours
+// are active: explicit matugen mode wins; "sun" uses the real day/night window
+// when observed (independent of wallpaper luma), otherwise falling back to the
+// current wallpaper background luminance (dark when unavailable), matching sunMode.
+func ryokuSignatureIsLight(inactiveBg string) bool {
+	switch readMatugenKnobs().Mode {
+	case "light":
+		return true
+	case "dark":
+		return false
+	case "sun":
+		if sunrise, sunset, ok := daySun.window(); ok {
+			return isDaytime(time.Now(), sunrise, sunset)
+		}
+	}
+	if l, ok := hexLuma(inactiveBg); ok {
+		return l > 0.5
+	}
+	return false
+}
+
+// borderColorsForDesktop resolves the active and inactive window-border colours
+// for the active colour source: Ryoku's signature colours when theme.colours is
+// "ryoku" (and no fixed named theme is active), otherwise the palette roles from
+// colors.json (wallpaper or fixed scheme).
+func borderColorsForDesktop() (active, inactive string, ok bool) {
+	pa, pi, hasPalette := paletteBorderColors()
+	if !staticThemeActive() && shellColours() == "ryoku" {
+		if ryokuSignatureIsLight(pi) {
+			return ryokuBorderActive, ryokuBorderInactiveLight, true
+		}
+		return ryokuBorderActive, ryokuBorderInactiveDark, true
+	}
+	return pa, pi, hasPalette
+}
+
+// applyBorderColors lands the desktop's border colours on the live compositor.
+// The provider owns the colour literal format, any config-time palette file it
+// persists, and whether the store has pinned a fixed colour (then the act no-ops).
 func (d *daemon) applyBorderColors() {
-	if !d.wmc.Can(wm.CapPaletteBorder) {
+	d.borderMu.Lock()
+	defer d.borderMu.Unlock()
+	active, inactive, ok := borderColorsForDesktop()
+	if !ok {
 		return
 	}
-	active, inactive, ok := paletteBorderColors()
-	if !ok {
+	if d.wmc == nil || !d.wmc.Can(wm.CapPaletteBorder) {
 		return
 	}
 	_ = d.wmc.Act(wm.ActionBorderColors, active, inactive)
 }
 
-// paletteBorderColors reads the active (color4) and inactive (background) border
-// roles from the palette written to colors.json.
+// paletteBorderColors reads the active (primary, the palette's accent) and
+// inactive (background) border roles from the palette written to colors.json,
+// the same roles hypr-colors.lua renders for the config-time border.
 func paletteBorderColors() (active, inactive string, ok bool) {
 	b, err := os.ReadFile(matugenColorsPath())
 	if err != nil {
 		return "", "", false
 	}
 	var c struct {
-		Color4     string `json:"color4"`
+		Primary    string `json:"primary"`
 		Background string `json:"background"`
 	}
 	if json.Unmarshal(b, &c) != nil {
 		return "", "", false
 	}
-	if c.Color4 == "" && c.Background == "" {
+	if c.Primary == "" && c.Background == "" {
 		return "", "", false
 	}
-	return c.Color4, c.Background, true
+	return c.Primary, c.Background, true
 }
 
 // matugenNudgeGtk lands gtk-theme on `want`, flipping through a placeholder first
@@ -1692,6 +1717,20 @@ func matugenThemeSig(frame []byte) string {
 	return doc.Theme.Theme
 }
 
+// matugenColoursSig fingerprints theme.colours ("ryoku" vs "wallpaper") so
+// flipping colour families updates window borders without re-running matugen.
+func matugenColoursSig(frame []byte) string {
+	var doc struct {
+		Theme struct {
+			Colours string `json:"colours"`
+		} `json:"theme"`
+	}
+	if json.Unmarshal(frame, &doc) != nil || doc.Theme.Colours == "" {
+		return "ryoku"
+	}
+	return doc.Theme.Colours
+}
+
 // fontSig fingerprints the frame's UI and terminal font keys, so a change to
 // either one re-applies the fonts to the toolkits the same way a theme change
 // retunes them.
@@ -1732,7 +1771,7 @@ func fontChoice(frame []byte) (family, mono string, size int) {
 	}
 	_ = json.Unmarshal(frame, &doc)
 	if family = strings.TrimSpace(doc.FontFamily); family == "" {
-		family = "Space Grotesk"
+		family = "Geologica"
 	}
 	if mono = strings.TrimSpace(doc.TerminalFontFamily); mono == "" {
 		mono = "JetBrainsMono Nerd Font"
@@ -1812,6 +1851,7 @@ func (d *daemon) watchSunMode() {
 		}
 		sunrise, sunset, ok := daySun.window()
 		if !ok {
+			wantSunWindow()
 			select {
 			case <-d.quit:
 				return
@@ -1954,20 +1994,25 @@ func steamThemeReady() bool {
 	return err == nil && info.IsDir()
 }
 
-// writeJSONFile writes v as indented JSON atomically (temp file then rename), so
-// a subscriber watching the file never reads a half-written palette.
-func writeJSONFile(path string, v any) error {
+// writeBytesAtomic writes b atomically (temp file then rename) so a reader
+// watching the file never observes a partial write.
+func writeBytesAtomic(path string, b []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	b = append(b, '\n')
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o644); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// writeJSONFile writes v as indented JSON atomically (temp file then rename), so
+// a subscriber watching the file never reads a half-written palette.
+func writeJSONFile(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeBytesAtomic(path, append(b, '\n'))
 }

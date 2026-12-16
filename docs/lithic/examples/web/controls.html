@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lithic web controls</title>
+  <link rel="stylesheet" href="../../library/web/lithic.css">
+  <style>
+    body { min-width: 320px; }
+    .page { width: min(1440px, 100%); min-height: 900px; margin: 0 auto; padding: var(--lithic-space-s5); }
+    .page-head { display: flex; align-items: end; justify-content: space-between; gap: var(--lithic-space-s4); margin-bottom: var(--lithic-space-s5); }
+    .page-head h1, .page-head p { margin: 0; }
+    .page-head p { max-width: 620px; color: var(--lithic-fg2); }
+    .back { color: var(--lithic-fg); text-decoration: underline; text-decoration-color: var(--lithic-vein); text-underline-offset: 3px; }
+    .section { margin-top: var(--lithic-space-s5); }
+    .section > h2 { margin: 0 0 var(--lithic-space-s3); }
+    .specimen-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--lithic-size-search-width) + var(--lithic-space-s4))), 1fr)); gap: var(--lithic-space-s5) var(--lithic-space-s4); }
+    .specimen { display: grid; align-content: start; justify-items: start; gap: var(--lithic-space-s2); }
+    .specimen > .l-type-caption:first-child { color: var(--lithic-fg3); }
+    .pane-sample { display: grid; align-content: start; gap: var(--lithic-space-s3); padding: var(--lithic-space-s4); background: var(--lithic-stone2); }
+    .pane-sample > .l-type-caption:first-child { color: var(--lithic-fg3); }
+    .field-row { display: flex; align-items: start; flex-wrap: wrap; gap: var(--lithic-space-s4); }
+    .wide { grid-column: 1 / -1; }
+    .wide .l-tabs { width: min(100%, calc(var(--lithic-size-search-width) * 2)); }
+    .wide .l-tab { flex: 1; }
+    .tab-panel, .disclosure-copy { max-width: 65ch; margin-top: var(--lithic-space-s3); color: var(--lithic-fg2); }
+    .value-line { display: inline-flex; align-items: center; gap: var(--lithic-space-s2); color: var(--lithic-fg2); }
+    .notched { --l-notch-color: var(--lithic-amber); }
+    .l-field.mono .l-text-field { font-family: var(--lithic-font-mono); }
+    .setting-row { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(0, var(--lithic-size-settings-control-max)); align-items: center; gap: var(--lithic-space-s4); }
+    .setting-copy { display: grid; gap: var(--lithic-size-settings-detail-gap); }
+    .setting-copy > .l-type-detail { color: var(--lithic-fg2); }
+    .setting-row > :last-child { justify-self: end; }
+    .setting-row .l-field { width: 100%; }
+    .row-stack { display: grid; gap: var(--lithic-size-row-list-gap); }
+    .menu-stage { display: grid; justify-items: start; gap: var(--lithic-space-s2); }
+    .menu-stage .l-popover[data-l-static-open] { position: relative; inset: auto; opacity: 1; transform: none; }
+    .visually-hidden { position: absolute; width: var(--lithic-size-hairline); height: var(--lithic-size-hairline); padding: 0; margin: calc(-1 * var(--lithic-size-hairline)); overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+    .setting-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--lithic-size-settings-control-max) * 2)), 1fr)); gap: var(--lithic-space-s5) var(--lithic-space-s4); }
+    .setting-specimen { justify-items: stretch; }
+    .color-stage .l-popover[data-l-static-open] { position: relative; inset: auto; grid-column: 1 / -1; margin-block-start: var(--lithic-size-popover-anchor-gap); opacity: 1; transform: none; }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="page-head">
+      <h1 class="l-type-name">Controls</h1>
+      <p class="l-type-body">Cut actions, fields and selectors shown with the Ryoport fleet. Preview states are static; the controls beside them remain interactive. <a class="back" href="index.html">All galleries</a></p>
+    </header>
+
+    <section class="section" aria-labelledby="plaque-heading">
+      <h2 class="l-type-section" id="plaque-heading">Plaque</h2>
+      <div class="specimen-grid">
+        <div class="specimen"><span class="l-type-caption">Gold</span><button class="l-plaque l-gold" type="button">Connect ally</button></div>
+        <div class="specimen"><span class="l-type-caption">Line</span><button class="l-plaque l-line" type="button">Inspect prowl</button></div>
+        <div class="specimen"><span class="l-type-caption">Tonal</span><button class="l-plaque l-tonal" type="button">Open console</button></div>
+        <div class="specimen"><span class="l-type-caption">Quiet</span><button class="l-plaque l-quiet" type="button">Cancel</button></div>
+        <div class="specimen"><span class="l-type-caption">On</span><button class="l-plaque l-on" type="button" aria-pressed="true">Running</button></div>
+        <div class="specimen"><span class="l-type-caption">Danger</span><button class="l-plaque l-danger" type="button">Stop mika-server</button></div>
+        <div class="specimen"><span class="l-type-caption">Danger line</span><button class="l-plaque l-danger-line" type="button">Remove scratch-arch</button></div>
+        <div class="specimen"><span class="l-type-caption">Rest</span><button class="l-plaque l-tonal" type="button">Open fedora-43</button></div>
+        <div class="specimen"><span class="l-type-caption">Hover</span><button class="l-plaque l-tonal" type="button" data-l-state="hover">Open fedora-43</button></div>
+        <div class="specimen"><span class="l-type-caption">Pressed</span><button class="l-plaque l-tonal" type="button" data-l-state="pressed">Open fedora-43</button></div>
+        <div class="specimen"><span class="l-type-caption">Focus</span><span class="l-focus-ring" data-l-state="focus"><button class="l-plaque l-tonal" type="button">Open fedora-43</button></span></div>
+        <div class="specimen"><span class="l-type-caption">Busy</span><button class="l-plaque l-line" type="button" aria-busy="true"><span class="l-working" aria-hidden="true" aria-busy="true"><span class="l-working__flake" aria-hidden="true"></span><span class="l-working__flake" aria-hidden="true"></span><span class="l-working__flake" aria-hidden="true"></span></span>Connecting ally</button></div>
+        <div class="specimen"><span class="l-type-caption">Disabled</span><button class="l-plaque l-tonal" type="button" disabled>Unavailable</button></div>
+        <div class="specimen"><span class="l-type-caption">Small</span><button class="l-plaque l-quiet l-small" type="button">Open kolibrios-latest-en_US</button></div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="split-heading">
+      <h2 class="l-type-section" id="split-heading">SplitPlaque</h2>
+      <div class="specimen-grid">
+        <div class="specimen">
+          <span class="l-type-caption">Rest</span>
+          <div class="l-split-plaque"><button class="l-plaque l-line" type="button"><span class="l-glyph" aria-hidden="true">settings</span>Start ubuntu-24.04</button><button class="l-icon-plaque l-line" type="button" data-l-split-more aria-expanded="false" aria-label="More start options"><span class="l-glyph" aria-hidden="true">expand_more</span></button></div>
+        </div>
+        <div class="specimen">
+          <span class="l-type-caption">Hover</span>
+          <div class="l-split-plaque"><button class="l-plaque l-line" type="button" data-l-state="hover"><span class="l-glyph" aria-hidden="true">settings</span>Start ubuntu-24.04</button><button class="l-icon-plaque l-line" type="button" data-l-split-more aria-expanded="false" aria-label="More start options"><span class="l-glyph" aria-hidden="true">expand_more</span></button></div>
+        </div>
+        <div class="specimen">
+          <span class="l-type-caption">Pressed</span>
+          <div class="l-split-plaque"><button class="l-plaque l-line" type="button" data-l-state="pressed"><span class="l-glyph" aria-hidden="true">settings</span>Start ubuntu-24.04</button><button class="l-icon-plaque l-line" type="button" data-l-split-more aria-expanded="false" aria-label="More start options"><span class="l-glyph" aria-hidden="true">expand_more</span></button></div>
+        </div>
+        <div class="specimen">
+          <span class="l-type-caption">Focus and open</span>
+          <div class="l-split-plaque"><span class="l-focus-ring" data-l-state="focus"><button class="l-plaque l-line" type="button"><span class="l-glyph" aria-hidden="true">settings</span>Start ubuntu-24.04</button></span><button class="l-icon-plaque l-line" type="button" data-l-split-more aria-expanded="true" aria-label="Close start options"><span class="l-glyph" aria-hidden="true">expand_less</span></button></div>
+        </div>
+        <div class="specimen">
+          <span class="l-type-caption">Tonal</span>
+          <div class="l-split-plaque"><button class="l-plaque l-tonal" type="button"><span class="l-glyph" aria-hidden="true">settings</span>Open console</button><button class="l-icon-plaque l-tonal" type="button" data-l-split-more aria-expanded="false" aria-label="More console options"><span class="l-glyph" aria-hidden="true">expand_more</span></button></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="icon-heading">
+      <h2 class="l-type-section" id="icon-heading">IconPlaque</h2>
+      <div class="specimen-grid">
+        <div class="specimen"><span class="l-type-caption">Gold</span><button class="l-icon-plaque l-gold" type="button" aria-label="Connect ally"><span class="l-glyph" aria-hidden="true">settings</span></button></div>
+        <div class="specimen"><span class="l-type-caption">Line</span><button class="l-icon-plaque l-line" type="button" aria-label="Inspect prowl"><span class="l-glyph" aria-hidden="true">settings</span></button></div>
+        <div class="specimen"><span class="l-type-caption">Tonal</span><button class="l-icon-plaque l-tonal" type="button" aria-label="Open console"><span class="l-glyph" aria-hidden="true">settings</span></button></div>
+        <div class="specimen"><span class="l-type-caption">Quiet</span><button class="l-icon-plaque l-quiet" type="button" aria-label="Cancel"><span class="l-glyph" aria-hidden="true">settings</span></button></div>
+        <div class="specimen"><span class="l-type-caption">On</span><button class="l-icon-plaque l-on" type="button" aria-label="Running"><span class="l-glyph" aria-hidden="true">settings</span></button></div>
+        <div class="specimen"><span class="l-type-caption">Danger</span><button class="l-icon-plaque l-danger" type="button" aria-label="Stop mika-server"><span class="l-glyph" aria-hidden="true">settings</span></button></div>
+        <div class="specimen"><span class="l-type-caption">Danger line</span><button class="l-icon-plaque l-danger-line" type="button" aria-label="Remove scratch-arch"><span class="l-glyph" aria-hidden="true">settings</span></button></div>
+        <div class="specimen"><span class="l-type-caption">Small</span><button class="l-icon-plaque l-quiet l-small" type="button" aria-label="Server settings"><span class="l-glyph" aria-hidden="true">settings</span></button></div>
+        <div class="specimen"><span class="l-type-caption">Amber notch</span><button class="l-icon-plaque l-quiet notched" type="button" aria-label="Server settings"><span class="l-icon-plaque-notch" aria-hidden="true"></span><span class="l-glyph" aria-hidden="true">settings</span></button></div>
+        <div class="specimen"><span class="l-type-caption">Hover</span><button class="l-icon-plaque l-quiet" type="button" data-l-state="hover" aria-label="Server settings"><span class="l-glyph" aria-hidden="true">settings</span></button></div>
+        <div class="specimen"><span class="l-type-caption">Pressed</span><button class="l-icon-plaque l-quiet" type="button" data-l-state="pressed" aria-label="Server settings"><span class="l-glyph" aria-hidden="true">settings</span></button></div>
+        <div class="specimen"><span class="l-type-caption">Focus</span><span class="l-focus-ring" data-l-state="focus" style="--l-cut:var(--lithic-cut-small)"><button class="l-icon-plaque l-quiet" type="button" aria-label="Server settings"><span class="l-glyph" aria-hidden="true">settings</span></button></span></div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="field-heading">
+      <h2 class="l-type-section" id="field-heading">TextField</h2>
+      <div class="field-row">
+        <label class="l-field"><span class="l-field-label">Server</span><span class="l-field-control l-cut"><input class="l-text-field" placeholder="prowl@192.0.2.24"></span><span class="l-field-help">Use a documentation address</span></label>
+        <label class="l-field"><span class="l-field-label">Host</span><span class="l-field-control l-cut"><input class="l-text-field" placeholder="root@203.0.113.70:2222" data-l-state="focus"></span></label>
+        <label class="l-field mono" data-error><span class="l-field-label">Console</span><span class="l-field-control l-cut"><input class="l-text-field" placeholder="/dev/ttyUSB0" aria-invalid="true" aria-describedby="field-error"></span><span class="l-field-help" id="field-error">Console is not connected</span></label>
+        <form class="l-field" method="dialog"><input class="visually-hidden" type="text" value="ops" autocomplete="username" aria-label="Username"><label class="l-field-label" for="secret-field">Credential</label><span class="l-field-control l-cut"><input class="l-text-field" id="secret-field" type="password" value="fleet-access" autocomplete="current-password"><button class="l-icon-plaque l-quiet l-small" type="button" data-l-reveal aria-pressed="false" aria-label="Show value"><span class="l-glyph" aria-hidden="true">visibility</span></button></span></form>
+        <label class="l-field"><span class="l-field-label">Server</span><span class="l-field-control l-cut"><input class="l-text-field" placeholder="ops@198.51.100.14" disabled></span></label>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="search-heading">
+      <h2 class="l-type-section" id="search-heading">Search</h2>
+      <div class="specimen-grid">
+        <div class="specimen">
+          <span class="l-type-caption">Rest with shortcut</span>
+          <div class="l-search l-cut"><span class="l-glyph" aria-hidden="true">search</span><span class="l-type-caption" data-l-search-hint>Ctrl K</span><input class="l-text-field" type="search" placeholder="Search machines" aria-label="Search machines"><button class="l-icon-plaque l-quiet l-small" type="button" data-l-search-clear aria-label="Clear search" hidden><span class="l-glyph" aria-hidden="true">close</span></button></div>
+        </div>
+        <div class="specimen">
+          <span class="l-type-caption">Focus</span>
+          <div class="l-search l-cut"><span class="l-glyph" aria-hidden="true">search</span><input class="l-text-field" type="search" placeholder="Search servers" aria-label="Search servers" data-l-state="focus"><button class="l-icon-plaque l-quiet l-small" type="button" data-l-search-clear aria-label="Clear search" hidden><span class="l-glyph" aria-hidden="true">close</span></button></div>
+        </div>
+        <div class="specimen">
+          <span class="l-type-caption">Text with clear</span>
+          <div class="l-search l-cut"><span class="l-glyph" aria-hidden="true">search</span><input class="l-text-field" type="search" value="alpine-instant" aria-label="Search fleet"><button class="l-icon-plaque l-quiet l-small" type="button" data-l-search-clear aria-label="Clear search"><span class="l-glyph" aria-hidden="true">close</span></button></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="stand-heading">
+      <h2 class="l-type-section" id="stand-heading">Fields on a pane and in a slab</h2>
+      <div class="specimen-grid">
+        <div class="pane-sample">
+          <span class="l-type-caption">On the work pane</span>
+          <label class="l-field"><span class="l-field-label">Server</span><span class="l-field-control l-cut"><input class="l-text-field" placeholder="prowl@192.0.2.24"></span></label>
+          <div class="l-search l-cut"><span class="l-glyph" aria-hidden="true">search</span><input class="l-text-field" type="search" placeholder="Search machines" aria-label="Search machines"><button class="l-icon-plaque l-quiet l-small" type="button" data-l-search-clear aria-label="Clear search" hidden><span class="l-glyph" aria-hidden="true">close</span></button></div>
+        </div>
+        <div class="pane-sample">
+          <span class="l-type-caption">In a slab with rows</span>
+          <div class="l-slab l-cut">
+            <div class="l-slab-row setting-row">
+              <span class="setting-copy"><strong class="l-type-row">Console</strong><span class="l-type-detail">Serial device for the console router.</span></span>
+              <span class="l-field mono"><span class="l-field-control l-cut"><input class="l-text-field" value="/dev/ttyUSB0" aria-label="Console"></span></span>
+            </div>
+            <div class="l-slab-row setting-row">
+              <span class="setting-copy"><strong class="l-type-row">Contrast</strong><span class="l-type-detail">High contrast spreads the stones further apart.</span></span>
+              <div class="l-segmented l-cut" aria-label="Contrast"><button class="l-segment" type="button" aria-checked="true" data-value="standard">Standard</button><button class="l-segment" type="button" aria-checked="false" data-value="high">High</button></div>
+            </div>
+            <div class="l-slab-row setting-row">
+              <span class="setting-copy"><strong class="l-type-row">Wake on connect</strong><span class="l-type-detail">Start the console when ally answers.</span></span>
+              <button class="l-toggle" type="button" role="switch" aria-checked="true" aria-label="Wake on connect"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="toggle-heading">
+      <h2 class="l-type-section" id="toggle-heading">Toggle</h2>
+      <div class="specimen-grid">
+        <div class="specimen"><span class="l-type-caption">Off</span><button class="l-toggle" type="button" role="switch" aria-checked="false">Wake on connect</button></div>
+        <div class="specimen"><span class="l-type-caption">On</span><button class="l-toggle" type="button" role="switch" aria-checked="true">Auto-start prowl</button></div>
+        <div class="specimen"><span class="l-type-caption">Hover</span><button class="l-toggle" type="button" role="switch" aria-checked="false" data-l-state="hover">Share console</button></div>
+        <div class="specimen"><span class="l-type-caption">Pressed</span><button class="l-toggle" type="button" role="switch" aria-checked="false" data-l-state="pressed">Share console</button></div>
+        <div class="specimen"><span class="l-type-caption">Focus</span><button class="l-toggle" type="button" role="switch" aria-checked="false" data-l-state="focus">Share console</button></div>
+        <div class="specimen"><span class="l-type-caption">Disabled</span><button class="l-toggle" type="button" role="switch" aria-checked="false" disabled>Unavailable</button></div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="slider-heading">
+      <h2 class="l-type-section" id="slider-heading">Slider</h2>
+      <div class="specimen-grid">
+        <div class="specimen"><span class="l-type-caption">Rest</span><label class="value-line"><span>Console scale</span><span class="l-slider-field"><input class="l-slider" type="range" min="0" max="100" step="5" value="62" aria-label="Console scale"><span class="l-slider-rail"><span class="l-slider-fill"></span><span class="l-slider-handle"></span></span></span><output data-l-slider-value>62</output></label></div>
+        <div class="specimen"><span class="l-type-caption">Hover</span><label class="value-line"><span>Console scale</span><span class="l-slider-field"><input class="l-slider" type="range" min="0" max="100" step="5" value="62" aria-label="Console scale" data-l-state="hover"><span class="l-slider-rail"><span class="l-slider-fill"></span><span class="l-slider-handle"></span></span></span><output data-l-slider-value>62</output></label></div>
+        <div class="specimen"><span class="l-type-caption">Pressed</span><label class="value-line"><span>Console scale</span><span class="l-slider-field"><input class="l-slider" type="range" min="0" max="100" step="5" value="62" aria-label="Console scale" data-l-state="pressed"><span class="l-slider-rail"><span class="l-slider-fill"></span><span class="l-slider-handle"></span></span></span><output data-l-slider-value>62</output></label></div>
+        <div class="specimen"><span class="l-type-caption">Focus</span><label class="value-line"><span>Console scale</span><span class="l-slider-field"><input class="l-slider" type="range" min="0" max="100" step="5" value="62" aria-label="Console scale" data-l-state="focus"><span class="l-slider-rail"><span class="l-slider-fill"></span><span class="l-slider-handle"></span></span></span><output data-l-slider-value>62</output></label></div>
+        <div class="specimen"><span class="l-type-caption">Disabled</span><label class="value-line"><span>Console scale</span><span class="l-slider-field"><input class="l-slider" type="range" min="0" max="100" step="5" value="62" aria-label="Console scale" disabled><span class="l-slider-rail"><span class="l-slider-fill"></span><span class="l-slider-handle"></span></span></span><output data-l-slider-value>62</output></label></div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="stepper-heading">
+      <h2 class="l-type-section" id="stepper-heading">Stepper</h2>
+      <div class="specimen-grid">
+        <div class="specimen">
+          <span class="l-type-caption">Middle</span>
+          <div class="l-stepper" role="group" aria-label="Cores" data-value="4" data-min="1" data-max="8" data-step="1"><button class="l-icon-plaque l-quiet l-small" type="button" data-l-stepper="decrement" aria-label="Fewer cores"><span class="l-glyph" aria-hidden="true">remove</span></button><span class="l-stepper-reading l-cut"><output class="l-stepper-value" role="spinbutton" tabindex="0" aria-label="Cores">4</output><span class="l-stepper-unit">cores</span></span><button class="l-icon-plaque l-quiet l-small" type="button" data-l-stepper="increment" aria-label="More cores"><span class="l-glyph" aria-hidden="true">add</span></button></div>
+        </div>
+        <div class="specimen">
+          <span class="l-type-caption">Minimum bound</span>
+          <div class="l-stepper" role="group" aria-label="Cores" data-value="1" data-min="1" data-max="8" data-step="1"><button class="l-icon-plaque l-quiet l-small" type="button" data-l-stepper="decrement" aria-label="Fewer cores"><span class="l-glyph" aria-hidden="true">remove</span></button><span class="l-stepper-reading l-cut"><output class="l-stepper-value" role="spinbutton" tabindex="0" aria-label="Cores">1</output><span class="l-stepper-unit">core</span></span><button class="l-icon-plaque l-quiet l-small" type="button" data-l-stepper="increment" aria-label="More cores"><span class="l-glyph" aria-hidden="true">add</span></button></div>
+        </div>
+        <div class="specimen">
+          <span class="l-type-caption">Maximum bound and focus</span>
+          <div class="l-stepper" role="group" aria-label="Cores" data-value="8" data-min="1" data-max="8" data-step="1"><button class="l-icon-plaque l-quiet l-small" type="button" data-l-stepper="decrement" aria-label="Fewer cores"><span class="l-glyph" aria-hidden="true">remove</span></button><span class="l-stepper-reading l-cut"><output class="l-stepper-value" role="spinbutton" tabindex="0" aria-label="Cores" data-l-state="focus">8</output><span class="l-stepper-unit">cores</span></span><button class="l-icon-plaque l-quiet l-small" type="button" data-l-stepper="increment" aria-label="More cores"><span class="l-glyph" aria-hidden="true">add</span></button></div>
+        </div>
+        <div class="specimen">
+          <span class="l-type-caption">Editable port</span>
+          <div class="l-stepper" role="group" aria-label="Port" data-l-editable data-value="5555" data-min="1" data-max="65535" data-step="1"><button class="l-icon-plaque l-quiet l-small" type="button" data-l-stepper="decrement" aria-label="Lower port"><span class="l-glyph" aria-hidden="true">remove</span></button><span class="l-stepper-reading l-cut"><input class="l-stepper-value" aria-label="Port"></span><button class="l-icon-plaque l-quiet l-small" type="button" data-l-stepper="increment" aria-label="Higher port"><span class="l-glyph" aria-hidden="true">add</span></button></div>
+        </div>
+        <div class="specimen">
+          <span class="l-type-caption">Editable with the caret</span>
+          <div class="l-stepper" role="group" aria-label="Port" data-l-editable data-value="5555" data-min="1" data-max="65535" data-step="1"><button class="l-icon-plaque l-quiet l-small" type="button" data-l-stepper="decrement" aria-label="Lower port"><span class="l-glyph" aria-hidden="true">remove</span></button><span class="l-stepper-reading l-cut"><input class="l-stepper-value" aria-label="Port" data-l-state="focus"></span><button class="l-icon-plaque l-quiet l-small" type="button" data-l-stepper="increment" aria-label="Higher port"><span class="l-glyph" aria-hidden="true">add</span></button></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="segmented-heading">
+      <h2 class="l-type-section" id="segmented-heading">Segmented</h2>
+      <div class="specimen-grid">
+        <div class="specimen"><span class="l-type-caption">Two options</span><div class="l-segmented l-cut" aria-label="Contrast"><button class="l-segment" type="button" aria-checked="true" data-value="standard">Standard</button><button class="l-segment" type="button" aria-checked="false" data-value="high">High</button></div></div>
+        <div class="specimen"><span class="l-type-caption">Three options</span><div class="l-segmented l-cut" aria-label="Tint"><button class="l-segment" type="button" aria-checked="false" data-value="off">Off</button><button class="l-segment" type="button" aria-checked="true" data-value="low">Low</button><button class="l-segment" type="button" aria-checked="false" data-value="medium">Medium</button></div></div>
+        <div class="specimen"><span class="l-type-caption">Hover</span><div class="l-segmented l-cut" aria-label="Machine state"><button class="l-segment" type="button" aria-checked="true" data-value="all">All</button><button class="l-segment" type="button" aria-checked="false" data-value="running" data-l-state="hover">Running</button><button class="l-segment" type="button" aria-checked="false" data-value="stopped">Stopped</button></div></div>
+        <div class="specimen"><span class="l-type-caption">Focus</span><div class="l-segmented l-cut" aria-label="Machine state" data-l-state="focus"><button class="l-segment" type="button" aria-checked="true" data-value="all">All</button><button class="l-segment" type="button" aria-checked="false" data-value="running">Running</button><button class="l-segment" type="button" aria-checked="false" data-value="stopped">Stopped</button></div></div>
+        <div class="specimen"><span class="l-type-caption">Disabled</span><div class="l-segmented l-cut" aria-label="Tint" aria-disabled="true"><button class="l-segment" type="button" aria-checked="false" data-value="off">Off</button><button class="l-segment" type="button" aria-checked="false" data-value="low">Low</button><button class="l-segment" type="button" aria-checked="true" data-value="medium">Medium</button></div></div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="filters-heading">
+      <h2 class="l-type-section" id="filters-heading">Filters</h2>
+      <div class="specimen-grid">
+        <div class="specimen">
+          <span class="l-type-caption">Selected</span>
+          <div class="l-filters" role="group" aria-label="Fleet state filter">
+            <span class="l-filter-slab l-place-chip" aria-hidden="true"></span>
+            <button class="l-filter" type="button" aria-pressed="true" data-value="all">All <span class="l-filter-count">6</span></button>
+            <button class="l-filter" type="button" aria-pressed="false" data-value="running" tabindex="-1">Running <span class="l-filter-count">3</span></button>
+            <button class="l-filter" type="button" aria-pressed="false" data-value="stopped" tabindex="-1">Stopped <span class="l-filter-count">3</span></button>
+          </div>
+        </div>
+        <div class="specimen">
+          <span class="l-type-caption">Hover</span>
+          <div class="l-filters" role="group" aria-label="Fleet state filter, hover">
+            <span class="l-filter-slab l-place-chip" aria-hidden="true"></span>
+            <button class="l-filter" type="button" aria-pressed="false" data-value="all" tabindex="-1">All <span class="l-filter-count">6</span></button>
+            <button class="l-filter" type="button" aria-pressed="true" data-value="running">Running <span class="l-filter-count">3</span></button>
+            <button class="l-filter" type="button" aria-pressed="false" data-value="stopped" tabindex="-1" data-l-state="hover">Stopped <span class="l-filter-count">3</span></button>
+          </div>
+        </div>
+        <div class="specimen">
+          <span class="l-type-caption">Focus</span>
+          <div class="l-filters" role="group" aria-label="Fleet state filter, focus">
+            <span class="l-filter-slab l-place-chip" aria-hidden="true"></span>
+            <button class="l-filter" type="button" aria-pressed="false" data-value="all" tabindex="-1">All <span class="l-filter-count">6</span></button>
+            <button class="l-filter" type="button" aria-pressed="false" data-value="running" tabindex="-1">Running <span class="l-filter-count">3</span></button>
+            <button class="l-filter" type="button" aria-pressed="true" data-value="stopped" data-l-state="focus">Stopped <span class="l-filter-count">3</span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="tabs-heading">
+      <h2 class="l-type-section" id="tabs-heading">Tabs</h2>
+      <div class="specimen-grid">
+        <div class="specimen wide">
+          <span class="l-type-caption">Selected</span>
+          <div class="l-tabs" role="tablist" aria-label="Machine details">
+            <span class="l-tabs-blade" aria-hidden="true"></span>
+            <button class="l-tab" type="button" role="tab" aria-selected="true" aria-controls="tab-machines" id="machines-tab">Machines</button>
+            <button class="l-tab" type="button" role="tab" aria-selected="false" aria-controls="tab-servers" id="servers-tab" tabindex="-1">Servers</button>
+            <button class="l-tab" type="button" role="tab" aria-selected="false" aria-controls="tab-console" id="console-tab" tabindex="-1">Console</button>
+          </div>
+          <div class="tab-panel l-type-body" id="tab-machines" role="tabpanel" aria-labelledby="machines-tab">alpine-instant is alive at 192.0.2.24.</div>
+          <div class="tab-panel l-type-body" id="tab-servers" role="tabpanel" aria-labelledby="servers-tab" hidden>mika-server listens at root@203.0.113.70:2222.</div>
+          <div class="tab-panel l-type-body" id="tab-console" role="tabpanel" aria-labelledby="console-tab" hidden>Console router is available on /dev/ttyUSB0.</div>
+        </div>
+        <div class="specimen">
+          <span class="l-type-caption">Hover</span>
+          <div class="l-tabs" role="tablist" aria-label="Machine details, hover">
+            <span class="l-tabs-blade" aria-hidden="true"></span>
+            <button class="l-tab" type="button" role="tab" aria-selected="false" tabindex="-1">Machines</button>
+            <button class="l-tab" type="button" role="tab" aria-selected="true">Servers</button>
+            <button class="l-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-l-state="hover">Console</button>
+          </div>
+        </div>
+        <div class="specimen">
+          <span class="l-type-caption">Focus and arrow keys</span>
+          <div class="l-tabs" role="tablist" aria-label="Machine details, focus">
+            <span class="l-tabs-blade" aria-hidden="true"></span>
+            <button class="l-tab" type="button" role="tab" aria-selected="false" tabindex="-1">Machines</button>
+            <button class="l-tab" type="button" role="tab" aria-selected="false" tabindex="-1">Servers</button>
+            <button class="l-tab" type="button" role="tab" aria-selected="true" data-l-state="focus">Console</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="rows-heading">
+      <h2 class="l-type-section" id="rows-heading">Selected row</h2>
+      <div class="specimen">
+        <span class="l-type-caption">Rest, selected, hover</span>
+        <div class="row-stack">
+          <article class="l-tablet l-notch" aria-selected="false" data-tone="idle" data-value="fedora-43">
+            <span class="l-tablet__mark"><span class="l-glyph" aria-hidden="true">dns</span></span>
+            <span class="l-tablet__copy"><span class="l-tablet__title">fedora-43</span><span class="l-tablet__facts l-literal">prowl at 192.0.2.24</span></span>
+            <span class="l-tablet__trailing"><span class="l-tablet__summary"><span class="l-tablet__claim">Stopped</span></span></span>
+          </article>
+          <article class="l-tablet l-notch l-place-row" aria-selected="true" data-tone="alive" data-value="ubuntu-24.04">
+            <span class="l-tablet__mark"><span class="l-glyph" aria-hidden="true">computer</span></span>
+            <span class="l-tablet__copy"><span class="l-tablet__title">ubuntu-24.04</span><span class="l-tablet__facts l-literal">ally at 192.0.2.18</span></span>
+            <span class="l-tablet__trailing"><span class="l-tablet__summary"><span class="l-tablet__claim">Running</span></span></span>
+          </article>
+          <article class="l-tablet l-notch" aria-selected="false" data-tone="attention" data-value="scratch-arch" data-l-state="hover">
+            <span class="l-tablet__mark"><span class="l-glyph" aria-hidden="true">warning</span></span>
+            <span class="l-tablet__copy"><span class="l-tablet__title">scratch-arch</span><span class="l-tablet__facts">Disposable on ally</span></span>
+            <span class="l-tablet__trailing"><span class="l-tablet__summary"><span class="l-tablet__claim">Needs you</span></span><span class="l-tablet__action"><button class="l-plaque l-tonal l-small" type="button">Review</button></span></span>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="menu-heading">
+      <h2 class="l-type-section" id="menu-heading">Menu</h2>
+      <div class="specimen menu-stage">
+        <span class="l-type-caption">Checked items show a check, never a selection fill</span>
+        <button class="l-plaque l-tonal" type="button" aria-expanded="true" data-l-popover="view-menu">Fleet view</button>
+        <div class="l-popover l-menu l-cut" id="view-menu" role="menu" data-l-static-open>
+          <button class="l-menu-item" type="button" role="menuitemcheckbox" aria-checked="true"><span class="l-menu-item-label">Show stopped machines</span></button>
+          <button class="l-menu-item" type="button" role="menuitemcheckbox" aria-checked="false"><span class="l-menu-item-label">Pinned first</span></button>
+          <button class="l-menu-item" type="button" role="menuitemcheckbox" aria-checked="true"><span class="l-menu-item-label">Group by server</span></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="disclosure-heading">
+      <h2 class="l-type-section" id="disclosure-heading">Disclosure</h2>
+      <div class="specimen-grid">
+        <div class="specimen">
+          <span class="l-type-caption">Closed</span>
+          <div class="l-disclosure"><button class="l-plaque l-quiet" type="button" data-l-disclosure-trigger aria-expanded="false" aria-controls="disclosure-closed">Show connection facts</button><div class="l-disclosure-content" id="disclosure-closed"><p class="disclosure-copy l-type-body">prowl at 192.0.2.24 is alive</p></div></div>
+        </div>
+        <div class="specimen">
+          <span class="l-type-caption">Open</span>
+          <div class="l-disclosure"><button class="l-plaque l-quiet" type="button" data-l-disclosure-trigger aria-expanded="true" aria-controls="disclosure-open">Hide connection facts</button><div class="l-disclosure-content" id="disclosure-open"><p class="disclosure-copy l-type-body">prowl at 192.0.2.24 is alive</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="setting-row-heading">
+      <h2 class="l-type-section" id="setting-row-heading">SettingRow</h2>
+      <div class="setting-grid">
+        <div class="specimen setting-specimen">
+          <span class="l-type-caption">Rows in a slab; the first row draws no line</span>
+          <div class="l-slab l-cut">
+            <div class="l-setting-row">
+              <div class="l-setting-row__text"><span class="l-setting-row__title">Wake on connect</span><span class="l-setting-row__mark">Changed</span><span class="l-setting-row__detail">Start the console when ally answers.</span></div>
+              <div class="l-setting-row__control"><button class="l-toggle" type="button" role="switch" aria-checked="true" aria-label="Wake on connect"></button></div>
+            </div>
+            <div class="l-setting-row">
+              <div class="l-setting-row__text"><span class="l-setting-row__title">Contrast</span><span class="l-setting-row__detail">High contrast spreads the stones further apart.</span></div>
+              <div class="l-setting-row__control"><div class="l-segmented l-cut" aria-label="Contrast"><button class="l-segment" type="button" aria-checked="true" data-value="standard">Standard</button><button class="l-segment" type="button" aria-checked="false" data-value="high">High</button></div></div>
+            </div>
+            <div class="l-setting-row">
+              <div class="l-setting-row__text"><span class="l-setting-row__title">Console cores</span></div>
+              <div class="l-setting-row__control"><div class="l-stepper" role="group" aria-label="Console cores" data-value="4" data-min="1" data-max="8" data-step="1"><button class="l-icon-plaque l-quiet l-small" type="button" data-l-stepper="decrement" aria-label="Fewer cores"><span class="l-glyph" aria-hidden="true">remove</span></button><span class="l-stepper-reading l-cut"><output class="l-stepper-value" role="spinbutton" tabindex="0" aria-label="Console cores">4</output><span class="l-stepper-unit">cores</span></span><button class="l-icon-plaque l-quiet l-small" type="button" data-l-stepper="increment" aria-label="More cores"><span class="l-glyph" aria-hidden="true">add</span></button></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="specimen setting-specimen">
+          <span class="l-type-caption">Long title and detail wrap, never cut</span>
+          <div class="l-slab l-cut">
+            <div class="l-setting-row">
+              <div class="l-setting-row__text"><span class="l-setting-row__title">Keep the console router connected while every machine on ally is stopped</span><span class="l-setting-row__detail">Ryoport holds the serial line on /dev/ttyUSB0 open so the next start of ubuntu-24.04 or fedora-43 can attach without waiting for the router to wake.</span></div>
+              <div class="l-setting-row__control"><button class="l-toggle" type="button" role="switch" aria-checked="false" aria-label="Keep the console router connected"></button></div>
+            </div>
+          </div>
+        </div>
+        <div class="specimen setting-specimen">
+          <span class="l-type-caption">Changed at rest: the mark shows, the reset waits</span>
+          <div class="l-slab l-cut">
+            <div class="l-setting-row" data-l-changed>
+              <div class="l-setting-row__text"><span class="l-setting-row__title">Poll interval</span><span class="l-setting-row__mark">Changed</span><span class="l-setting-row__detail">How often the fleet is checked while it is on screen.</span></div>
+              <span class="l-setting-row__reset l-focus-ring"><button class="l-icon-plaque l-quiet l-small" type="button"><span class="l-glyph" aria-hidden="true">restart_alt</span></button></span>
+              <div class="l-setting-row__control"><div class="l-segmented l-cut" aria-label="Poll interval"><button class="l-segment" type="button" aria-checked="false" data-value="3">3 s</button><button class="l-segment" type="button" aria-checked="true" data-value="15">15 s</button></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="specimen setting-specimen">
+          <span class="l-type-caption">Changed and hovered: the reset shows</span>
+          <div class="l-slab l-cut">
+            <div class="l-setting-row" data-l-changed data-l-state="hover">
+              <div class="l-setting-row__text"><span class="l-setting-row__title">Poll interval</span><span class="l-setting-row__mark">Changed</span><span class="l-setting-row__detail">How often the fleet is checked while it is on screen.</span></div>
+              <span class="l-setting-row__reset l-focus-ring"><button class="l-icon-plaque l-quiet l-small" type="button"><span class="l-glyph" aria-hidden="true">restart_alt</span></button></span>
+              <div class="l-setting-row__control"><div class="l-segmented l-cut" aria-label="Poll interval"><button class="l-segment" type="button" aria-checked="false" data-value="3">3 s</button><button class="l-segment" type="button" aria-checked="true" data-value="15">15 s</button></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="specimen setting-specimen">
+          <span class="l-type-caption">Changed with keyboard focus on the reset</span>
+          <div class="l-slab l-cut">
+            <div class="l-setting-row" data-l-changed data-l-state="focus">
+              <div class="l-setting-row__text"><span class="l-setting-row__title">Poll interval</span><span class="l-setting-row__mark">Changed</span><span class="l-setting-row__detail">How often the fleet is checked while it is on screen.</span></div>
+              <span class="l-setting-row__reset l-focus-ring" data-l-state="focus"><button class="l-icon-plaque l-quiet l-small" type="button"><span class="l-glyph" aria-hidden="true">restart_alt</span></button></span>
+              <div class="l-setting-row__control"><div class="l-segmented l-cut" aria-label="Poll interval"><button class="l-segment" type="button" aria-checked="false" data-value="3">3 s</button><button class="l-segment" type="button" aria-checked="true" data-value="15">15 s</button></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="specimen setting-specimen">
+          <span class="l-type-caption">Unavailable: the control is disabled and the reason replaces the detail</span>
+          <div class="l-slab l-cut">
+            <div class="l-setting-row" aria-disabled="true">
+              <div class="l-setting-row__text"><span class="l-setting-row__title">Share console</span><span class="l-setting-row__detail">Needs a console router on ally.</span></div>
+              <div class="l-setting-row__control"><button class="l-toggle" type="button" role="switch" aria-checked="false" aria-label="Share console"></button></div>
+            </div>
+          </div>
+        </div>
+        <div class="specimen setting-specimen">
+          <span class="l-type-caption">Activatable rows: rest, hover, pressed, keyboard focus</span>
+          <div class="l-slab l-cut">
+            <div class="l-setting-row" data-l-activatable role="button">
+              <div class="l-setting-row__text"><span class="l-setting-row__title">Servers</span><span class="l-setting-row__detail">Three servers, mika-server needs you.</span></div>
+              <div class="l-setting-row__control"><span class="l-glyph" aria-hidden="true">chevron_right</span></div>
+            </div>
+            <div class="l-setting-row" data-l-activatable role="button" data-l-state="hover">
+              <div class="l-setting-row__text"><span class="l-setting-row__title">Images</span><span class="l-setting-row__detail">Four images on prowl.</span></div>
+              <div class="l-setting-row__control"><span class="l-glyph" aria-hidden="true">chevron_right</span></div>
+            </div>
+            <div class="l-setting-row" data-l-activatable role="button" data-l-state="pressed">
+              <div class="l-setting-row__text"><span class="l-setting-row__title">Credentials</span><span class="l-setting-row__detail">Keys for ally and mika-server.</span></div>
+              <div class="l-setting-row__control"><span class="l-glyph" aria-hidden="true">chevron_right</span></div>
+            </div>
+            <div class="l-setting-row" data-l-activatable role="button" data-l-state="focus">
+              <div class="l-setting-row__text"><span class="l-setting-row__title">Console router</span><span class="l-setting-row__detail">Serial device /dev/ttyUSB0.</span></div>
+              <div class="l-setting-row__control"><span class="l-glyph" aria-hidden="true">chevron_right</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="specimen setting-specimen">
+          <span class="l-type-caption">Highlighted, the first frame of the spotlight a search lands on</span>
+          <div class="l-slab l-cut">
+            <div class="l-setting-row" data-l-state="highlight">
+              <div class="l-setting-row__text"><span class="l-setting-row__title">Auto-start prowl</span><span class="l-setting-row__detail">Start prowl when the desktop session begins.</span></div>
+              <div class="l-setting-row__control"><button class="l-toggle" type="button" role="switch" aria-checked="true" aria-label="Auto-start prowl"></button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="chord-heading">
+      <h2 class="l-type-section" id="chord-heading">ChordField</h2>
+      <div class="specimen-grid">
+        <div class="specimen"><span class="l-type-caption">Set</span><div class="l-chord-field" data-value="Super+Shift+Return"><button class="l-chord-field__control l-cut" type="button" aria-label="Shortcut for Open terminal"></button></div></div>
+        <div class="specimen"><span class="l-type-caption">Not set</span><div class="l-chord-field" data-value=""><button class="l-chord-field__control l-cut" type="button" aria-label="Shortcut for Open console"></button></div></div>
+        <div class="specimen"><span class="l-type-caption">Recording</span><div class="l-chord-field" data-value="Super+Shift+Return" data-l-recording><button class="l-chord-field__control l-cut" type="button" aria-label="Shortcut for Open terminal"></button></div></div>
+        <div class="specimen"><span class="l-type-caption">Conflict</span><div class="l-chord-field" data-value="Super+Q" data-l-conflict="Already used by Close window"><button class="l-chord-field__control l-cut" type="button" aria-label="Shortcut for Stop mika-server"></button></div></div>
+        <div class="specimen"><span class="l-type-caption">Hover</span><div class="l-chord-field" data-value="Ctrl+Alt+Delete"><button class="l-chord-field__control l-cut" type="button" aria-label="Shortcut for Lock screen" data-l-state="hover"></button></div></div>
+        <div class="specimen"><span class="l-type-caption">Keyboard focus</span><div class="l-chord-field" data-value="Super+Prior"><button class="l-chord-field__control l-cut" type="button" aria-label="Shortcut for Previous workspace" data-l-state="focus"></button></div></div>
+        <div class="specimen"><span class="l-type-caption">Number pad key</span><div class="l-chord-field" data-value="Super+KP_3"><button class="l-chord-field__control l-cut" type="button" aria-label="Shortcut for Workspace three"></button></div></div>
+        <div class="specimen"><span class="l-type-caption">Function key alone</span><div class="l-chord-field" data-value="F11"><button class="l-chord-field__control l-cut" type="button" aria-label="Shortcut for Fullscreen"></button></div></div>
+        <div class="specimen"><span class="l-type-caption">Media key alone</span><div class="l-chord-field" data-value="XF86AudioRaiseVolume"><button class="l-chord-field__control l-cut" type="button" aria-label="Shortcut for Volume up"></button></div></div>
+        <div class="specimen"><span class="l-type-caption">Disabled</span><div class="l-chord-field" data-value="Super+L"><button class="l-chord-field__control l-cut" type="button" aria-label="Shortcut for Lock screen" disabled></button></div></div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="color-heading">
+      <h2 class="l-type-section" id="color-heading">ColorField</h2>
+      <div class="specimen-grid">
+        <div class="specimen">
+          <span class="l-type-caption">Rest with a label</span>
+          <div class="l-color-field" data-value="#ce5e32" data-l-allow-alpha>
+            <span class="l-color-field__swatch" aria-hidden="true"></span>
+            <label class="l-field"><span class="l-field-label">Accent</span><span class="l-field-control l-cut"><input class="l-text-field"><button class="l-icon-plaque l-quiet l-small l-color-field__disclosure" type="button" data-l-popover="accent-colours" aria-label="Choose accent colour"><span class="l-glyph" aria-hidden="true">expand_more</span></button></span></label>
+            <div class="l-popover l-cut l-color-field__panel" id="accent-colours" aria-label="Accent colour">
+              <div class="l-color-field__swatches" role="listbox" aria-label="Palette colours">
+                <button class="l-menu-item" type="button" role="option" data-l-role="gold"><span class="l-menu-item-label">Accent</span></button>
+                <button class="l-menu-item" type="button" role="option" data-l-role="jade"><span class="l-menu-item-label">Jade</span></button>
+                <button class="l-menu-item" type="button" role="option" data-l-role="lapis"><span class="l-menu-item-label">Lapis</span></button>
+                <button class="l-menu-item" type="button" role="option" data-l-role="amber"><span class="l-menu-item-label">Amber</span></button>
+              </div>
+              <hr class="l-menu-divider" role="separator">
+              <div class="l-color-field__body">
+                <label class="l-field"><span class="l-field-label">Hex</span><span class="l-field-control l-cut"><input class="l-text-field"></span></label>
+                <label class="l-color-field__alpha"><span class="l-field-label">Opacity</span><span class="l-slider-field"><input class="l-slider" type="range" min="0" max="100" step="1" aria-label="Opacity"><span class="l-slider-rail"><span class="l-slider-fill"></span><span class="l-slider-handle"></span></span></span><output data-l-slider-value></output></label>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="specimen">
+          <span class="l-type-caption">Translucent, the hatch shows through</span>
+          <div class="l-color-field" data-value="#ce5e3266" data-l-allow-alpha>
+            <span class="l-color-field__swatch" aria-hidden="true"></span>
+            <label class="l-field"><span class="l-field-control l-cut"><input class="l-text-field" aria-label="Selection tint, hex"><button class="l-icon-plaque l-quiet l-small l-color-field__disclosure" type="button" data-l-popover="tint-colours" aria-label="Choose selection tint"><span class="l-glyph" aria-hidden="true">expand_more</span></button></span></label>
+            <div class="l-popover l-cut l-color-field__panel" id="tint-colours" aria-label="Selection tint">
+              <div class="l-color-field__swatches" role="listbox" aria-label="Palette colours">
+                <button class="l-menu-item" type="button" role="option" data-l-role="gold"><span class="l-menu-item-label">Accent</span></button>
+                <button class="l-menu-item" type="button" role="option" data-l-role="sel"><span class="l-menu-item-label">Selection</span></button>
+              </div>
+              <hr class="l-menu-divider" role="separator">
+              <div class="l-color-field__body">
+                <label class="l-field"><span class="l-field-label">Hex</span><span class="l-field-control l-cut"><input class="l-text-field"></span></label>
+                <label class="l-color-field__alpha"><span class="l-field-label">Opacity</span><span class="l-slider-field"><input class="l-slider" type="range" min="0" max="100" step="1" aria-label="Opacity"><span class="l-slider-rail"><span class="l-slider-fill"></span><span class="l-slider-handle"></span></span></span><output data-l-slider-value></output></label>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="specimen">
+          <span class="l-type-caption">Invalid hex</span>
+          <div class="l-color-field" data-value="#ce5e32">
+            <span class="l-color-field__swatch" aria-hidden="true"></span>
+            <label class="l-field" data-error><span class="l-field-label">Accent</span><span class="l-field-control l-cut"><input class="l-text-field" value="#ce5e3" aria-invalid="true" aria-describedby="colour-error"><button class="l-icon-plaque l-quiet l-small l-color-field__disclosure" type="button" data-l-popover="error-colours" aria-label="Choose accent colour"><span class="l-glyph" aria-hidden="true">expand_more</span></button></span><span class="l-field-help" id="colour-error">Use a colour like #ce5e32</span></label>
+            <div class="l-popover l-cut l-color-field__panel" id="error-colours" aria-label="Accent colour">
+              <div class="l-color-field__swatches" role="listbox" aria-label="Palette colours">
+                <button class="l-menu-item" type="button" role="option" data-l-role="gold"><span class="l-menu-item-label">Accent</span></button>
+              </div>
+              <hr class="l-menu-divider" role="separator">
+              <div class="l-color-field__body">
+                <label class="l-field"><span class="l-field-label">Hex</span><span class="l-field-control l-cut"><input class="l-text-field"></span></label>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="specimen">
+          <span class="l-type-caption">Field focus and disclosure hover</span>
+          <div class="l-color-field" data-value="#ce5e32">
+            <span class="l-color-field__swatch" aria-hidden="true"></span>
+            <label class="l-field"><span class="l-field-control l-cut"><input class="l-text-field" aria-label="Accent colour, hex" data-l-state="focus"><button class="l-icon-plaque l-quiet l-small l-color-field__disclosure" type="button" data-l-popover="focus-colours" aria-label="Choose accent colour" data-l-state="hover"><span class="l-glyph" aria-hidden="true">expand_more</span></button></span></label>
+            <div class="l-popover l-cut l-color-field__panel" id="focus-colours" aria-label="Accent colour">
+              <div class="l-color-field__swatches" role="listbox" aria-label="Palette colours">
+                <button class="l-menu-item" type="button" role="option" data-l-role="gold"><span class="l-menu-item-label">Accent</span></button>
+              </div>
+              <hr class="l-menu-divider" role="separator">
+              <div class="l-color-field__body">
+                <label class="l-field"><span class="l-field-label">Hex</span><span class="l-field-control l-cut"><input class="l-text-field"></span></label>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="specimen wide color-stage">
+          <span class="l-type-caption">Open: palette swatches, the current one checked, a hovered row, hex and opacity</span>
+          <div class="l-color-field" data-value="#ce5e32" data-l-allow-alpha>
+            <span class="l-color-field__swatch" aria-hidden="true"></span>
+            <label class="l-field"><span class="l-field-label">Accent</span><span class="l-field-control l-cut"><input class="l-text-field"><button class="l-icon-plaque l-quiet l-small l-color-field__disclosure" type="button" data-l-popover="open-colours" aria-expanded="true" aria-label="Choose accent colour"><span class="l-glyph" aria-hidden="true">expand_less</span></button></span></label>
+            <div class="l-popover l-cut l-color-field__panel" id="open-colours" aria-label="Accent colour" data-l-static-open>
+              <div class="l-color-field__swatches" role="listbox" aria-label="Palette colours">
+                <button class="l-menu-item" type="button" role="option" data-l-role="gold"><span class="l-menu-item-label">Accent</span></button>
+                <button class="l-menu-item" type="button" role="option" data-l-role="jade" data-l-state="hover"><span class="l-menu-item-label">Jade</span></button>
+                <button class="l-menu-item" type="button" role="option" data-l-role="lapis"><span class="l-menu-item-label">Lapis</span></button>
+                <button class="l-menu-item" type="button" role="option" data-l-role="amber"><span class="l-menu-item-label">Amber</span></button>
+                <button class="l-menu-item" type="button" role="option" data-l-role="jasper"><span class="l-menu-item-label">Jasper</span></button>
+              </div>
+              <hr class="l-menu-divider" role="separator">
+              <div class="l-color-field__body">
+                <label class="l-field"><span class="l-field-label">Hex</span><span class="l-field-control l-cut"><input class="l-text-field"></span></label>
+                <label class="l-color-field__alpha"><span class="l-field-label">Opacity</span><span class="l-slider-field"><input class="l-slider" type="range" min="0" max="100" step="1" aria-label="Opacity"><span class="l-slider-rail"><span class="l-slider-fill"></span><span class="l-slider-handle"></span></span></span><output data-l-slider-value></output></label>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="path-heading">
+      <h2 class="l-type-section" id="path-heading">PathField</h2>
+      <div class="specimen-grid">
+        <div class="specimen"><span class="l-type-caption">Folder, with a path</span>
+          <div class="l-field l-path-field" data-l-kind="folder"><label class="l-field-label" for="path-wallpapers">Wallpaper folder</label><span class="l-field-control l-cut"><input class="l-text-field" id="path-wallpapers" value="/home/ops/Pictures/Wallpapers"><button class="l-icon-plaque l-quiet l-small l-path-field__choose" type="button"><span class="l-glyph" aria-hidden="true">folder_open</span></button></span></div>
+        </div>
+        <div class="specimen"><span class="l-type-caption">Folder, empty: the placeholder</span>
+          <div class="l-field l-path-field" data-l-kind="folder"><label class="l-field-label" for="path-screenshots">Screenshot folder</label><span class="l-field-control l-cut"><input class="l-text-field" id="path-screenshots"><button class="l-icon-plaque l-quiet l-small l-path-field__choose" type="button"><span class="l-glyph" aria-hidden="true">folder_open</span></button></span></div>
+        </div>
+        <div class="specimen"><span class="l-type-caption">File, empty</span>
+          <div class="l-field l-path-field" data-l-kind="file"><label class="l-field-label" for="path-image">Console image</label><span class="l-field-control l-cut"><input class="l-text-field" id="path-image"><button class="l-icon-plaque l-quiet l-small l-path-field__choose" type="button"><span class="l-glyph" aria-hidden="true">folder_open</span></button></span></div>
+        </div>
+        <div class="specimen"><span class="l-type-caption">Error</span>
+          <div class="l-field l-path-field" data-l-kind="folder" data-error><label class="l-field-label" for="path-missing">Wallpaper folder</label><span class="l-field-control l-cut"><input class="l-text-field" id="path-missing" value="/home/ops/Pictures/Old" aria-invalid="true" aria-describedby="path-missing-help"><button class="l-icon-plaque l-quiet l-small l-path-field__choose" type="button"><span class="l-glyph" aria-hidden="true">folder_open</span></button></span><span class="l-field-help" id="path-missing-help">This folder does not exist</span></div>
+        </div>
+        <div class="specimen"><span class="l-type-caption">Field focus</span>
+          <div class="l-field l-path-field" data-l-kind="file"><label class="l-field-label" for="path-focus">Console image</label><span class="l-field-control l-cut"><input class="l-text-field" id="path-focus" value="/srv/images/fedora-43.iso" data-l-state="focus"><button class="l-icon-plaque l-quiet l-small l-path-field__choose" type="button"><span class="l-glyph" aria-hidden="true">folder_open</span></button></span></div>
+        </div>
+        <div class="specimen"><span class="l-type-caption">Choose hovered</span>
+          <div class="l-field l-path-field" data-l-kind="folder"><label class="l-field-label" for="path-hover">Wallpaper folder</label><span class="l-field-control l-cut"><input class="l-text-field" id="path-hover" value="/home/ops/Pictures/Wallpapers"><button class="l-icon-plaque l-quiet l-small l-path-field__choose" type="button" data-l-state="hover"><span class="l-glyph" aria-hidden="true">folder_open</span></button></span></div>
+        </div>
+        <div class="specimen"><span class="l-type-caption">Choose with keyboard focus</span>
+          <div class="l-field l-path-field" data-l-kind="folder"><label class="l-field-label" for="path-kbd">Wallpaper folder</label><span class="l-field-control l-cut"><input class="l-text-field" id="path-kbd" value="/home/ops/Pictures/Wallpapers"><span class="l-path-field__choose l-focus-ring" data-l-state="focus" style="--l-cut:var(--lithic-cut-small)"><button class="l-icon-plaque l-quiet l-small" type="button" aria-label="Choose Wallpaper folder"><span class="l-glyph" aria-hidden="true">folder_open</span></button></span></span></div>
+        </div>
+        <div class="specimen"><span class="l-type-caption">Disabled</span>
+          <div class="l-field l-path-field" data-l-kind="folder"><label class="l-field-label" for="path-off">Wallpaper folder</label><span class="l-field-control l-cut"><input class="l-text-field" id="path-off" value="/home/ops/Pictures/Wallpapers" disabled><button class="l-icon-plaque l-quiet l-small l-path-field__choose" type="button" disabled><span class="l-glyph" aria-hidden="true">folder_open</span></button></span></div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script type="module">
+    import Lithic from '../../library/web/lithic.js';
+
+    await Lithic.init(document);
+    const query = new URLSearchParams(location.search);
+    const back = document.querySelector('.back');
+    back.search = query.toString();
+  </script>
+</body>
+</html>

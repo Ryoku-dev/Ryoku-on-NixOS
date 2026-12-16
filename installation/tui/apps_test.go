@@ -26,20 +26,19 @@ func TestProductStepsExistInOrder(t *testing.T) {
 		b := flowIndex(f, "browser")
 		s := flowIndex(f, "login-shell")
 		files := flowIndex(f, "file-manager")
-		rashin := flowIndex(f, "rashin")
 		gaming := flowIndex(f, "gaming")
 		a := flowIndex(f, "apps")
 		review := flowIndex(f, "review")
-		if b < 0 || s < 0 || files < 0 || rashin < 0 || gaming < 0 || a < 0 || review < 0 {
-			t.Fatalf("%s product steps missing: browser=%d shell=%d files=%d rashin=%d gaming=%d apps=%d review=%d",
-				variant, b, s, files, rashin, gaming, a, review)
+		if b < 0 || s < 0 || files < 0 || gaming < 0 || a < 0 || review < 0 {
+			t.Fatalf("%s product steps missing: browser=%d shell=%d files=%d gaming=%d apps=%d review=%d",
+				variant, b, s, files, gaming, a, review)
 		}
-		if !(b < s && s < files && files < rashin && rashin < gaming && gaming < a && a < review) {
-			t.Fatalf("%s product steps out of order: browser=%d shell=%d files=%d rashin=%d gaming=%d apps=%d review=%d",
-				variant, b, s, files, rashin, gaming, a, review)
+		if !(b < s && s < files && files < gaming && gaming < a && a < review) {
+			t.Fatalf("%s product steps out of order: browser=%d shell=%d files=%d gaming=%d apps=%d review=%d",
+				variant, b, s, files, gaming, a, review)
 		}
 		if f[b].kind != kSelect || f[s].kind != kSelect || f[files].kind != kSelect ||
-			f[rashin].kind != kConfirm || f[gaming].kind != kConfirm || f[a].kind != kApps {
+			f[gaming].kind != kConfirm || f[a].kind != kApps {
 			t.Fatalf("%s product step kinds changed", variant)
 		}
 		if !f[b].numbered || !f[s].numbered || !f[files].numbered {
@@ -53,7 +52,7 @@ func TestProductStepsExistInOrder(t *testing.T) {
 	}
 	m := newModel()
 	if m.picks["browser"] != "firefox" || m.picks["login-shell"] != "fish" ||
-		m.picks["file-manager"] != "nautilus" || m.picks["rashin"] != "1" || m.picks["gaming"] != "0" {
+		m.picks["file-manager"] != "nautilus" || m.picks["gaming"] != "0" {
 		t.Fatalf("product defaults = %#v", m.picks)
 	}
 }
@@ -165,12 +164,12 @@ func TestFileManagerListOrderAndRecommendation(t *testing.T) {
 
 func TestAppsUseSharedComponentCatalogue(t *testing.T) {
 	rows := appRowsForVariant("plain")
-	if len(rows) < 3 || rows[0].ID != "ryotunes" || rows[1].ID != "ryoport" || rows[2].ID != "ryomanager" {
+	if len(rows) < 2 || rows[0].ID != "ryotunes" || rows[1].ID != "ryoport" {
 		t.Fatalf("Ryoku apps are not first: %+v", rows)
 	}
 	for _, row := range rows {
 		switch row.ID {
-		case "files", "stash-menu", "rashin", "cachyos-layer", "cachyos-gaming", "void-gaming":
+		case "files", "stash-menu", "cachyos-layer", "cachyos-gaming", "void-gaming":
 			t.Errorf("step-owned component %q remains in Apps & tools", row.ID)
 		}
 	}
@@ -257,37 +256,8 @@ func TestDeselectDoesNotTouchRequiredPackages(t *testing.T) {
 	}
 }
 
-func TestRashinIsAChoiceOnEveryEdition(t *testing.T) {
-	for _, variant := range []string{"plain", variantCachyOS, variantVoid} {
-		plan := installerChoicesForVariant(variant)
-		rashin, ok := plan.Component("rashin")
-		if !ok || !rashin.Available || rashin.Locked || !rashin.Component.DefaultOn {
-			t.Fatalf("%s Rashin component = %+v, found %v", variant, rashin, ok)
-		}
-		selected := plan.DefaultComponents()
-		selected["rashin"] = false
-		if got := strings.Join(plan.DropComponentPackages(selected), ","); !strings.Contains(got, "ryoku-rashin") {
-			t.Fatalf("%s: turning off Rashin did not drop ryoku-rashin: %q", variant, got)
-		}
-	}
-}
-
-func TestRashinAndArchGamingStepBehaviour(t *testing.T) {
+func TestArchGamingStepBehaviour(t *testing.T) {
 	flow := stepsForVariant("plain")
-	rashin := model{
-		variant: "plain", flow: flow, idx: flowIndex(flow, "rashin"),
-		state: "wizard", picks: map[string]string{"rashin": "1", "gaming": "0"},
-		netOnline: true, cpuV3: true,
-	}
-	rashin.loadStep()
-	if !rashin.yes {
-		t.Fatal("Rashin does not default to Yes")
-	}
-	next, _ := rashin.onKey("enter")
-	rashin = next.(model)
-	if rashin.picks["rashin"] != "1" || rashin.cur().key != "gaming" {
-		t.Fatalf("Rashin choice did not advance: pick=%q step=%q", rashin.picks["rashin"], rashin.cur().key)
-	}
 
 	for _, test := range []struct {
 		name       string
@@ -329,7 +299,7 @@ func TestRashinAndArchGamingStepBehaviour(t *testing.T) {
 		netOnline: true, cpuV3: true,
 	}
 	gaming.loadStep()
-	next, _ = gaming.onKey("y")
+	next, _ := gaming.onKey("y")
 	gaming = next.(model)
 	next, _ = gaming.onKey("enter")
 	gaming = next.(model)
@@ -368,17 +338,17 @@ func TestAppsResetRestoresDefaults(t *testing.T) {
 	m.idx = flowIndex(m.flow, "apps")
 	m.loadStep()
 	m.keep["yazi"] = false
-	m.keep["docker"] = false
+	m.keep["vm"] = false
 	m.appsKey("a")
-	if !m.keep["yazi"] || !m.keep["docker"] {
+	if !m.keep["yazi"] || !m.keep["vm"] {
 		t.Fatal("'a' must restore the shipped defaults")
 	}
 	if got := appsSummary(m.keep); got != "all" {
 		t.Errorf("appsSummary after reset = %q, want %q", got, "all")
 	}
-	m.keep["docker"] = false
-	if got := appsSummary(m.keep); !strings.Contains(got, "docker") {
-		t.Errorf("appsSummary after drop = %q, must name docker", got)
+	m.keep["vm"] = false
+	if got := appsSummary(m.keep); !strings.Contains(got, "vm") {
+		t.Errorf("appsSummary after drop = %q, must name vm", got)
 	}
 }
 
@@ -419,7 +389,7 @@ func TestInstallEnvCarriesProductChoicesAndDrops(t *testing.T) {
 	env := m.installEnv()
 	for _, want := range []string{
 		"RYOKU_BROWSER=firefox", "RYOKU_LOGIN_SHELL=fish",
-		"RYOKU_FILE_MANAGER=nautilus", "RYOKU_RASHIN=1",
+		"RYOKU_FILE_MANAGER=nautilus",
 		"RYOKU_CACHYOS_LAYER=0",
 	} {
 		if !envHas(env, want) {
@@ -442,7 +412,7 @@ func TestInstallEnvCarriesProductChoicesAndDrops(t *testing.T) {
 		}
 	}
 	for _, absent := range []string{
-		"firefox", "fish", "nautilus", "nautilus-python", "ryoku-rashin",
+		"firefox", "fish", "nautilus", "nautilus-python",
 		"linux-cachyos", "cachyos-settings", "cachyos-gaming-meta", "steam",
 	} {
 		if defaultSet[absent] {
@@ -493,9 +463,8 @@ func TestInstallEnvCarriesProductChoicesAndDrops(t *testing.T) {
 	m.picks["browser"] = "chromium"
 	m.picks["login-shell"] = "zsh"
 	m.picks["file-manager"] = "dolphin"
-	m.picks["rashin"] = "0"
 	m.keep = appDefaults()
-	m.keep["docker"] = false
+	m.keep["vm"] = false
 	m.keep["flatpak"] = false
 	m.keep["ryoport"] = false
 	env = m.installEnv()
@@ -507,7 +476,7 @@ func TestInstallEnvCarriesProductChoicesAndDrops(t *testing.T) {
 		t.Fatal("deselections must emit a drop list")
 	}
 	set := asSet(csv)
-	for _, want := range []string{"docker", "flatpak", "firefox", "zen-browser-bin", "fish", "blesh", "nautilus", "nautilus-python", "ryoku-rashin"} {
+	for _, want := range []string{"qemu-desktop", "flatpak", "ryoport", "firefox", "zen-browser-bin", "fish", "blesh", "nautilus", "nautilus-python"} {
 		if !set[want] {
 			t.Errorf("drop list %q missing %s", csv, want)
 		}
@@ -517,23 +486,15 @@ func TestInstallEnvCarriesProductChoicesAndDrops(t *testing.T) {
 			t.Errorf("chosen product package %s appears in %q", keep, csv)
 		}
 	}
-	if !envHas(env, "RYOKU_FILE_MANAGER=dolphin") || !envHas(env, "RYOKU_RASHIN=0") {
-		t.Errorf("updated file-manager/Rashin choices missing from %v", env)
+	if !envHas(env, "RYOKU_FILE_MANAGER=dolphin") {
+		t.Errorf("file-manager choice missing: %v", env)
 	}
-	if hidden, ok := envValue(env, "RYOKU_HIDE_APPS"); !ok || hidden != "ryovm.desktop" {
-		t.Errorf("hidden apps = %q (ok=%v), want ryovm.desktop", hidden, ok)
+	if hidden, ok := envValue(env, "RYOKU_HIDE_APPS"); ok {
+		t.Errorf("deselected package emitted hidden apps %q", hidden)
 	}
 }
 
 func TestEditionOnlyEnvironmentVariables(t *testing.T) {
-	has := func(env []string, want string) bool {
-		for _, value := range env {
-			if value == want {
-				return true
-			}
-		}
-		return false
-	}
 	hasPrefix := func(env []string, prefix string) bool {
 		for _, value := range env {
 			if strings.HasPrefix(value, prefix) {
@@ -543,13 +504,10 @@ func TestEditionOnlyEnvironmentVariables(t *testing.T) {
 		return false
 	}
 	for _, variant := range []string{variantCachyOS, variantVoid} {
-		m := model{variant: variant, picks: map[string]string{"disk": "whole", "rashin": "0", "gaming": "0"}}
+		m := model{variant: variant, picks: map[string]string{"disk": "whole", "gaming": "0"}}
 		env := m.installEnv()
 		if hasPrefix(env, "RYOKU_CACHYOS_LAYER=") || hasPrefix(env, "RYOKU_GAMING=") {
 			t.Errorf("%s emitted an edition gaming variable instead of component drops: %v", variant, env)
-		}
-		if !has(env, "RYOKU_RASHIN=0") {
-			t.Errorf("%s did not pass the Rashin choice through: %v", variant, env)
 		}
 	}
 }
@@ -564,7 +522,7 @@ func TestEditionGamingChoiceControlsDropPackages(t *testing.T) {
 			}
 			drops := func(pick string) map[string]bool {
 				m := model{variant: variant, picks: map[string]string{
-					"disk": "whole", "rashin": "1", "gaming": pick,
+					"disk": "whole", "gaming": pick,
 				}}
 				var csv string
 				for _, value := range m.installEnv() {
@@ -599,14 +557,14 @@ func TestReviewNamesProductChoices(t *testing.T) {
 	m.picks["browser"] = "chromium"
 	m.picks["login-shell"] = "zsh"
 	m.picks["file-manager"] = "dolphin"
-	m.picks["rashin"] = "1"
 	m.picks["gaming"] = "0"
 	m.keep = appDefaultsForVariant("plain")
 	m.keep["ryoport"] = false
+	m.keep["valen"] = true
 	body := stripSGR(m.reviewBody(100))
 	for _, want := range []string{
 		"browser", "Chromium", "shell", "Zsh", "files", "Dolphin",
-		"Rashin", "minus ryoport", "Gaming", "No",
+		"minus ryoport", "plus valen", "Gaming", "No",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("Review does not show %q:\n%s", want, body)

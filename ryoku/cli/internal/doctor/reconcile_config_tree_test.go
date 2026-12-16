@@ -31,7 +31,7 @@ func materializeComplete() func() error {
 		if err := updater.Materialize(); err != nil {
 			return err
 		}
-		for _, name := range wm.Providers() {
+		for _, name := range wm.AllProviders() {
 			dir := wm.ConfigDir(name)
 			if dir == "" || !sys.Exists(filepath.Join(sys.ConfigHome(), dir)) {
 				continue
@@ -187,7 +187,7 @@ func TestReconcileConfigTreeHealsTheSwitchedAwayTreeOnly(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, ".config", "hypr", "hyprland.lua"), []byte("-- live tree\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, leaf := range []string{"settings.lua", "settings_window.lua", "rebinds.lua"} {
+	for _, leaf := range []string{"settings.lua", "rebinds.lua"} {
 		if err := os.WriteFile(filepath.Join(home, ".config", "hypr", leaf), []byte("-- generated\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -232,6 +232,40 @@ func TestReconcileConfigTreeIgnoresAnUninstalledDesktop(t *testing.T) {
 	}
 	if strings.Contains(r.detail, "hyprland") {
 		t.Fatalf("an uninstalled desktop must not be named, got %q", r.detail)
+	}
+}
+
+func TestReconcileConfigTreeSkipsEmptyInactivePackageDirectory(t *testing.T) {
+	_, base := configTreeFixture(t)
+	if err := os.MkdirAll(filepath.Join(base, wm.ConfigDir(wm.ProviderHyprland)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if r := reconcileConfigTree(true); r.status != recOK {
+		t.Fatalf("empty placeholder should need no repair: %s", r.detail)
+	}
+}
+
+func TestReconcileConfigTreeIncompleteInactiveRepair(t *testing.T) {
+	configTreeFixture(t, wm.ProviderHyprland)
+	swapMaterialize(t, func() error { return nil })
+	if r := reconcileConfigTree(false); r.status != recFailed || !strings.Contains(r.detail, wm.ProviderHyprland) {
+		t.Fatalf("inactive tree still missing, got %+v", r)
+	}
+}
+
+func TestReconcileConfigTreeStartsRepairedLiveSessionDespiteInactiveGap(t *testing.T) {
+	home, _ := configTreeFixture(t, wm.ProviderNiri, wm.ProviderHyprland)
+	swapSessionLive(t, true)
+	started := false
+	swapStartSession(t, func() error { started = true; return nil })
+	swapMaterialize(t, func() error {
+		if err := materializeComplete()(); err != nil {
+			return err
+		}
+		return os.Remove(filepath.Join(home, ".config", wm.ConfigEntry(wm.ProviderHyprland)))
+	})
+	if r := reconcileConfigTree(false); !started || r.status != recFailed || !strings.Contains(r.detail, wm.ProviderHyprland) {
+		t.Fatalf("started=%t, inactive tree still missing, got %+v", started, r)
 	}
 }
 
@@ -300,4 +334,32 @@ func TestReconcileConfigTreeHealsALaidTreeMissingGeneratedIncludes(t *testing.T)
 	if r := reconcileConfigTree(true); r.status != recOK {
 		t.Fatalf("after the heal, status=%s detail=%q, want ok", r.status.label(), r.detail)
 	}
+}
+
+// Delivery follows AllProviders, so a variant installed by hand gets its tree
+// laid and its drift repaired even while the installers and the Hub switch
+// leave its provider unoffered.
+func TestShippedProvidersFollowsDelivery(t *testing.T) {
+	t.Setenv("RYOKU_WM_EXPERIMENTAL", "")
+	configTreeFixture(t, wm.AllProviders()...)
+
+	offered := map[string]bool{}
+	for _, name := range wm.Providers() {
+		offered[name] = true
+	}
+	hidden := ""
+	for _, name := range wm.AllProviders() {
+		if !offered[name] && hidden == "" {
+			hidden = name
+		}
+	}
+	if hidden == "" {
+		t.Skip("every provider is offered in this environment")
+	}
+	for _, name := range shippedProviders(wm.ProviderNiri) {
+		if name == hidden {
+			return
+		}
+	}
+	t.Fatalf("%s ships a config tree but is not repaired by doctor", hidden)
 }

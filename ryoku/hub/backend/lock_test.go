@@ -8,6 +8,9 @@ import (
 	"testing"
 )
 
+// Tests never ask the host's Store for its catalogue.
+func init() { lockStoreArt = func() map[string]string { return nil } }
+
 func mkSkin(t *testing.T, dir, slug string, withPreview bool) {
 	t.Helper()
 	d := filepath.Join(dir, slug)
@@ -396,12 +399,13 @@ func TestReceiptLockSlug(t *testing.T) {
 	}
 	for _, c := range cases {
 		writeLockReceipt(t, receipts, c.id, c.destination, c.mainDest)
-		if got := receiptLockSlug(filepath.Join(receipts, c.id+".json")); got != c.want {
-			t.Errorf("receiptLockSlug(%s) = %q, want %q", c.id, got, c.want)
+		if got, _ := receiptLockSkin(filepath.Join(receipts, c.id+".json")); got != c.want {
+			t.Errorf("receiptLockSkin(%s) = %q, want %q", c.id, got, c.want)
 		}
 	}
 }
 
+<<<<<<< port (migration/single-branch)
 func TestGreeterApplyInvocationUsesNixHelper(t *testing.T) {
 	const helper = "/nix/store/test/bin/ryoku-sddm-theme-apply"
 	t.Setenv("RYOKU_SDDM_THEME_APPLY", helper)
@@ -422,5 +426,120 @@ func TestGreeterApplyInvocationRejectsRelativeNixHelper(t *testing.T) {
 	t.Setenv("RYOKU_SDDM_THEME_APPLY", "ryoku-sddm-theme-apply")
 	if _, _, err := greeterApplyInvocation("clockwork/orbital"); err == nil {
 		t.Fatal("relative helper path was accepted")
+=======
+// a stand-in pkexec: records what it was asked to run, prints out, exits with code
+func stubPkexec(t *testing.T, code int, out string) string {
+	t.Helper()
+	bin := t.TempDir()
+	log := filepath.Join(t.TempDir(), "args")
+	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$*\" > %q\nprintf '%%s\\n' %q\nexit %d\n", log, out, code)
+	if err := os.WriteFile(filepath.Join(bin, "pkexec"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	return log
+}
+
+func lockBox(t *testing.T) (pref string) {
+	t.Helper()
+	data, conf := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_DATA_HOME", data)
+	t.Setenv("XDG_CONFIG_HOME", conf)
+	mkSkin(t, filepath.Join(data, "qylock", "themes"), "clockwork/orbital", false)
+	mkSkin(t, filepath.Join(data, "qylock", "themes"), "clockwork/tape", false)
+	pref = filepath.Join(conf, "qylock", "theme")
+	if err := os.MkdirAll(filepath.Dir(pref), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pref, []byte("clockwork/orbital\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return pref
+}
+
+func TestSetLockSkinChangesBothAfterThePasswordIsAccepted(t *testing.T) {
+	pref := lockBox(t)
+	args := stubPkexec(t, 0, "")
+
+	if err := setLockSkin("clockwork/tape"); err != nil {
+		t.Fatalf("set after an accepted password: %v", err)
+	}
+	if got := readLockPref(pref); got != "clockwork/tape" {
+		t.Fatalf("lock preference = %q, want clockwork/tape", got)
+	}
+	asked, _ := os.ReadFile(args)
+	if !strings.Contains(string(asked), "lock apply-greeter clockwork/tape false") {
+		t.Fatalf("pkexec was asked for %q, want the greeter install of clockwork/tape", asked)
+	}
+}
+
+func TestSetLockSkinLeavesTheLockAloneWhenThePromptFails(t *testing.T) {
+	cases := []struct {
+		name string
+		code int
+		out  string
+		want string
+	}{
+		{"cancelled", 126, "Error executing command as another user: Request dismissed", "cancelled"},
+		{"refused", 127, "Error executing command as another user: Not authorized", "not accepted"},
+		{"install failed", 1, "ryoku-hub: install greeter theme: exit status 2", "install greeter theme: exit status 2"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			pref := lockBox(t)
+			stubPkexec(t, c.code, c.out)
+
+			err := setLockSkin("clockwork/tape")
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("error = %v, want it to say %q", err, c.want)
+			}
+			if strings.Contains(err.Error(), "Error executing") {
+				t.Fatalf("pkexec's own chatter leaked into %q", err)
+			}
+			if got := readLockPref(pref); got != "clockwork/orbital" {
+				t.Fatalf("lock preference = %q after a failed prompt, want it unchanged", got)
+			}
+		})
+	}
+}
+
+func TestSetLockSkinWithoutPkexecChangesNothing(t *testing.T) {
+	pref := lockBox(t)
+	t.Setenv("PATH", t.TempDir())
+
+	err := setLockSkin("clockwork/tape")
+	if err == nil || !strings.Contains(err.Error(), "pkexec is not installed") {
+		t.Fatalf("error = %v, want a missing pkexec message", err)
+	}
+	if got := readLockPref(pref); got != "clockwork/orbital" {
+		t.Fatalf("lock preference = %q, want it unchanged", got)
+	}
+}
+
+// A Store download never installs its preview (install: false in the product
+// manifest), so the skin borrows the catalogue's art; a shipped preview wins.
+func TestListLockSkinsInStorePreviewFromCatalogue(t *testing.T) {
+	dir := t.TempDir()
+	receipts := t.TempDir()
+	mkSkin(t, dir, "dog-samurai", false)
+	mkSkin(t, dir, "shipped", true)
+	writeLockReceipt(t, receipts, "dog-samurai", "qylock/themes/dog-samurai", "Main.qml")
+	writeLockReceipt(t, receipts, "shipped", "qylock/themes/shipped", "Main.qml")
+
+	catalog := `{"items":[
+		{"id":"dog-samurai","category":"lockscreens","art":"file:///cache/assets/ab.gif"},
+		{"id":"shipped","category":"lockscreens","art":"https://example.invalid/shipped.gif"},
+		{"id":"dog-samurai","category":"rices","art":"file:///wrong.gif"}]}`
+	old := lockStoreArt
+	lockStoreArt = func() map[string]string { return lockArtFromCatalog([]byte(catalog)) }
+	t.Cleanup(func() { lockStoreArt = old })
+
+	resp := listLockSkinsIn(dir, "", receipts)
+	if s := findSkin(resp.Skins, "dog-samurai"); s == nil || s.Preview != "file:///cache/assets/ab.gif" {
+		t.Fatalf("store skin preview = %+v, want the catalogue art", s)
+	}
+	if s := findSkin(resp.Skins, "shipped"); s == nil || !strings.HasPrefix(s.Preview, "file://"+dir) {
+		t.Fatalf("installed preview should win: %+v", s)
+>>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	}
 }

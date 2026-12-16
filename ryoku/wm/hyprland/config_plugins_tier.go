@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	wm "ryoku-wm"
 )
 
 // The Hyprland compositor plugins the desktop manages. A plugin is one .so
@@ -22,10 +24,13 @@ import (
 
 // pluginDef is one plugin Ryoku bundles.
 type pluginDef struct {
-	ID            string
-	Name          string
-	Desc          string
-	Repo          string // upstream git URL; "" for a plugin authored in this repo
+	ID   string
+	Name string
+	Desc string
+	Repo string // upstream git URL; "" for a plugin authored in this repo
+	// Branch is the Repo branch Ryoku builds when it is not the repository's
+	// default (Hyprdrive: the fork's ryoku branch); "" builds the default branch.
+	Branch        string
 	Plugin        string // the [table] in the repo's hyprpm.toml
 	Local         string // in-tree source dir for a Ryoku-authored plugin
 	Package       string // the native package that ships the .so
@@ -38,7 +43,7 @@ type pluginDef struct {
 var bundledPlugins = []pluginDef{
 	{
 		ID: "hyprbars", Name: "Title bars",
-		Desc: "A bar with the window's title and close/maximise buttons above every window.",
+		Desc: "A bar with the window's name and close and maximise buttons above every window.",
 		Repo: "https://github.com/hyprwm/hyprland-plugins", Plugin: "hyprbars",
 		Package: "ryoku-hypr-plugins",
 		Docs:    "https://github.com/hyprwm/hyprland-plugins/tree/main/hyprbars",
@@ -46,7 +51,7 @@ var bundledPlugins = []pluginDef{
 	},
 	{
 		ID: "hyprglass", Name: "Glass",
-		Desc: "Liquid-glass blur and refraction on windows.",
+		Desc: "Frosted glass windows that bend what is behind them.",
 		Repo: "https://github.com/hyprnux/hyprglass", Plugin: "hyprglass",
 		Package: "hyprglass",
 		Docs:    "https://github.com/hyprnux/hyprglass#configuration",
@@ -54,7 +59,7 @@ var bundledPlugins = []pluginDef{
 	},
 	{
 		ID: "imgborders", Name: "Image borders",
-		Desc: "Tiles an image of your choosing around each window as its border.",
+		Desc: "Tiles a picture of your choice around each window as its frame.",
 		Repo: "https://codeberg.org/zacoons/imgborders", Plugin: "imgborders",
 		Package: "imgborders",
 		Docs:    "https://codeberg.org/zacoons/imgborders#configuration",
@@ -62,7 +67,7 @@ var bundledPlugins = []pluginDef{
 	},
 	{
 		ID: "dynamic-cursors", Name: "Cursor motion",
-		Desc: "Realistic pointer motion (rotate, tilt, stretch) and shake-to-find magnify.",
+		Desc: "A pointer that tilts, turns or stretches as it moves, and grows when you shake it.",
 		Repo: "https://github.com/VirtCode/hypr-dynamic-cursors", Plugin: "dynamic-cursors",
 		Package: "hypr-dynamic-cursors",
 		Docs:    "https://github.com/VirtCode/hypr-dynamic-cursors#configuration",
@@ -78,7 +83,7 @@ var bundledPlugins = []pluginDef{
 	},
 	{
 		ID: "borders-plus-plus", Name: "Extra borders",
-		Desc: "One or two static borders outside the window's own, each with its colour and width.",
+		Desc: "One or two extra outlines around each window, each with its own colour and width.",
 		Repo: "https://github.com/hyprwm/hyprland-plugins", Plugin: "borders-plus-plus",
 		Package: "ryoku-hypr-plugins",
 		Docs:    "https://github.com/hyprwm/hyprland-plugins/tree/main/borders-plus-plus",
@@ -86,11 +91,21 @@ var bundledPlugins = []pluginDef{
 	},
 	{
 		ID: "hyprgrass", Name: "Touch gestures",
-		Desc: "Swipe, pinch, and long-press touchscreen gestures that drive windows and workspaces.",
+		Desc: "Swipe, pinch and long-press on a touchscreen to move windows and switch workspaces.",
 		Repo: "https://github.com/horriblename/hyprgrass", Plugin: "hyprgrass",
 		Package: "hyprgrass",
 		Docs:    "https://github.com/horriblename/hyprgrass/blob/master/docs/configuration.md",
 		Loaded:  "hyprgrass", ConfigSection: "hyprgrass",
+	},
+	{
+		// Loaded from its own block in user.lua (hyprdrive.go), never from
+		// settings.lua; its switch and binds are on Windows > Hyprdrive.
+		ID: "hyprdrive", Name: "Hyprdrive",
+		Desc: "A mission-control overview of every window, Mosaic layouts and window motion.",
+		Repo: "https://github.com/Ryoku-dev/ryoku-hyprdrive", Branch: "ryoku", Plugin: "hyprdrive",
+		Package: "ryoku-hyprdrive",
+		Docs:    "https://github.com/Ryoku-dev/ryoku-hyprdrive/tree/ryoku#readme",
+		Loaded:  "hyprdrive", ConfigSection: "hyprdrive",
 	},
 	{
 		ID: "keysounds", Name: "Key sounds",
@@ -106,19 +121,14 @@ var bundledPlugins = []pluginDef{
 // keysoundsUserDir is where the user's own key sound profiles go, created on
 // demand with a README so "My sounds" opens a folder that explains itself.
 func keysoundsUserDir() string {
-	base := os.Getenv("XDG_DATA_HOME")
-	if base == "" {
-		home, _ := os.UserHomeDir()
-		base = filepath.Join(home, ".local", "share")
-	}
-	dir := filepath.Join(base, "ryoku", "keysounds")
+	dir := wm.KeysoundsUserDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return dir
 	}
 	readme := filepath.Join(dir, "README")
 	if !fileExists(readme) {
 		_ = os.WriteFile(readme, []byte(`Your key sound profiles. Each folder here is one profile, picked by name in
-Settings > Plugins > Key sounds; a folder named like a shipped profile
+Ryoku Settings > Desktop > Sounds; a folder named like a shipped profile
 replaces it.
 
 From a Mechvibes pack (mechvibes.com, or github.com/hainguyents13/mechvibes
@@ -146,7 +156,7 @@ func keysoundsShippedDir() string {
 	if local := filepath.Join(userPluginDir(), "keysounds"); fileExists(filepath.Join(local, "cherry-mx-brown")) {
 		return local
 	}
-	return "/usr/share/ryoku/keysounds"
+	return wm.KeysoundsShippedDir
 }
 
 func bundledByID(id string) (pluginDef, bool) {
@@ -700,6 +710,8 @@ func pluginEnabled(o Overrides, id string) bool {
 		return o.Plugins.BordersPlusPlus.Enabled
 	case "hyprgrass":
 		return o.Plugins.Hyprgrass.Enabled
+	case "hyprdrive":
+		return o.Plugins.Hyprdrive.Enabled
 	}
 	return o.Plugins.Extra[id].Enabled
 }
@@ -716,10 +728,12 @@ func packageVersion(pkg string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// pluginRosterNow builds the full roster against the live compositor. An enabled,
-// installed, not-stale, not-loaded plugin is loaded here, which is what a reload
-// would do, so its row carries the compositor's own verdict.
-func pluginRosterNow() pluginRoster {
+// pluginRosterNow describes every plugin. It loads an enabled, installed,
+// not-stale and not-loaded plugin, which is what a reload would do, so its row
+// carries the compositor's own verdict. A caller that only reads verdicts, the
+// shell's pending poll, passes false and changes nothing in the running
+// compositor.
+func pluginRosterNow(load bool) pluginRoster {
 	o := loadStore(desktopStorePath())
 	comp := liveCompositor()
 	hdr, hdrTag := headersABI()
@@ -740,14 +754,14 @@ func pluginRosterNow() pluginRoster {
 	seen := map[string]bool{}
 	for _, d := range bundledPlugins {
 		seen[d.ID] = true
-		roster.Plugins = append(roster.Plugins, describePlugin(d, o, target, loaded, comp.Live))
+		roster.Plugins = append(roster.Plugins, describePlugin(d, o, target, loaded, comp.Live, load))
 	}
 	for _, r := range localReceipts() {
 		if seen[r.ID] {
 			continue
 		}
 		seen[r.ID] = true
-		roster.Plugins = append(roster.Plugins, describePlugin(receiptDef(r), o, target, loaded, comp.Live))
+		roster.Plugins = append(roster.Plugins, describePlugin(receiptDef(r), o, target, loaded, comp.Live, load))
 	}
 	for _, p := range hyprpmCopies() {
 		id := strings.TrimSuffix(filepath.Base(p), ".so")
@@ -755,8 +769,8 @@ func pluginRosterNow() pluginRoster {
 			continue
 		}
 		seen[id] = true
-		d := pluginDef{ID: id, Name: id, Plugin: id, Loaded: id, Desc: "Installed by hyprpm from " + filepath.Base(filepath.Dir(p)) + "."}
-		roster.Plugins = append(roster.Plugins, describePlugin(d, o, target, loaded, comp.Live))
+		d := pluginDef{ID: id, Name: id, Plugin: id, Loaded: id, Desc: "Added with Hyprland's own plugin manager."}
+		roster.Plugins = append(roster.Plugins, describePlugin(d, o, target, loaded, comp.Live, load))
 	}
 	return roster
 }
@@ -774,7 +788,7 @@ func receiptDef(r pluginReceipt) pluginDef {
 	return pluginDef{ID: r.ID, Name: name, Desc: r.Desc, Repo: r.Repo, Plugin: r.Plugin, Local: r.Local, Docs: r.Repo, Loaded: loadedName}
 }
 
-func describePlugin(d pluginDef, o Overrides, target hyprABI, loaded map[string]loadedPlugin, compositorLive bool) pluginInfo {
+func describePlugin(d pluginDef, o Overrides, target hyprABI, loaded map[string]loadedPlugin, compositorLive, load bool) pluginInfo {
 	_, bundled := bundledByID(d.ID)
 	info := pluginInfo{
 		ID: d.ID, Name: d.Name, Desc: d.Desc, Docs: d.Docs, Sounds: d.Sounds, Repo: d.Repo, Package: d.Package,
@@ -831,7 +845,7 @@ func describePlugin(d pluginDef, o Overrides, target hyprABI, loaded map[string]
 
 	if !bundled {
 		info.Settings = detectSettings(c.Path, isLoaded, receipt.Settings)
-		if hasReceipt && isLoaded && !settingsEqual(receipt.Settings, info.Settings) {
+		if hasReceipt && isLoaded && load && !settingsEqual(receipt.Settings, info.Settings) {
 			receipt.Settings = info.Settings
 			_ = writeReceipt(receipt)
 		}
@@ -844,6 +858,17 @@ func describePlugin(d pluginDef, o Overrides, target hyprABI, loaded map[string]
 		info.Status, info.Detail = "unreachable", "The Hyprland compositor instance is not reachable. Start or restart the session, then refresh."
 	case stale:
 		info.Status, info.Detail = "stale", abiDiff(c.ABI, target)+". Rebuild it for this Hyprland."
+	case info.Enabled && target.ok() && !load:
+		// A hyprpm copy has no ABI receipt, so pickCopy trusts it. The pending
+		// poll must not load it, but the commit baked into the .so is enough
+		// to tell a compositor update from a build that still matches.
+		if other := foreignHyprland(c.Path, target.Commit); other != "" {
+			info.Status = "stale"
+			info.Detail = fmt.Sprintf("Built for Hyprland %s, running %s. Rebuild it for this Hyprland.",
+				shortCommit(other), shortCommit(target.Commit))
+		} else {
+			info.Status, info.Detail = "ready", "Enabled; loads when the compositor starts."
+		}
 	case info.Enabled && target.ok():
 		if err := hyprctlPluginLoad(c.Path); err != nil {
 			info.Status, info.Detail = "failed", loadFailureDetail(err)

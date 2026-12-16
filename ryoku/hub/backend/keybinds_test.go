@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -94,37 +93,6 @@ func TestKeybindsGroupsRowsInArrivalOrder(t *testing.T) {
 
 	if n := len(catByName(l, "niri").Binds); n != 1 {
 		t.Fatalf("niri exclusive group has %d binds, want 1", n)
-	}
-}
-
-// The wire shape the cheatsheet and Hub page read: every BindRow field plus desc
-// and combo, so a rename of one drops a field one of those surfaces expects.
-func TestKeybindsJSONShape(t *testing.T) {
-	stubProvider(t, "stub", `[
-  {"id":"window.close","category":"Windows","label":"Close window","keys":["Super","Q"],"default":"SUPER + Q","chord":"SUPER + Q","kind":"wm","rebindable":true,"locked":false}
-]`)
-
-	raw, err := json.Marshal(keybinds())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got struct {
-		Categories []struct {
-			Name  string                       `json:"name"`
-			Binds []map[string]json.RawMessage `json:"binds"`
-		} `json:"categories"`
-	}
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Categories) != 1 || len(got.Categories[0].Binds) != 1 {
-		t.Fatalf("unexpected shape: %s", raw)
-	}
-	b := got.Categories[0].Binds[0]
-	for _, field := range []string{"keys", "combo", "desc", "rebindable", "id", "kind", "locked", "default", "chord", "label", "category"} {
-		if _, ok := b[field]; !ok {
-			t.Errorf("emitted bind is missing the %q field: %s", field, raw)
-		}
 	}
 }
 

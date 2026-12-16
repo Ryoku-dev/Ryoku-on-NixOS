@@ -17,6 +17,11 @@ func (a *App) Package(args []string) int {
 		return a.failf("%v", err)
 	}
 	switch args[0] {
+	case "install-plan":
+		if len(args) != 2 {
+			return ExitUsage
+		}
+		return a.packageInstallPlan(manager, args[1])
 	case "advice":
 		if len(args) < 2 {
 			return ExitUsage
@@ -421,7 +426,12 @@ func (a *App) xbps(args []string) int {
 		}
 		return ExitOK
 	case "available":
-		installed := func(name string) bool { return a.probe("xbps-query", name).Code == 0 }
+		installed := func(name string) bool {
+			if name == "universal" {
+				return a.universalRepoEnabled()
+			}
+			return a.probe("xbps-query", name).Code == 0
+		}
 		remote := func(name string) bool { return a.probe("xbps-query", "-R", name).Code == 0 }
 		for _, name := range rest {
 			if !xbpsRowAvailable(translatePackage(table, name), installed, remote) {

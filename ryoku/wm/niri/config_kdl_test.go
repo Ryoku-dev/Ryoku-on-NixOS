@@ -316,6 +316,43 @@ func TestInputExclusivesEmitted(t *testing.T) {
 	}
 }
 
+// Only "follows the pointer" writes focus-follows-mouse: niri scrolls the window
+// under the pointer without it, so the click modes must leave it out.
+func TestFocusFollowsMouseOnlyForTheFollowMode(t *testing.T) {
+	for mode, want := range map[int]bool{0: false, 1: true, 2: false, 3: false} {
+		s := defaultStore()
+		s.Input.FollowMouse = mode
+		if got := strings.Contains(string(genSettings(s)), "focus-follows-mouse"); got != want {
+			t.Errorf("followMouse %d: focus-follows-mouse written = %v, want %v", mode, got, want)
+		}
+	}
+}
+
+// The touchpad follows the mouse speed until it has its own, which then moves
+// the touchpad block alone.
+func TestTouchpadSpeedSplitsFromMouse(t *testing.T) {
+	block := func(out, name string) string {
+		_, rest, _ := strings.Cut(out, "    "+name+" {\n")
+		body, _, _ := strings.Cut(rest, "    }\n")
+		return body
+	}
+	s := defaultStore()
+	s.Input.Sensitivity = -0.5
+	out := string(genSettings(s))
+	if !strings.Contains(block(out, "touchpad"), "accel-speed -0.5") || !strings.Contains(block(out, "mouse"), "accel-speed -0.5") {
+		t.Fatalf("an unset touchpad speed must follow the mouse\n%s", out)
+	}
+	own := 0.25
+	s.Input.TouchSensitivity = &own
+	out = string(genSettings(s))
+	if !strings.Contains(block(out, "touchpad"), "accel-speed 0.25") {
+		t.Errorf("the touchpad must take its own speed\n%s", out)
+	}
+	if !strings.Contains(block(out, "mouse"), "accel-speed -0.5") {
+		t.Errorf("the mouse must keep its speed\n%s", out)
+	}
+}
+
 // The gestures block keeps the bare hot-corner switch by default and only tunes
 // the drag-edge gestures when the user moved them off niri's own numbers.
 func TestGesturesDndTuning(t *testing.T) {
@@ -397,7 +434,7 @@ func TestAnimKindsRendered(t *testing.T) {
 func TestWelcomeBuiltinWindowRule(t *testing.T) {
 	out := string(genSettings(defaultStore()))
 	want := "window-rule {\n" +
-		"    match title=\"^Welcome to Ryoku$\"\n" +
+		"    match app-id=\"^ryoku-welcome$\"\n" +
 		"    open-floating true\n" +
 		"    default-column-width { fixed 1180; }\n" +
 		"    default-window-height { fixed 760; }\n" +
@@ -405,8 +442,74 @@ func TestWelcomeBuiltinWindowRule(t *testing.T) {
 	if !strings.Contains(out, want) {
 		t.Errorf("welcome must open as a centred 1180x760 floating window\n%s", out)
 	}
-	if strings.Count(out, `match title="^Welcome to Ryoku$"`) != 1 {
+	if strings.Count(out, `match app-id="^ryoku-welcome$"`) != 1 {
 		t.Errorf("welcome builtin rule must be emitted once\n%s", out)
+	}
+}
+
+// The install terminal carries the plain "ryostore" class and floats.
+func TestRyostoreInstallTerminalFloatsByClass(t *testing.T) {
+	out := string(genSettings(defaultStore()))
+	want := "window-rule {\n" +
+		"    match app-id=\"^ryostore$\"\n" +
+		"    open-floating true\n" +
+		"    default-column-width { fixed 1180; }\n" +
+		"    default-window-height { fixed 760; }\n" +
+		"}\n"
+	if !strings.Contains(out, want) {
+		t.Errorf("the Ryostore install terminal must float at 1180x760 by its class\n%s", out)
+	}
+}
+
+// The Ryostore app is a catalogue browser: a maximized column, as Ryoport is.
+func TestRyostoreAppOpensMaximizedByAppID(t *testing.T) {
+	out := string(genSettings(defaultStore()))
+	want := "window-rule {\n" +
+		"    match app-id=\"^dev\\\\.ryoku\\\\.ryostore$\"\n" +
+		"    open-maximized true\n" +
+		"}\n"
+	if !strings.Contains(out, want) {
+		t.Errorf("the Ryostore app must open maximized by its app id\n%s", out)
+	}
+	if strings.Count(out, "ryoku\\\\.ryostore") != 1 {
+		t.Errorf("the Ryostore app rule must be emitted once\n%s", out)
+	}
+}
+
+func TestSettingsBuiltinWindowRuleOpensFloating(t *testing.T) {
+	out := string(genSettings(defaultStore()))
+	want := "window-rule {\n" +
+		"    match app-id=\"^ryoku-hub$\"\n" +
+		"    open-floating true\n" +
+		"    default-column-width { fixed 1280; }\n" +
+		"    default-window-height { fixed 800; }\n" +
+		"}\n"
+	if !strings.Contains(out, want) {
+		t.Errorf("Ryoku Settings must open as a centred 1280x800 floating window, not tiled\n%s", out)
+	}
+	if strings.Count(out, `match app-id="^ryoku-hub$"`) != 1 {
+		t.Errorf("the Settings builtin rule must be emitted once\n%s", out)
+	}
+}
+
+func TestRyoportAndRyotunesBuiltinWindowRules(t *testing.T) {
+	out := string(genSettings(defaultStore()))
+	ryoport := "window-rule {\n" +
+		"    match app-id=\"^dev\\\\.ryoku\\\\.ryoport$\"\n" +
+		"    open-maximized true\n" +
+		"}\n"
+	if !strings.Contains(out, ryoport) {
+		t.Errorf("Ryoport builtin window rule missing\n%s", out)
+	}
+	if strings.Contains(out, "ryotunes") {
+		t.Errorf("Ryotunes must choose its own floating or tiled mode\n%s", out)
+	}
+}
+
+func TestSettingsOmitTheRetiredHyakkiWindowRule(t *testing.T) {
+	out := string(genSettings(defaultStore()))
+	if strings.Contains(out, "dev.ryoku.Hyakki") || strings.Contains(out, "hyakki") {
+		t.Errorf("retired Hyakki window rule still emitted\n%s", out)
 	}
 }
 

@@ -2,30 +2,17 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Wayland
-import Ryoku.Blobs
-import Ryoku.Ui.Singletons
 import shell.services
-import shell.modules.stage.frame
-import "framebars/RailGeometry.js" as RailGeometry
-import "../../services/lib/screens.js" as Screens
 
-// One monitor's frame bar. While Sumi is active it maps four exclusive-zone
-// background surfaces that reserve the revealed bar's thickness, plus a
-// full-screen transparent overlay that hosts the painted frame chrome, rail
-// widgets, and this monitor's frame menu/popout host. Reveal binds to this
-// monitor's ShellState: the bar toggle shortcut flips ShellState.barRevealed and
-// each edge then follows its Config reveal flag, so the resting desktop shows
-// exactly the configured edges. A rail widget's menu or surface intent opens on
-// this monitor's FrameMenuManager in-process; daemon-driven prompts arrive on
-// the ShellState surface bus and open on the owning monitor.
 Scope {
     id: root
 
-    // The screen this frame bar draws on, injected by the per-screen Variants in
-    // shell.qml; null only for the instant before that binding lands.
     property var modelData: null
+    property url retainedEntry: ""
+    property string retainedId: ""
+    property bool retainedPrimaryHosted: false
 
+<<<<<<< port (migration/single-branch)
     // This monitor's dock lane, fed from the sibling DockSurface in shell.qml: the
     // edge it sits on, and its band's along-edge size and centre. The record island
     // parks flush beside the band on a shared edge instead of drifting to a corner.
@@ -573,8 +560,30 @@ Scope {
             } else {
                 Qt.callLater(BarProducts.fail, style);
             }
+=======
+    readonly property bool primaryScreen: root.modelData
+        && ShellState.screens.length > 0
+        && ShellState.screens[0].name === root.modelData.name
+    readonly property bool shouldHost: !root.retainedPrimaryHosted || root.primaryScreen
+
+    // Each scene field is set before retainedEntry: the entry change loads the
+    // scene at once, and a load that fails right away must already see the id
+    // it reports broken.
+    function syncActiveScene() {
+        if (Shells.activePending) {
+            if (String(root.retainedEntry) !== "" || !Shells.pendingExpired || String(Shells.fallbackEntry) === "")
+                return;
+            root.retainedId = Shells.fallbackId;
+            root.retainedPrimaryHosted = Shells.fallbackItem.frameHost === "primary";
+            root.retainedEntry = Shells.fallbackEntry;
+            return;
+>>>>>>> upstream Ryoku 2.0.0 (0504f31)
         }
+        root.retainedId = Shells.active;
+        root.retainedPrimaryHosted = Shells.primaryHosted;
+        root.retainedEntry = Shells.activeEntry;
     }
+<<<<<<< port (migration/single-branch)
     Timer {
         id: barStyleReload
         interval: 800
@@ -584,9 +593,42 @@ Scope {
                 () => !root.sumiActive && root.barStyle !== "qsbar"
                     && (root.barEnabled || root.primaryHost)
                     && (!BarProducts.isFrameFamily(root.barStyle) || root.primaryHost));
+=======
+
+    // modelData goes in as an initial property, so a scene may declare it
+    // `required`. The same url again only refreshes that property, it does not
+    // reload.
+    function loadScene() {
+        sceneLoader.setSource(root.retainedEntry, { modelData: root.modelData });
+    }
+
+    Component.onCompleted: root.syncActiveScene()
+    onRetainedEntryChanged: root.loadScene()
+    onModelDataChanged: {
+        if (sceneLoader.item)
+            sceneLoader.item.modelData = root.modelData;
+        root.loadScene();
+    }
+
+    // A scene that fails is broken for this session: the Loader keeps the failed
+    // component and the engine its failed compile, so loading the same file again
+    // fails the same way. Its first error hands the screen to the fallback. An
+    // item still being prepared never gets here; Shells holds its entry back
+    // until it is.
+    Loader {
+        id: sceneLoader
+
+        active: root.shouldHost && root.retainedEntry !== ""
+
+        onStatusChanged: {
+            if (status === Loader.Error && root.retainedId !== "")
+                Qt.callLater(Shells.markBroken, root.retainedId);
+>>>>>>> upstream Ryoku 2.0.0 (0504f31)
         }
     }
+
     Connections {
+<<<<<<< port (migration/single-branch)
         target: root
         function onModelDataChanged() {
             root.syncSidebarRailClearances();
@@ -610,5 +652,14 @@ Scope {
             if (BarProducts.brokenStyle !== Config.barStyle)
                 BarProducts.brokenStyle = "";
         }
+=======
+        target: Shells
+
+        function onActiveChanged() { root.syncActiveScene(); }
+        function onActiveEntryChanged() { root.syncActiveScene(); }
+        function onActivePendingChanged() { root.syncActiveScene(); }
+        function onPendingExpiredChanged() { root.syncActiveScene(); }
+        function onPrimaryHostedChanged() { root.syncActiveScene(); }
+>>>>>>> upstream Ryoku 2.0.0 (0504f31)
     }
 }

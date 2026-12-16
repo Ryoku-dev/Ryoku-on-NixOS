@@ -31,9 +31,14 @@ chmod +x "$bin/pgrep"
 
 cat >"$bin/logger" <<EOF
 #!/bin/sh
+[ "\$2" = ryoku-profile ] && exit 0
 printf '%s\n' "\$*" >>"$tmp/logger-log"
 EOF
 chmod +x "$bin/logger"
+
+# never the installed ryoku: this stand-in does nothing
+printf '#!/bin/sh\n' >"$bin/ryoku"
+chmod +x "$bin/ryoku"
 
 cat >"$bin/systemctl" <<EOF
 #!/bin/sh
@@ -71,6 +76,7 @@ printf '%s' "\$*" >"$tmp/session-args"
   printf '__GL_GSYNC_ALLOWED=%s\n' "\${__GL_GSYNC_ALLOWED:-}"
   printf '__GL_VRR_ALLOWED=%s\n' "\${__GL_VRR_ALLOWED:-}"
   printf 'GBM_BACKEND=%s\n' "\${GBM_BACKEND:-}"
+  printf 'XDG_DATA_DIRS=%s\n' "\${XDG_DATA_DIRS:-}"
 } >"$tmp/session-env"
 : >"$tmp/session-ran"
 [ -z "\${FAKE_SESSION_STDOUT:-}" ] || printf '%s\n' "\$FAKE_SESSION_STDOUT"
@@ -84,6 +90,7 @@ EOF
 chmod +x "$bin/fake-session"
 export RYOKU_WAYLAND_SESSION_DEFAULT="$bin/fake-session"
 export RYOKU_NVIDIA_VERSION_PATH="$tmp/no-nvidia-version"
+export RYOKU_NIX_TEST_ROOT="$tmp/nix-root"
 cat >"$tmp/manager-env" <<EOF
 PATH=$bin:$PATH
 XCURSOR_THEME=Ryoku-Test-Cursor
@@ -203,7 +210,7 @@ echo 0 >"$tmp/pglimit"
 env -u LIBVA_DRIVER_NAME -u NVD_BACKEND -u __GLX_VENDOR_LIBRARY_NAME \
   -u __GL_GSYNC_ALLOWED -u __GL_VRR_ALLOWED -u GBM_BACKEND \
   RYOKU_NVIDIA_VERSION_PATH="$tmp/nvidia-version" \
-  RYOKU_DRM_CLASS_DIR="$drm_nvidia" "$wrapper" wayfire
+  RYOKU_DRM_CLASS_DIR="$drm_nvidia" "$wrapper" Hyprland
 [[ "$(env_value LIBVA_DRIVER_NAME)" == nvidia ]] \
   || fail "NVIDIA-driven panel did not select NVIDIA VA-API"
 [[ "$(env_value NVD_BACKEND)" == direct ]] \
@@ -213,7 +220,7 @@ env -u LIBVA_DRIVER_NAME -u NVD_BACKEND -u __GLX_VENDOR_LIBRARY_NAME \
 [[ "$(env_value __GL_GSYNC_ALLOWED)" == 0 && "$(env_value __GL_VRR_ALLOWED)" == 0 ]] \
   || fail "NVIDIA session did not disable driver-side G-SYNC/VRR"
 [[ -z "$(env_value GBM_BACKEND)" ]] \
-  || fail "session wrapper forced GBM_BACKEND on Wayfire"
+  || fail "session wrapper forced GBM_BACKEND on Hyprland"
 
 # ---- iGPU panel: do not poison hybrid decoding with NVIDIA-only hints --------
 drm_hybrid="$tmp/drm-hybrid"
@@ -225,7 +232,7 @@ echo 0 >"$tmp/pglimit"
 env -u LIBVA_DRIVER_NAME -u NVD_BACKEND -u __GLX_VENDOR_LIBRARY_NAME \
   -u __GL_GSYNC_ALLOWED -u __GL_VRR_ALLOWED \
   RYOKU_NVIDIA_VERSION_PATH="$tmp/nvidia-version" \
-  RYOKU_DRM_CLASS_DIR="$drm_hybrid" "$wrapper" wayfire
+  RYOKU_DRM_CLASS_DIR="$drm_hybrid" "$wrapper" niri-session
 [[ -z "$(env_value LIBVA_DRIVER_NAME)" && -z "$(env_value NVD_BACKEND)" ]] \
   || fail "AMD-driven hybrid panel inherited NVIDIA decode hints"
 
@@ -324,6 +331,7 @@ RYOKU_NVIDIA_VERSION_PATH="$nvidia_version" \
 # lays the tree the way materialize would, so the order is observable.
 cat >"$bin/ryoku" <<EOF
 #!/bin/sh
+[ "\$1" = profile ] && exit 0
 printf '%s\n' "\$*" >>"$tmp/ryoku-log"
 [ -e "$tmp/session-ran" ] && printf 'late\n' >>"$tmp/ryoku-log"
 mkdir -p "\$XDG_CONFIG_HOME/ryoku" "\$XDG_CONFIG_HOME/quickshell/shell"
@@ -344,5 +352,54 @@ echo 0 >"$tmp/pglimit"
 HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/.config" "$wrapper" test-desktop
 [[ -e $tmp/session-ran ]] || fail "a home with the tree blocked the session"
 [[ ! -e $tmp/ryoku-log ]] || fail "a home that has its tree was materialized again"
+
+# ---- Nix profiles: their share folders join XDG_DATA_DIRS, once each ---------
+# the login stand-in reads a profile, then word-splits its argument the way
+# SDDM's own wayland-session does.
+cat >"$bin/fake-login" <<'EOF'
+#!/bin/sh
+[ -z "${PROFILE_DATA_DIRS:-}" ] || export XDG_DATA_DIRS="$PROFILE_DATA_DIRS"
+# shellcheck disable=SC2068
+exec $@
+EOF
+chmod +x "$bin/fake-login"
+nix_home="$tmp/nix-home"
+nix_root="$tmp/nix-root"
+mkdir -p "$nix_home/.config/ryoku" "$nix_home/.config/quickshell/shell"
+: >"$nix_home/.config/quickshell/shell/shell.qml"
+nix_login() {
+  reset
+  echo 0 >"$tmp/pglimit"
+  env -u XDG_DATA_DIRS -u XDG_STATE_HOME HOME="$nix_home" \
+    XDG_CONFIG_HOME="$nix_home/.config" \
+    RYOKU_WAYLAND_SESSION_DEFAULT="$bin/fake-login" "$@" \
+    "$wrapper" "fake-session --foo"
+  [[ $(cat "$tmp/session-args") == --foo ]] ||
+    fail "a Nix login changed the session command: '$(cat "$tmp/session-args")'"
+}
+expect_dirs() {
+  [[ $(env_value XDG_DATA_DIRS) == "$1" ]] ||
+    fail "$2: '$(env_value XDG_DATA_DIRS)', wanted '$1'"
+}
+
+nix_login
+expect_dirs "" "a machine without Nix had its data folders changed"
+
+mkdir -p "$nix_home/.local/state/nix/profile/share" "$nix_root/nix/var/nix/profiles/default/share"
+ln -s .local/state/nix/profile "$nix_home/.nix-profile"
+user="$nix_home/.nix-profile/share"
+system="$nix_root/nix/var/nix/profiles/default/share"
+nix_login
+expect_dirs "/usr/local/share:/usr/share:$user:$system" "Nix profiles on the XDG default"
+nix_login PROFILE_DATA_DIRS="/opt/share:$system"
+expect_dirs "/opt/share:$system:$user" "a profile that already lists one Nix folder"
+echo 'XDG_DATA_DIRS=/usr/share/ryoku/xdg:/usr/share' >>"$tmp/manager-env"
+nix_login
+expect_dirs "/usr/share/ryoku/xdg:/usr/share:$user:$system" "the user manager's data folders"
+
+mkdir -p "$nix_root/etc"
+: >"$nix_root/etc/NIXOS"
+nix_login
+expect_dirs "" "NixOS had its data folders changed"
 
 echo "wayland-session-settle: all checks passed"

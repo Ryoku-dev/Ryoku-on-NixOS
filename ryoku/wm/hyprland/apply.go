@@ -10,14 +10,14 @@ import (
 )
 
 // apply, defaults and session: the write half of the seam for Hyprland. apply
-// renders the neutral store into settings.lua, settings_window.lua and
-// rebinds.lua and reports what it could not express; defaults hands the Hub the
+// renders the neutral store into settings.lua and rebinds.lua and reports what
+// it could not express; defaults hands the Hub the
 // baseline it overlays user values on; session prints the wayland-session entry
 // the installer writes when the compositor package shipped none.
 
 // runApply renders the neutral store into the Hyprland config and prints an
 // ApplyReport. With --preview it pushes the state live and writes nothing;
-// otherwise it writes the three generated modules and the caller reloads.
+// otherwise it writes the two generated modules and the caller reloads.
 func runApply(args []string) error {
 	preview := false
 	storePath := ""
@@ -40,7 +40,8 @@ func runApply(args []string) error {
 	// before a switch hands it the config, so an empty list here would tell a
 	// user moving to Hyprland that nothing would be lost.
 	if preview {
-		pushEval(liveLua(o))
+		pads, _ := touchpadNames()
+		pushEval(liveLua(o) + padSpeedLua(o.Input, pads))
 		rep := wm.ApplyReport{
 			Provider:     wm.ProviderHyprland,
 			Unhonored:    unhonored(storePath),
@@ -55,19 +56,22 @@ func runApply(args []string) error {
 	if err := writeOverlayLua("settings.lua", []byte(genLua(o, follow))); err != nil {
 		return err
 	}
-	if err := writeOverlayLua("settings_window.lua", []byte(genSettingsWindowLua(o.SettingsWindow))); err != nil {
-		return err
-	}
 	if err := writeOverlayLua("rebinds.lua", renderRebinds(o)); err != nil {
 		return err
 	}
+	// The block first, then the plugin: an unload makes Hyprland read its config
+	// again, and a block still there would load the plugin straight back.
+	if err := writeHyprdriveBlock(o); err != nil {
+		return err
+	}
+	syncHyprdriveLive(o)
 	wm.PublishGreeterNumlock(o.Input.NumlockByDefault)
 	rep := wm.ApplyReport{
 		Provider: wm.ProviderHyprland,
 		Written: []string{
 			filepath.Join(hyprConfigDir(), "settings.lua"),
-			filepath.Join(hyprConfigDir(), "settings_window.lua"),
 			filepath.Join(hyprConfigDir(), "rebinds.lua"),
+			userLuaPath(),
 		},
 		Unhonored:    unhonored(storePath),
 		ReloadNeeded: true,
@@ -116,6 +120,7 @@ func runDefaults() error {
 	o := defaultOverrides()
 	liveKbDefaults(&o.Input)
 	o.Anim.Items, o.Anim.Curves = probeAnimations()
+	o.Plugins.Hyprdrive.Binds = hyprdriveBindDefaults(loadStore(desktopStorePath()))
 	ns, err := splitStore(o)
 	if err != nil {
 		return err

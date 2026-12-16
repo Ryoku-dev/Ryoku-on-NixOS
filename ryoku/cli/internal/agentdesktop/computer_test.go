@@ -1,0 +1,474 @@
+package agentdesktop
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	wm "ryoku-wm"
+)
+
+func TestNormalizeSpeech(t *testing.T) {
+	for heard, want := range map[string]string{
+		"Hey Ryoku, set the volume to forty five, please.": "set volume to 45",
+		"Open Firefox!":           "open firefox",
+		"Switch to workspace two": "switch to workspace 2",
+		"close the window":        "close window",
+	} {
+		if got := normalizeSpeech(heard, true); got != want {
+			t.Errorf("normalizeSpeech(%q) = %q, want %q", heard, got, want)
+		}
+	}
+	if got := normalizeSpeech("play One Direction", false); got != "play one direction" {
+		t.Errorf("free text lost its words: %q", got)
+	}
+}
+
+// "open firefox and search for ryoku on youtube" is two commands, not an app
+// called "firefox and search for ryoku on youtube".
+func TestVoiceStepsAndTasks(t *testing.T) {
+	if got := voiceSteps("Open Firefox and search for ryoku on YouTube."); !slices.Equal(got, []string{"Open Firefox", "search for ryoku on YouTube."}) {
+		t.Errorf("steps = %q", got)
+	}
+	if got := voiceSteps("open files, then go to the top"); len(got) != 2 {
+		t.Errorf("then-steps = %q", got)
+	}
+	for _, whole := range []string{"type bread and butter", "search for cats and dogs", "volume up",
+		"play simon and garfunkel", "click Save and Close"} {
+		if got := voiceSteps(whole); got != nil {
+			t.Errorf("%q split into %q", whole, got)
+		}
+		if rule, _, _ := findVoiceRule(whole); voiceTask(whole, rule) {
+			t.Errorf("%q handed to the agent", whole)
+		}
+	}
+	rule, _, _ := findVoiceRule("open firefox and make a post about ryoku rices on x")
+	if !voiceTask("open firefox and make a post about ryoku rices on x", rule) {
+		t.Error("a task with a step the grammar lacks must go to the agent, not open an app by that name")
+	}
+	rule, _, _ = findVoiceRule("search for cats and dogs")
+	if voiceTask("search for cats and dogs", rule) {
+		t.Error("a search for two words is still a search")
+	}
+}
+
+// "show me where X is" circles X with no agent in between; a step that names
+// a thing keeps the rest of the sentence, so "save and close" never closes.
+func TestShowWhereIsHeard(t *testing.T) {
+	for said, want := range map[string]string{"show me where the search box is": "search box",
+		"where is the post button": "post button", "point at the blue Post button": "blue Post button"} {
+		rule, m, ok := findVoiceRule(said)
+		if !ok || rule.run == nil || m[len(m)-1] != want {
+			t.Errorf("%q -> %q, %v", said, m, ok)
+		}
+	}
+	got := voiceSteps("Open Firefox and show me where the save and close button is")
+	if !slices.Equal(got, []string{"Open Firefox", "show me where the save and close button is"}) {
+		t.Errorf("steps = %q", got)
+	}
+}
+
+func TestVoiceBabbleIsNotACommand(t *testing.T) {
+	if !babble("Stop listening. Runny brown, brownie brown, brownie brown, brownie brown, brownie brown, runny.") {
+		t.Error("a model's loop over noise must not run")
+	}
+	for _, said := range []string{"scroll down three", "next next", "open firefox and search for ryoku on youtube"} {
+		if babble(said) {
+			t.Errorf("%q taken for babble", said)
+		}
+	}
+	if result := handleVoice(context.Background(), "brownie brown brownie brown brownie brown brownie brown", false); result.OK || result.Reply != "I didn't catch that." {
+		t.Errorf("babble result = %+v", result)
+	}
+	for _, said := range []string{"cancel", "that's all", "thank you"} {
+		if result := handleVoice(context.Background(), said, false); !result.Done {
+			t.Errorf("%q must end the conversation: %+v", said, result)
+		}
+	}
+}
+
+func TestMisheardAppNameStillMatches(t *testing.T) {
+	if got := bestMatch("firebox", []string{"Files", "Firefox", "Fire Emblem"}); got != 1 {
+		t.Errorf("firebox matched %d", got)
+	}
+	if got := bestMatch("kitchen", []string{"Files", "Firefox"}); got != -1 {
+		t.Errorf("an unrelated word matched %d", got)
+	}
+}
+
+func TestVoiceRouting(t *testing.T) {
+	cases := map[string]string{
+		"open firefox":            "firefox",
+		"close tab":               "",
+		"close this window":       "this window",
+		"go to the top":           "top",
+		"volume 40":               "40",
+		"set the volume to forty": "40",
+		"workspace three":         "3",
+		"play one direction":      "one direction",
+		"press control shift t":   "control shift t",
+		"click Save As":           "save as",
+		"Type Hello, World.":      "Hello, World.",
+		"ask Ryoni what's my IP?": "what's my IP?",
+		"next song":               "next",
+		"scroll down three":       "3",
+	}
+	for heard, capture := range cases {
+		_, m, ok := findVoiceRule(heard)
+		if !ok {
+			t.Errorf("%q matched no rule", heard)
+			continue
+		}
+		if capture != "" && m[len(m)-1] != capture && !slices.Contains(m, capture) {
+			t.Errorf("%q captured %q, want %q", heard, m, capture)
+		}
+	}
+	if rule, m, _ := findVoiceRule("close tab"); rule.pattern.String() != "^close tab$" {
+		t.Errorf("close tab went to %s %q", rule.pattern, m)
+	}
+	if _, _, ok := findVoiceRule("what is the weather in Lima"); ok {
+		t.Error("an open question must fall through to Ryoni")
+	}
+	if rule, _, _ := findVoiceRule("ryoni book a meeting"); rule.run != nil {
+		t.Error("ryoni requests must go to Ryoni")
+	}
+}
+
+func TestParseCombo(t *testing.T) {
+	cases := map[string][2]string{
+		"ctrl+s":       {"ctrl", "s"},
+		"CTRL+SHIFT+T": {"ctrl shift", "t"},
+		"enter":        {"", "Return"},
+		"alt+f4":       {"alt", "F4"},
+		"ctrl++":       {"ctrl", "plus"},
+		"Page_Down":    {"", "Page_Down"},
+		"control+a":    {"ctrl", "a"},
+	}
+	for combo, want := range cases {
+		mods, key, err := parseCombo(combo)
+		if err != nil {
+			t.Errorf("parseCombo(%q): %v", combo, err)
+			continue
+		}
+		if strings.Join(mods, " ") != want[0] || key != want[1] {
+			t.Errorf("parseCombo(%q) = %v %q, want %v", combo, mods, key, want)
+		}
+	}
+	for _, refused := range []string{"super+l", "ctrl+alt+delete", "ctrl+alt+f2", "ctrl+", "shift"} {
+		if _, _, err := parseCombo(refused); err == nil {
+			t.Errorf("parseCombo(%q) should be refused", refused)
+		}
+	}
+	if got := spokenChord("control shift t"); got != "ctrl+shift+t" {
+		t.Errorf("spokenChord = %q", got)
+	}
+	if got := spokenChord("alt f 4"); got != "alt+f4" {
+		t.Errorf("spokenChord = %q", got)
+	}
+}
+
+func TestCaptureMapping(t *testing.T) {
+	shot := capture{Width: 1920, Height: 1200, ImageWidth: 1568, ImageHeight: 980, Scale: 1568.0 / 1920}
+	if x, y := shot.logical(784, 490); x != 960 || y != 600 {
+		t.Errorf("centre maps to %d,%d", x, y)
+	}
+	if x, y := shot.logical(5000, -3); x != 1919 || y != 0 {
+		t.Errorf("out of range maps to %d,%d", x, y)
+	}
+}
+
+func TestWaylandString(t *testing.T) {
+	// The length counts the NUL, and the body pads to four bytes.
+	body := []byte{8, 0, 0, 0, 'w', 'l', '_', 's', 'e', 'a', 't', 0, 9, 0, 0, 0}
+	got, rest := wlString(body)
+	if got != "wl_seat" || len(rest) != 4 {
+		t.Errorf("wlString = %q, rest %d", got, len(rest))
+	}
+}
+
+func TestMCPHandshake(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	in := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"click","arguments":{"x":1,"y":2}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"nope"}`,
+	}, "\n") + "\n"
+	var out bytes.Buffer
+	if err := serveMCP(strings.NewReader(in), &out); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("want 4 replies, got %d:\n%s", len(lines), out.String())
+	}
+	var init struct {
+		Result struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		} `json:"result"`
+	}
+	_ = json.Unmarshal([]byte(lines[0]), &init)
+	if init.Result.ProtocolVersion != "2025-03-26" {
+		t.Errorf("negotiated %q", init.Result.ProtocolVersion)
+	}
+	var list struct {
+		Result struct {
+			Tools []mcpTool `json:"tools"`
+		} `json:"result"`
+	}
+	_ = json.Unmarshal([]byte(lines[1]), &list)
+	names := []string{}
+	for _, tool := range list.Result.Tools {
+		names = append(names, tool.Name)
+	}
+	for _, want := range []string{"screenshot", "click", "type", "key", "ui_snapshot", "ui_act", "run_confirmed"} {
+		if !slices.Contains(names, want) {
+			t.Errorf("tools/list lacks %s: %v", want, names)
+		}
+	}
+	// computer use is off in a fresh config, and the refusal says how to turn it on
+	if !strings.Contains(lines[2], `"isError":true`) || !strings.Contains(lines[2], "computer use is off") {
+		t.Errorf("click with computer use off: %s", lines[2])
+	}
+	if !strings.Contains(lines[3], "-32601") {
+		t.Errorf("unknown method: %s", lines[3])
+	}
+}
+
+func TestComputerUseConfig(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
+	if computerUseEnabled() {
+		t.Fatal("computer use must start off")
+	}
+	if err := runConfig([]string{"set", "computer-use", "true"}); err != nil {
+		t.Fatal(err)
+	}
+	if !computerUseEnabled() {
+		t.Fatal("set true did not stick")
+	}
+	if err := runConfig([]string{"set", "computer-use", "maybe"}); err == nil {
+		t.Fatal("a value other than true or false must be refused")
+	}
+}
+
+func TestSetupMergesJSON(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	path := filepath.Join(home, ".cursor", "mcp.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"mcpServers":{"other":{"command":"x"}},"keep":1}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := runSetup([]string{"cursor", "--write"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := os.ReadFile(path)
+	var config map[string]any
+	if err := json.Unmarshal(body, &config); err != nil {
+		t.Fatal(err)
+	}
+	servers := config["mcpServers"].(map[string]any)
+	if servers["other"] == nil || servers["ryoku"] == nil || config["keep"] == nil {
+		t.Errorf("merge lost something: %s", body)
+	}
+	if err := os.WriteFile(path, []byte("// comment\n{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runSetup([]string{"cursor", "--write"}, &out); err == nil {
+		t.Error("a file that is not plain JSON must be left alone")
+	}
+}
+
+func TestJevCommandsMatchRules(t *testing.T) {
+	// "hop over to the third desktop" needs a workspace for Jev to pick
+	if _, ok := jevCommands["workspace 3"]; !ok {
+		t.Error("jev cannot choose a workspace")
+	}
+	for phrase := range jevCommands {
+		if rule, _, ok := findVoiceRule(phrase); !ok || rule.run == nil {
+			t.Errorf("jev command %q matches no voice rule", phrase)
+		}
+	}
+}
+
+func TestJevDecide(t *testing.T) {
+	var got map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer k1" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_, _ = io.WriteString(w, `{"model":"jev-latest","answers":{"command":{"type":"choice","choice":"volume up","confidence":0.7,"probabilities":{"volume up":0.82,"none":0.18}},"control":{"type":"choice","choice":"e2","probabilities":{"e2":0.4,"none":0.6}}}}`)
+	}))
+	defer server.Close()
+	jevURL = server.URL
+	defer func() { jevURL = jevEndpoint }()
+	answers, err := jevDecide(context.Background(), "k1", map[string]string{"said": "crank it"}, map[string]jevQuestion{
+		"command": {Type: "choice", Instructions: "?", Criteria: map[string]string{"volume up": "louder", "none": "none"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["model"] != "jev-latest" || got["state"].(map[string]any)["said"] != "crank it" {
+		t.Errorf("request = %v", got)
+	}
+	if answers["command"].sure() != "volume up" || answers["control"].sure() != "" {
+		t.Errorf("answers = %+v", answers)
+	}
+	if _, err := jevDecide(context.Background(), "bad", nil, nil); err == nil || !strings.Contains(err.Error(), "refused the key") {
+		t.Errorf("bad key error = %v", err)
+	}
+}
+
+// ui.locate sends the screenshot to Jev with a box and a "can you see it"
+// question, and answers with the box's centre in screenshot pixels.
+func TestJevLocate(t *testing.T) {
+	png := []byte("\x89PNG fake")
+	seen := 0.93
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var got struct {
+			State     map[string]string                 `json:"state"`
+			Assets    map[string]map[string]string      `json:"assets"`
+			Questions map[string]map[string]interface{} `json:"questions"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		ref := got.State["screen"]
+		if r.Header.Get("TypeSafe-Danger-Zone-Images") != "true" || got.Assets[ref]["format"] != "png" ||
+			got.Assets[ref]["data_base64"] != base64.StdEncoding.EncodeToString(png) ||
+			got.Questions["where"]["type"] != "box" || got.Questions["seen"]["type"] != "noul" ||
+			!strings.Contains(got.Questions["where"]["instructions"].(string), "the Post button") {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if _, ok := got.Questions["where"]["criteria"]; ok {
+			t.Error("a box question takes no criteria")
+		}
+		fmt.Fprintf(w, `{"answers":{"seen":{"type":"noul","noul":%g},"where":{"type":"box","box":{"top":0.5,"bottom":0.6,"left":0.2,"right":0.4},"confidence":0.88}}}`, seen)
+	}))
+	defer server.Close()
+	jevURL = server.URL
+	defer func() { jevURL = jevEndpoint }()
+
+	spot, err := jevLocate(context.Background(), "k1", png, 1000, 800, "the Post button")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spot.X != 300 || spot.Y != 440 || spot.Box != [4]int{200, 400, 400, 480} || spot.Confidence != 0.88 {
+		t.Errorf("spot = %+v", spot)
+	}
+	seen = 0.2
+	if _, err := jevLocate(context.Background(), "k1", png, 1000, 800, "the Post button"); err == nil || !strings.Contains(err.Error(), "not on screen") {
+		t.Errorf("an unseen target must be refused, got %v", err)
+	}
+}
+
+// Jev boxed "the blue Post button" around Cancel and Post together, but the
+// word "Post" alone it boxed tightly; a named label inside the box wins.
+func TestJevLocatePrefersTheNamedLabel(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var got struct {
+			Questions map[string]map[string]any `json:"questions"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		if got.Questions["label"]["instructions"] != "the text \"Post\" in `screen`" {
+			t.Errorf("label question = %v", got.Questions["label"])
+		}
+		_, _ = io.WriteString(w, `{"answers":{"seen":{"noul":0.99},"where":{"box":{"top":0.67,"bottom":0.76,"left":0.49,"right":0.77},"confidence":0.43},"label":{"box":{"top":0.68,"bottom":0.73,"left":0.65,"right":0.77},"confidence":0.37}}}`)
+	}))
+	defer server.Close()
+	jevURL = server.URL
+	defer func() { jevURL = jevEndpoint }()
+	spot, err := jevLocate(context.Background(), "k1", []byte("png"), 1000, 700, "the blue Post button")
+	if err != nil || spot.X != 710 || spot.Y != 493 || spot.Label != "Post" {
+		t.Errorf("spot %+v, %v", spot, err)
+	}
+	for what, want := range map[string]string{"the blue Post button": "Post", `the button that says "Save as"`: "Save as",
+		"Log Out": "Log Out", "the text box for writing the post": "", "the search field": ""} {
+		if got := labelOf(what); got != want {
+			t.Errorf("labelOf(%q) = %q, want %q", what, got, want)
+		}
+	}
+}
+
+func TestOwnerInputHoldsAgent(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	if err := setAgentSetting("computer_use", "true"); err != nil {
+		t.Fatal(err)
+	}
+	if err := setAgentSetting("typesafe", "true"); err != nil || !computerUseEnabled() || agentSetting("typesafe") != "true" {
+		t.Fatalf("settings lost a key: %v", err)
+	}
+	ownerWatching.Do(func() {})
+	ownerInputAt.Store(time.Now().UnixNano())
+	if err := allowComputer(true); err != errOwnerBusy {
+		t.Errorf("input while the owner types = %v", err)
+	}
+	ownerInputAt.Store(time.Now().Add(-time.Minute).UnixNano())
+	if err := allowComputer(false); err != nil {
+		t.Errorf("reading the screen = %v", err)
+	}
+}
+
+// GTK 4 on Wayland reports every screen position as 0,0; window-relative
+// extents plus the compositor's window origin are what land on the button.
+func TestBoxMapperUsesWindowOrigin(t *testing.T) {
+	window := wm.Window{X: 490, Y: 264, Output: "eDP-1", Placed: true}
+	shot := capture{Output: "eDP-1", X: 0, Y: 0, Scale: 0.5, ImageWidth: 960, ImageHeight: 600}
+	if got := boxMapper(window, shot, true)([]int{132, 190, 120, 46}); !slices.Equal(got, []int{311, 227, 60, 23}) {
+		t.Errorf("OK button box = %v", got)
+	}
+	tiled := window
+	tiled.Placed = false
+	if got := boxMapper(tiled, shot, true)([]int{132, 190, 120, 46}); got != nil {
+		t.Errorf("a window with no known place got box %v", got)
+	}
+}
+
+// Two "Delete" buttons must not reach Jev as the same option.
+func TestControlCriteriaTellsRepeatsApart(t *testing.T) {
+	snap := uiSnapshot{
+		Elements: []uiElement{
+			{Ref: "w", Role: "list", Name: "Photos"},
+			{Ref: "a", Role: "label", Name: "June 2"}, {Ref: "b", Role: "push button", Name: "Delete"},
+			{Ref: "c", Role: "label", Name: "May 9"}, {Ref: "d", Role: "push button", Name: "Delete"},
+			{Ref: "e", Role: "push button", Name: "Share"},
+		},
+		Refs: map[string]uiRef{
+			"w": {Area: []int{0, 0, 900, 600}},
+			"a": {Area: []int{10, 10, 100, 30}}, "b": {Area: []int{800, 12, 80, 26}},
+			"c": {Area: []int{10, 500, 100, 30}}, "d": {Area: []int{800, 502, 80, 26}},
+			"e": {Area: []int{400, 280, 80, 26}},
+		},
+	}
+	controls, labels := controlCriteria(snap)
+	want := map[string]string{
+		"b": `push button "Delete" (top-right; in the row of "June 2")`,
+		"d": `push button "Delete" (bottom-right; in the row of "May 9")`,
+		"e": `push button "Share"`,
+	}
+	for ref, text := range want {
+		if controls[ref] != text {
+			t.Errorf("%s: got %q, want %q", ref, controls[ref], text)
+		}
+	}
+	if labels["d"] != "Delete" || controls["none"] == "" || len(controls) != 7 {
+		t.Fatalf("labels or options wrong: %v %v", labels, controls)
+	}
+}

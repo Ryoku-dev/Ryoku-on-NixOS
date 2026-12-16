@@ -9,9 +9,9 @@ import stage.services
 import stage.modules.common
 import stage.modules.common.widgets
 import stage.modules.common.functions
-import stage.modules.ii.background.widgets
 import stage.modules.ii.background.shortcuts
 import shell.services as ShellServices
+import Lithic as L
 
 /**
  * Edit Mode's panel: the surface that slides in from the right of the card.
@@ -99,9 +99,8 @@ Item {
         if (section === "bar")
             return page === "appearance" || page.startsWith("component:");
         if (section === "dock")
-            return page === "appearance" || page === "iiWidgets" || page === "widgets" || page.startsWith("apps:");
-        if (section === "style")
-            return page === "colours";
+            return page === "appearance" || (!PanelFamily.touchFirst && page === "settings")
+                || page.startsWith("design:") || page === "widgets" || page.startsWith("apps:");
         if (section === "wallpaper")
             return page.startsWith("wallpapers");
         return false;
@@ -153,12 +152,12 @@ Item {
     }
 
     // A page nested under another page steps back to it, not to the root.
-    readonly property var parentPages: ({ "iiWidgets": "appearance" })
+    readonly property var parentPages: ({})
 
     function goBack() {
         root.navDirection = -1;
         if (root.page !== "") {
-            GlobalStates.editDrawerPage = root.parentPages[root.page] ?? "";
+            GlobalStates.editDrawerPage = root.page.startsWith("design:") ? "settings" : (root.parentPages[root.page] ?? "");
             return;
         }
         if (root.backSection !== "") {
@@ -343,9 +342,9 @@ Item {
     }
 
     // The catalogue's categories, named and ordered as Settings names and
-    // orders them. A category the registry hands out that is not listed here -
-    // an extension's own - gets one of its own at the end, so a widget can
-    // never be added to the registry and then be missing from this list.
+    // orders them. A category the roster hands out that is not listed here -
+    // a store set's own - gets one of its own at the end, so a widget can
+    // never be installed and then be missing from this list.
     readonly property var widgetCategoryOrder: [
         { "key": "Clock", "title": Translation.tr("Clocks"), "icon": "schedule" },
         { "key": "Media", "title": Translation.tr("Media players"), "icon": "play_circle" },
@@ -382,38 +381,11 @@ Item {
         return groups.filter(group => group.items.length > 0);
     }
 
-    readonly property var widgetGroups: {
-        // With Ryoku's store mounted the catalogue is Ryoku's roster: the
-        // desktop's real widgets, grouped by their own set names. The
-        // reference's registry only serves the island's self-contained mode.
-        if (Config.widgetProvider)
-            return root.groupRows(Config.widgetCatalogue);
-        const groups = [];
-        const byKey = {};
-        for (const category of root.widgetCategoryOrder) {
-            const group = { "key": category.key, "title": category.title, "icon": category.icon, "items": [] };
-            groups.push(group);
-            byKey[category.key] = group;
-            for (const alias of (category.merge ?? []))
-                byKey[alias] = group;
-        }
-        for (const widget of (WidgetsRegistry.allWidgets ?? [])) {
-            const key = widget?.category ?? "";
-            let group = byKey[key];
-            if (!group) {
-                group = {
-                    "key": key === "" ? "other" : key,
-                    "title": key === "" ? Translation.tr("Other") : key,
-                    "icon": "widgets",
-                    "items": []
-                };
-                byKey[key] = group;
-                groups.push(group);
-            }
-            group.items.push(widget);
-        }
-        return groups.filter(group => group.items.length > 0);
-    }
+    // The catalogue is Ryoku's roster: the desktop's real widgets, its own and
+    // every installed set's, grouped by category. Without a provider mounted
+    // there is no desktop to list.
+    readonly property var widgetGroups: Config.widgetProvider
+        ? root.groupRows(Config.widgetCatalogue) : []
 
     function widgetGroupByKey(key) {
         return root.widgetGroups.find(group => group.key === key) ?? null;
@@ -440,6 +412,21 @@ Item {
             for (const widget of group.items)
                 rows.push({ "widget": widget, "hay": root.prepared(widget.name, widget.widgetId) });
         return rows;
+    }
+
+    // RyoStore's sets this desktop does not have answer the same query, by
+    // their name and every widget they hold. The lock tab catalogues lock
+    // widgets, which a store set does not add.
+    readonly property var storeSearchSets: {
+        const provider = Config.widgetProvider;
+        if (root.section !== "widgets" || !root.searching || root.lockTab
+                || root.page === "desktopApps" || !provider)
+            return [];
+        const rows = (provider.storeSets ?? []).map(set => ({
+            "set": set,
+            "hay": root.prepared(`${set.name} ${set.widgets.join(" ")}`, set.owner)
+        }));
+        return root.fuzzyPick(rows).map(row => row.set);
     }
 
     // What the widget list is showing: a query's answer, or the open category.
@@ -635,14 +622,12 @@ Item {
             DesktopShortcuts.addToFolder(root.screenName, destination, [app]);
         } else {
             const items = DesktopShortcuts.itemsFor(root.screenName);
-            const screen = Quickshell.screens.find(s => s.name === root.screenName);
             const grid = DesktopShortcuts.grid(root.screenName);
             const cell = DesktopShortcuts.firstFree(grid, DesktopShortcuts.takenCells(grid, items));
             if (!cell)
                 return;
             const point = DesktopShortcuts.cellPos(grid, cell.col, cell.row);
-            DesktopShortcuts.add(root.screenName, [app], point.x, point.y, "",
-                screen?.width ?? grid.area.screenWidth, screen?.height ?? grid.area.screenHeight);
+            DesktopShortcuts.add(root.screenName, [app], point.x, point.y, "");
         }
         if (DesktopShortcuts.hidden)
             DesktopShortcuts.setHidden(false);
@@ -738,8 +723,6 @@ Item {
             if (root.page === "createFolder")
                 return Translation.tr("New App Folder");
         }
-        if (root.page === "colours")
-            return Translation.tr("Colour scheme");
         if (root.page === "desktopApps")
             return Translation.tr("Add apps to desktop");
         if (root.page === "desktopIcons")
@@ -752,9 +735,11 @@ Item {
             return BarComponentRegistry.getComponent(root.page.substring(10))?.title ?? Translation.tr("Widget");
         if (root.page === "appearance")
             return root.section === "dock"
-                ? (PanelFamily.touchFirst ? Translation.tr("Taskbar appearance & items") : Translation.tr("Dock design & settings"))
+                ? (PanelFamily.touchFirst ? Translation.tr("Taskbar appearance & items") : Translation.tr("Dock design"))
                 : Translation.tr("Bar appearance");
-        if (root.page === "iiWidgets")
+        if (root.page === "settings")
+            return Translation.tr("Dock settings");
+        if (root.page.startsWith("design:"))
             return Translation.tr("Widgets & buttons");
         if (root.page === "widgets")
             return Translation.tr("Pinned apps & order");
@@ -804,27 +789,34 @@ Item {
         ghost.y = p.y - ghost.height / 2;
     }
 
-    Rectangle {
+    // The panel wears the desktop's style: the pane's plane and stroke, its
+    // corner cut or rounded by the library.
+    Item {
         id: panel
+        readonly property var planes: L.Lithic.planes()
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         width: Appearance.sizes.editModeDrawerWidth
-        color: Appearance.colors.colLayer0
-        radius: Appearance.rounding.small
-        border.width: 1
-        border.color: Appearance.colors.colOutline
         clip: true
 
-        // The remove tint: lit while a desktop widget is carried over the panel.
-        Rectangle {
+        L.CutRect {
             anchors.fill: parent
-            radius: panel.radius
-            color: root.dropWouldRemove ? Appearance.colors.colLayer1Active : "transparent"
-            Behavior on color {
-                enabled: !Appearance.reducedMotion
-                animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-            }
+            part: "drawer"
+            fill: panel.planes.pane
+            strokeWidth: 1
+            strokeColor: panel.planes.paneStroke !== undefined && panel.planes.paneStroke !== null
+                ? panel.planes.paneStroke : L.Lithic.vein
+        }
+
+        // The remove tint: lit while a desktop widget is carried over the panel.
+        L.CutRect {
+            anchors.fill: parent
+            part: "drawer"
+            fill: root.dropWouldRemove ? L.Lithic.alpha(L.Lithic.jasper, 0.16) : "transparent"
+            strokeWidth: root.dropWouldRemove ? 2 : 0
+            strokeColor: L.Lithic.jasper
+            L.ChiselColorBehavior on fill { duration: L.Lithic.style.motion.select }
         }
 
         ColumnLayout {
@@ -885,6 +877,7 @@ Item {
                     spacing: 1
 
                     RowLayout {
+                        visible: Appearance.engraved
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         spacing: Appearance.sizes.space2
@@ -915,7 +908,7 @@ Item {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         text: root.headerTitle
-                        font.family: Appearance.font.family.title
+                        font.family: L.Lithic.font.sans
                         font.pixelSize: Appearance.font.pixelSize.larger
                         font.weight: Font.Medium
                         color: Appearance.colors.colOnSurface
@@ -940,7 +933,7 @@ Item {
                     : root.section === "lock"
                         ? Translation.tr("What the lock screen shows besides your widgets.")
                     : root.section === "style"
-                        ? Translation.tr("Presets, light or dark, and the colours everything is drawn in. Changes apply at once; undo takes them back.")
+                        ? Translation.tr("Save a look and switch back to it. Colours are set in the wallpaper picker.")
                     : root.section === "wallpaper"
                         ? (root.lockTab
                             ? Translation.tr("The picture behind the lock screen. Position and zoom are set on the Desktop tab.")
@@ -949,7 +942,7 @@ Item {
                         ? Translation.tr("Drag a widget onto the bar to drop it where you want it, or open one to change how it looks.")
                         : (PanelFamily.touchFirst
                             ? Translation.tr("Configure taskbar appearance and items.")
-                            : Translation.tr("Pin apps, and choose how the dock itself is drawn."))
+                            : Translation.tr("Search for an app to pin it, or choose Pinned apps to change the order."))
                 font.family: Appearance.font.family.main
                 font.pixelSize: Appearance.font.pixelSize.small
                 font.weight: Font.Normal
@@ -1055,8 +1048,9 @@ Item {
             ClippingRectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                color: Appearance.withAlpha(Appearance.m3colors.m3surface, 0.965)
-                radius: Appearance.rounding.small
+                color: "transparent"
+                radius: Appearance.engraved ? 0
+                    : L.Lithic.cornerRadius(L.LithicTokens.cut.small, width, height)
 
                 Loader {
                     id: pageLoader
@@ -1099,7 +1093,7 @@ Item {
                         if (root.section === "lock")
                             return lockPage;
                         if (root.section === "style")
-                            return root.page === "colours" ? colourPage : stylePage;
+                            return stylePage;
                         if (root.section === "wallpaper")
                             return root.page.startsWith("wallpapers") ? wallpaperPage : wallpaperRootPage;
                         if (root.section === "bar") {
@@ -1110,15 +1104,26 @@ Item {
                             return barRootPage;
                         }
                         if (root.page === "appearance")
-                            return PanelFamily.touchFirst ? tabletDockAppearancePage : dockAppearancePage;
-                        if (root.page === "iiWidgets")
-                            return iiDockWidgetsPage;
+                            return PanelFamily.touchFirst ? tabletDockAppearancePage : dockDesignPage;
+                        if (root.page === "settings")
+                            return dockSettingsPage;
+                        if (root.page.startsWith("design:"))
+                            return dockDesignOptionsPage;
                         if (root.page === "widgets")
                             return dockWidgetsPage;
                         if (root.page.startsWith("apps:"))
                             return dockAppListPage;
                         return dockRootPage;
                     }
+                }
+
+                // A provider page with a text field asks for the keyboard the
+                // way the Style page does; most pages carry no such signal.
+                Connections {
+                    target: pageLoader.item
+                    ignoreUnknownSignals: true
+                    function onFieldFocusRequested(field) { root.requestFieldFocus(field); }
+                    function onFieldFocusReleased() { root.releaseFieldFocus(); }
                 }
             }
         }
@@ -1140,6 +1145,16 @@ Item {
             clip: true
             spacing: 3
             model: root.widgetGroups
+
+            // A header that grows or shrinks as widgets come and go would push
+            // the list a row out of place; one read from the top stays there.
+            header: EditPlacedWidgets {
+                width: categoryList.width
+                height: root.lockTab ? 0 : implicitHeight
+                visible: !root.lockTab && implicitHeight > 0
+                onHeightChanged: if (categoryList.contentY - categoryList.originY < 80)
+                    Qt.callLater(() => categoryList?.positionViewAtBeginning())
+            }
 
             delegate: EditPanelRow {
                 required property var modelData
@@ -1180,6 +1195,17 @@ Item {
                     anchors.topMargin: 10
                     spacing: 10
 
+                    // RyoStore's widget sets this desktop does not have, after
+                    // the ones it does. Loaded only on the desktop's catalogue
+                    // root, which is when the store is read at all.
+                    Loader {
+                        Layout.fillWidth: true
+                        active: !root.lockTab && !!Config.widgetProvider
+                        visible: active && item !== null && item.sets.length > 0
+                        sourceComponent: EditStoreWidgetSets {
+                            provider: Config.widgetProvider
+                        }
+                    }
                     EditPanelRow {
                         id: desktopAppsRow
                         Layout.fillWidth: true
@@ -1367,7 +1393,7 @@ Item {
                         anchors.right: parent.right
                         anchors.rightMargin: Tokens.s3
                         anchors.verticalCenter: parent.verticalCenter
-                        text: appRow.modelData.onScreen ? Translation.tr("ON") : "+"
+                        text: appRow.modelData.onScreen ? Translation.tr("On") : "+"
                         color: appRow.modelData.onScreen ? Tokens.inkOnBone : Tokens.inkDim
                         font.family: appRow.modelData.onScreen ? Tokens.mono : Tokens.ui
                         font.pixelSize: appRow.modelData.onScreen ? Tokens.fTiny : Tokens.fBody
@@ -1461,11 +1487,32 @@ Item {
                     }
                     onDragCancelled: root.dragMetadata = null
                 }
+
+                // A query's answer also names the store sets that hold a
+                // match, under the installed widgets that do. A footer gets no
+                // item spacing, hence the wrapper's own gutter.
+                footer: Item {
+                    width: widgetList.width
+                    height: storeMatches.item ? storeMatches.implicitHeight + storeMatches.anchors.topMargin + 3 : 0
+
+                    Loader {
+                        id: storeMatches
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.topMargin: widgetList.count > 0 ? 10 : 0
+                        active: root.searching && root.storeSearchSets.length > 0
+                        sourceComponent: EditStoreWidgetSets {
+                            provider: Config.widgetProvider
+                            sets: root.storeSearchSets
+                        }
+                    }
+                }
             }
 
             StyledText {
                 anchors.centerIn: parent
-                visible: widgetList.count === 0
+                visible: widgetList.count === 0 && root.storeSearchSets.length === 0
                 text: Translation.tr("No matches")
                 font.pixelSize: Appearance.font.pixelSize.small
                 color: Appearance.colors.colOnSurfaceVariant
@@ -1641,8 +1688,7 @@ Item {
         }
     }
 
-    // The dock's root: how it is drawn, what it carries, and the three answers
-    // to "why is this app in the list".
+    // Search covers every group. The pinned group also handles reordering.
     Component {
         id: dockRootPage
 
@@ -1656,14 +1702,36 @@ Item {
                 width: dockRoot.width
                 spacing: 3
 
+                Repeater {
+                    model: root.dockGroups
+
+                    delegate: EditPanelRow {
+                        required property var modelData
+                        required property int index
+                        readonly property bool reorder: modelData.key === "pinned" && !PanelFamily.touchFirst
+                        staggerIndex: index
+                        Layout.fillWidth: true
+                        first: index === 0
+                        last: index === root.dockGroups.length - 1
+                        symbol: modelData.icon
+                        title: reorder ? Translation.tr("Pinned apps") : modelData.title
+                        valueText: `${modelData.items.length}`
+                        onActivated: root.openPage(reorder ? "widgets" : "apps:" + modelData.key)
+                    }
+                }
+
+                EditPanelSectionLabel {
+                    text: PanelFamily.touchFirst ? Translation.tr("Taskbar") : Translation.tr("Appearance")
+                }
+
                 EditPanelRow {
                     visible: !PanelFamily.touchFirst
                     Layout.fillWidth: true
                     first: true
                     last: false
                     symbol: "palette"
-                    title: Translation.tr("Dock design & settings")
-                    subtitle: Translation.tr("Design, placement, behaviour and design details")
+                    title: Translation.tr("Dock design")
+                    subtitle: Translation.tr("Choose a design or browse RyoStore")
                     onActivated: root.openPage("appearance")
                 }
 
@@ -1672,10 +1740,10 @@ Item {
                     Layout.fillWidth: true
                     first: false
                     last: true
-                    symbol: "keep"
-                    title: Translation.tr("Pinned apps & order")
-                    subtitle: Translation.tr("Remove pins or move them into place")
-                    onActivated: root.openPage("widgets")
+                    symbol: "tune"
+                    title: Translation.tr("Dock settings")
+                    subtitle: Translation.tr("Position, icon size, behaviour and design options")
+                    onActivated: root.openPage("settings")
                 }
 
                 EditPanelRow {
@@ -1702,27 +1770,6 @@ Item {
                         : Translation.tr("The pins and the order the shell ships with")
                     trailingKind: "none"
                     onActivated: root.resetRequested("dock")
-                }
-
-                EditPanelSectionLabel {
-                    text: Translation.tr("Apps")
-                }
-
-                Repeater {
-                    model: root.dockGroups
-
-                    delegate: EditPanelRow {
-                        required property var modelData
-                        required property int index
-                        staggerIndex: index
-                        Layout.fillWidth: true
-                        first: index === 0
-                        last: index === root.dockGroups.length - 1
-                        symbol: modelData.icon
-                        title: modelData.title
-                        valueText: `${modelData.items.length}`
-                        onActivated: root.openPage("apps:" + modelData.key)
-                    }
                 }
 
                 Item {
@@ -1772,15 +1819,34 @@ Item {
     }
 
     Component {
-        id: dockAppearancePage
+        id: dockDesignPage
+        EditDockDesignPicker {
+            currentValue: ShellServices.Dock.design
+            onSelected: value => ShellServices.Dock.setCfg("design", value)
+        }
+    }
+
+    Component {
+        id: dockSettingsPage
         EditDockAppearancePage {
             onPageRequested: page => root.openPage(page)
         }
     }
 
     Component {
-        id: iiDockWidgetsPage
-        EditIiDockWidgetsPage {}
+        id: dockDesignOptionsPage
+        Loader {
+            id: designPage
+            readonly property var contribution: ShellServices.Shells.contributions("dock")
+                .find(choice => choice.id === ShellServices.Dock.design) ?? null
+            source: contribution?.optionsUrl ?? ""
+            onLoaded: if (item) item.page = root.page.substring(7)
+            Connections {
+                target: designPage.item
+                ignoreUnknownSignals: true
+                function onPageRequested(page) { root.openPage("design:" + page); }
+            }
+        }
     }
 
     Component {
@@ -2080,7 +2146,6 @@ Item {
     Component {
         id: stylePage
         EditStylePage {
-            onOpenPageRequested: page => root.openPage(page)
             onFieldFocusRequested: field => root.requestFieldFocus(field)
             onFieldFocusReleased: root.releaseFieldFocus()
         }
@@ -2123,11 +2188,6 @@ Item {
             target: root.wallpaperPageTarget
             screenName: root.screenName
         }
-    }
-
-    Component {
-        id: colourPage
-        EditColourPage {}
     }
 
     // The lock screen's own face: the switches, whatever its toolbars have

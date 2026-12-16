@@ -96,4 +96,35 @@ ryoku_stage_variant cachyos "$tmp/cachyos"
 diff --no-dereference -qr "$tmp/once" "$tmp/cachyos" >/dev/null \
   || fail 'running the CachyOS transform twice changes its output'
 
+copy_profile "$tmp/universal"
+ryoku_stage_variant universal "$tmp/universal"
+ryoku_stage_variant universal "$tmp/universal"
+(
+  declare -A file_permissions=()
+  # shellcheck source=/dev/null
+  source "$tmp/universal/profiledef.sh"
+  for exe in /usr/local/bin/xbps-{install,query} \
+    /usr/share/ryoku/{installation/backend/ryoku-install,void/iso/backend/ryoku-install,system/packages/resolve,installation/iso/online/nixos.sh,system/boot/limine/ryoku-windows-entry}; do
+    [[ ${file_permissions[$exe]:-} == 0:0:755 ]] || fail "mkarchiso would strip the execute bit from $exe"
+  done
+)
+for pkg in linux nix cachyos-keyring cachyos-mirrorlist; do
+  [[ $(grep -cx "$pkg" "$tmp/universal/packages.x86_64") == 1 ]] || fail "missing or duplicate live $pkg"
+done
+! grep -qx linux-cachyos "$tmp/universal/packages.x86_64" || fail "universal must boot stock Linux"
+awk '/^\[extra\]$/{extra=NR} /^\[cachyos\]$/{cachy=NR} END{exit !(extra && extra<cachy)}' "$tmp/universal/pacman.conf" ||
+  fail "universal images must keep Arch first"
+for file in "$tmp/universal"/efiboot/loader/entries/*.conf "$tmp/universal/syslinux/archiso_sys-linux.cfg" "$tmp/universal/grub/loopback.cfg"; do
+  grep -q 'cow_spacesize=50%' "$file" || fail "missing online overlay limit in $file"
+done
+# archiso's default is copytoram=auto, which puts the 2 GB image in RAM unasked
+# and leaves the NixOS install short of memory. Only the menu entry may ask.
+while IFS= read -r line; do
+  [[ " $line " =~ \ copytoram(=n)?\  && $(grep -o copytoram <<<"$line" | wc -l) == 1 ]] ||
+    fail "boot entry leaves copy to RAM on auto: $line"
+done < <(grep -rhE '^[[:space:]]*(options|APPEND|linux)[[:space:]].*archisobasedir=' \
+  "$tmp/universal/efiboot" "$tmp/universal/syslinux" "$tmp/universal/grub")
+grep -q ' copytoram$' "$tmp/universal/efiboot/loader/entries/03-ryoku-copytoram.conf" ||
+  fail 'the copy to RAM entry must still copy'
+
 printf 'iso-variant-stage: PASS\n'

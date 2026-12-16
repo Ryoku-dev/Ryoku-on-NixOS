@@ -1,20 +1,22 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import Ryoku.Ui.Singletons
 
 // Updates view for the Hub, fed by the daemon "updates" topic (ryoku status
 // --json). The daemon owns the background check; check() forces a fresh run.
 Singleton {
     id: root
 
+<<<<<<< port (migration/single-branch)
     property string backend: Quickshell.env("RYOKU_UPDATE_BACKEND") || ""
     property bool canUpdate: backend !== "nix"
     property string source: ""
 
     readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
+=======
+>>>>>>> upstream Ryoku 2.0.0 (0504f31)
     property var frame: ({})
-
 
     property bool available: false
     property string currentVersion: ""
@@ -50,6 +52,8 @@ Singleton {
 
 
     property var lastChecked: null
+    // a page that shows checkedAgo turns the minute tick on while it is open
+    property bool clockShown: false
     property int tick: 0
     readonly property string checkedAgo: {
         root.tick;
@@ -70,8 +74,9 @@ Singleton {
     }
 
 
-    function check() { root.send("updates.check", {}); }
+    function check() { Bus.call("updates.check", {}); }
 
+<<<<<<< port (migration/single-branch)
     function apply(t) {
         try {
             var o = JSON.parse(t);
@@ -79,73 +84,39 @@ Singleton {
             root.canUpdate = root.backend !== "nix" || o.canUpdate === true;
             root.source = o.source || "";
             root.frame = o;
+=======
+    // shared bus frame, never mutate it
+    function apply(o) {
+        if (!o || typeof o !== "object")
+            return;
+        root.frame = o;
+>>>>>>> upstream Ryoku 2.0.0 (0504f31)
 
-            // a packaged box on a named release: show the release names,
-            // else the commit pair a checkout reports.
-            var named = !!(o.release && o.channelRelease);
-            root.currentVersion = named ? o.release : (o.installedVersion || "");
-            root.latestVersion = named ? o.channelRelease : (o.latestVersion || "");
-            root.currentName = o.releaseName || "";
-            root.latestName = o.channelReleaseName || "";
-            root.branch = o.channel || "main";
-            root.behind = o.pendingUpdates || 0;
-            root.updates = o.updates || [];
-            root.recent = o.recent || [];
-            root.packages = o.packages || [];
-            root.available = o.available === true;
-            root.lastChecked = new Date();
-        } catch (e) {}
-    }
-
-    function send(method, args) {
-        ctl.queued += "call " + method + " " + JSON.stringify(args) + "\n";
-        if (ctl.connected)
-            ctl.flushQueued();
-        else
-            ctl.connected = true;
-    }
-
-    Socket {
-        id: sub
-        path: root.sockPath
-        parser: SplitParser { onRead: line => root.apply(line) }
-        Component.onCompleted: connected = true
-        onConnectionStateChanged: {
-            if (connected) {
-                write("subscribe updates\n");
-                flush();
-            } else {
-                retry.restart();
-            }
-        }
-    }
-
-    Timer {
-        id: retry
-        interval: 2000
-        onTriggered: if (!sub.connected) sub.connected = true
-    }
-
-    Socket {
-        id: ctl
-        path: root.sockPath
-        property string queued: ""
-        function flushQueued() {
-            if (queued.length === 0)
-                return;
-            write(queued);
-            flush();
-            queued = "";
-        }
-        onConnectionStateChanged: if (connected) flushQueued()
+        // a packaged box on a named release: show the release names,
+        // else the commit pair a checkout reports.
+        var named = !!(o.release && o.channelRelease);
+        root.currentVersion = named ? o.release : (o.installedVersion || "");
+        root.latestVersion = named ? o.channelRelease : (o.latestVersion || "");
+        root.currentName = o.releaseName || "";
+        root.latestName = o.channelReleaseName || "";
+        root.branch = o.channel || "main";
+        root.behind = o.pendingUpdates || 0;
+        root.updates = o.updates || [];
+        root.recent = o.recent || [];
+        root.packages = o.packages || [];
+        root.available = o.available === true;
+        root.lastChecked = new Date();
     }
 
     Timer {
         interval: 30000
-        running: true
+        running: root.clockShown
         repeat: true
         onTriggered: root.tick++
     }
 
-    Component.onCompleted: root.check()
+    Component.onCompleted: {
+        Bus.subscribe("updates", data => root.apply(data));
+        root.check();
+    }
 }

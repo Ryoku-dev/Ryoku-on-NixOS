@@ -55,6 +55,17 @@ func loadProductRegistry(ctx context.Context, cache *Cache, category string, ref
 }
 
 func productEntryItem(base, category string, entry ProductEntry) (Item, error) {
+	return sourceEntryItem("", base, category, entry)
+}
+
+// cacheEntryItem is productEntryItem for the store a cache serves.
+func cacheEntryItem(cache *Cache, category string, entry ProductEntry) (Item, error) {
+	return sourceEntryItem(cache.source, cache.base, category, entry)
+}
+
+// sourceEntryItem reads installed state from source's own receipt, so one
+// store's install never reads as another's.
+func sourceEntryItem(source, base, category string, entry ProductEntry) (Item, error) {
 	item := Item{
 		ID: entry.ID, Category: category, Name: entry.Name,
 		Summary: entry.Summary, Description: entry.Description,
@@ -64,8 +75,12 @@ func productEntryItem(base, category string, entry ProductEntry) (Item, error) {
 		Screenshots: resolveAssets(base, entry.Path, entry.Screenshots),
 		Tags:        entry.Tags, Accent: entry.Accent, Surface: entry.Surface,
 		Upstream: entry.Upstream, Discord: entry.Discord,
+		// a store the user added is never official or bot-tracked, whatever
+		// its registry says
+		Official: entry.Official && source == "", UpstreamTracked: entry.UpstreamTracked && source == "",
 		DownloadPaused: entry.DownloadPaused, DownloadPauseReason: entry.DownloadPauseReason,
 		RequiredWindowManager: entry.WindowManager, RequiredPackageManagers: entry.PackageManagers,
+		Metadata: itemMetadata(entry.Metadata),
 	}
 	if ok, running := productWindowManagerGate(entry.WindowManager); !ok {
 		item.Unavailable = true
@@ -82,7 +97,7 @@ func productEntryItem(base, category string, entry ProductEntry) (Item, error) {
 	// local problem, not a source outage: leave the product installable
 	// (reinstalling rewrites the receipt) rather than erroring the provider,
 	// which BuildCatalog would fold into a misleading store-wide "offline".
-	if receipt, err := readReceipt(category, entry.ID); err == nil {
+	if receipt, err := readSourceReceipt(source, category, entry.ID); err == nil {
 		item.Installed = true
 		item.InstalledVersion = receipt.Version
 		item.UpdateAvailable = receipt.Version != entry.Version
@@ -126,7 +141,8 @@ func productRegistryAbsent(err error) bool {
 // authoritative registry so a stale provider cache cannot hide the refusal,
 // checks the entry by id alone so a client request carries no bypass, and leaves
 // the product listed and removable: only fetching new payload is blocked.
-func assertProductInstallable(ctx context.Context, cache *Cache, category, id string) error {
+// allowPaused lets a migration replace an install the user already has.
+func assertProductInstallable(ctx context.Context, cache *Cache, category, id string, allowPaused bool) error {
 	entries, _, err := loadProductRegistry(ctx, cache, category, true)
 	if err != nil {
 		return err
@@ -134,6 +150,9 @@ func assertProductInstallable(ctx context.Context, cache *Cache, category, id st
 	entry, err := findProductEntry(entries, id)
 	if err != nil {
 		return err
+	}
+	if category == profilesCategory && !entry.Official {
+		return fmt.Errorf("unknown product %q", id)
 	}
 	if ok, running := productWindowManagerGate(entry.WindowManager); !ok {
 		if entry.WindowManagerReason != "" {
@@ -147,7 +166,7 @@ func assertProductInstallable(ctx context.Context, cache *Cache, category, id st
 		return fmt.Errorf("%s/%s: not available on this system: %s",
 			category, id, packageManagerReason(entry.PackageManagersReason))
 	}
-	if !entry.DownloadPaused {
+	if !entry.DownloadPaused || allowPaused {
 		return nil
 	}
 	if entry.DownloadPauseReason != "" {

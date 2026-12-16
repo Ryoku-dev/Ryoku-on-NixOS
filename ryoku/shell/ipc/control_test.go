@@ -1,65 +1,90 @@
 package main
 
 import (
+	"context"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	wm "ryoku-wm"
 )
 
-// parseBarEdge is the whole grammar of `bar <edge|all> <toggle|reveal|hide>`; a
-// wrong edge or action must not reach the frame, and a missing one must not be
-// silently accepted as a default.
-func TestParseBarEdge(t *testing.T) {
-	for _, edge := range []string{"top", "bottom", "left", "right", "all"} {
-		for _, action := range []string{"toggle", "reveal", "hide"} {
-			e, a, ok := parseBarEdge([]string{edge, action})
-			if !ok || e != edge || a != action {
-				t.Errorf("parseBarEdge(%s %s) = (%q,%q,%v), want (%q,%q,true)", edge, action, e, a, ok, edge, action)
-			}
-		}
+func TestAppLocksArePerUser(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "/run/user/test")
+	if got := qsLockPath("ryoku-hub"); got != "/run/user/test/ryoku-hub.lock" {
+		t.Fatal(got)
 	}
-	for _, args := range [][]string{
-		{},
-		{"left"},
-		{"left", "toggle", "extra"},
-		{"sideways", "toggle"},
-		{"left", "sideways"},
-		{"toggle", "left"},
-	} {
-		if _, _, ok := parseBarEdge(args); ok {
-			t.Errorf("parseBarEdge(%v) accepted, want rejection", args)
-		}
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	if got := qsLockPath("ryoku-card-studio"); got != "/tmp/ryoku-card-studio-"+strconv.Itoa(os.Getuid())+".lock" {
+		t.Fatal(got)
 	}
 }
 
-// The audio verb steps volume by the reference literal (5% of the [0,1] range),
-// clamps the rise at 1.0, and toggles mute; those argv are the behaviour, so
-// pin them.
-func TestAudioArgv(t *testing.T) {
-	cases := map[string][]string{
-		"up":   {"set-volume", "-l", "1", "@DEFAULT_AUDIO_SINK@", "5%+"},
-		"down": {"set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"},
-		"mute": {"set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"},
+// The bar's wheel has to land where the key lands, so the volume verbs run the
+// same helper the media keys run, and mute stays a direct sink toggle.
+func TestAudioCmd(t *testing.T) {
+	cases := map[string]struct {
+		name string
+		argv []string
+	}{
+		"up":   {"ryoku-volume", []string{"up"}},
+		"down": {"ryoku-volume", []string{"down"}},
+		"mute": {"wpctl", []string{"set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"}},
 	}
 	for sub, want := range cases {
-		got, ok := audioArgv(sub)
-		if !ok || !reflect.DeepEqual(got, want) {
-			t.Errorf("audioArgv(%q) = (%v,%v), want (%v,true)", sub, got, ok, want)
+		name, argv, ok := audioCmd(sub)
+		if !ok || name != want.name || !reflect.DeepEqual(argv, want.argv) {
+			t.Errorf("audioCmd(%q) = (%q,%v,%v), want (%q,%v,true)", sub, name, argv, ok, want.name, want.argv)
 		}
 	}
-	if _, ok := audioArgv("sideways"); ok {
-		t.Errorf("audioArgv(sideways) accepted, want rejection")
+	if _, _, ok := audioCmd("sideways"); ok {
+		t.Errorf("audioCmd(sideways) accepted, want rejection")
 	}
 }
 
-// The brightness verb steps by the reference literal (5 of the [0,100] range).
+func TestSetAudioStepPersistsAndValidates(t *testing.T) {
+	store := newTestStore(t)
+	d := &daemon{settings: store}
+
+	for _, step := range []string{"2", "20"} {
+		if got := d.dispatch("audio set-step " + step); got != "ok" {
+			t.Fatalf("dispatch audio set-step %q = %q, want ok", step, got)
+		}
+		if got := frameNum(t, store.frameLocked(), "audio.volumeStep"); got != float64(mustAtoi(t, step)) {
+			t.Fatalf("audio.volumeStep = %v, want %s", got, step)
+		}
+	}
+
+	for _, step := range []string{"", "0", "21", "2.5", "abc"} {
+		if got := d.dispatch("audio set-step " + step); !strings.HasPrefix(got, "err audio:") {
+			t.Errorf("dispatch audio set-step %q = %q, want audio error", step, got)
+		}
+	}
+
+	// The saved preference survives loading a fresh settings store.
+	reloaded := newSettingsStore(store.path)
+	if got := frameNum(t, reloaded.frameLocked(), "audio.volumeStep"); got != 20 {
+		t.Fatalf("persisted audio.volumeStep = %v, want 20", got)
+	}
+}
+
+func mustAtoi(t *testing.T, value string) int {
+	t.Helper()
+	n, err := strconv.Atoi(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// The brightness verb hands the helper its word, so the helper's own setting and
+// clamping are the only ones in play.
 func TestBrightnessArgv(t *testing.T) {
-	cases := map[string][]string{
-		"up":   {"+5"},
-		"down": {"-5"},
-	}
-	for sub, want := range cases {
+	for sub, want := range map[string][]string{"up": {"up"}, "down": {"down"}} {
 		got, ok := brightnessArgv(sub)
 		if !ok || !reflect.DeepEqual(got, want) {
 			t.Errorf("brightnessArgv(%q) = (%v,%v), want (%v,true)", sub, got, ok, want)
@@ -96,16 +121,18 @@ func TestDispatchControlErrors(t *testing.T) {
 	cases := map[string]string{
 		"menu":                            "err menu",
 		"menu bogus":                      "err menu",
-		"bar":                             "err bar",
-		"bar left":                        "err bar",
-		"bar sideways toggle":             "err bar",
-		"bar left sideways":               "err bar",
 		"audio":                           "err audio",
 		"audio sideways":                  "err audio",
 		"brightness":                      "err brightness",
 		"brightness sideways":             "err brightness",
 		"hub":                             "err hub",
 		"hub bogus":                       "err hub",
+		"hub open display users":          "err hub",
+		"hub close now":                   "err hub",
+		"hub open users a b":              "err hub",
+		"studio":                          "err studio",
+		"studio close":                    "err studio",
+		"studio open picture now":         "err studio",
 		"lock-quiesce now":                "err lock-quiesce",
 		"sleep-ready":                     "err sleep-ready",
 		"sleep-ready now":                 "err sleep-ready",
@@ -121,6 +148,470 @@ func TestDispatchControlErrors(t *testing.T) {
 		if !strings.HasPrefix(got, prefix) {
 			t.Errorf("dispatch(%q) = %q, want prefix %q", cmd, got, prefix)
 		}
+	}
+}
+
+// a Hub that isn't a bus client (older build, or its bus never connected) still gets found by the qs probe
+func TestHubOpenUsersProfile(t *testing.T) {
+	calls := fakeQs(t, func(context.Context, int) ([]byte, []byte, error) { return nil, nil, nil })
+	launches, _ := fakeHubLaunch(t, nil)
+	d := &daemon{wmc: wm.OpenNamed("does-not-exist")}
+	if got := d.dispatch("hub open users hacker"); got != "ok" {
+		t.Fatalf("dispatch = %q, want ok", got)
+	}
+	want := [][]string{
+		{"-c", "hub", "ipc", "call", "nav", "section"},
+		{"-c", "hub", "ipc", "call", "users", "fromProfile", "hacker"},
+	}
+	hubWaitFor(t, func() bool { return len(calls()) >= len(want) })
+	if got := calls(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("hub qs calls = %q, want %q", got, want)
+	}
+	if n := launches(); n != 0 {
+		t.Fatalf("a running Hub was launched again (%d)", n)
+	}
+}
+
+func TestHubOpenWarmBusSendsOneCmd(t *testing.T) {
+	calls := fakeQs(t, func(context.Context, int) ([]byte, []byte, error) { return nil, nil, nil })
+	launches, _ := fakeHubLaunch(t, nil)
+	fb := fakeBusClient(t, "hub", 4242, "nav", "users", "hub")
+	d := &daemon{wmc: wm.OpenNamed("does-not-exist")}
+	for _, tc := range []struct {
+		line string
+		want busCmd
+	}{
+		{"hub open displays/night-light", busCmd{Target: "nav", Fn: "open", Args: []string{"displays/night-light"}}},
+		// an old section name passes through for the Hub's alias table
+		{"hub open gpu", busCmd{Target: "nav", Fn: "open", Args: []string{"gpu"}}},
+		{"hub open users hacker", busCmd{Target: "users", Fn: "fromProfile", Args: []string{"hacker"}}},
+	} {
+		before := len(fb.cmds())
+		if got := d.dispatch(tc.line); got != "ok" {
+			t.Fatalf("dispatch %q = %q, want ok", tc.line, got)
+		}
+		hubWaitFor(t, func() bool { return len(fb.cmds()) > before })
+		time.Sleep(50 * time.Millisecond)
+		cmds := fb.cmds()[before:]
+		if len(cmds) != 1 || !sameBusCmd(cmds[0], tc.want) {
+			t.Fatalf("%s: bus cmds = %+v, want one %+v", tc.line, cmds, tc.want)
+		}
+	}
+	if got := calls(); len(got) != 0 {
+		t.Fatalf("warm open ran qs: %q", got)
+	}
+	if n := launches(); n != 0 {
+		t.Fatalf("warm open launched the Hub (%d)", n)
+	}
+}
+
+// Super+, right after Settings was closed: the closing Hub still holds the lock while
+// its saves land but answers nothing, so the open waits for it to let go and starts the
+// next one on the page instead of finding the lock held and doing nothing
+func TestHubOpenColdPastAQuittingHub(t *testing.T) {
+	fakeQs(t, func(context.Context, int) ([]byte, []byte, error) {
+		return nil, []byte("No running instances for this config.\n"), nil
+	})
+	registered := make(chan *fakeBus, 1)
+	launches, starts := fakeQuittingHubLaunch(t, 2, func() {
+		registered <- fakeBusClient(t, "hub", 4646, "nav", "users", "hub")
+	})
+	d := &daemon{wmc: wm.OpenNamed("does-not-exist")}
+	if got := d.dispatch("hub open displays"); got != "ok" {
+		t.Fatalf("dispatch = %q, want ok", got)
+	}
+	var fb *fakeBus
+	select {
+	case fb = <-registered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the open never started a Hub after the quitting one let go")
+	}
+	time.Sleep(100 * time.Millisecond)
+	if n := launches(); n != 3 {
+		t.Fatalf("launches = %d, want 3 (two refused while the old Hub quit, then one)", n)
+	}
+	if got := starts(); !reflect.DeepEqual(got, []string{"displays", "displays", "displays"}) {
+		t.Fatalf("launch start pages = %q, want displays each time", got)
+	}
+	if cmds := fb.cmds(); len(cmds) != 0 {
+		t.Fatalf("bus cmds = %+v, want none: the page goes with the launch", cmds)
+	}
+}
+
+// a cold open names its page in the launch itself, so the Hub never builds Home first
+// and nothing waits on the bus for it
+func TestHubOpenColdPassesStartPage(t *testing.T) {
+	calls := fakeQs(t, func(context.Context, int) ([]byte, []byte, error) {
+		return nil, []byte("No running instances for this config.\n"), nil
+	})
+	registered := make(chan *fakeBus, 1)
+	launches, starts := fakeHubLaunch(t, func() {
+		registered <- fakeBusClient(t, "hub", 4343, "nav", "users", "hub")
+	})
+	d := &daemon{wmc: wm.OpenNamed("does-not-exist")}
+	if got := d.dispatch("hub open displays"); got != "ok" {
+		t.Fatalf("dispatch = %q, want ok", got)
+	}
+	var fb *fakeBus
+	select {
+	case fb = <-registered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the cold open never launched the Hub")
+	}
+	time.Sleep(100 * time.Millisecond)
+	if got := starts(); !reflect.DeepEqual(got, []string{"displays"}) {
+		t.Fatalf("launch start pages = %q, want [displays]", got)
+	}
+	if cmds := fb.cmds(); len(cmds) != 0 {
+		t.Fatalf("bus cmds = %+v, want none", cmds)
+	}
+	probe := [][]string{{"-c", "hub", "ipc", "call", "nav", "section"}}
+	if got := calls(); !reflect.DeepEqual(got, probe) {
+		t.Fatalf("qs calls = %q, want only the probe %q", got, probe)
+	}
+	if n := launches(); n != 1 {
+		t.Fatalf("launches = %d, want 1", n)
+	}
+}
+
+func TestHubCloseOverBus(t *testing.T) {
+	calls := fakeQs(t, func(context.Context, int) ([]byte, []byte, error) { return nil, nil, nil })
+	fb := fakeBusClient(t, "hub", 4444, "nav", "users", "hub")
+	d := &daemon{wmc: wm.OpenNamed("does-not-exist")}
+	if got := d.dispatch("hub close"); got != "ok" {
+		t.Fatalf("dispatch = %q, want ok", got)
+	}
+	hubWaitFor(t, func() bool { return len(fb.cmds()) >= 1 })
+	want := busCmd{Target: "hub", Fn: "close"}
+	if cmds := fb.cmds(); len(cmds) != 1 || !sameBusCmd(cmds[0], want) {
+		t.Fatalf("bus cmds = %+v, want one %+v", cmds, want)
+	}
+	if got := calls(); len(got) != 0 {
+		t.Fatalf("close ran qs: %q", got)
+	}
+}
+
+// two cold opens race for the one Hub; the open that loses the lock hands its page to the
+// instance the other started, instead of dropping it
+func TestHubOpenLosingColdOpenHandsItsPageOver(t *testing.T) {
+	fakeQs(t, func(context.Context, int) ([]byte, []byte, error) {
+		return nil, []byte("No running instances for this config.\n"), nil
+	})
+	prev := hubLaunch
+	release := make(chan struct{})
+	registered := make(chan *fakeBus, 1)
+	var mu sync.Mutex
+	winner := ""
+	hubLaunch = func(_, start string) (func() error, error) {
+		mu.Lock()
+		first := winner == ""
+		if first {
+			winner = start
+		}
+		mu.Unlock()
+		if !first {
+			return func() error { return errHubStarting }, nil
+		}
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			registered <- fakeBusClient(t, "hub", 4545, "nav", "users", "hub")
+		}()
+		return func() error { <-release; return nil }, nil
+	}
+	t.Cleanup(func() {
+		close(release)
+		hubLaunch = prev
+	})
+	d := &daemon{wmc: wm.OpenNamed("does-not-exist")}
+	for _, line := range []string{"hub open about", "hub open power"} {
+		if got := d.dispatch(line); got != "ok" {
+			t.Fatalf("dispatch %q = %q, want ok", line, got)
+		}
+	}
+	var fb *fakeBus
+	select {
+	case fb = <-registered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("neither open launched the Hub")
+	}
+	hubWaitFor(t, func() bool { return len(fb.cmds()) >= 1 })
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	loser := map[string]string{"about": "power", "power": "about"}[winner]
+	mu.Unlock()
+	want := busCmd{Target: "nav", Fn: "open", Args: []string{loser}}
+	if cmds := fb.cmds(); len(cmds) != 1 || !sameBusCmd(cmds[0], want) {
+		t.Fatalf("bus cmds = %+v, want one %+v (the page of the open that lost the lock)", cmds, want)
+	}
+}
+
+// with the daemon down, `hub open` still opens Settings on the page
+func TestHubOpenWithoutTheDaemonLaunchesOnThePage(t *testing.T) {
+	fakeQs(t, func(context.Context, int) ([]byte, []byte, error) {
+		return nil, []byte("No running instances for this config.\n"), nil
+	})
+	launches, starts := fakeHubLaunch(t, nil)
+	if err := sendCommand("hub open displays"); err != nil {
+		t.Fatalf("hub open with the daemon down: %v", err)
+	}
+	if n := launches(); n != 1 {
+		t.Fatalf("launches = %d, want 1", n)
+	}
+	if got := starts(); !reflect.DeepEqual(got, []string{"displays"}) {
+		t.Fatalf("launch start pages = %q, want [displays]", got)
+	}
+}
+
+// with the daemon down and Settings running, `hub open` navigates it over qs ipc
+func TestHubOpenWithoutTheDaemonNavigatesARunningHub(t *testing.T) {
+	calls := fakeQs(t, func(context.Context, int) ([]byte, []byte, error) { return nil, nil, nil })
+	launches, _ := fakeHubLaunch(t, nil)
+	if err := sendCommand("hub open power"); err != nil {
+		t.Fatalf("hub open with the daemon down: %v", err)
+	}
+	want := [][]string{
+		{"-c", "hub", "ipc", "call", "nav", "section"},
+		{"-c", "hub", "ipc", "call", "nav", "open", "power"},
+	}
+	if got := calls(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("qs calls = %q, want %q", got, want)
+	}
+	if n := launches(); n != 0 {
+		t.Fatalf("a running Hub was launched again (%d)", n)
+	}
+}
+
+// with the daemon down, an open right after Settings was closed waits out the quitting
+// Hub the same way
+func TestHubOpenWithoutTheDaemonPastAQuittingHub(t *testing.T) {
+	fakeQs(t, func(context.Context, int) ([]byte, []byte, error) {
+		return nil, []byte("No running instances for this config.\n"), nil
+	})
+	launches, starts := fakeQuittingHubLaunch(t, 1, nil)
+	if err := sendCommand("hub open power"); err != nil {
+		t.Fatalf("hub open with the daemon down: %v", err)
+	}
+	if n := launches(); n != 2 {
+		t.Fatalf("launches = %d, want 2", n)
+	}
+	if got := starts(); !reflect.DeepEqual(got, []string{"power", "power"}) {
+		t.Fatalf("launch start pages = %q, want power both times", got)
+	}
+}
+
+// fakeQuittingHubLaunch: the first held launches find the lock taken by a Hub on its way
+// out (refused at once); the later ones start a Hub that runs until the test ends
+func fakeQuittingHubLaunch(t *testing.T, held int, start func()) (func() int, func() []string) {
+	t.Helper()
+	prev, prevRetry := hubLaunch, hubRetryWait
+	done := make(chan struct{})
+	var mu sync.Mutex
+	var pages []string
+	hubLaunch = func(_, page string) (func() error, error) {
+		mu.Lock()
+		pages = append(pages, page)
+		busy := len(pages) <= held
+		mu.Unlock()
+		if busy {
+			return func() error { return errHubStarting }, nil
+		}
+		if start != nil {
+			go start()
+		}
+		return func() error { <-done; return nil }, nil
+	}
+	hubRetryWait = 20 * time.Millisecond
+	t.Cleanup(func() {
+		close(done)
+		hubLaunch, hubRetryWait = prev, prevRetry
+	})
+	launches := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(pages)
+	}
+	starts := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), pages...)
+	}
+	return launches, starts
+}
+
+func fakeHubLaunch(t *testing.T, start func()) (func() int, func() []string) {
+	t.Helper()
+	return fakeLaunch(t, &hubLaunch, start)
+}
+
+func fakeLaunch(t *testing.T, launch *func(string, string) (func() error, error), start func()) (func() int, func() []string) {
+	t.Helper()
+	prev := *launch
+	done := make(chan struct{})
+	var mu sync.Mutex
+	n := 0
+	var pages []string
+	*launch = func(_, page string) (func() error, error) {
+		mu.Lock()
+		n++
+		pages = append(pages, page)
+		mu.Unlock()
+		if start != nil {
+			go start()
+		}
+		return func() error { <-done; return nil }, nil
+	}
+	t.Cleanup(func() {
+		close(done)
+		*launch = prev
+	})
+	launches := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return n
+	}
+	starts := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), pages...)
+	}
+	return launches, starts
+}
+
+// Card Studio lives inside the Hub's tree, which `qs -c` cannot name
+func TestQsSelectStudio(t *testing.T) {
+	prev := shellDir
+	t.Cleanup(func() { shellDir = prev })
+	t.Setenv("XDG_CONFIG_HOME", "/cfg")
+	shellDir = ""
+	if got, want := qsSelect("studio"), []string{"-p", "/cfg/quickshell/hub/studio"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("packaged qsSelect(studio) = %q, want %q", got, want)
+	}
+	shellDir = "/src/ryoku/shell"
+	if got, want := qsSelect("studio"), []string{"-p", "/src/ryoku/hub/quickshell/studio"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("dev qsSelect(studio) = %q, want %q", got, want)
+	}
+}
+
+// a running studio switches section over its own ipc and is never launched twice;
+// no section keeps the one it shows, an unknown one opens Design
+func TestStudioOpenWarmCallsItsIpc(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", "/cfg")
+	calls := fakeQs(t, func(context.Context, int) ([]byte, []byte, error) { return nil, nil, nil })
+	launches, _ := fakeLaunch(t, &studioLaunch, nil)
+	d := &daemon{wmc: wm.OpenNamed("does-not-exist")}
+	for _, tc := range []struct{ line, section string }{
+		{"studio open picture", "picture"},
+		{"studio open resources", "resources"},
+		{"studio open", ""},
+		{"studio open emblem", "design"},
+	} {
+		before := len(calls())
+		if got := d.dispatch(tc.line); got != "ok" {
+			t.Fatalf("dispatch %q = %q, want ok", tc.line, got)
+		}
+		hubWaitFor(t, func() bool { return len(calls()) > before })
+		time.Sleep(50 * time.Millisecond)
+		want := [][]string{{"-p", "/cfg/quickshell/hub/studio", "ipc", "call", "studio", "open", tc.section}}
+		if got := calls()[before:]; !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: qs calls = %q, want %q", tc.line, got, want)
+		}
+	}
+	if n := launches(); n != 0 {
+		t.Fatalf("a running studio was launched again (%d)", n)
+	}
+}
+
+// a cold open starts the one studio on its section, Design when none is named
+func TestStudioOpenColdStartsOnTheSection(t *testing.T) {
+	for _, tc := range []struct{ line, start string }{
+		{"studio open words", "words"},
+		{"studio open resources", "resources"},
+		{"studio open", "design"},
+		{"studio open nonsense", "design"},
+		{"studio open submit 0123456789ab", "submit/0123456789ab"},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", "/cfg")
+			calls := fakeQs(t, func(context.Context, int) ([]byte, []byte, error) {
+				return nil, []byte("No running instances for this config.\n"), nil
+			})
+			launches, starts := fakeLaunch(t, &studioLaunch, nil)
+			d := &daemon{wmc: wm.OpenNamed("does-not-exist")}
+			if got := d.dispatch(tc.line); got != "ok" {
+				t.Fatalf("dispatch = %q, want ok", got)
+			}
+			hubWaitFor(t, func() bool { return launches() == 1 })
+			time.Sleep(50 * time.Millisecond)
+			if got := starts(); !reflect.DeepEqual(got, []string{tc.start}) {
+				t.Fatalf("launch start sections = %q, want [%s]", got, tc.start)
+			}
+			if got := calls(); len(got) != 1 {
+				t.Fatalf("qs calls = %q, want only the one probe", got)
+			}
+		})
+	}
+}
+
+// with the daemon down, `studio open` still starts the studio on the section
+func TestStudioOpenWithoutTheDaemonLaunchesOnTheSection(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	fakeQs(t, func(context.Context, int) ([]byte, []byte, error) {
+		return nil, []byte("No running instances for this config.\n"), nil
+	})
+	launches, starts := fakeLaunch(t, &studioLaunch, nil)
+	if err := sendCommand("studio open badge"); err != nil {
+		t.Fatalf("studio open with the daemon down: %v", err)
+	}
+	if n := launches(); n != 1 {
+		t.Fatalf("launches = %d, want 1", n)
+	}
+	if got := starts(); !reflect.DeepEqual(got, []string{"badge"}) {
+		t.Fatalf("launch start sections = %q, want [badge]", got)
+	}
+}
+
+func TestHubScreenScales(t *testing.T) {
+	cases := []struct {
+		name     string
+		settings map[string]any
+		want     string
+	}{
+		{"no displays", map[string]any{}, ""},
+		{"no scales", map[string]any{"displays": map[string]any{"bar": map[string]any{}}}, ""},
+		{"sorted, unscaled skipped", map[string]any{"displays": map[string]any{"ui_scale": map[string]any{
+			"HDMI-A-1": 1.25, "eDP-1": 1.0, "DP-2": 0.8,
+		}}}, "DP-2=0.8;HDMI-A-1=1.25"},
+		{"clamped like the shell", map[string]any{"displays": map[string]any{"ui_scale": map[string]any{
+			"DP-1": 3.0, "DP-2": 0.2,
+		}}}, "DP-1=2;DP-2=0.5"},
+		{"bad entries dropped", map[string]any{"displays": map[string]any{"ui_scale": map[string]any{
+			"DP-1": "1.5", "DP-2": -1.0, "a=b": 1.5, "c;d": 1.5, "DP-3": 1.5,
+		}}}, "DP-3=1.5"},
+	}
+	for _, c := range cases {
+		if got := hubScreenScales(c.settings); got != c.want {
+			t.Errorf("%s: hubScreenScales = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func sameBusCmd(got, want busCmd) bool {
+	if got.Target != want.Target || got.Fn != want.Fn || got.Prop != want.Prop || len(got.Args) != len(want.Args) {
+		return false
+	}
+	for i := range want.Args {
+		if got.Args[i] != want.Args[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func hubWaitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !cond() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 

@@ -60,6 +60,25 @@ func TestMonitorOutputsUseConfiguredVRR(t *testing.T) {
 	}
 }
 
+// Hyprland reports mirrorOf as the source monitor's numeric ID ("0"), while the
+// editor keys its mirror picker by output name and an ID saved into
+// monitors.lua can name a different display after a replug.
+func TestMonitorOutputsMirrorReadsSourceName(t *testing.T) {
+	outputs := monitorOutputs([]hyprMonitor{
+		{ID: 0, Name: "HDMI-A-1", Width: 1920, Height: 1080, MirrorOf: "none"},
+		{ID: 1, Name: "DP-1", Width: 5120, Height: 1440, MirrorOf: "none"},
+		{ID: 2, Name: "DP-2", Width: 1920, Height: 1080, MirrorOf: "0"},
+		{ID: 3, Name: "DP-3", Width: 1920, Height: 1080, MirrorOf: "DP-1"},
+		{ID: 4, Name: "DP-4", Width: 1920, Height: 1080, MirrorOf: "9"},
+	}, true)
+	want := []string{"", "", "HDMI-A-1", "DP-1", "9"}
+	for i, o := range outputs {
+		if o.Mirror != want[i] {
+			t.Errorf("%s mirror = %q, want %q", o.Name, o.Mirror, want[i])
+		}
+	}
+}
+
 func TestWorkspaceFramesCarryNumericRank(t *testing.T) {
 	restore := stubCtl(t, func(args ...string) ([]byte, error) {
 		if args[0] != "workspaces" {
@@ -208,5 +227,39 @@ func TestKeyboardErrorSentinelIsNotPublished(t *testing.T) {
 	s.refresh(s.event("activelayout>>keyboard,ERROR"))
 	if len(frames) != 0 {
 		t.Fatalf("ERROR sentinel published: %+v", frames)
+	}
+}
+
+// Hyprland's width and height are the mode's pixels; the seam's are the logical
+// rectangle the output covers, the space window geometry and an absolute
+// pointer use. A quarter-turn lays the output on its side; the mode string
+// keeps the physical size for the display editor.
+func TestMonitorOutputsReportLogicalSize(t *testing.T) {
+	outputs := monitorOutputs([]hyprMonitor{
+		{Name: "eDP-1", Width: 2880, Height: 1800, Scale: 1.5, RefreshRate: 120},
+		{Name: "DP-1", Width: 2560, Height: 1440, Scale: 1.25, Transform: 1, X: 1920, RefreshRate: 60},
+		{Name: "DP-2", Width: 1920, Height: 1080, Scale: 1, Transform: 2, RefreshRate: 60},
+		{Name: "DP-3", Width: 1920, Height: 1080},
+	}, true)
+	want := [][2]int{{1920, 1200}, {1152, 2048}, {1920, 1080}, {1920, 1080}}
+	for i, o := range outputs {
+		if o.Width != want[i][0] || o.Height != want[i][1] {
+			t.Errorf("%s logical size = %dx%d, want %dx%d", o.Name, o.Width, o.Height, want[i][0], want[i][1])
+		}
+	}
+	if outputs[0].Mode != "2880x1800@120" || outputs[1].X != 1920 {
+		t.Errorf("eDP-1 mode = %q, DP-1 x = %d; want the physical mode and the logical position kept", outputs[0].Mode, outputs[1].X)
+	}
+}
+
+// Every Hyprland client carries its place, tiled or floating, so one at the
+// layout origin is still placed.
+func TestDecodeWindowsMarksPlaced(t *testing.T) {
+	wins := decodeWindows([]byte(`[{"address":"0xa","monitor":0,"floating":false,"at":[0,0],"size":[800,600],"workspace":{"id":1,"name":"1"}},{"address":"0xb","monitor":0,"workspace":{"id":1,"name":"1"}}]`), nil)
+	if len(wins) != 2 || !wins[0].Placed || wins[0].X != 0 || wins[0].Width != 800 {
+		t.Fatalf("tiled window at the origin = %+v, want placed", wins)
+	}
+	if wins[1].Placed {
+		t.Fatalf("a client without a place = %+v, want unplaced", wins[1])
 	}
 }

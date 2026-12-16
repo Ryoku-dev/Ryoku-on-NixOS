@@ -17,6 +17,8 @@ type ReceiptFile struct {
 	SHA256      string `json:"sha256"`
 	Mode        string `json:"mode"`
 	Size        int64  `json:"size"`
+	// ArchiveMember marks a file packed inside bundle.tar.gz rather than on disk.
+	ArchiveMember bool `json:"archiveMember,omitempty"`
 }
 
 // ReceiptComponent records bundle ownership without claiming pre-existing or
@@ -29,19 +31,37 @@ type ReceiptComponent struct {
 }
 
 // Receipt is the authoritative ownership record for one installed product.
+// Source is empty for the official stores and names the user store otherwise;
+// a user store's receipts and files live under their own sources/<id>/ folders.
 type Receipt struct {
+	Source      string             `json:"source,omitempty"`
 	Category    string             `json:"category"`
 	ID          string             `json:"id"`
 	Version     string             `json:"version"`
 	Destination string             `json:"destination"`
 	Files       []ReceiptFile      `json:"files"`
 	Components  []ReceiptComponent `json:"components,omitempty"`
+	// Name, Summary and Shell describe a packed subshell or bar style, so the
+	// shells index is built without unpacking or fetching anything.
+	Name    string         `json:"name,omitempty"`
+	Summary string         `json:"summary,omitempty"`
+	Shell   *ShellManifest `json:"shell,omitempty"`
+	// Parts lists the installed part keys of a subshell installed in parts;
+	// absent, the whole item is installed. PartFiles is the part table of the
+	// manifest the install came from, kept so a part is removed offline and
+	// against the files actually installed.
+	Parts     []string               `json:"parts,omitempty"`
+	PartFiles map[string]ProductPart `json:"partFiles,omitempty"`
+	// Fonts are the item's font families installed for the user when a theme
+	// that names them was applied; removing the item removes them.
+	Fonts []ReceiptFont `json:"fonts,omitempty"`
 }
 
 // StoreRevision is the last committed Store change. Revision increases once for
 // every successful install, update, or removal.
 type StoreRevision struct {
 	Revision  uint64 `json:"revision"`
+	Source    string `json:"source,omitempty"`
 	Category  string `json:"category"`
 	ID        string `json:"id"`
 	Version   string `json:"version"`
@@ -60,7 +80,17 @@ func storeStateDir() string {
 }
 
 func receiptPath(category, id string) string {
-	return filepath.Join(storeStateDir(), category, id+".json")
+	return sourceReceiptPath("", category, id)
+}
+
+// sourceReceiptPath is where one source's receipt for category/id lives: the
+// official stores keep the original store/<category>/<id>.json, a user store
+// store/sources/<source>/<category>/<id>.json.
+func sourceReceiptPath(source, category, id string) string {
+	if source == "" {
+		return filepath.Join(storeStateDir(), category, id+".json")
+	}
+	return filepath.Join(userSourceStateDir(source), category, id+".json")
 }
 
 func storeRevisionPath() string {
@@ -68,23 +98,31 @@ func storeRevisionPath() string {
 }
 
 func readReceipt(category, id string) (Receipt, error) {
-	if !validProductCategory(category) || !productIDPattern.MatchString(id) {
-		return Receipt{}, fmt.Errorf("invalid receipt identity %s/%s", category, id)
+	return readSourceReceipt("", category, id)
+}
+
+func readSourceReceipt(source, category, id string) (Receipt, error) {
+	if err := validateProductIdentity(source, category, id); err != nil {
+		return Receipt{}, err
 	}
-	info, err := os.Lstat(receiptPath(category, id))
+	path := sourceReceiptPath(source, category, id)
+	info, err := os.Lstat(path)
 	if err != nil {
 		return Receipt{}, err
 	}
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 		return Receipt{}, fmt.Errorf("receipt %s/%s is not a regular file", category, id)
 	}
-	raw, err := os.ReadFile(receiptPath(category, id))
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return Receipt{}, err
 	}
 	var receipt Receipt
 	if err := decodeOneJSON(raw, &receipt); err != nil {
 		return Receipt{}, fmt.Errorf("receipt %s/%s: %w", category, id, err)
+	}
+	if receipt.Source != source {
+		return Receipt{}, fmt.Errorf("receipt %s/%s names source %q, not %q", category, id, receipt.Source, source)
 	}
 	if err := validateReceipt(category, id, receipt); err != nil {
 		return Receipt{}, err
@@ -101,18 +139,18 @@ func writeReceipt(receipt Receipt) error {
 		return err
 	}
 	raw = append(raw, '\n')
-	return atomicWrite(receiptPath(receipt.Category, receipt.ID), raw, 0o600)
+	return atomicWrite(sourceReceiptPath(receipt.Source, receipt.Category, receipt.ID), raw, 0o600)
 }
 
 func validateReceipt(category, id string, receipt Receipt) error {
 	label := category + "/" + id
-	if !validProductCategory(category) || !productIDPattern.MatchString(id) {
-		return fmt.Errorf("invalid receipt identity %s", label)
+	if err := validateProductIdentity(receipt.Source, category, id); err != nil {
+		return err
 	}
 	if receipt.Category != category || receipt.ID != id || receipt.Version == "" {
 		return fmt.Errorf("receipt %s identity or version mismatch", label)
 	}
-	_, expected, err := productDestination(category, id)
+	_, expected, err := sourceProductDestination(receipt.Source, category, id)
 	if err != nil {
 		return err
 	}
@@ -120,17 +158,46 @@ func validateReceipt(category, id string, receipt Receipt) error {
 		return fmt.Errorf("receipt %s has forbidden destination %q", label, receipt.Destination)
 	}
 	seen := make(map[string]struct{}, len(receipt.Files))
+	bundleCount := 0
+	archiveMemberCount := 0
 	for index, file := range receipt.Files {
 		if !validProductPath(file.Source) || !validProductPath(file.Destination) {
 			return fmt.Errorf("receipt %s file %d has invalid path", label, index)
 		}
-		if _, ok := seen[file.Destination]; ok {
+		key := file.Destination
+		if file.ArchiveMember {
+			key = "archive:" + key
+			archiveMemberCount++
+		}
+		if _, ok := seen[key]; ok {
 			return fmt.Errorf("receipt %s has duplicate destination %q", label, file.Destination)
 		}
-		seen[file.Destination] = struct{}{}
+		seen[key] = struct{}{}
 		if !productHashPattern.MatchString(file.SHA256) || (file.Mode != "0644" && file.Mode != "0755") || file.Size < 0 || file.Size > maxProductFileSize {
 			return fmt.Errorf("receipt %s file %d is invalid", label, index)
 		}
+		if !file.ArchiveMember && file.Destination == shellBundleName {
+			bundleCount++
+		}
+	}
+	if shellCategory(category) {
+		legacyLoose := bundleCount == 0 && archiveMemberCount == 0 && receipt.Shell == nil
+		if !legacyLoose {
+			if bundleCount != 1 || archiveMemberCount == 0 || receipt.Shell == nil || receipt.Name == "" {
+				return fmt.Errorf("receipt %s has invalid shell bundle metadata", label)
+			}
+			if err := validateShellManifest(label, *receipt.Shell); err != nil {
+				return err
+			}
+		}
+		if err := validateReceiptParts(label, receipt); err != nil {
+			return err
+		}
+		if err := validateReceiptFonts(label, receipt.Fonts); err != nil {
+			return err
+		}
+	} else if receipt.Shell != nil || bundleCount != 0 || archiveMemberCount != 0 || receipt.Parts != nil || receipt.PartFiles != nil || receipt.Fonts != nil {
+		return fmt.Errorf("receipt %s has unexpected shell bundle metadata", label)
 	}
 	if category == vesktopThemesCategory {
 		_, err := vesktopThemeReceiptFile(receipt.Files)
@@ -139,8 +206,61 @@ func validateReceipt(category, id string, receipt Receipt) error {
 	return nil
 }
 
+func receiptOwnsFile(receipt Receipt, destination string) bool {
+	for _, file := range receipt.Files {
+		if file.Destination == destination {
+			return true
+		}
+	}
+	return false
+}
+
+// validateReceiptParts checks a split install: a recorded part set needs its
+// table, names only parts of it other than core and desktop, and every packed
+// member belongs to core or one of those parts.
+func validateReceiptParts(label string, receipt Receipt) error {
+	if receipt.PartFiles == nil {
+		if receipt.Parts != nil {
+			return fmt.Errorf("receipt %s records parts without a part table", label)
+		}
+		return nil
+	}
+	if receipt.Shell == nil {
+		return fmt.Errorf("receipt %s has a part table but no shell bundle", label)
+	}
+	if _, ok := receipt.PartFiles[partCore]; !ok {
+		return fmt.Errorf("receipt %s part table has no core", label)
+	}
+	for key := range receipt.PartFiles {
+		if !validPartKeyShape(key) {
+			return fmt.Errorf("receipt %s has invalid part %q", label, key)
+		}
+	}
+	if receipt.Parts == nil {
+		return nil
+	}
+	if len(receipt.Parts) == 0 {
+		return fmt.Errorf("receipt %s records an empty part set", label)
+	}
+	seen := map[string]bool{}
+	for _, key := range receipt.Parts {
+		if _, ok := receipt.PartFiles[key]; !ok || key == partCore || key == partDesktop || seen[key] {
+			return fmt.Errorf("receipt %s records invalid part %q", label, key)
+		}
+		seen[key] = true
+	}
+	wanted := partFileSet(receipt.PartFiles, receipt.Parts)
+	members := shellBundleMembers(receipt)
+	for _, member := range members {
+		if !wanted[member.Source] {
+			return fmt.Errorf("receipt %s member %q is in none of its parts", label, member.Source)
+		}
+	}
+	return nil
+}
+
 func writeStoreRevision(change StoreRevision) error {
-	if !validProductCategory(change.Category) || !productIDPattern.MatchString(change.ID) || change.Version == "" {
+	if validateProductIdentity(change.Source, change.Category, change.ID) != nil || change.Version == "" {
 		return fmt.Errorf("invalid Store revision identity")
 	}
 	switch change.Operation {
@@ -181,8 +301,8 @@ func readStoreRevision() (StoreRevision, error) {
 	if err := decodeOneJSON(raw, &revision); err != nil {
 		return StoreRevision{}, fmt.Errorf("Store revision: %w", err)
 	}
-	if revision.Revision == 0 || !validProductCategory(revision.Category) ||
-		!productIDPattern.MatchString(revision.ID) || revision.Version == "" {
+	if revision.Revision == 0 || validateProductIdentity(revision.Source, revision.Category, revision.ID) != nil ||
+		revision.Version == "" {
 		return StoreRevision{}, fmt.Errorf("Store revision has invalid identity")
 	}
 	switch revision.Operation {

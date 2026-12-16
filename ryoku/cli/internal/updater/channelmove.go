@@ -110,6 +110,7 @@ func moveRyokuSetToChannel() ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf(i18n.T("cannot read the [ryoku] repository, so there is nothing safe to move: %w"), err)
 	}
+<<<<<<< port (migration/single-branch)
 	retired := wm.RetiredCompositor()
 	if retired.VariantPackage != "" && splitMetaInstalled(retired.VariantPackage) {
 		name := detectCompositorForMove()
@@ -119,20 +120,18 @@ func moveRyokuSetToChannel() ([]string, error) {
 				supported = true
 				break
 			}
+=======
+	for _, retired := range wm.RetiredCompositors() {
+		if !splitMetaInstalled(retired.VariantPackage) {
+			continue
+>>>>>>> upstream Ryoku 2.0.0 (0504f31)
 		}
-		if !supported {
-			name = ""
-			for _, candidate := range wm.Providers() {
-				if pkgInstalledForMove(ryokuDesktopPkg + "-" + candidate) {
-					name = candidate
-					break
-				}
-			}
+		if wm.RetiredCompositorLive(retired) {
+			return nil, fmt.Errorf(i18n.T("the retired %s desktop is still running; log into Hyprland or niri, or rerun `ryoku update` from a TTY after logging out"), retired.ConfigDir)
 		}
-		if name == "" {
-			name = wm.Providers()[0]
-		}
+		name := supportedCompositorForMove()
 		set = prependMissingMoveTargets(set, ryokuTarget(ryokuDesktopPkg+"-"+name))
+		break
 	}
 	// A box migrating onto packages (a checkout retired by `ryoku track`) has
 	// no ryoku-desktop installed, and the set above is installed-only: without
@@ -169,6 +168,23 @@ func moveRyokuSetToChannel() ([]string, error) {
 		return set, err
 	}
 	return set, nil
+}
+
+func supportedCompositorForMove() string {
+	name := detectCompositorForMove()
+	// The detected name check canvasses every known provider: a live
+	// unoffered session is still the variant this box runs.
+	for _, provider := range wm.AllProviders() {
+		if name == provider {
+			return name
+		}
+	}
+	for _, provider := range wm.Providers() {
+		if pkgInstalledForMove(ryokuDesktopPkg + "-" + provider) {
+			return provider
+		}
+	}
+	return wm.Providers()[0]
 }
 
 // The read-only queries the move makes, as seams: they hit the live database

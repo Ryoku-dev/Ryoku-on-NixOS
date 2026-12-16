@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Lithic
 import "Singletons"
 import Ryoku.Ui.Singletons
 
@@ -55,7 +56,7 @@ Row {
                 id: face
                 anchors.fill: parent
                 radius: Theme.radius
-                color: (dcard.dropHot || dcard.viewed || dcard.activeD) ? Qt.alpha(Theme.brand, 0.09) : Theme.cardBot
+                color: (dcard.dropHot || dcard.viewed || dcard.activeD) ? Theme.lit(0.09) : Theme.cardBot
                 border.width: (dcard.viewed || dcard.activeD || dcard.dropHot) ? 2 : 1
                 border.color: dcard.dropHot ? Theme.brand
                     : dcard.activeD ? Theme.brand
@@ -71,16 +72,17 @@ Row {
 
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: dcard.isNew ? I18n.tr("NEW") : ("0" + (dcard.deskIdx + 1)).slice(-2)
+                        text: dcard.isNew ? (Theme.soft ? I18n.tr("New") : I18n.tr("NEW")) : ("0" + (dcard.deskIdx + 1)).slice(-2)
                         color: dcard.activeD ? Theme.brand : (dcard.isNew ? Theme.faint : Theme.cream)
                         font.family: Theme.mono
                         font.pixelSize: 13 * strip.s
-                        font.letterSpacing: 2 * strip.s
+                        font.letterSpacing: 2 * strip.s * Theme.tracking
                         font.weight: Font.DemiBold
                     }
 
                     // workspace dots: one per space in this desktop, filled if it
-                    // holds windows.
+                    // holds windows. In Material the space you are on stretches into a
+                    // short pill, as its pager dots do, on default spatial motion
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter
                         spacing: 4 * strip.s
@@ -89,10 +91,18 @@ Row {
                             model: dcard.dots
                             delegate: Rectangle {
                                 required property var modelData
-                                width: 6 * strip.s
+                                readonly property bool stretched: modelData.here && Theme.soft && Lithic.style.id === "material"
+                                width: (stretched ? 16 : 6) * strip.s
                                 height: 6 * strip.s
-                                radius: width / 2
-                                color: modelData ? (dcard.activeD ? Theme.brand : Theme.cream) : Theme.faint
+                                radius: height / 2
+                                color: modelData.busy || stretched ? (dcard.activeD ? Theme.brand : Theme.cream) : Theme.faint
+                                Behavior on width {
+                                    NumberAnimation {
+                                        duration: Lithic.duration(Lithic.style.motion.spatial)
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: Lithic.curveMove
+                                    }
+                                }
                             }
                         }
                     }

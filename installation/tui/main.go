@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	"ryoku-i18n"
 	"ryoku-i18n/catalog"
 	installerplan "ryoku-installerplan"
+	wm "ryoku-wm"
 )
 
 // The failure screen renders this as a scannable QR code so the user can reach
@@ -35,12 +37,31 @@ const ryokuSupportURL = "https://docs.ryoku.dev"
 // Ryoku community links shown on the welcome screen (logos, press 's' for QR).
 const (
 	discordURL  = "https://discord.gg/8KjBmUEyKA"
+	youtubeURL  = "https://www.youtube.com/@neur0_map"
 	redditURL   = "https://www.reddit.com/r/RyokuArch"
 	xURL        = "https://x.com/neur0map"
+	kofiURL     = "https://ko-fi.com/ryokuarch"
 	iconDiscord = "󰙯" // nf-md-discord
+	iconYouTube = "" // nf-fa-youtube
 	iconReddit  = "" // nf-fa-reddit
 	iconX       = "𝕏"
+	iconKofi    = "" // nf-fa-coffee
 )
+
+// socialLink is one community link. The welcome screen's row and QR page and
+// the GUI's done page (the bridge's socials op) all list these, in this order.
+type socialLink struct {
+	id, label, handle, url, icon string
+	color                        color.Color
+}
+
+var socialLinks = []socialLink{
+	{"discord", "Discord", "Discord", discordURL, iconDiscord, cBlue},
+	{"youtube", "YouTube", "YouTube", youtubeURL, iconYouTube, cRed},
+	{"reddit", "Reddit", "r/RyokuArch", redditURL, iconReddit, cBrand},
+	{"x", "X", "@neur0map", xURL, iconX, cText},
+	{"kofi", "Ko-fi", "Ko-fi", kofiURL, iconKofi, cYell},
+}
 
 // ───────────────────────── palette ─────────────────────────
 var (
@@ -518,7 +539,7 @@ type step struct {
 }
 
 func steps() []step {
-	return stepsForVariant(sysVariant())
+	return (model{variant: sysVariant()}).wizardFlow()
 }
 
 func unavailableChoiceNotices(plan installerplan.EditionPlan, kind string) []string {
@@ -557,14 +578,6 @@ func stepsForVariant(variant string) []step {
 			desc: []string{i18n.T("Choose the shell that opens in terminals."), i18n.T("Shared command-line tools stay available with every choice.")}},
 		{key: "file-manager", title: i18n.T("File manager"), kind: kSelect, items: fileManagersForVariant(variant), numbered: true,
 			desc: []string{i18n.T("Choose the app that opens folders and files.")}},
-		{key: "rashin", title: i18n.T("Rashin"), kind: kConfirm, desc: []string{
-			i18n.T("Rashin is Ryoku's AI agent: Ask on Alt+Space,"),
-			i18n.T("the Rashin window and the bar's AI usage."),
-			i18n.T("It runs the Hermes agent, which installs at your"),
-			i18n.T("first login when you are online."),
-			i18n.T("Turn it off later on the Rashin page"),
-			i18n.T("of Ryoku Settings."),
-		}},
 		{key: "apps", title: i18n.T("Apps & tools"), kind: kApps,
 			desc: []string{i18n.T("Space toggles · every app Ryoku ships, keep or remove."), i18n.T("Required rows back a desktop feature and cannot be removed.")}},
 		{key: "diskpick", title: i18n.T("Target disk"), kind: kSelect, items: disks(), numbered: true,
@@ -590,16 +603,32 @@ func stepsForVariant(variant string) []step {
 		copy(all[index+1:], all[index:])
 		all[index] = gaming
 	}
+	if secureBootOffered(variant) {
+		index := flowIndex(all, "review")
+		all = append(all, step{})
+		copy(all[index+1:], all[index:])
+		all[index] = step{key: "secureboot", title: i18n.T("Secure Boot"), kind: kConfirm,
+			desc: []string{
+				i18n.T("Sign the boot files with keys made on this machine?"),
+				i18n.T("To turn Secure Boot on afterwards, clear its keys in"),
+				i18n.T("the firmware and run `ryoku secureboot enable`."),
+			}}
+	}
 	// On the graphical relaunch (keymapRelaunch), the keyboard layout is already
 	// chosen and cage runs under it; drop the step so the wizard resumes at locale,
 	// with the password captured in the user's real layout.
-	if os.Getenv("RYOKU_KB_PRESET") != "" {
+	if os.Getenv("RYOKU_KB_PRESET") != "" && sysVariant() != variantUniversal {
 		all = all[1:]
 	}
 	if notice, ok := editionNotice(variant); ok {
 		all = append([]step{notice}, all...)
 	}
 	return all
+}
+
+// secureBootOffered names the editions that boot signed kernel images.
+func secureBootOffered(variant string) bool {
+	return variant == "plain" || variant == variantCachyOS
 }
 
 func gamingStep(variant, title string) step {
@@ -661,6 +690,11 @@ func editionNotice(variant string) (step, bool) {
 		i18n.Tf("Available window managers: %s.", strings.Join(edition.AvailableIDs(installerplan.Compositor), ", ")),
 		i18n.T("Use ryoku update --system for base-system updates."),
 		i18n.T("XBPS has no update hooks; this keeps updates snapshotted."),
+	}
+	for _, id := range edition.AvailableIDs(installerplan.Compositor) {
+		if source := wm.CompositorPackageSource(id); source.Repo != "" {
+			lines = append(lines, i18n.Tf("%s enables %s.", compositorLabel(id), source.Description))
+		}
 	}
 	for _, kind := range []string{installerplan.Compositor, installerplan.Browser, installerplan.LoginShell, installerplan.FileManager} {
 		lines = append(lines, unavailableChoiceNotices(edition, kind)...)
@@ -936,23 +970,27 @@ type model struct {
 	picks    map[string]string
 	accounts accountsState
 	variant  string
+	target   onlineTarget
 
 	state string // intro|transition|wizard|install|done|failed
+	dry   bool
 	phase int
 	frame int
 	help  bool
 
-	hwOK         bool   // hardware detected & classified
-	hwHybrid     bool   // hybrid iGPU+dGPU present → ask GPU mode
-	hwBIOS       bool   // legacy BIOS boot; Void supports whole-disk BIOS installs
-	hwSecureBoot bool   // Secure Boot on → block Review where Limine boots (it is unsigned)
-	diskHint     string // set when no installable disk was found (VMD / generic message)
-	doneSel      int    // reboot / poweroff / shell
-	exitAction   string // done screen choice: "reboot" | "poweroff" | "" (exit to shell)
+	hwOK                     bool   // hardware detected & classified
+	hwHybrid                 bool   // hybrid iGPU+dGPU present → ask GPU mode
+	hwBIOS                   bool   // legacy BIOS boot; Void supports whole-disk BIOS installs
+	hwSecureBoot             bool   // Secure Boot on → block Review where Limine boots (it is unsigned)
+	diskHint                 string // set when no installable disk was found (VMD / generic message)
+	reviewPage, reviewScroll int
+	doneSel                  int    // reboot / poweroff / shell
+	exitAction               string // done screen choice: "reboot" | "poweroff" | "" (exit to shell)
 
 	diskDev                                      string // chosen target disk
 	diskTotal                                    int    // its size in GiB (layout math)
 	diskBytes                                    int64  // its exact size in bytes (dual-unit display)
+	source                                       installSource
 	netOnline                                    bool
 	cpuV3                                        bool
 	netStage                                     int    // 0 pick SSID · 1 Wi-Fi password (offline only)
@@ -966,8 +1004,8 @@ type model struct {
 	istream                                      *installStream
 	hwCPU, hwGPU, hwMem, hwFW, hwDisk, hwProfile string
 
-	showSocialQR             bool
-	qrDiscord, qrReddit, qrX string
+	showSocialQR bool
+	socialQR     []string // per socialLinks, built when the QR page first opens
 
 	introSpr           harmonica.Spring
 	introPos, introVel float64
@@ -1053,13 +1091,22 @@ func installSteps() []string {
 	}
 }
 
+func (m model) phaseNames() []string {
+	names := installSteps()
+	if m.variant == variantNixOS {
+		names[1] = i18n.T("Creating filesystems")
+		names[5] = i18n.T("Finishing the NixOS installation")
+	}
+	return names
+}
+
 func newModel() model {
 	variant := sysVariant()
 	m := model{
 		variant:  variant,
-		flow:     stepsForVariant(variant),
 		picks:    map[string]string{},
 		state:    "intro",
+		dry:      os.Getenv("RYOKU_DRYRUN") != "",
 		introSpr: harmonica.NewSpring(harmonica.FPS(30), 3.4, 1.0),
 		transSpr: harmonica.NewSpring(harmonica.FPS(30), 5.5, 0.85),
 		enterSpr: harmonica.NewSpring(harmonica.FPS(30), 7.0, 0.9),
@@ -1067,8 +1114,14 @@ func newModel() model {
 		sSpr:     harmonica.NewSpring(harmonica.FPS(30), 9.0, 0.8),
 		enterPos: 1,
 	}
+	m.flow = m.wizardFlow()
 	if kb := os.Getenv("RYOKU_KB_PRESET"); kb != "" {
 		m.picks["keyboard"] = kb
+		if m.universal() {
+			// Resume at locale, but keep Keyboard reachable with Back if the
+			// selected system needs a different keyboard layout.
+			m.idx = flowIndex(m.flow, "locale")
+		}
 	}
 	hw := ensureHW()
 	m.hwOK, m.hwHybrid = hw.ok, hw.hybrid
@@ -1080,15 +1133,8 @@ func newModel() model {
 	} else {
 		m.diskHint = diskHint()
 	}
-	// Defaults must flow even when a choice step is skipped programmatically.
-	edition := installerChoicesForVariant(variant)
-	m.picks["compositor"] = installerplan.FreshSelection(installerplan.Compositor, edition.AvailableIDs(installerplan.Compositor))
-	m.picks["browser"] = installerplan.FreshDefault(installerplan.Browser)
-	m.picks["login-shell"] = installerplan.FreshDefault(installerplan.LoginShell)
-	m.picks["file-manager"] = installerplan.FreshDefault(installerplan.FileManager)
-	m.picks["rashin"] = "1"
-	m.picks["gaming"] = "0"
-	m.netOnline = probeNetworkOnline()
+	m.seedProducts()
+	m.refreshNetwork()
 	if variant == "plain" {
 		m.cpuV3 = probeX8664V3()
 	}
@@ -1100,17 +1146,60 @@ func (m *model) cur() step { return m.flow[m.idx] }
 
 func (m *model) resetLayoutChoices() {
 	m.espG, m.swapG = layoutSizeDefaults(m.variant)
-	m.snapshots, m.sepHome, m.backups = true, true, false
+	m.snapshots, m.sepHome, m.backups = m.variant != variantNixOS, m.variant != variantNixOS, false
 }
 
 // layoutSizeDefaults is the ESP and swap size (GiB) a fresh layout starts from.
 // The CachyOS edition matches CachyOS's own installer for Limine: a 4 GiB ESP
 // and no swap partition, because cachyos-settings already brings zram swap.
 func layoutSizeDefaults(variant string) (espG, swapG int) {
+	if variant == variantNixOS {
+		return 1, 0
+	}
 	if variant == variantCachyOS {
 		return 4, 0
 	}
 	return 1, 16
+}
+
+// applyDiskLayout loads the layout step from what is on the picked disk: the
+// default sizes and subvolumes, the kept and reclaimed partitions, and the
+// alongside probe's region and verdict.
+func (m *model) applyDiskLayout(dl diskLayout) {
+	m.diskG = m.diskTotal
+	m.resetLayoutChoices()
+	m.lsel, m.sAnim = 0, 0
+	m.existing = dl.parts
+	m.gpt, m.bitlocker = dl.gpt, dl.bitlocker
+	m.resizeParts, m.carvePart, m.carveTakeMiB = nil, -1, 0
+	if m.picks["disk"] == "alongside" {
+		// Kept = every real partition (the existing OS stays); reclaim = the
+		// probe's verified failed-install debris, whose GiB the backend frees
+		// and folds into usable space.
+		m.kept, m.freeG = dl.parts, dl.freeG
+		m.reclaim, m.reclaimG = nil, 0
+		m.regionStart, m.regionEnd = dl.regionStart, dl.regionEnd
+		m.probeVerdict, m.probeMessage = dl.probeVerdict, dl.probeMessage
+		m.espKind, m.existingBoot = dl.espKind, dl.existingBoot
+		m.espCount, m.espFreeKiB = dl.espCount, dl.espFreeKiB
+		for _, p := range dl.leftovers {
+			m.reclaim = append(m.reclaim, p)
+			m.reclaimG += p.size
+		}
+		// The resize probe drives the carve picker. When neither the existing gap
+		// nor the reclaimable debris covers the install, pre-select the largest
+		// partition we can shrink so carve is the obvious path, not a dead end.
+		m.resizeParts = probeResize(m.diskDev)
+		if m.freeG+m.reclaimG < minRootGiB+alongsideBootGiB {
+			m.selectDefaultCarve()
+		}
+	} else {
+		m.kept, m.reclaim, m.reclaimG, m.freeG = nil, nil, 0, 0
+		m.regionStart, m.regionEnd = 0, 0
+		m.probeVerdict, m.probeMessage = "", ""
+		m.espKind, m.existingBoot, m.espFreeKiB = "", "", 0
+	}
+	m.clampSwapToLayout() // keep default swap within the layout (backend-consistent)
 }
 
 func (m *model) loadStep() {
@@ -1135,6 +1224,26 @@ func (m *model) loadStep() {
 				}
 			}
 		}
+		if s.key == "target" && nixKeyboardProblem(m.picks["keyboard"]) != "" {
+			items = slices.Clone(items)
+			disabled = map[string]bool{}
+			for i, it := range items {
+				if t, ok := findTarget(it.key); ok && t.Variant == variantNixOS {
+					disabled[it.key] = true
+					items[i].hint = i18n.T("Choose a base keyboard layout")
+				}
+			}
+		}
+		if s.key == "diskpick" && m.variant == variantNixOS {
+			items = sysDisks()
+			disabled = map[string]bool{}
+			for i, it := range items {
+				if diskSizeOf(it.key) < m.minimumDiskGiB() {
+					disabled[it.key] = true
+					items[i].hint = i18n.T("NixOS requires at least 40 GiB")
+				}
+			}
+		}
 		if s.key == "locale" {
 			// keep the keyboard's own country's locales in front so the intended
 			// pick leads, not the Belarusian be_BY that shares the "be" prefix.
@@ -1151,50 +1260,24 @@ func (m *model) loadStep() {
 			}
 		}
 		m.pick.height = m.listRows()
-	case kPartition:
-		m.diskG = m.diskTotal
-		m.resetLayoutChoices()
-		m.lsel, m.sAnim = 0, 0
-		dl := sysDiskLayout(m.diskDev) // real partitions, used by alongside layout AND the wipe gate
-		m.existing = dl.parts
-		m.gpt, m.bitlocker = dl.gpt, dl.bitlocker
-		m.resizeParts, m.carvePart, m.carveTakeMiB = nil, -1, 0
-		if m.picks["disk"] == "alongside" {
-			// Kept = every real partition (the existing OS stays); reclaim = the
-			// probe's verified failed-install debris, whose GiB the backend frees
-			// and folds into usable space.
-			m.kept, m.freeG = dl.parts, dl.freeG
-			m.reclaim, m.reclaimG = nil, 0
-			m.regionStart, m.regionEnd = dl.regionStart, dl.regionEnd
-			m.probeVerdict, m.probeMessage = dl.probeVerdict, dl.probeMessage
-			m.espKind, m.existingBoot = dl.espKind, dl.existingBoot
-			m.espCount, m.espFreeKiB = dl.espCount, dl.espFreeKiB
-			for _, p := range dl.leftovers {
-				m.reclaim = append(m.reclaim, p)
-				m.reclaimG += p.size
+		if s.key == "target" {
+			for i, it := range items {
+				if it.key == m.target.ID {
+					m.pick.cursor = i
+					m.pick.fixScroll()
+				}
 			}
-			// The resize probe drives the carve picker. When neither the existing gap
-			// nor the reclaimable debris covers the install, pre-select the largest
-			// partition we can shrink so carve is the obvious path, not a dead end.
-			m.resizeParts = probeResize(m.diskDev)
-			if m.freeG+m.reclaimG < minRootGiB+alongsideBootGiB {
-				m.selectDefaultCarve()
-			}
-		} else {
-			m.kept, m.reclaim, m.reclaimG, m.freeG = nil, nil, 0, 0
-			m.regionStart, m.regionEnd = 0, 0
-			m.probeVerdict, m.probeMessage = "", ""
-			m.espKind, m.existingBoot, m.espFreeKiB = "", "", 0
 		}
-		m.clampSwapToLayout() // keep default swap within the layout (backend-consistent)
+	case kPartition:
+		m.applyDiskLayout(sysDiskLayout(m.diskDev)) // real partitions, used by alongside layout AND the wipe gate
 	case kAdministrator, kRootAccount, kOtherPeople:
 		m.loadAccountsStep(s.key)
 	case kNet:
-		m.netOnline = probeNetworkOnline()
+		m.refreshNetwork()
 		m.netStage, m.input = 0, ""
 		// No Wi-Fi scan on a bundled image: it needs no network, netBody says so,
 		// and scanning here only makes the step wait on the radio.
-		if !m.netOnline && !m.hasOfflineRepo() {
+		if !m.netOnline && m.source.repo == "" && m.source.problem == "" {
 			m.pick = newPicker(ssids(), true)
 			m.pick.height = 5
 		}
@@ -1213,9 +1296,6 @@ func (m *model) loadStep() {
 		m.input, m.yes = "", false
 		m.inputErr, m.encStage, m.pass1, m.encErr = "", 0, "", ""
 		m.wipeStage, m.eraseInput = 0, ""
-		if s.key == "rashin" {
-			m.yes = def(m.picks["rashin"], "1") == "1"
-		}
 		if s.key == "gaming" {
 			reason := m.gamingUnavailableReason()
 			m.yes = reason == "" && m.picks["gaming"] == "1"
@@ -1223,8 +1303,11 @@ func (m *model) loadStep() {
 				m.picks["gaming"] = "0"
 			}
 		}
+		if s.key == "secureboot" {
+			m.yes = m.picks["secureboot"] == "1"
+		}
 		if s.key == "review" {
-			m.netOnline = probeNetworkOnline() // re-probe: Review needs it only on a non-offline image
+			m.refreshNetwork()
 		}
 	}
 }
@@ -1315,7 +1398,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case installDoneMsg:
 		if msg.err != nil {
-			phases := installSteps()
+			phases := m.phaseNames()
 			m.failInstall(phases[clamp(m.installAt, 0, len(phases)-1)])
 		} else {
 			m.installAt, m.progress, m.state = len(installSteps()), 1, "done"
@@ -1364,6 +1447,13 @@ func (m model) onKey(k string) (tea.Model, tea.Cmd) {
 	case "install":
 		return m, nil
 	case "done":
+		if m.dry {
+			if k == "enter" || k == "q" {
+				m.exitAction = "shell"
+				return m, tea.Quit
+			}
+			return m, nil
+		}
 		switch k {
 		case "up", "k":
 			m.doneSel = clamp(m.doneSel-1, 0, 2)
@@ -1385,6 +1475,11 @@ func (m model) onKey(k string) (tea.Model, tea.Cmd) {
 	case "failed":
 		switch k {
 		case "r":
+			if m.variant == variantNixOS {
+				m.state, m.idx = "wizard", flowIndex(m.flow, "review")
+				m.loadStep()
+				return m, nil
+			}
 			m.state, m.installAt, m.installLog = "install", 0, nil
 			m.abortArmed = false
 			m.retried = true
@@ -1457,11 +1552,21 @@ func (m model) onKey(k string) (tea.Model, tea.Cmd) {
 			// per-disk items into the picker only (the step keeps its static
 			// placeholder), so the two can diverge - selecting "alongside" used
 			// to store "whole" and the review offered to erase the disk.
+			if s.key == "target" {
+				if m.selectTarget(m.pick.items[sel].key, m.picks["keyboard"]) == nil {
+					m.advance()
+				}
+				return m, nil
+			}
 			m.picks[s.key] = m.pick.items[sel].key
 			if s.key == "diskpick" { // WIRE: real device + size from lsblk/blockdev
 				m.diskDev = m.pick.items[sel].key
 				m.diskTotal = diskSizeOf(m.diskDev)
 				m.diskBytes = sysDiskBytes(m.diskDev)
+				if m.variant == variantNixOS {
+					m.picks["disk"], m.picks["encryption"] = "whole", "none"
+					m.applyDiskLayout(diskLayout{})
+				}
 			}
 			if s.key == "keyboard" {
 				if keymapRelaunch(m.picks["keyboard"]) {
@@ -1475,22 +1580,26 @@ func (m model) onKey(k string) (tea.Model, tea.Cmd) {
 			// resolved in the previous language.
 			if s.key == "locale" {
 				if code := i18n.Use(m.picks["locale"]); code != "" {
-					m.flow = steps()
+					m.flow = m.wizardFlow()
 				}
 			}
 			m.advance()
 		}
 	case kNet:
+		if m.source.problem != "" {
+			break
+		}
 		// An offline image is as ready as a connected one, so it takes the same
 		// path. netBody already renders the "no network needed, enter to continue"
 		// card for it; gating this on netOnline alone meant enter did nothing and
 		// the user was stuck at a Wi-Fi picker the card never mentioned.
-		if m.netOnline || m.hasOfflineRepo() {
+		if m.netOnline || m.source.repo != "" {
 			if k == "enter" {
 				m.picks["network"] = "online"
-				if m.hasOfflineRepo() {
+				if m.source.repo != "" {
 					m.picks["network"] = "offline"
 				}
+				m.flow = m.wizardFlow()
 				m.advance()
 			}
 		} else if m.netStage == 1 { // Wi-Fi passphrase entry (offline flow)
@@ -1503,16 +1612,21 @@ func (m model) onKey(k string) (tea.Model, tea.Cmd) {
 				// Require a real connection AND a live probe; otherwise stay here.
 				if wifiConnect(m.netSSID, m.input) && probeNetworkOnline() {
 					m.netOnline, m.picks["network"], m.input, m.netErr = true, "wifi", "", ""
+					m.refreshNixOS()
+					m.flow = m.wizardFlow()
 					m.advance()
 				} else {
 					m.input, m.netErr = "", i18n.T("could not connect (wrong passphrase?)")
+					if m.dry {
+						m.netErr = i18n.T("Wi-Fi connections are disabled during a dry run.")
+					}
 				}
 			default:
 				m.netErr = ""
 				m.editInput(k, &m.input)
 			}
 		} else if k == "r" && !m.pick.searching {
-			m.netOnline = probeNetworkOnline()
+			m.refreshNetwork()
 			if !m.netOnline {
 				m.pick = newPicker(ssids(), true)
 				m.pick.height = 5
@@ -1550,6 +1664,24 @@ func (m model) onKey(k string) (tea.Model, tea.Cmd) {
 			m.editInput(k, &m.input)
 		}
 	case kConfirm:
+		if s.key == "review" && m.wipeStage == 0 {
+			switch k {
+			case "[", "pgup":
+				m.reviewPage = (m.reviewPage + 2) % 3
+				m.reviewScroll = 0
+				return m, nil
+			case "]", "pgdown":
+				m.reviewPage = (m.reviewPage + 1) % 3
+				m.reviewScroll = 0
+				return m, nil
+			case "up", "k":
+				m.reviewScroll = max(0, m.reviewScroll-1)
+				return m, nil
+			case "down", "j":
+				m.reviewScroll = min(m.reviewScroll+1, max(0, len(m.reviewSectionRows())-m.reviewSectionVisible()))
+				return m, nil
+			}
+		}
 		if s.key == "gaming" && m.gamingUnavailableReason() != "" {
 			m.yes = false
 			if k == "enter" {
@@ -1584,11 +1716,8 @@ func (m model) onKey(k string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
-		// Review wipe-confirm sub-stage: when whole is picked on a populated
-		// disk, m.yes + Enter transitions to a typed "ERASE" prompt instead of
-		// starting the install. Each keystroke builds m.eraseInput; Enter when
-		// eraseInput == "ERASE" sets wipeStage = 2 and launches the backend
-		// (installEnv then emits RYOKU_WIPE_CONFIRMED=1). Esc cancels the prompt.
+		// NixOS always needs the exact path. Other destructive operations
+		// accept ERASE. Neither can launch until the review gates pass.
 		if s.key == "review" && m.wipeStage == 1 {
 			switch k {
 			case "esc":
@@ -1598,7 +1727,7 @@ func (m model) onKey(k string) (tea.Model, tea.Cmd) {
 					m.eraseInput = m.eraseInput[:n-1]
 				}
 			case "enter":
-				if strings.EqualFold(m.eraseInput, "ERASE") && m.reviewBlockReason() == "" {
+				if m.eraseConfirmed() && m.reviewBlockReason() == "" {
 					m.wipeStage = 2
 					m.state, m.installAt, m.installLog = "install", 0, nil
 					m.progress, m.progVel = 0, 0
@@ -1619,7 +1748,7 @@ func (m model) onKey(k string) (tea.Model, tea.Cmd) {
 		case "n":
 			m.yes = false
 		case "enter":
-			if s.key == "rashin" || s.key == "gaming" {
+			if s.key == "gaming" || s.key == "secureboot" {
 				value := "0"
 				if m.yes {
 					value = "1"
@@ -1747,9 +1876,18 @@ func (m *model) jumpToActive(n int) {
 // stepActive lets steps be skipped: the GPU-mode screen only shows on a hybrid
 // iGPU+dGPU machine.
 func (m model) stepActive(i int) bool {
+	if m.variant == variantNixOS {
+		switch m.flow[i].key {
+		case "profile", "gpu", "file-manager", "disk", "partitions", "root-account", "other-people", "encryption":
+			return false
+		}
+	}
 	if m.flow[i].key == "gpu" {
 		p := m.picks["profile"]
 		return m.hwHybrid && (p == "amd-nvidia" || p == "intel-nvidia")
+	}
+	if m.flow[i].key == "secureboot" {
+		return m.picks["disk"] == "whole" // a shared boot partition cannot be signed
 	}
 	if m.flow[i].key == "compositor" {
 		return len(m.flow[i].items) > 1 // one provider: nothing to choose, skip
@@ -1913,7 +2051,7 @@ func carveIndex(key string) int {
 func (m model) needsEraseAck() bool {
 	switch m.picks["disk"] {
 	case "whole":
-		return m.diskPopulated()
+		return m.variant == variantNixOS || m.diskPopulated()
 	case "alongside":
 		return len(m.reclaim) > 0
 	}
@@ -2135,13 +2273,16 @@ func (m *model) partKey(k string) {
 // partBlockReason says why the chosen layout can't install yet, or "" when it can,
 // so a blocked Tab on the partition step can explain itself instead of doing nothing.
 func (m model) partBlockReason() string {
-	if m.diskG < minDiskGiB {
-		return i18n.Tf("Disk is %dG; Ryoku needs at least %dG. Press esc to pick another.", m.diskG, minDiskGiB)
+	if m.diskG < m.minimumDiskGiB() {
+		return i18n.Tf("Disk is %dG; Ryoku needs at least %dG. Press esc to pick another.", m.diskG, m.minimumDiskGiB())
 	}
 	switch m.picks["disk"] {
 	case "whole":
 		return ""
 	case "alongside":
+		if m.variant == variantNixOS {
+			return i18n.T("NixOS requires a whole disk.")
+		}
 		if m.hwBIOS && isVoidVariant(m.variant) {
 			return i18n.T("Legacy BIOS supports whole-disk installation only; press esc and choose 'Erase whole disk'.")
 		}
@@ -2278,7 +2419,7 @@ func (m *model) appsKey(k string) {
 // appsFixScroll keeps the cursor inside the visible window, oldest-style:
 // pull the offset up when the cursor escapes above, slide it down below.
 func (m *model) appsFixScroll() {
-	vis := m.listRows() - 2 // the step keeps two intro lines above the list
+	vis := m.listRows() - 6 // leave room for the selected description
 	if vis < 3 {
 		vis = 3
 	}
@@ -2295,8 +2436,9 @@ func (m *model) appsFixScroll() {
 
 func (m model) appsBody(inner int) string {
 	var b strings.Builder
+	b.WriteString(bold(cBrand, i18n.T("Choose your apps")) + "\n" + fg(cSub, i18n.T("Space selects · required tools stay on")) + "\n\n")
 	rows := m.appsRows()
-	vis := m.listRows() - 2
+	vis := m.listRows() - 6
 	if vis < 3 {
 		vis = 3
 	}
@@ -2328,11 +2470,11 @@ func (m model) appsBody(inner int) string {
 		case on:
 			box = fg(cGreen, "[x] ")
 			name = fg(cText, ar.Name)
-			tag = fg(cDim, i18n.T("keep"))
+			tag = fg(cDim, i18n.T("selected"))
 		default:
 			box = fg(cDim, "[ ] ")
 			name = fg(cSub, ar.Name)
-			tag = fg(cRed, i18n.T("remove"))
+			tag = fg(cDim, i18n.T("skip"))
 		}
 		gut := 2 + 4 + labelW + 1 + dw(tag)
 		sub := ""
@@ -2344,6 +2486,11 @@ func (m model) appsBody(inner int) string {
 			sub = "  " + fg(cDim, truncW(text, avail))
 		}
 		b.WriteString(prefix + box + padTo(name, labelW) + " " + padTo(tag, dw(i18n.T("REQUIRED"))) + sub + "\n")
+	}
+	if m.alsel >= 0 && m.alsel < len(rows) && rows[m.alsel].kind == "app" {
+		if selected, ok := appRowByIDForVariant(m.variant, rows[m.alsel].id); ok && selected.Sub != "" {
+			b.WriteString("\n" + sty().Foreground(cSub).Width(inner).Render(selected.Sub) + "\n")
+		}
 	}
 	if m.inputErr != "" {
 		b.WriteString(fg(cYell, "⚠ "+m.inputErr) + "\n")
@@ -2360,7 +2507,7 @@ func (m model) appsBody(inner int) string {
 			removable++
 		}
 	}
-	b.WriteString("\n" + fg(cDim, i18n.Tf("%d of %d apps removed", dropped, removable)))
+	b.WriteString("\n" + fg(cDim, i18n.Tf("%d selected · %d skipped", removable-dropped, dropped)))
 	return strings.TrimRight(b.String(), "\n")
 }
 
@@ -2373,10 +2520,27 @@ func (m model) appsBody(inner int) string {
 // below (system.go: RYOKU_ONLINE=0) was already set up to do it. Fail here
 // honestly, not mid-install.
 func (m model) reviewBlockReason() string {
+	if m.universal() && !m.targetValid() {
+		return i18n.T("Choose a system and kernel first.")
+	}
+	if m.variant == variantNixOS {
+		if reason := nixKeyboardProblem(m.picks["keyboard"]); reason != "" {
+			return reason
+		}
+	}
+	if m.variant == variantNixOS && (m.picks["disk"] != "whole" || m.diskTotal < m.minimumDiskGiB()) {
+		return i18n.T("NixOS requires a whole disk of at least 40 GiB.")
+	}
 	if m.secureBootBlocked() {
 		return i18n.T("Secure Boot is enabled -- disable Secure Boot in firmware setup (Limine is unsigned), then reboot the installer.")
 	}
-	if !m.netOnline && !m.hasOfflineRepo() {
+	if m.source.problem != "" {
+		return m.source.problem
+	}
+	if !m.netOnline && len(installerChoicesForVariant(m.variant).SelectedDownloads(m.componentSelections())) > 0 {
+		return i18n.T("Selected optional downloads need an internet connection. Connect or deselect them.")
+	}
+	if !m.netOnline && m.source.repo == "" {
 		return i18n.T("No internet connection, and this image has no offline package set. Go back to the Network step to connect.")
 	}
 	return ""
@@ -2753,7 +2917,11 @@ func (m model) frameWithFooter(body, footer string) string {
 			}
 			foot = lipgloss.PlaceHorizontal(m.w, lipgloss.Center, msg)
 		case "done":
-			foot = lipgloss.PlaceHorizontal(m.w, lipgloss.Center, keyHint("↑↓", i18n.T("choose"))+fg(cDim, "    ")+keyHint("enter", i18n.T("confirm"))+fg(cDim, "    ")+keyHint("q", i18n.T("quit")))
+			if m.dry {
+				foot = lipgloss.PlaceHorizontal(m.w, lipgloss.Center, keyHint("enter / q", i18n.T("exit")))
+			} else {
+				foot = lipgloss.PlaceHorizontal(m.w, lipgloss.Center, keyHint("↑↓", i18n.T("choose"))+fg(cDim, "    ")+keyHint("enter", i18n.T("confirm"))+fg(cDim, "    ")+keyHint("q", i18n.T("quit")))
+			}
 		case "failed":
 			foot = lipgloss.PlaceHorizontal(m.w, lipgloss.Center, keyHint("r", i18n.T("retry"))+fg(cDim, "    ")+keyHint("q", i18n.T("quit")))
 		}
@@ -2779,6 +2947,9 @@ func (m model) header() string {
 	var b string
 	if m.fit.smallHeader {
 		b = wordmark(false)
+		if m.dry {
+			b += "  " + i18n.T("[dry run]")
+		}
 		if m.state == "wizard" {
 			b += "  " + m.headerProgress()
 		}
@@ -2786,7 +2957,11 @@ func (m model) header() string {
 	}
 	b = lipgloss.JoinVertical(lipgloss.Center, smallBanner(m.phase)...)
 	if !m.fit.noTagline {
-		b = lipgloss.JoinVertical(lipgloss.Center, b, fg(cSub, i18n.T("for the sake of power & beauty")))
+		tagline := i18n.T("for the sake of power & beauty")
+		if m.dry {
+			tagline = i18n.T("Dry run")
+		}
+		b = lipgloss.JoinVertical(lipgloss.Center, b, fg(cSub, tagline))
 	}
 	if m.state == "wizard" {
 		b = lipgloss.JoinVertical(lipgloss.Center, b, m.headerProgress())
@@ -2803,21 +2978,64 @@ func (m model) headerProgress() string {
 }
 
 func (m *model) ensureSocialQR() {
-	if m.qrDiscord != "" {
+	if m.socialQR != nil {
 		return
 	}
-	gen := func(u string) string {
+	m.socialQR = make([]string, len(socialLinks))
+	for i, l := range socialLinks {
 		var b strings.Builder
-		qrterminal.GenerateHalfBlock(u, qrterminal.L, &b)
-		return b.String()
+		qrterminal.GenerateHalfBlock(l.url, qrterminal.L, &b)
+		m.socialQR[i] = b.String()
 	}
-	m.qrDiscord, m.qrReddit, m.qrX = gen(discordURL), gen(redditURL), gen(xURL)
+}
+
+// flowRow lays blocks left to right gap columns apart, starting a new row
+// (rowGap blank lines below) whenever the next block would pass width w.
+func flowRow(blocks []string, gap, rowGap, w int) string {
+	var rows, cur []string
+	used := 0
+	for _, b := range blocks {
+		bw := lipgloss.Width(b)
+		if len(cur) > 0 && used+gap+bw > w {
+			rows = append(rows, lipgloss.JoinHorizontal(lipgloss.Top, cur...))
+			cur, used = nil, 0
+		}
+		if len(cur) > 0 {
+			cur = append(cur, strings.Repeat(" ", gap))
+			used += gap
+		}
+		cur = append(cur, b)
+		used += bw
+	}
+	if len(cur) > 0 {
+		rows = append(rows, lipgloss.JoinHorizontal(lipgloss.Top, cur...))
+	}
+	spaced := make([]string, 0, 2*len(rows))
+	for i, r := range rows {
+		if i > 0 {
+			for range rowGap {
+				spaced = append(spaced, "")
+			}
+		}
+		spaced = append(spaced, r)
+	}
+	return lipgloss.JoinVertical(lipgloss.Center, spaced...)
+}
+
+// privateUse reports a Nerd Font glyph, which only renders with a Nerd Font.
+func privateUse(s string) bool {
+	for _, r := range s {
+		return r >= 0xE000 && r <= 0xF8FF || r >= 0xF0000
+	}
+	return false
 }
 
 func (m model) welcomeFrame() string {
 	logo := lipgloss.JoinVertical(lipgloss.Center, faintBig(m.phase)...)
 	liveImageLine := i18n.T("the live Arch image now, and this installer turns it into")
-	if isVoidVariant(m.variant) {
+	if m.universal() {
+		liveImageLine = i18n.T("the universal live image. Choose a system and kernel for")
+	} else if isVoidVariant(m.variant) {
 		liveImageLine = i18n.T("the live Void image now, and this installer turns it into")
 	}
 	card := sty().Border(border()).BorderForeground(cBlue).Padding(1, 3).Render(
@@ -2826,24 +3044,27 @@ func (m model) welcomeFrame() string {
 			fg(cText, liveImageLine) + "\n" +
 			fg(cText, i18n.T("Ryoku in a single pass. Nothing is written until you")) + "\n" +
 			fg(cText, i18n.T("confirm on the review screen.")))
-	di, ri := iconDiscord+" ", iconReddit+" "
-	if !nerd { // Private-Use logo glyphs won't render; drop to labels
-		di, ri = "", ""
+	var socials []string
+	for _, l := range socialLinks {
+		head := l.handle
+		if nerd || !privateUse(l.icon) { // Private-Use logo glyphs won't render; drop to labels
+			head = l.icon + " " + head
+		}
+		socials = append(socials, fg(l.color, head))
 	}
-	socials := fg(cBlue, di+"Discord") + fg(cDim, "      ") +
-		fg(cBrand, ri+"r/RyokuArch") + fg(cDim, "      ") +
-		fg(cText, iconX+" @neur0map")
-	block := lipgloss.JoinVertical(lipgloss.Center, logo, "", "", card, "", socials)
+	block := lipgloss.JoinVertical(lipgloss.Center, logo, "", "", card, "", flowRow(socials, 6, 0, m.w-4))
 	foot := lipgloss.PlaceHorizontal(m.w, lipgloss.Center, keyHint("enter", i18n.T("continue"))+fg(cDim, "      ")+keyHint("s", i18n.T("socials & QR")))
 	return lipgloss.JoinVertical(lipgloss.Left, lipgloss.Place(m.w, m.h-2, lipgloss.Center, lipgloss.Center, block), "\n"+foot)
 }
 
 func (m model) welcomeQR() string {
 	if ascii { // QR needs block glyphs, fall back to a plain link list
+		var links []string
+		for _, l := range socialLinks {
+			links = append(links, fg(l.color, fmt.Sprintf("%-9s", l.label))+fg(cText, l.url))
+		}
 		block := lipgloss.JoinVertical(lipgloss.Center, bold(cBrand, i18n.T("Join the Ryoku community")), "",
-			fg(cBlue, "Discord  ")+fg(cText, discordURL),
-			fg(cBrand, "Reddit   ")+fg(cText, redditURL),
-			fg(cText, "X        ")+fg(cText, xURL))
+			lipgloss.JoinVertical(lipgloss.Left, links...))
 		foot := lipgloss.PlaceHorizontal(m.w, lipgloss.Center, keyHint("s / esc", i18n.T("back")))
 		return lipgloss.JoinVertical(lipgloss.Left, lipgloss.Place(m.w, m.h-2, lipgloss.Center, lipgloss.Center, block), "\n"+foot)
 	}
@@ -2860,15 +3081,11 @@ func (m model) welcomeQR() string {
 		return lipgloss.JoinVertical(lipgloss.Center, bold(cText, head), "",
 			strings.TrimRight(b.String(), "\n"), "", fg(cDim, url))
 	}
-	d := tile(iconDiscord, "Discord", discordURL, m.qrDiscord)
-	r := tile(iconReddit, "Reddit", redditURL, m.qrReddit)
-	x := tile(iconX, "X", xURL, m.qrX)
-	var row string
-	if m.w >= 88 {
-		row = lipgloss.JoinHorizontal(lipgloss.Top, d, "   ", r, "   ", x)
-	} else {
-		row = lipgloss.JoinVertical(lipgloss.Center, d, "", r, "", x)
+	tiles := make([]string, len(socialLinks))
+	for i, l := range socialLinks {
+		tiles[i] = tile(l.icon, l.label, l.url, m.socialQR[i])
 	}
+	row := flowRow(tiles, 3, 1, m.w)
 	block := lipgloss.JoinVertical(lipgloss.Center, bold(cBrand, i18n.T("Join the Ryoku community")), "", row)
 	foot := lipgloss.PlaceHorizontal(m.w, lipgloss.Center, keyHint("s / esc", i18n.T("back")))
 	return lipgloss.JoinVertical(lipgloss.Left, lipgloss.Place(m.w, m.h-2, lipgloss.Center, lipgloss.Center, block), "\n"+foot)
@@ -2902,16 +3119,7 @@ func (m model) viewWizard() string {
 			c.WriteString(sty().Foreground(cSub).Width(inner).Render(d) + "\n")
 		}
 	case s.kind == kConfirm && s.key == "review":
-		// The step numbers live in the rail, so the hint only promises them when the
-		// rail is actually on screen; a tight grid drops the hint altogether.
-		hint := "\n" + fg(cDim, i18n.T("press 1-9 to edit a step (numbered in the rail)"))
-		switch {
-		case m.fit.tightCard:
-			hint = ""
-		case m.fit.noRail:
-			hint = "\n" + fg(cDim, i18n.T("press 1-9 to edit a step"))
-		}
-		c.WriteString(m.reviewBody(inner) + "\n\n" + m.confirmButtons() + hint)
+		c.WriteString(m.reviewSectionBody(inner) + "\n" + m.confirmButtons())
 	case s.kind == kPartition:
 		c.WriteString(m.partBody(inner))
 	case s.kind == kApps:
@@ -3155,7 +3363,10 @@ func (m model) partBody(inner int) string {
 }
 
 func (m model) netBody(inner int) string {
-	if m.hasOfflineRepo() {
+	if m.source.problem != "" {
+		return fg(cRed, m.source.problem)
+	}
+	if m.source.repo != "" {
 		return strings.Join([]string{
 			fg(cGreen, gOKtxt+" "+i18n.T("Offline")) + fg(cSub, i18n.T("   bundled image")), "",
 			fg(cSub, i18n.T("The whole system is bundled on this image, so no network")),
@@ -3349,7 +3560,7 @@ func (m model) infoBody(inner int) string {
 // path as a hard stop. UEFI remains the normal path.
 func (m model) fwCell() string {
 	if m.hwBIOS {
-		if isVoidVariant(m.variant) {
+		if !m.biosBlocked() {
 			return fg(cYell, m.hwFW)
 		}
 		return fg(cRed, m.hwFW)
@@ -3358,7 +3569,12 @@ func (m model) fwCell() string {
 }
 
 func (m model) biosBlocked() bool {
-	return m.hwBIOS && !isVoidVariant(m.variant)
+	return m.hwBIOS && !isVoidVariant(m.variant) && m.variant != variantNixOS
+}
+
+// signsBoot reports whether this install makes keys and signs its boot files.
+func (m model) signsBoot() bool {
+	return secureBootOffered(m.variant) && m.picks["disk"] == "whole" && m.picks["secureboot"] == "1"
 }
 
 // secureBootBlocked reports whether unsigned Limine makes Review unsafe.
@@ -3371,7 +3587,9 @@ func (m model) secureBootBlocked() bool {
 func (m model) hwGateLines() []string {
 	var out []string
 	if m.hwBIOS {
-		if isVoidVariant(m.variant) {
+		if m.variant == variantNixOS {
+			out = append(out, bold(cYell, i18n.T("Legacy BIOS mode. NixOS uses the whole disk.")))
+		} else if isVoidVariant(m.variant) {
 			out = append(out,
 				bold(cYell, i18n.T("⚠ Legacy BIOS mode detected.")),
 				fg(cText, i18n.T("  Void BIOS installs use the whole disk.")),
@@ -3413,7 +3631,7 @@ func (m model) helpBody() string {
 var stepIcon = map[string]string{
 	"keyboard": "", "locale": "", "timezone": "", "network": "",
 	"hardware": "", "profile": "", "gpu": "", "compositor": "",
-	"browser": "", "login-shell": "", "file-manager": "", "rashin": "",
+	"browser": "", "login-shell": "", "file-manager": "",
 	"cachyos": "", "apps": "", "diskpick": "", "disk": "",
 	"partitions": "", "hostname": "", "administrator": "",
 	"root-account": "", "other-people": "", "encryption": "", "review": "",
@@ -3580,10 +3798,6 @@ func (m model) reviewBody(w int) string {
 	if m.hwBIOS {
 		firmware = i18n.T("Legacy BIOS")
 	}
-	rashin := i18n.T("Yes")
-	if def(m.picks["rashin"], "1") != "1" {
-		rashin = i18n.T("No")
-	}
 	lines := []string{
 		bold(cBrand, i18n.T("Review, then confirm to install")), "",
 		fg(cRed, i18n.Tf("⚠ this writes the layout below to %s", m.diskDev)), "",
@@ -3593,7 +3807,6 @@ func (m model) reviewBody(w int) string {
 		row(i18n.T("wm"), compositorLabel(m.picks["compositor"])), row(i18n.T("browser"), browserLabel(m.picks["browser"])),
 		row(i18n.T("shell"), loginShellLabel(m.picks["login-shell"])),
 		row(i18n.T("files"), fileManagerLabel(m.picks["file-manager"])),
-		row(i18n.T("Rashin"), rashin),
 		row(i18n.T("apps"), m.appsReviewCell()),
 	}
 	if flowIndex(m.flow, "gaming") >= 0 {
@@ -3614,7 +3827,11 @@ func (m model) reviewBody(w int) string {
 		lines = append(lines, row(i18n.T("person"), accountReviewName(person.Name, person.FullName)+" · "+roleLabel(person.Role)))
 	}
 	lines = append(lines,
-		row(i18n.T("encryption"), m.picks["encryption"]), "",
+		row(i18n.T("encryption"), m.picks["encryption"]))
+	if m.signsBoot() {
+		lines = append(lines, row(i18n.T("secure boot"), i18n.T("signed")))
+	}
+	lines = append(lines, "",
 		fg(cSub, i18n.T("layout     "))+fg(cText, i18n.Tf("%s %s · root %dG · swap %s", bootKind, esp, m.availRoot()-m.swapG, swap)),
 		fg(cSub, i18n.T("subvols    "))+fg(cText, subs),
 	)
@@ -3705,6 +3922,9 @@ func (m model) reviewBody(w int) string {
 // the alongside reclaim confirmations: a live input box at wipeStage 1, otherwise
 // a hint to switch to Yes.
 func (m model) eraseAckLines() []string {
+	if m.variant == variantNixOS {
+		return []string{"", fg(cYell, i18n.Tf("Type %s exactly to erase the whole disk.", m.diskDev)), inputBox(m.eraseInput, m.diskDev, false)}
+	}
 	if m.wipeStage == 1 {
 		return []string{"", fg(cYell, i18n.T("type ERASE then press enter to confirm  ·  esc cancels")), inputBox(m.eraseInput, "ERASE", false)}
 	}
@@ -3751,7 +3971,7 @@ func (m model) viewCentered() string {
 	var b strings.Builder
 	b.WriteString(bold(cBrand, i18n.T("Installing Ryoku")) + "\n\n")
 	b.WriteString(bar + "\n\n")
-	names := installSteps()
+	names := m.phaseNames()
 	for i := range names {
 		switch {
 		case i < m.installAt:
@@ -3778,14 +3998,27 @@ func (m model) viewCentered() string {
 }
 
 func (m model) viewDone() string {
+	if m.dry {
+		return lipgloss.JoinVertical(lipgloss.Center,
+			bold(cGreen, i18n.T("Dry run complete")), "",
+			fg(cText, i18n.T("No installation was performed.")), "",
+			fg(cSub, i18n.T("Press Enter or q to exit.")))
+	}
 	user := m.picks["username"]
 	if user == "" {
 		user = "you"
 	}
 	next := i18n.T("snapshots and rollback from the Limine boot menu")
+	system := m.picks["profile"]
+	if m.universal() {
+		system = m.target.Label
+	}
+	if m.variant == variantNixOS {
+		next = i18n.T("Your NixOS configuration lives in /etc/nixos.")
+	}
 	card := sty().Border(borderDouble()).BorderForeground(cGreen).Padding(1, 3).Align(lipgloss.Center).
 		Render(bold(cGreen, gCheck+"  "+i18n.T("Ryoku installed")) + "\n\n" +
-			fg(cText, m.picks["hostname"]+" · "+m.picks["username"]+" · "+m.picks["profile"]) + "\n" +
+			fg(cText, m.picks["hostname"]+" · "+m.picks["username"]+" · "+system) + "\n" +
 			fg(cSub, i18n.T("encryption: ")+m.picks["encryption"]+" · "+m.picks["timezone"]) + "\n\n" +
 			fg(cSub, i18n.T("what's next")) + "\n" +
 			fg(cDim, i18n.Tf("log in as %s  ·  your configs live in ~/.config", user)) + "\n" +
@@ -3870,7 +4103,9 @@ func (m model) footer() string {
 		parts = []string{keyHint("↑↓/tab", i18n.T("move")), keyHint("enter", i18n.T("continue")), keyHint("esc", i18n.T("back"))}
 	case s.kind == kNet:
 		switch {
-		case m.netOnline || m.hasOfflineRepo():
+		case m.source.problem != "":
+			parts = []string{keyHint("esc", i18n.T("back")), keyHint("q", i18n.T("quit"))}
+		case m.netOnline || m.source.repo != "":
 			parts = []string{keyHint("enter", i18n.T("continue")), keyHint("esc", i18n.T("back")), keyHint("q", i18n.T("quit"))}
 		case m.netStage == 1:
 			parts = []string{keyHint("type", i18n.T("password")), keyHint("enter", i18n.T("connect")), keyHint("esc", i18n.T("back"))}
@@ -3885,6 +4120,8 @@ func (m model) footer() string {
 		parts = append(parts, keyHint("enter", i18n.T("select")), keyHint("?", i18n.T("help")), keyHint("esc", i18n.T("back")), keyHint("q", i18n.T("quit")))
 	case s.kind == kInput:
 		parts = []string{keyHint("type", i18n.T("edit")), keyHint("enter", i18n.T("accept")), keyHint("esc", i18n.T("back")), keyHint("q", i18n.T("quit"))}
+	case s.kind == kConfirm && s.key == "review":
+		parts = []string{keyHint("[ ]", i18n.T("section")), keyHint("↑↓", i18n.T("scroll")), keyHint("←→", i18n.T("choose")), keyHint("enter", i18n.T("confirm")), keyHint("esc", i18n.T("back"))}
 	case s.kind == kConfirm && s.key == "encryption" && m.encStage > 0:
 		parts = []string{keyHint("type", i18n.T("passphrase")), keyHint("enter", i18n.T("next")), keyHint("esc", i18n.T("cancel"))}
 	case s.kind == kConfirm:
@@ -3907,6 +4144,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "snapshot" {
 		snapshot()
 		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "bridge" {
+		os.Exit(runBridge(os.Stdin, os.Stdout))
 	}
 	fm, err := tea.NewProgram(newModel()).Run()
 	if err != nil {
@@ -4009,7 +4249,7 @@ func snapshot() {
 	at(&m, "apps") // a curated slim install: the gaming, VM and sharing rows off
 	m.picks = picks
 	m.loadStep()
-	for _, id := range []string{"gamescope", "gamemode", "mangohud", "controllers", "vm", "docker", "flatpak", "yazi", "localsend"} {
+	for _, id := range []string{"gamescope", "gamemode", "mangohud", "controllers", "vm", "flatpak", "yazi", "localsend"} {
 		m.keep[id] = false
 	}
 	for i, r := range m.appsRows() { // park the cursor on a removed row

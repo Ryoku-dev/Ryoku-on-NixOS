@@ -1,5 +1,3 @@
-//@ pragma UseQApplication
-
 import QtQuick
 import Quickshell
 import Ryoku.Ui.Singletons
@@ -40,13 +38,6 @@ Scope {
         } else {
             restorePointerFocus();
         }
-    }
-
-    Binding {
-        target: Weather
-        property: "unitOverride"
-        value: LauncherConfig.weatherUnit === "auto"
-            ? "" : LauncherConfig.weatherUnit
     }
 
     function focusedMonitor() {

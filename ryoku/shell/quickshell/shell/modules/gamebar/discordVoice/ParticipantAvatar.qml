@@ -1,22 +1,25 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Qt5Compat.GraphicalEffects
 import shell.services
+import ".."
 import "../../../components"
+import Lithic
 import "../look"
+import "layout.js" as VoiceLayout
 
-// One voice participant: a round avatar with a speaking ring, a mute or deaf
-// badge, and the display name under it. Everyone who is not speaking fades back
-// so the active speaker reads at a glance.
 Item {
     id: root
 
     required property var participant
 
-    property real s: 1
-    property real avatarSize: 46 * root.s
+    property real avatarSize: 46
     property bool showName: true
+    property string namePosition: "below"
+    property real nameGap: 1
+    property int nameChars: 12
+    property real nameShift: 0
+    property bool nameShiftMirrored: false
     property bool dimOthers: true
     property real dimOpacity: 0.5
 
@@ -26,119 +29,90 @@ Item {
     readonly property string displayName: {
         if (!root.participant)
             return "";
-        return root.participant.nick || root.participant.username || "?";
+        const full = root.participant.nick || root.participant.username || "?";
+        if (full.length <= root.nameChars)
+            return full;
+        return full.slice(0, root.nameChars) + "...";
     }
+    readonly property real _scale: Lithic.scaleOf(root)
     readonly property string initial: root.displayName.length > 0
         ? root.displayName.charAt(0).toUpperCase() : "?"
+    readonly property bool beside: root.showName && VoiceLayout.beside(root.namePosition)
+    readonly property real gap: root.nameGap * root._scale
+    readonly property bool nameOnLeft: root.beside && root.namePosition === "left"
+    // A left-side name gives up width to the gap, so the avatar never shifts.
+    readonly property real nameWidth: (VoiceLayout.nameWidth(root.nameChars)
+        - (root.nameOnLeft ? root.nameGap : 0)) * root._scale
 
-    implicitWidth: root.showName ? Math.max(root.avatarSize, 58 * root.s) : root.avatarSize
-    implicitHeight: root.avatarSize + (root.showName ? 15 * root.s : 0)
+    implicitWidth: root.beside ? root.avatarSize + root.nameWidth + (root.nameOnLeft ? 0 : root.gap)
+        : root.showName ? Math.max(root.avatarSize, 58 * root._scale) : root.avatarSize
+    implicitHeight: root.beside ? root.avatarSize
+        : root.avatarSize + (root.showName
+            ? Math.round(Lithic.type.caption.lineHeight * root._scale) + root.gap : 0)
     opacity: root.dimOthers && !root.active && DiscordVoice.participantCount > 1
         ? root.dimOpacity : 1
 
     Behavior on opacity {
-        NumberAnimation { duration: 140 }
-    }
-
-    Rectangle {
-        id: ring
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: 0
-        width: root.avatarSize + 4 * root.s
-        height: width
-        radius: width / 2
-        color: "transparent"
-        border.width: root.active ? 2 * root.s : 0
-        border.color: GameBarLook.accent
-
-        Behavior on border.width {
-            NumberAnimation { duration: 120 }
-        }
+        NumberAnimation { duration: Lithic.duration(140) }
     }
 
     Item {
-        id: circle
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
+        id: plate
+        x: root.beside ? (root.nameOnLeft ? root.nameWidth + root.gap : 0)
+            : (root.width - root.avatarSize) / 2
         width: root.avatarSize
         height: root.avatarSize
 
-        Rectangle {
+        CutRect {
             anchors.fill: parent
-            radius: width / 2
-            color: GameBarLook.raised
+            anchors.margins: -3 * root._scale
+            visible: root.active
+            fill: "transparent"
+            strokeColor: GameBarTone.select
+            strokeWidth: 2 * root._scale
+            cut: LithicTokens.cut.small + 3
         }
 
-        Image {
-            id: photo
+        GameBarPlate {
             anchors.fill: parent
+            cut: LithicTokens.cut.small
             source: DiscordVoice.avatarUrl(root.participant, 128)
-            sourceSize.width: Math.ceil(root.avatarSize * Screen.devicePixelRatio)
-            sourceSize.height: Math.ceil(root.avatarSize * Screen.devicePixelRatio)
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            cache: true
-            visible: false
-            layer.enabled: true
+            placeholder: root.initial
+            decodeSize: 128
         }
 
-        Rectangle {
-            id: photoMask
-            anchors.fill: photo
-            radius: height / 2
-            visible: false
-            layer.enabled: true
-        }
-
-        OpacityMask {
-            anchors.fill: photo
-            source: photo
-            maskSource: photoMask
-            visible: photo.status === Image.Ready
-        }
-
-        Text {
-            anchors.centerIn: parent
-            visible: photo.status !== Image.Ready
-            text: root.initial
-            color: GameBarLook.onLayer
-            font.family: GameBarLook.face
-            font.pixelSize: 17 * root.s
-            font.weight: Font.DemiBold
-        }
-
-        Rectangle {
+        CutRect {
             visible: root.muted || root.deafened
+            width: 16 * root._scale
+            height: 16 * root._scale
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            width: 16 * root.s
-            height: 16 * root.s
-            radius: width / 2
-            color: GameBarLook.danger
+            fill: GameBarTone.danger
+            cut: LithicTokens.cut.token
 
-            GlyphIcon {
+            Glyph {
                 anchors.centerIn: parent
-                width: 10 * root.s
-                height: 10 * root.s
-                name: root.deafened ? "headphones-off" : "mic-off"
-                color: GameBarLook.onDanger
-                stroke: 2
+                name: root.deafened ? "headphones" : "mic_off"
+                size: 10
+                ink: GameBarTone.dangerInk
             }
         }
     }
 
-    Text {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: circle.bottom
-        anchors.topMargin: 2 * root.s
-        width: root.width
+    Label {
+        id: label
+        x: root.beside ? (root.namePosition === "left" ? 0 : root.avatarSize + root.gap)
+            : (root.nameShiftMirrored ? 0 : root.nameShift)
+        y: root.beside ? (root.avatarSize - label.implicitHeight) / 2
+            : plate.y + plate.height + root.gap
+        width: root.beside ? root.nameWidth : root.width - root.nameShift
         visible: root.showName
-        textFormat: Text.PlainText
         text: root.displayName
-        color: GameBarLook.onLayer
-        font.family: GameBarLook.face
-        font.pixelSize: GameBarLook.smallest * root.s
-        horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
+        typeRole: "caption"
+        ink: root.active ? GameBarTone.ink : GameBarTone.ink2
+        horizontalAlignment: root.beside
+            ? (root.namePosition === "left" ? Text.AlignRight : Text.AlignLeft)
+            : Text.AlignHCenter
     }
 }

@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import "../../../ryoku/lockscreen/qylock/quickshell-lockscreen/shim" as Lock
 import Quickshell.Services.Pam
+import Quickshell
 
 TestCase {
     name: "QylockAuthRetryShim"
@@ -9,6 +10,32 @@ TestCase {
     visible: true
     width: 320
     height: 240
+
+    function cleanup() {
+        Quickshell.faceLock = ""
+    }
+
+    function test_facelock_uses_fixed_pam_services_data() {
+        return [
+            {tag: "default", value: "", service: "ryoku-lock-pw"},
+            {tag: "opt-in", value: "on", service: "ryoku-lock-pw-facelock"},
+            {tag: "arbitrary-service", value: "other", service: "ryoku-lock-pw"}
+        ]
+    }
+
+    function test_facelock_uses_fixed_pam_services(data) {
+        Quickshell.faceLock = data.value
+        const shim = createTemporaryObject(shimComponent, this)
+        verify(shim !== null)
+        const password = PamRegistry.find(data.service)
+        verify(password !== null)
+        shim.armWhenReady = true
+        shim.loginSessionActive = true
+        password.active = true
+        password.responseRequired = true
+        shim.sddm.login("test-user", "test-password", 0)
+        compare(password.lastResponse, "test-password")
+    }
 
     function waitingPassword(shim) {
         shim.armWhenReady = true
@@ -19,6 +46,31 @@ TestCase {
         password.active = true
         password.responseRequired = true
         return password
+    }
+
+    function test_suspend_parks_fingerprint_without_disturbing_password() {
+        const shim = createTemporaryObject(shimComponent, this)
+        verify(shim !== null)
+        const password = waitingPassword(shim)
+        const fingerprint = PamRegistry.find("ryoku-lock")
+        verify(fingerprint !== null)
+        fingerprint.active = true
+        shim.applySleep(true)
+        verify(shim.fpAsleep)
+        verify(!fingerprint.active)
+        verify(password.active)
+        shim.noteFpFailure()
+        compare(shim.fpFastFails, 0)
+        shim.applySleep(false)
+        verify(shim.fpAsleep)
+        tryCompare(shim, "fpAsleep", false, 3000)
+        shim.fpArmTs = Date.now()
+        shim.noteFpFailure()
+        compare(shim.fpFastFails, 0)
+        shim.fpWakeTs = Date.now() - shim.fpWakeGraceMs - 1
+        shim.noteFpFailure()
+        compare(shim.fpFastFails, 1)
+        verify(password.active)
     }
 
     function test_default_off_preserves_empty_submission() {

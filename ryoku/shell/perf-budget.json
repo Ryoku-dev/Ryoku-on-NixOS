@@ -1,0 +1,105 @@
+{
+  "schema": 1,
+  "about": "What the base desktop (platform plus Orpheus or Kairos) may cost at rest, checked by bin/ryoku-dev-perf-baseline --budget. The numbers are measurements, not limits: each limit is the number plus the margins. docs/performance.md, 'The budget gate', explains every entry and how to update it.",
+  "reference": {
+    "machine": "Hyperion lab: systemd-nspawn, nested niri at 1920x1080 on headless Weston, AMD iGPU, still 4K wallpaper (rices/default/wall.webp)",
+    "scenario": "idle: empty workspace, no music, nothing open, 120 s settle, 60 s window",
+    "measured": "2026-11-07: six runs of this script's gate on a fresh desktop each (four Orpheus, one of them right after the machine booted, and two Kairos), Hyperion ad9146fd4 and fdeb34608 with the tree's ryoku-wm-niri and niri config; each number is the highest of those runs"
+  },
+  "margins": {
+    "memoryPct": 15,
+    "memoryMinMB": 2,
+    "cpuPct": 0.2,
+    "wakeupsPerSec": 3
+  },
+  "groups": {
+    "shell-daemon": {
+      "pssMB": 22.9,
+      "gpuMB": 0,
+      "cpuPct": 0.12,
+      "wakeupsPerSec": 35,
+      "launchesPerMin": 0,
+      "source": "PSS and CPU from the lab (20.7 to 22.9 MB); wakeups from the bare-metal at-rest run in docs/performance.md",
+      "lab": {
+        "wakeupsPerSec": 44,
+        "why": "in the container the daemon's input watch falls back to a 2 s poll (34 to 44 wakeups/s measured)"
+      }
+    },
+    "shell-helpers": {
+      "pssMB": 2.2,
+      "gpuMB": 0,
+      "cpuPct": 0,
+      "wakeupsPerSec": 0,
+      "launchesPerMin": 0,
+      "optional": true,
+      "source": "wl-clip-persist, 2.0 to 2.1 MB"
+    },
+    "wm-provider": {
+      "pssMB": 12.5,
+      "gpuMB": 0,
+      "cpuPct": 0,
+      "wakeupsPerSec": 0.1,
+      "launchesPerMin": 0,
+      "source": "the daemon's and Ryogami's ryoku-wm-niri watch, 9.6 to 12.6 MB together: each holds 1 to 4 MB of Go heap after a burst of compositor events; the daemon's warm act child leaves after 30 s without an action, so it is not here at rest"
+    },
+    "wallpaper": {
+      "pssMB": 19.8,
+      "gpuMB": 0,
+      "cpuPct": 0,
+      "wakeupsPerSec": 0.9,
+      "launchesPerMin": 0,
+      "source": "ryogami daemon with a still wallpaper, 14.9 to 19.8 MB: the high end is shortly after it starts and sets the wallpaper, before Go returns that heap"
+    },
+    "session-daemons": {
+      "pssMB": 2.2,
+      "gpuMB": 0,
+      "cpuPct": 0.02,
+      "wakeupsPerSec": 0.0,
+      "launchesPerMin": 0,
+      "optional": true,
+      "source": "ryoku-bt-agent (sh, sleep infinity, bluetoothctl --agent); nothing in it wakes at rest"
+    }
+  },
+  "styles": {
+    "orpheus": {
+      "groups": {
+        "shell-ui": {
+          "pssMB": 321.2,
+          "gpuMB": 249.5,
+          "cpuPct": 0.1,
+          "wakeupsPerSec": 8.2,
+          "launchesPerMin": 0,
+          "source": "qs -c shell: 314 to 320 MB PSS, 245 to 250 MB VRAM plus GTT, 7.9 to 8.2 wakeups/s"
+        },
+        "compositor": {
+          "pssMB": 77.6,
+          "gpuMB": 107.6,
+          "cpuPct": 0.08,
+          "wakeupsPerSec": 7.3,
+          "launchesPerMin": 0,
+          "source": "nested niri under Orpheus, 75 to 78 MB PSS"
+        }
+      }
+    },
+    "kairos": {
+      "groups": {
+        "shell-ui": {
+          "pssMB": 310.2,
+          "gpuMB": 251.1,
+          "cpuPct": 0.08,
+          "wakeupsPerSec": 8.0,
+          "launchesPerMin": 0,
+          "source": "qs -c shell under Kairos: 309 to 310 MB PSS, 247 to 251 MB, 8.0 wakeups/s"
+        },
+        "compositor": {
+          "pssMB": 79.1,
+          "gpuMB": 118.9,
+          "cpuPct": 0.07,
+          "wakeupsPerSec": 7.5,
+          "launchesPerMin": 0,
+          "source": "nested niri under Kairos, 77 to 79 MB PSS"
+        }
+      }
+    }
+  }
+}

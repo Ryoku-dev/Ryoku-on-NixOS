@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"ryoku-cli/internal/host"
 	"ryoku-cli/internal/sys"
@@ -35,11 +36,15 @@ func retiredCompositorTarget() string {
 	return wm.Providers()[0]
 }
 
+<<<<<<< port (migration/single-branch)
 func retiredCompositorArtifactsPresent() bool {
 	legacy := wm.RetiredCompositor()
 	if legacy.VariantPackage == "" {
 		return false
 	}
+=======
+func retiredCompositorArtifactsPresent(legacy wm.RetiredCompositorArtifacts) bool {
+>>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	if retiredCompositorPackageInstalled(legacy.VariantPackage) {
 		return true
 	}
@@ -55,6 +60,7 @@ func retiredCompositorArtifactsPresent() bool {
 	for _, path := range []string{
 		filepath.Join(sys.ConfigHome(), legacy.ConfigDir),
 		filepath.Join(home, ".local", "bin", legacy.ProviderBinary),
+		filepath.Join(sys.UserEditsDir(), legacy.ConfigDir),
 	} {
 		if sys.PathPresent(path) {
 			return true
@@ -63,8 +69,7 @@ func retiredCompositorArtifactsPresent() bool {
 	return false
 }
 
-func retiredCompositorFix(target string, live bool) string {
-	legacy := wm.RetiredCompositor()
+func retiredCompositorFix(legacy wm.RetiredCompositorArtifacts, target string, live bool) string {
 	targetPkg := "ryoku-desktop-" + target
 	if live || !retiredCompositorPackageInstalled(legacy.VariantPackage) {
 		return "sudo pacman -S --needed --noconfirm " + targetPkg
@@ -80,8 +85,7 @@ func retiredCompositorFix(target string, live bool) string {
 	return strings.Join(parts, " && ")
 }
 
-func installReplacementVariant(target string, live bool) error {
-	legacy := wm.RetiredCompositor()
+func installReplacementVariant(legacy wm.RetiredCompositorArtifacts, target string, live bool) error {
 	targetPkg := "ryoku-desktop-" + target
 	if retiredCompositorPackageInstalled(targetPkg) {
 		return nil
@@ -98,8 +102,7 @@ func installReplacementVariant(target string, live bool) error {
 	return retiredCompositorRun("pacman", "-S", "--needed", "--noconfirm", targetPkg)
 }
 
-func removeRetiredCompositor() error {
-	legacy := wm.RetiredCompositor()
+func removeRetiredCompositor(legacy wm.RetiredCompositorArtifacts) error {
 	if retiredCompositorPackageInstalled(legacy.VariantPackage) {
 		if err := retiredCompositorRun("pacman", "-Rdd", "--noconfirm", legacy.VariantPackage); err != nil {
 			return err
@@ -128,7 +131,21 @@ func removeRetiredCompositor() error {
 	if err := retiredCompositorRemove(binary); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	return nil
+	return shelveRetiredEdits(legacy.ConfigDir)
+}
+
+// shelveRetiredEdits moves the user's edits for a retired compositor out of the
+// overlay. Every update laid them back, and with them the config just removed.
+func shelveRetiredEdits(dir string) error {
+	edits := filepath.Join(sys.UserEditsDir(), dir)
+	if !sys.PathPresent(edits) {
+		return nil
+	}
+	shelf := filepath.Join(sys.Xdg("XDG_DATA_HOME", ".local/share"), "ryoku", "retired", dir+"-edits-"+time.Now().Format("20060102-150405"))
+	if err := os.MkdirAll(filepath.Dir(shelf), 0o755); err != nil {
+		return err
+	}
+	return os.Rename(edits, shelf)
 }
 
 // reconcileRetiredCompositor first makes a supported session bootable, then
@@ -138,23 +155,30 @@ func reconcileRetiredCompositor(checkOnly bool) recResult {
 	if err != nil || manager != host.Pacman {
 		return okRes(i18n.T("retired compositor package migration is not applicable on this host"))
 	}
-	if !retiredCompositorArtifactsPresent() {
-		return okRes(i18n.T("no retired compositor artifacts present"))
-	}
 	target := retiredCompositorTarget()
-	live := wm.RetiredCompositorLive()
-	fix := retiredCompositorFix(target, live)
-	if checkOnly {
-		return wouldRes(i18n.T("retired compositor artifacts need migration to %s"), target).withFix(fix)
+	var result recResult
+	for _, legacy := range wm.RetiredCompositors() {
+		if !retiredCompositorArtifactsPresent(legacy) {
+			continue
+		}
+		live := wm.RetiredCompositorLive(legacy)
+		fix := retiredCompositorFix(legacy, target, live)
+		if checkOnly {
+			return wouldRes(i18n.T("retired compositor artifacts need migration to %s"), target).withFix(fix)
+		}
+		if err := installReplacementVariant(legacy, target, live); err != nil {
+			return failRes(i18n.T("could not install the %s desktop variant: %v"), target, err).withFix(fix)
+		}
+		if live {
+			return warnRes(i18n.T("installed the %s desktop variant; log into it before the retired compositor is removed"), target)
+		}
+		if err := removeRetiredCompositor(legacy); err != nil {
+			return failRes(i18n.T("could not remove the retired compositor: %v"), err).withFix(fix)
+		}
+		result = fixedRes(i18n.T("migrated to the %s desktop variant and removed the retired compositor"), target)
 	}
-	if err := installReplacementVariant(target, live); err != nil {
-		return failRes(i18n.T("could not install the %s desktop variant: %v"), target, err).withFix(fix)
+	if result.status == recFixed {
+		return result
 	}
-	if live {
-		return warnRes(i18n.T("installed the %s desktop variant; log into it before the retired compositor is removed"), target)
-	}
-	if err := removeRetiredCompositor(); err != nil {
-		return failRes(i18n.T("could not remove the retired compositor: %v"), err).withFix(fix)
-	}
-	return fixedRes(i18n.T("migrated to the %s desktop variant and removed the retired compositor"), target)
+	return okRes(i18n.T("no retired compositor artifacts present"))
 }

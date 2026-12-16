@@ -11,9 +11,11 @@ import (
 
 // The daemon reaches the compositor only through d.wmc and the state its watcher
 // keeps warm. activeMonitor resolves on the keybind hot path, so it is a mutex
-// read with no fork.
+// read with no fork, and actions go to one warm provider process rather than a
+// provider start per keybind.
 
 func (d *daemon) startWM() {
+	d.wmc.EnableServe()
 	d.wmTopic = d.registerTopic("wm")
 	d.wmFocusTopic = d.registerTopic("wm.focus")
 	d.publishWM()
@@ -31,6 +33,7 @@ func (d *daemon) startWM() {
 		// caller; actions that print nothing answer with an empty result.
 		return d.wmc.ActOutput(wm.Action(a.Action), a.Args...)
 	})
+	d.registerWindowProcs()
 	d.kbMemory = newKbLayoutMemory(kbLayoutPath(), func() error {
 		return d.wmc.Act(wm.ActionKeyboardCycleLayout)
 	})
@@ -98,6 +101,7 @@ func (d *daemon) onWMFrame(f wm.Frame) {
 
 	d.wmMu.Unlock()
 
+<<<<<<< port (migration/single-branch)
 	switch f.Kind {
 	case wm.FrameOutputs, wm.FrameWorkspaces:
 		select {
@@ -106,6 +110,12 @@ func (d *daemon) onWMFrame(f wm.Frame) {
 		}
 	}
 
+=======
+	// A hotplug (dock/undock, lid, VT resume) moves the output set. The night
+	// light self-heals from it: the compositor can revoke a running backend's
+	// gamma ownership on a connector change without telling it, which leaves
+	// the screen cold while the bar still reads on. See rearmOnOutputs.
+>>>>>>> upstream Ryoku 2.0.0 (0504f31)
 	if f.Kind == wm.FrameOutputs && d.nightlight != nil {
 		d.nightlight.rearmOnOutputs(f.Outputs)
 	}

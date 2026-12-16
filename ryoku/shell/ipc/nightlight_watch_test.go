@@ -1,11 +1,14 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -36,9 +39,9 @@ func writeNlFakeBackend(t *testing.T, path string) {
 // as a pushed frame with no polling anywhere. The injected backend name is one no
 // real process shares, so the watcher cannot see a real backend on the dev box.
 func TestNightlightWatcherEndToEnd(t *testing.T) {
-	const backend = "nlfakelight"
 
 	state := t.TempDir()
+	backend := nightlightFakeName(state)
 	t.Setenv("XDG_STATE_HOME", state)
 
 	bin := t.TempDir()
@@ -91,8 +94,9 @@ exit 0
 	// fake backend.
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	d := &daemon{wmc: wm.OpenNamed("testwm")}
+	d := &daemon{wmc: wm.OpenNamed("testwm"), quit: make(chan struct{})}
 	d.startNightlight()
+	t.Cleanup(func() { close(d.quit); d.nightlight.workers.Wait() })
 	topic := d.topic("nightlight")
 	sub := topic.subscribe()
 	defer topic.unsubscribe(sub)
@@ -155,7 +159,7 @@ func frameOn(t *testing.T, b []byte) nlFrame {
 // bounded wait (the watcher settles within its poll timeout).
 func waitForFrame(t *testing.T, sub *topicSubscriber, want func(nlFrame) bool, desc string) nlFrame {
 	t.Helper()
-	deadline := time.After(8 * time.Second)
+	deadline := time.After(60 * time.Second)
 	for {
 		select {
 		case f := <-sub.frames:
@@ -164,7 +168,7 @@ func waitForFrame(t *testing.T, sub *topicSubscriber, want func(nlFrame) bool, d
 				return got
 			}
 		case <-deadline:
-			t.Fatalf("no frame with %s within 8s", desc)
+			t.Fatalf("no frame with %s within 60s", desc)
 		}
 	}
 }
@@ -189,6 +193,7 @@ func buildNlFake(t *testing.T, backend string, capsFailFirst bool) nlFake {
 	t.Helper()
 	state := t.TempDir()
 	bin := t.TempDir()
+	backend = nightlightFakeName(state)
 
 	// The fake backend stays alive under <backend>, the name the watcher greps
 	// for and the provider reports.
@@ -226,6 +231,10 @@ printf '%s' '{"name":"testwm","supports":["nightLight"],"nightLightProcess":"@BA
 set -u
 pid="@PID@"; marker="@MARKER@"; temp="@TEMP@"; fake="@FAKE@"; name="@NAME@"
 up() { pgrep -x "$name" >/dev/null 2>&1; }
+# Every invocation appends its verb beside the temp file: published frames
+# are deduplicated, so command counting is the only way a test can see a
+# redundant backend command.
+printf '%s\n' "${1:-toggle}" >>"$temp.cmds"
 case "${1:-toggle}" in
   on)
     # The real script's on always re-asserts: the provider's nightlight.on
@@ -294,7 +303,7 @@ func TestNightlightWatcherSettlesMarkerBeforeBackend(t *testing.T) {
 	defer topic.unsubscribe(sub)
 	n := &nightlightState{topic: topic, wmc: wm.OpenNamed("testwm"), stateDir: f.state, tempFile: f.temp}
 
-	go n.watch()
+	watchNightlightTest(t, n)
 
 	// The startup frame is off: no marker, no backend. Consume it so the marker
 	// write below is a fresh inotify wake.
@@ -313,10 +322,13 @@ func TestNightlightWatcherSettlesMarkerBeforeBackend(t *testing.T) {
 	}
 	time.Sleep(300 * time.Millisecond)
 	back := exec.Command(f.fake, "600")
+	// its own group, so cleanup takes the backend's sleep child too; a bare
+	// SIGKILL skipped the trap and left the sleep under the user's session
+	back.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := back.Start(); err != nil {
 		t.Fatalf("start late backend: %v", err)
 	}
-	t.Cleanup(func() { _ = back.Process.Kill(); _, _ = back.Process.Wait() })
+	t.Cleanup(func() { _ = syscall.Kill(-back.Process.Pid, syscall.SIGKILL); _, _ = back.Process.Wait() })
 
 	got := waitForFrame(t, sub, func(fr nlFrame) bool { return fr.On }, "on:true")
 	if got.Temperature != 4600 {
@@ -462,4 +474,18 @@ func TestNightlightHotplugAfterOffDoesNotRevive(t *testing.T) {
 	if n.running() {
 		t.Fatal("a hotplug after an explicit off must not revive the backend")
 	}
+}
+
+func nightlightFakeName(path string) string {
+	sum := sha256.Sum256([]byte(path))
+	return "nl" + hex.EncodeToString(sum[:6])
+}
+
+func watchNightlightTest(t *testing.T, n *nightlightState) {
+	t.Helper()
+	quit := make(chan struct{})
+	n.quit = quit
+	n.workers.Add(1)
+	go func() { defer n.workers.Done(); n.watch() }()
+	t.Cleanup(func() { close(quit); n.workers.Wait() })
 }

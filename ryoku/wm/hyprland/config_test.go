@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -335,6 +334,7 @@ func TestBorderFollowsPaletteGatesConfigAndAct(t *testing.T) {
 	})
 }
 
+<<<<<<< port (migration/single-branch)
 func TestMasterNewStatusIsAlwaysRendered(t *testing.T) {
 	o := defaultOverrides()
 	out := genLua(o, false)
@@ -405,6 +405,8 @@ func TestSettingsWindowSchemaAndDefaults(t *testing.T) {
 	}
 }
 
+=======
+>>>>>>> upstream Ryoku 2.0.0 (0504f31)
 // A second layout's variant rides its own slot of kb_variant (",winkeys"), and
 // the switch key stays in kb_options: the Hub writes all three and the config
 // has to carry them through untouched.

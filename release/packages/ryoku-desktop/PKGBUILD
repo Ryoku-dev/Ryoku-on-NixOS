@@ -5,7 +5,7 @@
 # this base pulls via the ryoku-desktop-compositor virtual. Lays the base config
 # under /usr/share/ryoku/config, the helper scripts, and the GPU udev rule.
 #
-# built from in-repo sources, no tarball fetch. publish CI runs makepkg inside
+# Built from the in-repo sources and the pinned Ryostore archive. Publish CI runs makepkg inside
 # this dir from a full checkout, so the repo root is three levels up.
 pkgname=ryoku-desktop
 pkgver=${RYOKU_PKGVER:-0.1.0}
@@ -13,15 +13,16 @@ pkgrel=5
 # the monorepo set carries epoch 1 so 1.0.9 upgrades the 1.1-1.11 testing builds
 epoch=1
 pkgdesc="Ryoku desktop: Quickshell configuration, helpers, and runtime (compositor-neutral base)"
-# package() compiles Go helpers (ryovm-fetch), so the payload is arch-specific.
+# Compiled desktop helpers make the payload architecture-specific.
 arch=('x86_64')
 url="https://ryoku.dev"
-# The Python bar style's ported QML stays AGPL-3.0-or-later (Serpantinum) and
-# the Ryoku Discord theme for Vesktop is MIT; the rest of the package is
-# GPL-3.0-or-later. AGPL-3.0 s13 permits the combination.
-license=('GPL-3.0-or-later' 'AGPL-3.0-or-later' 'MIT')
-# go builds the app helpers (ryovm-fetch); cmake+Qt6 build any compiled ryoku/apps app.
-makedepends=('go' 'cmake' 'ninja')
+# The Ryoku Discord theme for Vesktop is MIT and the Geologica and Martian Mono
+# faces inside the Lithic module are OFL-1.1; the rest is GPL-3.0-or-later.
+# Ryostore also carries Gio (MIT), golang.org/x and go-text (BSD-3-Clause),
+# godbus (BSD-2-Clause) and Material symbols (Apache-2.0).
+license=('GPL-3.0-only' 'GPL-3.0-or-later' 'MIT' 'OFL-1.1' 'BSD-3-Clause' 'BSD-2-Clause' 'Apache-2.0')
+# Gio needs the Wayland, X11, EGL and Vulkan development headers.
+makedepends=('curl' 'go' 'cmake' 'ninja' 'qt6-declarative' 'pkgconf' 'wayland' 'libxkbcommon' 'libxkbcommon-x11' 'libx11' 'libxcb' 'libxcursor' 'libxfixes' 'mesa' 'vulkan-headers' 'libffi' 'python')
 depends=(
   # Ryoku. the monorepo components are pinned to this build's own version:
   # every publish rebuilds them all with one shared RYOKU_PKGVER, and the shell
@@ -36,11 +37,20 @@ depends=(
   "ryoku=$epoch:$pkgver"
   'ryoku-keyring'
   # the RyokuArch package manager (GlazePKG)
-  'gpk'
+  'gpk>=0.7.0'
   # a compositor variant provides this virtual; an installed base pulls the sole
   # provider (ryoku-desktop-hyprland) on the next -Syu with no user action.
   'ryoku-desktop-compositor'
   'xorg-xwayland'
+  'wayland'
+  'libxkbcommon'
+  'libxkbcommon-x11'
+  'libx11'
+  'libxcb'
+  'libxcursor'
+  'libxfixes'
+  'libglvnd'
+  'vulkan-icd-loader'
   # CachyOS's SDDM greeter is still Qt5; QPA plugins are ABI-specific, so the
   # Qt6 plugin cannot provide the native Wayland platform to that greeter.
   'qt6-wayland'
@@ -129,6 +139,10 @@ depends=(
   # ryoku doctor enables its user unit and retires any old awww-daemon. See
   # release/packages/ryogami/PKGBUILD.
   'ryogami'
+  # the shortcut needs an engine even before the user downloads a speech model
+  'ryoku-dictation'
+  # The system manager. Settings hands it processes, storage, startup and connections.
+  'ryomanager'
   # live (video) wallpapers: the daemon grabs one frame with ffmpeg to derive the
   # wallpaper palette. official repo, so a hard depend reaches existing boxes.
   'ffmpeg'
@@ -183,7 +197,7 @@ depends=(
   'tesseract-data-eng'   # English OCR language data
   'zbar'                 # QR-code scanning (pill Super+D)
   'gpu-screen-recorder'  # the screen recorder behind the capture card and `ryoku-shell record`
-  'wtype'                # voice-dictation typing on Wayland (Voxtype)
+  'wtype'                # voice typing types through it on Wayland
   'libqalculate'         # calculator backend (launcher Super+Space)
   'upower'               # battery + power status (pill/bar battery indicator)
   'power-profiles-daemon'
@@ -220,10 +234,6 @@ optdepends=(
   'zsh-history-substring-search: history search for Zsh'
   'zsh-syntax-highlighting: syntax highlighting for Zsh'
   "ryoku-oh-my-zsh=$epoch:$pkgver: Ryoku prompt and plugins for Zsh"
-  # Rashin is every AI piece of the desktop (the agent, its window, the bar's AI
-  # usage collectors). The installer offers it ticked and the doctor delivers it
-  # once, so removing it sticks; ryoku-rashin pins itself to this release.
-  "ryoku-rashin=$epoch:$pkgver: Rashin, the AI agent, its window and the bar's AI usage pill"
   'starship: shell prompt'
   'fastfetch: system summary (launcher, RyoStore covers)'
   'yazi: terminal file manager'
@@ -233,7 +243,9 @@ optdepends=(
   'dolphin: file manager the installer can pick instead of Nautilus'
   'thunar: file manager the installer can pick instead of Nautilus'
   'ryotunes: the Ryoku music app the now-playing widget follows'
-  'ryomanager: RyoManager, the system monitor and task manager'
+  'ryoport: Ryoport, the fleet dashboard behind Super+Shift+V'
+  'ryofiles: Ryofiles, an experimental file manager'
+  'prowl-engine: Prowl, code search for coding agents (Ryoni has its own copy)'
   'waifu2x-ncnn-vulkan: AI upscale for ryoshot Beautify HD and ryowalls Enhance'
   'pavucontrol: GUI mixer behind the bar Open audio button'
   'songrec: Recognize Music in the launcher'
@@ -244,26 +256,18 @@ optdepends=(
   'chromium: web browser'
   'kdialog: folder picker fallback for rice export/import when zenity is absent'
   'plasma-integration: full KDE platform theme for KDE apps (Dolphin, Kate); set QT_QPA_PLATFORMTHEME=kde'
-  'qemu-desktop: GPU-passthrough VM (Ryoku Settings > GPU)'
+  'qemu-desktop: GPU-passthrough VM (Ryoku Settings > System > Graphics)'
   'libvirt: VM management for the passthrough VM'
   'edk2-ovmf: UEFI and Secure Boot firmware for the VM'
   'swtpm: TPM 2.0 for the Windows 11 VM'
   'looking-glass: low-latency VM display in a desktop window'
-  'quickemu: build and run virtual machines in ryovm'
-  'libisoburn: instant cloud machines in ryovm (cloud-init seed ISO; xorriso)'
-  'spice-gtk: SPICE console + headless VM viewer for ryovm'
-  # ryoport's experimental consoles delegate to mature open-source clients:
-  # picocom (GPL-2.0) for serial console cables, GNU telnet (inetutils,
-  # GPL-3.0) for legacy network consoles, FreeRDP (Apache-2.0) for RDP
-  # desktops, TigerVNC (GPL-2.0) for VNC screens. Optional by the same rule
-  # as quickemu above: each missing client shows as an install hint on its
-  # console page instead of a dead button.
-  'picocom: serial console berths in ryoport'
-  'inetutils: telnet berths in ryoport'
-  'freerdp: RDP berths in ryoport'
-  'tigervnc: VNC berths in ryoport'
   'asusctl: ASUS laptop Aura keyboard lighting'
+  'tesseract-data-chi_sim: Simplified Chinese OCR'
+  'tesseract-data-chi_tra: Traditional Chinese OCR'
+  'tesseract-data-jpn: Japanese OCR'
+  'tesseract-data-kor: Korean OCR'
   'qmk-hid: QMK/VIA keyboard lighting (Framework 16, custom boards)'
+  'python-opencv: head tracking for voice control ("start tracking")'
 )
 install="$pkgname.install"
 source=()
@@ -288,5 +292,9 @@ package() {
     RYOKU_NAME="${RYOKU_NAME:-}" \
     RYOKU_BUILD_DIR="$srcdir" \
     "$startdir/payload.sh" install "$pkgdir" systemd
+
+  # Qt refuses a plugin built on a newer minor than it runs, so pin the build host's Qt
+  local qt; qt="$(pkg-config --modversion Qt6Core | cut -d. -f1,2)"
+  depends+=("qt6-base>=$qt" "qt6-declarative>=$qt")
 }
 

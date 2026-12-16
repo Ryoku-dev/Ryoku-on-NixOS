@@ -1,6 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import "../Singletons"
+import shell.modules.desktop.Singletons
 import "lib/clock.js" as Clk
 
 // flip face: split-flap cards, one per digit. fold edge-on, swap, fold back
@@ -42,7 +42,7 @@ Item {
         Rectangle {
             id: card
             anchors.fill: parent
-            radius: Math.round(face.ch * 0.16)
+            radius: Theme.radiusWidget * face.s
             color: Theme.shadow
             border.width: Math.max(1, Math.round(face.s))
             border.color: Qt.rgba(face.accent.r, face.accent.g, face.accent.b, 0.24)

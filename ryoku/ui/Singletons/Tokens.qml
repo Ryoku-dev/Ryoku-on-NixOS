@@ -2,48 +2,19 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import "buspath.js" as BusPath
 
-// The one place Ryoku's look is defined. Everything that draws imports this;
-// nothing hardcodes a hex, a size or a duration.
-//
-// Colour resolves live from the daemon palette the same way the pill's Theme
-// does: a fixed named colour scheme (shell.json themePalette) wins, then the
-    // live wallpaper palette (~/.cache/ryoku/colors.json Material roles), then the
-// compiled signature default. So every Ryoku app (the Hub, Ryowalls, ...)
-// retints on ANY scheme change, a named theme or a wallpaper switch, with no
-// colour math of its own. The kit's role names are kept; only their source moved
-// onto the Material roles.
+// Compatibility tokens for older Ryoku surfaces. Colours and geometry read
+// the same desktop style as Lithic; sizing and motion keep their public API.
 Singleton {
     id: t
 
-    // Follow-the-wallpaper master (theme.json), the static named scheme's palette
-    // (shell.json themePalette; null for the dynamic variants) and the live
-    // wallpaper roles (colors.json), each parsed straight from the file text: the
-    // "on" role names defeat JsonAdapter's signal-handler grammar, a removed
-    // themePalette key only reads as absent from raw text, and a bare adapter does
-    // not repopulate reliably for a lazily-created singleton.
-    property bool matchWallpaper: true
-    property var namedScheme: null
-    property var wall: ({})
+    readonly property bool matchWallpaper: StylePalette.matchWallpaper
+    readonly property var namedScheme: ShellSettings.data.themePalette || null
 
-    // A palette value is only usable when it is a non-empty hex string; a null,
-    // missing or half-written role falls through to the next layer, so a partial
-    // colors.json (mid-write) or a scheme missing a role never paints black.
-    function usable(v) { return typeof v === "string" && v.length > 0; }
-
-    // Resolve one Material role through the layer chain: a named scheme wins,
-    // then the live wallpaper palette while Match wallpaper is on, then the base.
-    // Mid-cross-fade the wallpaper layer is a mix of the two palettes.
     function role(key, base) {
-        if (namedScheme && usable(namedScheme[key]))
-            return namedScheme[key];
-        if (matchWallpaper && usable(wall[key])) {
-            if (blend >= 0.999 || !usable(wallPrev[key]))
-                return wall[key];
-            return t.mixRole(Qt.color(wallPrev[key]), Qt.color(wall[key]), blend);
-        }
-        return base;
+        var value = StylePalette.roles[key];
+        return value === undefined ? base : value;
     }
 
     // ── default signature constants (the base each role falls back to) ───────
@@ -99,11 +70,11 @@ Singleton {
     // fixed attention red so a badge always reads as an alert ─────────────────
     readonly property color sun: role("primary", "#e2342a")
     readonly property color sunDeep: Qt.darker(sun, 1.3)
-    readonly property color alert: "#e2342a"
+    readonly property color alert: StylePalette.roles.error
 
     // ── type ─────────────────────────────────────────────────────────────
     readonly property string display: "Fraunces"
-    property string ui: "Space Grotesk"
+    property string ui: "Geologica"
     property string mono: "SpaceMono Nerd Font"
     readonly property string jp: "Noto Sans CJK JP"
 
@@ -135,7 +106,10 @@ Singleton {
     readonly property int s7: px(48)
 
     // ── geometry ─────────────────────────────────────────────────────────
-    readonly property int radius: px(6)
+    // the design language the desktop draws in (shell.json theme.design); the corner every
+    // surface rounds by follows it: Lithic and Fluent stay tight, Adwaita and Material round
+    readonly property string design: StylePalette.design
+    readonly property real radius: px(StylePalette.cornerRadius(6, 100, 100))
     readonly property real border: 1
     readonly property int rowH: px(48)
     readonly property int cellH: px(104)
@@ -187,6 +161,19 @@ Singleton {
     property real uiScale: 1
     function px(n) { return Math.round(n * uiScale); }
 
+    // Older pages name their groups in capitals; the designs write them as words.
+    // Short initials (AI, GPU) stay as they are.
+    function sentence(text) {
+        if (text.length <= 3 || text !== text.toLocaleUpperCase() || text === text.toLocaleLowerCase())
+            return text;
+        return text.split(" ").map((word, at) => {
+            if (/^(AI|GPU|CPU|VPN|USB|RGB)$/.test(word))
+                return word;
+            const low = word.toLocaleLowerCase();
+            return at === 0 ? low.charAt(0).toLocaleUpperCase() + low.slice(1) : low;
+        }).join(" ");
+    }
+
     readonly property int snap: dur(90)     // hover, press, state flip
     readonly property int move: dur(170)    // a selector travelling
     readonly property int swap: dur(210)    // content exchanging
@@ -222,90 +209,36 @@ Singleton {
     readonly property real grainOpacity: 0.10
 
     // ── palette cross-fade ───────────────────────────────────────────────────
-    // A new palette used to land in one frame while the wallpaper it came from was
-    // still wiping in. `blend` walks the roles across instead, so the ink arrives
-    // with the picture. Every role is a mix while it runs, so every binding that
-    // reads one re-evaluates per frame: bounded to the change, skipped when motion
-    // is reduced.
-    property var wallPrev: ({})
-    property real blend: 1
-    // an explicit animation, not a Behavior: assigning 0 then 1 in one block never
-    // leaves the property at 0, so a Behavior would animate 1 to 1 and show nothing
-    NumberAnimation {
-        id: blendWalk
-        target: t
-        property: "blend"
-        from: 0
-        to: 1
-        duration: t.durSlowEffects
-        easing.type: Easing.Bezier
-        easing.bezierCurve: t.curveDefaultEffects
-    }
+    function reloadPalette() { StylePalette.reload(); }
 
-    function mixRole(from, to, at) {
-        return Qt.rgba(from.r + (to.r - from.r) * at,
-                       from.g + (to.g - from.g) * at,
-                       from.b + (to.b - from.b) * at,
-                       from.a + (to.a - from.a) * at);
-    }
-
-    // ── daemon palette readers ───────────────────────────────────────────────
-    function refreshWall() {
-        var next = ({});
-        try {
-            const txt = paletteFile.text();
-            next = txt && txt.length ? (JSON.parse(txt) || {}) : {};
-        } catch (e) {
-            next = {};
-        }
-        // the session's first palette has nothing to come from: land it solid
-        const first = Object.keys(t.wall).length === 0;
-        t.wallPrev = t.wall;
-        t.wall = next;
-        if (first || t.reduceMotion) {
-            blendWalk.stop();
-            t.blend = 1;
-            return;
-        }
-        blendWalk.restart();
-    }
     function refreshNamed() {
-        var pal = null;
+        const o = ShellSettings.data;
         var scale = 1.0;
         var reduce = false;
         var scales = ({});
         var bars = ({});
         var widgets = ({});
         var monoFont = "SpaceMono Nerd Font";
-        var uiFont = "Space Grotesk";
-        try {
-            const txt = shellFile.text();
-            if (txt) {
-                const o = JSON.parse(txt);
-                if (o && typeof o.themePalette === "object" && o.themePalette !== null)
-                    pal = o.themePalette;
-                const m = o && o.theme && o.theme.motion;
-                if (m) {
-                    if (typeof m.scale === "number" && m.scale > 0)
-                        scale = m.scale;
-                    reduce = m.reduce === true;
-                }
-                const displays = o && o.displays;
-                const u = displays && displays.ui_scale;
-                if (u && typeof u === "object" && u !== null)
-                    scales = u;
-                const b = displays && displays.bar;
-                if (b && typeof b === "object" && b !== null)
-                    bars = b;
-                const w = displays && displays.widgets;
-                if (w && typeof w === "object" && w !== null)
-                    widgets = w;
-                if (typeof o.fontFamily === "string" && o.fontFamily.length) { uiFont = o.fontFamily; monoFont = o.fontFamily; }
+        var uiFont = "Geologica";
+        if (o) {
+            const m = o.theme && o.theme.motion;
+            if (m) {
+                if (typeof m.scale === "number" && m.scale > 0)
+                    scale = m.scale;
+                reduce = m.reduce === true;
             }
-        } catch (e) {
-            pal = null;
+            const displays = o.displays;
+            const u = displays && displays.ui_scale;
+            if (u && typeof u === "object")
+                scales = u;
+            const b = displays && displays.bar;
+            if (b && typeof b === "object")
+                bars = b;
+            const w = displays && displays.widgets;
+            if (w && typeof w === "object")
+                widgets = w;
+            if (typeof o.fontFamily === "string" && o.fontFamily.length) { uiFont = o.fontFamily; monoFont = o.fontFamily; }
         }
-        t.namedScheme = pal;
         t.motionScale = scale;
         t.reduceMotion = reduce;
         t.uiScales = scales;
@@ -314,50 +247,17 @@ Singleton {
         t.ui = uiFont;
         t.mono = monoFont;
     }
-    function refreshMatch() {
-        try {
-            const txt = themeFile.text();
-            const o = txt ? JSON.parse(txt) : null;
-            // Default ON when theme.json is absent or omits the key, matching
-            // services/Config.qml and the daemon's matchWallpaperOn: a fresh box
-            // follows the wallpaper. Only an explicit false locks it off.
-            t.matchWallpaper = (o && typeof o.followWallpaper === "boolean") ? o.followWallpaper : true;
-        } catch (e) {
-            t.matchWallpaper = true;
+    readonly property var _namedPaths: ["theme.motion", "displays.ui_scale", "displays.bar", "displays.widgets", "fontFamily"]
+    Connections {
+        target: ShellSettings
+        function onChanged(paths) {
+            for (let i = 0; i < t._namedPaths.length; i++) {
+                if (BusPath.touches(t._namedPaths[i], paths)) {
+                    t.refreshNamed();
+                    return;
+                }
+            }
         }
     }
-
-    FileView {
-        id: themeFile
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/theme.json"
-        blockLoading: true
-        watchChanges: true
-        printErrors: false
-        onFileChanged: reload()
-        onLoaded: t.refreshMatch()
-    }
-    FileView {
-        id: shellFile
-        path: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku/shell.json"
-        blockLoading: true
-        watchChanges: true
-        printErrors: false
-        onFileChanged: reload()
-        onLoaded: t.refreshNamed()
-    }
-    FileView {
-        id: paletteFile
-        path: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/ryoku/colors.json"
-        blockLoading: true
-        watchChanges: true
-        printErrors: false
-        onFileChanged: reload()
-        onLoaded: t.refreshWall()
-    }
-
-    Component.onCompleted: {
-        refreshWall();
-        refreshNamed();
-        refreshMatch();
-    }
+    Component.onCompleted: refreshNamed()
 }

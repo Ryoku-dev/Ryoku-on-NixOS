@@ -1,66 +1,54 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
 	"time"
 
 	wm "ryoku-wm"
 )
 
 // control.go adds the reference control surface to the CLI over the existing
-// socket transport: the menu, bar, audio, brightness, lock-status, and hub
-// verbs. Each mirrors one reference control method (menu <name> / close-all,
-// per-edge bar toggle and the toggle/reveal/hide-all trio, audio
+// socket transport: the menu, audio, brightness, lock-status, hub and studio verbs.
+// Each mirrors one reference control method (menu <name> / close-all, audio
 // volume-up/down/mute, brightness up/down, lock check, settings open/close).
-// The volume and brightness steps are the reference literals: 5% of the [0,1]
-// output-volume range and 5 of the [0,100] brightness range.
+// The volume and brightness steps are Ryoku Settings choices in shell.json
+// (audio.volumeStep and display.brightnessStep). The media-key helpers own both
+// the grid and the reading, so the bar's wheel shells out to the same helper the key
+// runs instead of stepping the sink on its own: one press, one amount.
 
-// barEdges are the four frame edges plus "all". The reference offered per-edge
-// toggles and a toggle/reveal/hide-all trio whose -x flag excluded bars marked
-// hidden-by-default; that flag's meaning was inverted from its name (with -x set
-// it acted ONLY on reveal-by-default bars). Ryoku drops the flag for an explicit
-// edge list, so "all" is every edge (the reference's default, non-excluding
-// path) and a named edge is just that one.
-var barEdges = map[string]bool{"top": true, "bottom": true, "left": true, "right": true, "all": true}
-
-// barActions are the three reveal operations a bar edge accepts.
-var barActions = map[string]bool{"toggle": true, "reveal": true, "hide": true}
-
-// parseBarEdge validates a `bar <edge> <action>` pair.
-func parseBarEdge(args []string) (edge, action string, ok bool) {
-	if len(args) != 2 || !barEdges[args[0]] || !barActions[args[1]] {
-		return "", "", false
-	}
-	return args[0], args[1], true
-}
-
-// audioArgv maps an audio subcommand to the wpctl invocation that carries it
-// out: up/down step 5% of the sink volume, up clamps at 1.0 (100%) to match the
-// reference's [0,1] clamp, and mute toggles. These match the media-key binds, so
-// the keybind and the IPC verb drive one behaviour.
-func audioArgv(sub string) ([]string, bool) {
+// audioCmd maps an audio subcommand to the invocation that carries it out. The
+// volume keys and the bar's wheel have to land on the same level, so up/down go
+// through ryoku-volume, which owns the grid, the audio.volumeStep setting and the
+// boost cap; mute toggles the sink itself.
+func audioCmd(sub string) (string, []string, bool) {
 	switch sub {
-	case "up":
-		return []string{"set-volume", "-l", "1", "@DEFAULT_AUDIO_SINK@", "5%+"}, true
-	case "down":
-		return []string{"set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"}, true
+	case "up", "down":
+		return "ryoku-volume", []string{sub}, true
 	case "mute":
-		return []string{"set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"}, true
+		return "wpctl", []string{"set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"}, true
 	}
-	return nil, false
+	return "", nil, false
 }
 
-// brightnessArgv maps a brightness subcommand to a ryoku-cmd-brightness step.
-// The reference stepped brightness by 5 on a 0..100 scale (5%); the helper
-// drives both the laptop backlight and any DDC/CI external monitor at once.
+// brightnessArgv maps a brightness subcommand to the shared helper's word. The
+// helper reads display.brightnessStep itself and drives both the laptop
+// backlight and any DDC/CI external monitor at once, so an explicit percentage
+// is left to scripts.
 func brightnessArgv(sub string) ([]string, bool) {
 	switch sub {
-	case "up":
-		return []string{"+5"}, true
-	case "down":
-		return []string{"-5"}, true
+	case "up", "down":
+		return []string{sub}, true
 	}
 	return nil, false
 }
@@ -69,14 +57,31 @@ func brightnessArgv(sub string) ([]string, bool) {
 // moves, so the verb only performs the change; that OSD flash is the reference's
 // documented side effect.
 func (d *daemon) audio(sub string) string {
-	argv, ok := audioArgv(sub)
+	name, argv, ok := audioCmd(sub)
 	if !ok {
 		return "err audio: expected up, down, or mute"
 	}
 	// The output cue fires for every up/down/mute, even when the sink change
 	// itself fails; input volume/mute have no verb here and stay silent.
 	d.playSound(soundVolumeChange)
-	if err := exec.Command("wpctl", argv...).Run(); err != nil {
+	if err := exec.Command(name, argv...).Run(); err != nil {
+		return "err audio: " + err.Error()
+	}
+	return "ok"
+}
+
+// setAudioStep persists the shared volume increment through the settings
+// daemon, the sole writer of shell.json. It changes only future volume steps.
+func (d *daemon) setAudioStep(raw string) string {
+	step, err := strconv.Atoi(raw)
+	if err != nil || step < 1 || step > 20 {
+		return "err audio: volume step must be an integer from 1 to 20"
+	}
+	if d.settings == nil {
+		return "err audio: settings are not ready"
+	}
+	value, _ := json.Marshal(step)
+	if err := d.settings.patch("audio.volumeStep", value); err != nil {
 		return "err audio: " + err.Error()
 	}
 	return "ok"
@@ -114,41 +119,102 @@ func (d *daemon) menuClose() string {
 	return shellIpc("closeAllMenus", d.activeMonitor())
 }
 
-// barToggle drives the per-edge bar reveal state (reference bar toggle/reveal/
-// hide, per edge or across all).
-//
-// ryoku: the shell exposes no setBar IPC function. Its bar reveal is a single
-// whole-bar toggle driven in-process by the global:ryoku:barToggle keybind
-// (CustomShortcut -> ShellState.barRevealed), with no per-edge reveal/hide
-// grammar. This CLI verb still emits setBar on the shell target, so it is a
-// no-op pending the retire phase (add a shell IPC fn there, or drop the verb).
-// Do NOT invent a shell IPC function here.
-func (d *daemon) barToggle(edge, action string) string {
-	d.ensure("shell")
-	return shellIpc("setBar", d.activeMonitor(), edge, action)
-}
+var hubStartWait = 10 * time.Second
 
-// hub opens or closes Ryoku Hub, which replaces the reference settings window.
-// The Hub is one app: Bar Studio and every other page are sections inside it,
-// reached by in-app navigation, never separate processes. Open on a running
-// Hub navigates (when a section is named) and raises the window; open on a
-// cold Hub spawns the single flock-guarded instance and then navigates.
-// Close asks a running Hub to quit. All fire-and-forget, like the reference's
-// void settings open/close.
-func hubSelect() []string {
-	if shellDir != "" {
-		return []string{"-p", filepath.Join(shellDir, "..", "hub", "quickshell")}
+// qsLockBusy is flock's exit code when another open already holds an app's lock
+const qsLockBusy = 75
+
+// errHubStarting: this launch found another open already starting the one Hub
+var errHubStarting = errors.New("another open is already starting Settings")
+
+// errStudioStarting: this launch found another open already starting Card Studio
+var errStudioStarting = errors.New("another open is already starting Card Studio")
+
+func qsLockPath(name string) string {
+	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
+		return filepath.Join(dir, name+".lock")
 	}
-	return []string{"-c", "hub"}
+	return fmt.Sprintf("/tmp/%s-%d.lock", name, os.Getuid())
 }
 
-// hubNav points a running Hub at a section; true when an instance answered.
-func hubNav(section string) bool {
-	argv := append(hubSelect(), "ipc", "call", "nav", "open", section)
-	return exec.Command("qs", argv...).Run() == nil
+// qsLaunch starts the one flock-guarded instance of a Quickshell app; start
+// goes to it in startVar so a cold launch builds that page first.
+func qsLaunch(lock, config, startVar, screenScales, start string, busy error) (func() error, error) {
+	lock = qsLockPath(lock)
+	// -o, or the app's own children inherit the locked descriptor: one
+	// detached grandchild (ryostore, a kitty, xdg-open) then held the lock for
+	// the rest of the session and every later open silently did nothing.
+	argv := append([]string{"-n", "-E", strconv.Itoa(qsLockBusy), "-o", lock, "qs"}, qsSelect(config)...)
+	cmd := exec.Command("flock", argv...)
+	cmd.Env = os.Environ()
+	if screenScales != "" {
+		cmd.Env = append(cmd.Env, "QT_SCREEN_SCALE_FACTORS="+screenScales)
+	}
+	if start != "" {
+		cmd.Env = append(cmd.Env, startVar+"="+start)
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return func() error {
+		err := cmd.Wait()
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == qsLockBusy {
+			return busy
+		}
+		return err
+	}, nil
 }
 
-// Retired Hub links now name their owning Stage Editor catalogue.
+// a package var so tests start a fake Hub instead of qs; start is the page a cold
+// launch opens first (RYOKU_HUB_START), so Home is never built for a deep link
+var hubLaunch = func(screenScales, start string) (func() error, error) {
+	return qsLaunch("ryoku-hub", "hub", "RYOKU_HUB_START", screenScales, start, errHubStarting)
+}
+
+// hubScreenScales turns displays.ui_scale into Qt's per-screen factors: the
+// Hub draws with Lithic's fixed sizes, and Qt's own scaling keeps native text
+// sharp where scaling the window's items would blur it
+func hubScreenScales(settings map[string]any) string {
+	v, err := getByPath(settings, []string{"displays", "ui_scale"})
+	if err != nil {
+		return ""
+	}
+	scales, ok := v.(map[string]any)
+	if !ok {
+		return ""
+	}
+	names := make([]string, 0, len(scales))
+	for name := range scales {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var parts []string
+	for _, name := range names {
+		f, ok := scales[name].(float64)
+		if !ok || !(f > 0) || name == "" || strings.ContainsAny(name, "=;") {
+			continue
+		}
+		// the shell clamps a surface's scale to the same range
+		f = math.Max(0.5, math.Min(2, f))
+		if f == 1 {
+			continue
+		}
+		parts = append(parts, name+"="+strconv.FormatFloat(f, 'f', -1, 64))
+	}
+	return strings.Join(parts, ";")
+}
+
+func hubCall(target, fn string, args ...string) bool {
+	_, err := ipcInvoke("hub", target, fn, "", args)
+	return err == nil
+}
+
+// hubNav points a running Hub at a page id, alias or "page/row"; true when an
+// instance answered.
+func hubNav(section string) bool { return hubCall("nav", "open", section) }
+
+// Retired Settings links that now name their owning Stage Editor catalogue.
 func hubEditorSection(section string) string {
 	switch section {
 	case "desktop-scene", "stage":
@@ -161,60 +227,277 @@ func hubEditorSection(section string) string {
 	return ""
 }
 
-// hubAlive: a running Hub answers its nav ipc.
+// hubAlive: a running Hub answers its nav ipc. A quitting Hub has stopped
+// answering, so it never counts.
 func hubAlive() bool {
-	argv := append(hubSelect(), "ipc", "call", "nav", "section")
-	return exec.Command("qs", argv...).Run() == nil
+	if busServing("hub", "nav") {
+		return true
+	}
+	_, err := qsIpcOnce(ipcArgv("hub", "nav", "section"))
+	return err == nil
 }
 
-// hubRaise brings the Hub window to the focused workspace. The Hub is the only
-// floating org.quickshell client the shell spawns, so app-id targeting is
-// unambiguous.
+// hubRetryWait is how long an open that found the Hub's lock held waits for the
+// holder to serve before it tries the lock again.
+var hubRetryWait = 500 * time.Millisecond
+
+// hubBusyWait: flock -n refuses a held lock at once; a launch still running
+// after this has the lock.
+var hubBusyWait = time.Second
+
+// hubRaise brings the Hub window to the focused workspace. The Hub carries its
+// own app id (`//@ pragma AppId ryoku-hub`), so app-id targeting is unambiguous.
 func (d *daemon) hubRaise() {
-	_ = d.wmc.Act(wm.ActionAppFocus, "org.quickshell")
+	_ = d.wmc.Act(wm.ActionAppFocus, "ryoku-hub")
 }
 
-func (d *daemon) hub(sub, section string) string {
-	switch sub {
+// hub opens or closes Ryoku Settings. Settings is one app: every page is
+// reached by in-app navigation, never a separate process. The section is a
+// page id, an old section name the Hub's alias table resolves, or "page/row".
+// Open on a running instance navigates (when a page is named) and raises the
+// window; open on a cold one spawns the single flock-guarded instance and
+// then navigates. Close asks a running instance to quit. All fire-and-forget,
+// like the reference's void settings open/close.
+func (d *daemon) hub(args []string) string {
+	const usage = "err hub: expected open [page[/row]], open users <profile-id>, or close"
+	if len(args) == 0 || len(args) > 3 {
+		return usage
+	}
+	switch args[0] {
 	case "open":
-		if editorSection := hubEditorSection(section); editorSection != "" {
+		section := ""
+		if len(args) >= 2 {
+			section = args[1]
+		}
+		target := "nav"
+		navigate := func() bool { return section == "" || hubNav(section) }
+		if len(args) == 3 {
+			if section != "users" {
+				return usage
+			}
+			profile := args[2]
+			target = "users"
+			navigate = func() bool { return hubCall("users", "fromProfile", profile) }
+		}
+		if editorSection := hubEditorSection(section); editorSection != "" && len(args) == 2 {
 			go ipcCallN("shell", "desktop", "editSection", editorSection, "")
 			return "ok"
 		}
 		go func() {
 			if hubAlive() {
-				if section != "" {
-					hubNav(section)
-				}
+				navigate()
 				d.hubRaise()
 				return
 			}
-			// -o, or the Hub's own children inherit the locked descriptor:
-			// one detached grandchild (ryostore, a kitty, xdg-open) then held
-			// /tmp/ryoku-hub.lock for the rest of the session and every later
-			// open silently did nothing.
-			argv := append([]string{"-n", "-o", "/tmp/ryoku-hub.lock", "qs"}, hubSelect()...)
-			cmd := exec.Command("flock", argv...)
-			if err := cmd.Start(); err != nil {
-				return
+			// a page opens with the process; a users profile still goes over the bus
+			start := ""
+			if target == "nav" {
+				start = section
 			}
-			if section != "" {
-				// The fresh instance answers IPC once its root loads; nudge the
-				// section as soon as it does.
-				for range 40 {
-					time.Sleep(250 * time.Millisecond)
-					if hubNav(section) {
-						break
+			// another open can hold the lock: a cold open racing this one, whose
+			// instance serves in a moment and takes this page, or a Hub on its way
+			// out (its window closed; a quitting Hub answers no more), which lets go
+			// once its saves land: then this open starts the next instance
+			deadline := time.Now().Add(hubStartWait)
+			for {
+				wait, err := hubLaunch(hubScreenScales(d.settingsFrame()), start)
+				if err != nil {
+					return
+				}
+				// a Hub that never joins the bus still gets the call through qs ipc
+				if target != "nav" && section != "" {
+					busAwaitServing("hub", target, hubStartWait)
+					navigate()
+				}
+				if err := wait(); !errors.Is(err, errHubStarting) {
+					// flock returns 128 + the signal when Settings crashes.
+					var exit *exec.ExitError
+					if errors.As(err, &exit) {
+						d.offerCrash(crashOffer{"ryoku", crashSignal(syscall.Signal(exit.ExitCode() - 128))})
 					}
+					return
+				}
+				if busAwaitServing("hub", "nav", hubRetryWait) {
+					if target == "nav" {
+						navigate()
+						d.hubRaise()
+					}
+					return
+				}
+				if time.Now().After(deadline) {
+					return
 				}
 			}
-			_ = cmd.Wait()
 		}()
 		return "ok"
 	case "close":
-		argv := append(hubSelect(), "ipc", "call", "hub", "close")
-		go func() { _ = exec.Command("qs", argv...).Run() }()
+		if len(args) != 1 {
+			return usage
+		}
+		go hubCall("hub", "close")
 		return "ok"
 	}
-	return "err hub: expected open [section] or close"
+	return usage
+}
+
+// directHub runs `hub open` and `hub close` with the daemon down, so a stopped
+// daemon never locks you out of Settings: a running instance is reached over qs
+// ipc, else the one flock-guarded instance starts on the page
+func directHub(args []string) error {
+	if len(args) == 1 && args[0] == "close" {
+		hubCall("hub", "close")
+		return nil
+	}
+	if len(args) == 0 || len(args) > 3 || args[0] != "open" {
+		return fmt.Errorf("hub: expected open [page[/row]] or close")
+	}
+	section := ""
+	if len(args) >= 2 {
+		section = args[1]
+	}
+	if hubAlive() {
+		if section != "" {
+			hubNav(section)
+		}
+		return nil
+	}
+	raw, _, _ := loadSettingsFile(filepath.Join(ryokuConfigDir(), "shell.json"))
+	// as the daemon's open: a held lock is a racing open, whose instance takes the
+	// page, or a quitting Hub, after which this open starts the next one
+	deadline := time.Now().Add(hubStartWait)
+	for {
+		wait, err := hubLaunch(hubScreenScales(raw), section)
+		if err != nil {
+			return err
+		}
+		busy := make(chan bool, 1)
+		go func() { busy <- errors.Is(wait(), errHubStarting) }()
+		select {
+		case held := <-busy:
+			if !held {
+				return nil
+			}
+		case <-time.After(hubBusyWait):
+			// the launch holds the lock and runs on
+			return nil
+		}
+		if hubAlive() {
+			if section != "" {
+				hubNav(section)
+			}
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return errHubStarting
+		}
+		time.Sleep(hubRetryWait)
+	}
+}
+
+var studioStartWait = 10 * time.Second
+
+// a package var so tests start a fake Card Studio instead of qs; start is the
+// section a cold launch opens first (RYOKU_STUDIO_START)
+var studioLaunch = func(screenScales, start string) (func() error, error) {
+	return qsLaunch("ryoku-card-studio", "studio", "RYOKU_STUDIO_START", screenScales, start, errStudioStarting)
+}
+
+// studioSection keeps a named Card Studio section; "" (no section) stays empty
+// so a running studio keeps the one it shows, anything unknown is Design.
+func studioSection(name string) string {
+	switch name {
+	case "", "design", "resources", "picture", "adjust", "words", "layout", "badge", "submit", "share":
+		return name
+	}
+	return "design"
+}
+
+// studioOpen points a running Card Studio at a section ("" keeps its own);
+// true when an instance answered. One attempt, so a cold open launches at
+// once instead of retrying a studio that is not there. Raising the window is
+// the compositor's job (ActionAppFocus), which Quickshell cannot do itself.
+func studioOpen(section string) bool {
+	if busServing("studio", "studio") {
+		_, err := ipcInvoke("studio", "studio", "open", "", []string{section})
+		return err == nil
+	}
+	_, err := qsIpcOnce(ipcArgv("studio", "studio", "open", section))
+	return err == nil
+}
+
+// studioAwait hands a section to the studio another open is starting, once it answers.
+func studioAwait(section string) bool {
+	deadline := time.Now().Add(studioStartWait)
+	for time.Now().Before(deadline) {
+		if studioOpen(section) {
+			return true
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	return false
+}
+
+func studioStart(section string) string {
+	if section == "" {
+		return "design"
+	}
+	return section
+}
+
+var studioProjectID = regexp.MustCompile(`^[0-9a-f]{12}$`)
+
+// studioArgs parses `studio open [section [project]]`; a named project travels
+// with its section, as "submit/0123456789ab".
+func studioArgs(args []string) (string, bool) {
+	if len(args) == 0 || len(args) > 3 || args[0] != "open" {
+		return "", false
+	}
+	section := ""
+	if len(args) > 1 {
+		section = studioSection(args[1])
+	}
+	if len(args) == 3 {
+		if !studioProjectID.MatchString(args[2]) {
+			return "", false
+		}
+		section = studioStart(section) + "/" + args[2]
+	}
+	return section, true
+}
+
+// studio opens Ryoku Card Studio, its own app beside Settings: a running one
+// switches to the section and comes forward, a cold one starts on it.
+func (d *daemon) studio(args []string) string {
+	section, ok := studioArgs(args)
+	if !ok {
+		return "err studio: expected open [design|resources|picture|adjust|words|layout|badge|submit|share] [project id]"
+	}
+	go func() {
+		if studioOpen(section) {
+			_ = d.wmc.Act(wm.ActionAppFocus, "ryoku-card-studio")
+			return
+		}
+		wait, err := studioLaunch(hubScreenScales(d.settingsFrame()), studioStart(section))
+		if err != nil {
+			return
+		}
+		if errors.Is(wait(), errStudioStarting) && studioAwait(section) {
+			_ = d.wmc.Act(wm.ActionAppFocus, "ryoku-card-studio")
+		}
+	}()
+	return "ok"
+}
+
+// directStudio runs `studio open` with the daemon down, like directHub.
+func directStudio(args []string) error {
+	section, ok := studioArgs(args)
+	if !ok {
+		return fmt.Errorf("studio: expected open [section] [project id]")
+	}
+	if studioOpen(section) {
+		return nil
+	}
+	raw, _, _ := loadSettingsFile(filepath.Join(ryokuConfigDir(), "shell.json"))
+	_, err := studioLaunch(hubScreenScales(raw), studioStart(section))
+	return err
 }

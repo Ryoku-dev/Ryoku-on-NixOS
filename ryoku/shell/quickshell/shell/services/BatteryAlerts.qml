@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Ryoku.Ui
 import Ryoku.Ui.Singletons
 import "BatteryAlertPolicy.js" as Policy
 
@@ -16,7 +17,7 @@ Singleton {
     readonly property int lowThreshold: Math.max(5, Math.min(50, Number(settings.warningPercent ?? 25)))
     readonly property int criticalThreshold: Math.max(1, Math.min(lowThreshold - 1, Number(settings.criticalPercent ?? 10)))
     readonly property bool present: Battery.present
-    readonly property bool ready: present && Battery.batDev.ready
+    readonly property bool ready: present && Battery.ready
     readonly property bool onAc: Battery.onAc
     readonly property bool discharging: Battery.discharging
     readonly property real percent: ready ? Battery.frac * 100 : NaN
@@ -29,7 +30,7 @@ Singleton {
     property bool testing: false
 
     // The Hub tests the same notification path without changing discharge state.
-    IpcHandler {
+    BusIpcHandler {
         target: "battery-alerts-native"
         function test(): void { svc.testNotification(); }
         function status(): string {

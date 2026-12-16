@@ -70,12 +70,15 @@ if [[ ! -f $BUNDLE/themes/clockwork/orbital/Main.qml ]]; then
   exit 1
 fi
 
+FACELOCK_AUTH_RULE='auth        sufficient  pam_facelock.so'
+
 bundle_generation() {
   (
     cd "$BUNDLE"
     find quickshell-lockscreen themes/clockwork/orbital -type f -print0 |
       LC_ALL=C sort -z |
       xargs -0 sha256sum
+    printf '%s\n' "$FACELOCK_AUTH_RULE"
   ) | sha256sum | cut -d' ' -f1
 }
 BUNDLE_GENERATION="$(bundle_generation)"
@@ -179,6 +182,11 @@ acquire_mutation_guard() {
   wait_flock 6 "$runtime_dir/ryoku-qylock-mutation.lock"
 }
 
+# The universal installer binds the live image's /run into the target.
+target_uses_systemd() {
+  [[ ${RYOKU_HOST_INIT:-} == systemd || ( -z ${RYOKU_HOST_INIT:-} && -d /run/systemd/system ) ]]
+}
+
 external_generation_guard_ready() {
   local runtime_dir="${RYOKU_QYLOCK_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
   [[ -r $runtime_dir/ryoku-qylock-generation-guard.ready ]] || return 1
@@ -193,7 +201,7 @@ activation_contract_present() {
   [[ -x /usr/bin/ryoku-qylock-activate ||
      -x $TARGET_HOME/.local/bin/ryoku-qylock-activate ]] || return 1
   local unit
-  if [ -d /run/systemd/system ]; then
+  if target_uses_systemd; then
     for unit in "$TARGET_HOME/.config/systemd/user/ryoku-shell.service" \
       /usr/lib/systemd/user/ryoku-shell.service; do
       [[ -f $unit ]] || continue
@@ -378,14 +386,14 @@ install_greeter() {
 Current=ryoku
 EOF
 
-  if [ ! -d /run/systemd/system ]; then
+  if ! target_uses_systemd; then
     echo "  enabling sddm"
     priv install -d -m755 /etc/runit/runsvdir/default
     local dm
     for dm in gdm lightdm lxdm greetd xdm; do
       if [[ -L /etc/runit/runsvdir/default/$dm ]]; then
         priv rm -f "/etc/runit/runsvdir/default/$dm"
-        if [[ -e /run/runit/runsvdir/current ]]; then
+        if [[ ${RYOKU_INSTALL_CHROOT:-0} != 1 && -e /run/runit/runsvdir/current ]]; then
           priv sv down "/etc/sv/$dm" || true
         fi
       fi
@@ -399,6 +407,13 @@ if [[ ${RYOKU_QYLOCK_USER_ONLY:-0} != 1 ]]; then
 fi
 
 # --- 3. in-session lock (user) -----------------------------------------------
+# The stock password service is the only source for its PAM rules. Generate
+# the variant before replacing any live or staged lockscreen files.
+facelock_service="$(awk -v rule="$FACELOCK_AUTH_RULE" '
+  !inserted && $1 == "auth" { print rule; inserted = 1 }
+  { print }
+  END { if (!inserted) exit 1 }
+' "$BUNDLE/quickshell-lockscreen/assets/pam/ryoku-lock-pw")"
 if [[ $LOCK_DIR == "$LIVE_LOCK_DIR" ]]; then
   user rm -rf "$STAGE_ROOT" "$TARGET_HOME/.local/share/quickshell-lockscreen.next" \
     "$QYLOCK_DIR/themes.next"
@@ -415,6 +430,7 @@ echo "  quickshell lockscreen -> $LOCK_DIR"
 user mkdir -p "$TARGET_HOME/.local/share"
 user rm -rf "$LOCK_DIR"
 user cp -a "$BUNDLE/quickshell-lockscreen" "$LOCK_DIR"
+write_user "$LOCK_DIR/assets/pam/ryoku-lock-pw-facelock" <<<"$facelock_service"
 user chmod +x "$LOCK_DIR/lock.sh" "$LOCK_DIR/unlock.sh" \
   "$LOCK_DIR/ryoku-qylock-unlock-prepare"
 

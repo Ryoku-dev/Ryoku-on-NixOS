@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Wayland
 import shell.services
 import shell.modules.stage.frame
+import stage as Stage
 
 // One of the four background reservation surfaces of the frame. It paints
 // nothing and takes no input; its exclusive zone reserves the revealed bar's
@@ -35,6 +36,19 @@ PanelWindow {
     exclusionMode: ExclusionMode.Normal
     exclusiveZone: Math.round(zone)
 
+    // Publish the settled reservation (the target, not the animating zone) so
+    // a layout keeping clear of the bar re-settles once per change.
+    readonly property string screenName: frameEdge.screen?.name ?? ""
+    readonly property int insetZone: Math.max(0, Math.round(frameEdge.reserve))
+    function publishInset() {
+        Stage.GlobalStates.setBarInset(frameEdge.screenName, "frame-" + frameEdge.edge,
+            frameEdge.edge, frameEdge.insetZone);
+    }
+    onInsetZoneChanged: frameEdge.publishInset()
+    Component.onCompleted: frameEdge.publishInset()
+    Component.onDestruction: Stage.GlobalStates.setBarInset(frameEdge.screenName,
+        "frame-" + frameEdge.edge, "", 0)
+
     // Anchor sets from contract 01 sec 1: horizontal edges span the full width
     // (both side anchors), vertical edges span the height left by the top and
     // bottom reservations. Each edge omits only its opposite edge.
@@ -44,14 +58,12 @@ PanelWindow {
         left: edge !== "right"
         right: edge !== "left"
     }
-    // Never unmap while Sumi is up. The reservation stack order is fixed at map
-    // time and the exclusive-zone arrange gives corners to whoever reserves
-    // first, so the four edges MUST map in a fixed order (top, bottom, left,
-    // right, as Frame.qml declares them) for the horizontal edges to own the
-    // corners and the vertical ones to inset between them. Unmapping a collapsed
-    // edge and remapping it on reveal reorders the stack (the largest target
-    // crosses the map threshold first), which inverts the insets. So the surface
-    // stays mapped at a 1 px floor and only its exclusive zone drops to 0 when
+    // Keep the reservation scene mapped: layer order is fixed at map time, and
+    // the exclusive-zone arrangement gives corners to the first mapped edge.
+    // The fixed top, bottom, left, right order lets horizontal edges own the
+    // shared corners while vertical edges inset between them.
+    // Unmapping a collapsed edge and remapping it on reveal reorders the stack.
+    // Keep the surface at a 1 px floor and drop only its exclusive zone when
     // the bar hides.
     implicitWidth: horizontal ? 0 : frameLayer.extent
     implicitHeight: horizontal ? frameLayer.extent : 0
@@ -62,7 +74,7 @@ PanelWindow {
     // `zone`, so clients never reflow when edit mode opens.
     StageFramedLayer {
         id: frameLayer
-        screenName: frameEdge.screen?.name ?? ""
+        screenName: frameEdge.screenName
         edge: frameEdge.edge
         restThickness: Math.max(1, Math.round(frameEdge.zone))
         screenWidth: frameEdge.screen?.width ?? 1920

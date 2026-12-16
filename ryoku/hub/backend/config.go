@@ -20,8 +20,8 @@ type UIConfig struct {
 	Section             string `toml:"section"`
 	UpdateInterval      string `toml:"update_interval"`
 	UpdateSystem        string `toml:"update_system"`
+	WMSwitch            string `toml:"wm_switch"`
 	UpdateNotifications string `toml:"update_notifications"`
-	Advanced            string `toml:"advanced"`
 }
 
 func defaultConfig() Config {
@@ -90,8 +90,6 @@ func configGet(key string) (string, bool) {
 		return c.UI.UpdateSystem, true
 	case "update_notifications":
 		return c.UI.UpdateNotifications, true
-	case "advanced":
-		return c.UI.Advanced, true
 	}
 	return "", false
 }
@@ -113,8 +111,6 @@ func configSet(key, value string) error {
 			return fmt.Errorf("update_notifications takes ryoku, system or both, not %q", value)
 		}
 		c.UI.UpdateNotifications = value
-	case "advanced":
-		c.UI.Advanced = value
 	default:
 		return fmt.Errorf("unknown config key: %s", key)
 	}

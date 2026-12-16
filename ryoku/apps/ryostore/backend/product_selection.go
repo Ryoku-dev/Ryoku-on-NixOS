@@ -14,6 +14,7 @@ const (
 	osdTransactionKey          = "ryoStoreOsdTransaction"
 	notificationTransactionKey = "ryoStoreNotificationTransaction"
 	sidebarTransactionKey      = "ryoStoreSidebarTransaction"
+	barStyleTransactionKey     = "ryoStoreBarStyleTransaction"
 )
 
 // productSelection is the user setting that wears a product: shell.json names
@@ -36,8 +37,8 @@ type productSelection struct {
 
 func selectionFor(category string) (productSelection, bool) {
 	switch category {
-	case "barstyles":
-		return productSelection{path: defaultShellConfigPath, key: "barStyle", fallback: "sumi", marker: barStyleTransactionKey}, true
+	case "subshells", "barstyles":
+		return productSelection{path: defaultShellConfigPath, key: "barStyle", fallback: "orpheus", marker: barStyleTransactionKey}, true
 	case "launchers":
 		// An empty variant opens the launcher the shell ships as its default.
 		return productSelection{path: defaultLauncherConfigPath, key: "variant", fallback: "", marker: launcherTransactionKey}, true
@@ -55,6 +56,20 @@ func selectionFor(category string) (productSelection, bool) {
 
 func defaultLauncherConfigPath() string {
 	return filepath.Join(configHome(), "ryoku", "launcher.json")
+}
+
+func defaultShellConfigPath() string {
+	return filepath.Join(configHome(), "ryoku", "shell.json")
+}
+
+func writeBarStyleSelection(path, id string) error {
+	return mutateConfigState(path, func(state map[string]any) bool {
+		if state["barStyle"] == id {
+			return false
+		}
+		state["barStyle"] = id
+		return true
+	})
 }
 
 // holder is the object that carries the setting, or nil when its section is
@@ -85,6 +100,18 @@ func (s productSelection) applyFallback(id, token string) error {
 		}
 		holder[s.key] = s.fallback
 		state[s.marker] = token
+		return true
+	})
+}
+
+// reset moves the setting to its fallback while it still names id.
+func (s productSelection) reset(id string) error {
+	return mutateConfigState(s.path(), func(state map[string]any) bool {
+		holder := s.holder(state)
+		if holder == nil || holder[s.key] != id || id == s.fallback {
+			return false
+		}
+		holder[s.key] = s.fallback
 		return true
 	})
 }

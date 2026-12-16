@@ -61,6 +61,71 @@ sleep_while_session_alive() {
 export QML2_IMPORT_PATH="$DIR/imports:${QML2_IMPORT_PATH:-}"
 export QML_XHR_ALLOW_FILE_READ=1
 
+# A store lockscreen contribution (shell.json designs.lockscreen) draws the
+# prompt in place of the skin. Resolve it here, while the import path can still
+# change: the entry from the store index, the store's module folder when the
+# item declares QML modules, and the shell's config root so the entry can
+# `import shell.services`. The skin gets neither folder from here. Nothing found
+# means the skin; lock_shell.qml also brings the skin back when the entry fails
+# to load or is not ready for input (no `lockReady`, no password field), and the
+# loop below drops it for this lock after a client failure.
+unset RYOKU_LOCK_COMPONENT_ID RYOKU_LOCK_COMPONENT_ENTRY
+resolve_lock_component() {
+    command -v jq >/dev/null 2>&1 || return 0
+    local settings="${XDG_CONFIG_HOME:-$HOME/.config}/ryoku/shell.json"
+    local index="${XDG_STATE_HOME:-$HOME/.local/state}/ryoku/store/shells.json"
+    local selected row entry module_root shell_root
+    selected=$(jq -r '.designs.lockscreen? // "" | if type == "string" then . else "" end' \
+        "$settings" 2>/dev/null) || return 0
+    [[ -n $selected ]] || return 0
+    row=$(jq -r --arg id "$selected" '
+        .moduleRoot as $root
+        | first(.items[]? | select(type == "object" and .prepared != false) as $item
+            | ($item.provides.lockscreen? // [])[]?
+            | select(type == "object" and .id == $id)
+            | [(.entry // ""),
+               (if ($item.modules | type) == "array" and ($item.modules | length) > 0
+                then ($root // "") else "" end)]
+            | @tsv) // empty' "$index" 2>/dev/null) || row=""
+    [[ -n $row ]] || return 0
+    IFS=$'\t' read -r entry module_root <<<"$row"
+    if [[ $entry != /* || ! -f $entry ]]; then
+        echo "qylock: lockscreen '$selected' has no prepared entry; using the skin" >&2
+        return 0
+    fi
+    export RYOKU_LOCK_COMPONENT_ID="$selected"
+    export RYOKU_LOCK_COMPONENT_ENTRY="$entry"
+    if [[ -n $module_root && -d $module_root ]]; then
+        QML2_IMPORT_PATH="${QML2_IMPORT_PATH%:}:$module_root"
+    fi
+    # The folder holding the shell's `shell` module, as the daemon puts it on
+    # its own import path: the checkout under RYOKU_SHELL_DIR, else the tree
+    # deploy.sh and the packaged materialize both lay at ~/.config/quickshell.
+    shell_root="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell"
+    [[ -z ${RYOKU_SHELL_DIR:-} ]] || shell_root="$RYOKU_SHELL_DIR/quickshell"
+    if [[ -f $shell_root/shell/services/qmldir ]]; then
+        QML2_IMPORT_PATH="${QML2_IMPORT_PATH%:}:$shell_root"
+    fi
+    export QML2_IMPORT_PATH
+}
+resolve_lock_component
+# The built-in skin can render Ryogami's passive lock backdrop too.
+shell_root="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell"
+[[ -z ${RYOKU_SHELL_DIR:-} ]] || shell_root="$RYOKU_SHELL_DIR/quickshell"
+if [[ -f $shell_root/stage/modules/common/widgets/qmldir ]]; then
+    QML2_IMPORT_PATH="${QML2_IMPORT_PATH%:}:$shell_root"
+    export QML2_IMPORT_PATH
+fi
+
+# Read the opt-in before the client starts its first PAM conversation. This
+# lives outside both the live and staged trees replaced by the installer.
+face_preference="${XDG_CONFIG_HOME:-$HOME/.config}/qylock/facelock"
+export RYOKU_QYLOCK_FACELOCK=off
+if [[ -f $face_preference && ! -L $face_preference ]] &&
+   cmp -s -- "$face_preference" <(printf 'on\n'); then
+    export RYOKU_QYLOCK_FACELOCK=on
+fi
+
 # The lock is spawned by the shell daemon, a systemd user service whose env is
 # whatever was imported at login; a daemon (re)started outside that import has
 # no XCURSOR_*, Qt falls back to the "default" theme, and where that resolves to
@@ -124,8 +189,13 @@ if [ ! -f "$QS_THEME_PATH/Main.qml" ]; then
     done
 fi
 
-echo "Locking with Quickshell using theme: $QS_THEME"
-echo "Theme path: $QS_THEME_PATH"
+if [[ -n ${RYOKU_LOCK_COMPONENT_ENTRY:-} ]]; then
+    echo "Locking with Quickshell using lockscreen: $RYOKU_LOCK_COMPONENT_ID ($RYOKU_LOCK_COMPONENT_ENTRY)"
+    echo "Fallback skin: $QS_THEME ($QS_THEME_PATH)"
+else
+    echo "Locking with Quickshell using theme: $QS_THEME"
+    echo "Theme path: $QS_THEME_PATH"
+fi
 
 
 # Some compositors draw the lock-surface pointer from a compositor-set cursor,
@@ -196,6 +266,12 @@ while :; do
     proof_token=""
     session_alive || exit 0
     (( rc == 0 )) && exit 0
+    # A client that fails while a store lockscreen draws the prompt may be
+    # failing because of it: run the skin for the rest of this lock.
+    if [[ -n ${RYOKU_LOCK_COMPONENT_ENTRY:-} ]]; then
+        echo "qylock: lock client exited ($rc) with lockscreen '$RYOKU_LOCK_COMPONENT_ID'; using the skin" >&2
+        unset RYOKU_LOCK_COMPONENT_ID RYOKU_LOCK_COMPONENT_ENTRY
+    fi
 
     # A client that stayed healthy before crashing receives a fresh recovery
     # budget. Repeated short-lived starts get three quick attempts, then retry

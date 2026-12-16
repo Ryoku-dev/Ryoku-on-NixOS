@@ -54,12 +54,16 @@ read_section() {
 pkgdir="$REPO_ROOT/system/packages"
 hw="$pkgdir/hardware.packages"
 
-# Every file manager the TUI offers, from the manifest it reads them from:
-# deploy.sh installs the chosen one with the desktop set, and offline that
-# transaction sees only this repo.
-mapfile -t file_managers < <(awk -F'\t' '
-  $1 == "choice" && $2 == "file-manager" && $5 != "-" { gsub(",", "\n", $5); print $5 }
-' "$REPO_ROOT/installation/installerplan/choices.tsv")
+# The offline transaction sees only this repository. Bake every desktop
+# and file manager the installer's own manifest can select.
+choice_packages() {
+  awk -F'\t' -v kind="$1" '
+    $1 == "choice" && $2 == kind && $5 != "-" { gsub(",", "\n", $5); print $5 }
+  ' "$REPO_ROOT/installation/installerplan/choices.tsv"
+}
+mapfile -t file_managers < <(choice_packages file-manager)
+mapfile -t compositors < <(choice_packages compositor)
+(( ${#compositors[@]} )) || die "no compositor choices in installation/installerplan/choices.tsv"
 (( ${#file_managers[@]} )) || die "no file-manager choices in installation/installerplan/choices.tsv"
 
 # The base.packages and aur.packages names the CachyOS layer replaces (the stock
@@ -104,9 +108,9 @@ mapfile -t PKGS < <(
   # installer selects asusctl only on a matching laptop. All compositor
   # variants bake because the TUI offers each one and an offline install has no
   # network to fetch a missing variant. The fresh-install apps bake beside
-  # ryoku-rashin. The optional CachyOS layer remains network-only on plain.
-  printf '%s\n' ryoku-keyring ryoku-desktop ryoku-desktop-hyprland ryoku-desktop-niri ryoku-desktop-wayfire asusctl \
-    ryoku-rashin ryotunes ryomanager "${file_managers[@]}"
+  # the desktop set, and sbctl for the Secure Boot option. The optional CachyOS layer remains network-only on plain.
+  printf '%s\n' ryoku-keyring ryoku-desktop "${compositors[@]}" asusctl \
+    ryotunes ryoport ryomanager ryoni "${file_managers[@]}" sbctl
 )
 # dedupe, keep order.
 mapfile -t PKGS < <(printf '%s\n' "${PKGS[@]}" | without_replaced | awk '!seen[$0]++')
@@ -165,6 +169,12 @@ log "syncing repo databases (throwaway db)"
 # resolved during this run, so a retry's db re-sync does not orphan what an
 # earlier sync already fetched. Re-read after every db sync.
 declare -A SERVED=() SERVED_REPO=() RESOLVED=()
+check_desktop_version() {
+  local want=$1 have=${2#*:}
+  [[ -n $have ]] || die "ryoku-desktop is missing at $RYOKU_REPO_URL"
+  [[ ${want%%.*} == "${have%%.*}" ]] ||
+    die "Ryoku $want cannot ship ryoku-desktop $2 from $RYOKU_REPO_URL. Check the ISO package channel before downloading the closure."
+}
 read_served() {
   local repo name ver
   SERVED=()
@@ -179,6 +189,7 @@ read_served() {
     # stage_offline_repo matches by filename, so it dropped ryotunes unnoticed.
     RESOLVED["$name ${ver#*:}"]=1
   done < <("${PAC[@]}" -Sl --config "$conf" --dbpath "$work/db")
+  check_desktop_version "$(<"$REPO_ROOT/VERSION")" "${SERVED[ryoku-desktop]:-}"
 }
 read_served
 # Pacman resolves duplicate names from the first repository, regardless of
@@ -582,8 +593,8 @@ aur_expected=()
 mapfile -t aur_expected < <(read_list "$pkgdir/aur.packages" | without_replaced)
 for req in "${nv_required[@]}" "${nv_legacy_fetch[@]}" nvidia-utils libva-nvidia-driver \
            mesa vulkan-radeon vulkan-intel vulkan-icd-loader \
-           ryoku-keyring ryoku-desktop ryoku-desktop-hyprland ryoku-desktop-niri \
-           ryoku-desktop-wayfire ryoku-rashin ryotunes ryomanager "${file_managers[@]}" \
+           ryoku-keyring ryoku-desktop "${compositors[@]}" \
+           ryotunes ryoport ryomanager ryoni "${file_managers[@]}" sbctl \
            "${aur_expected[@]}"; do
   repo_has_pkg "$req" || missing+=("$req")
 done
@@ -638,8 +649,8 @@ EOF
     # an unqualified ryoku-desktop with several providers in the repo makes
     # pacman prompt for a choice, which a build script cannot answer.
     printf '%s\n' amd-ucode intel-ucode ryoku-keyring ryoku-desktop \
-      ryoku-desktop-hyprland ryoku-desktop-niri ryoku-desktop-wayfire ryoku-rashin \
-      ryotunes ryomanager "${file_managers[@]}"
+      "${compositors[@]}" \
+      ryotunes ryoport ryomanager ryoni "${file_managers[@]}" sbctl
   } | without_replaced | awk '!seen[$0]++' )
 
   local resolved

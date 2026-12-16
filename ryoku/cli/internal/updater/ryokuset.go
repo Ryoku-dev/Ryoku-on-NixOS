@@ -19,11 +19,6 @@ import (
 // name that also exists in core/extra, whatever the section order is.
 const ryokuRepo = "ryoku"
 
-// externalReleasePkgs update from their own release channel on Arch after
-// initial installation. Void serves and updates them through XBPS, so this
-// exclusion is applied only to pacman.
-var externalReleasePkgs = map[string]bool{"ryotunes": true}
-
 // installedRyokuSet reads the box: the installed packages the [ryoku] repo
 // serves, repo-qualified, and how many of them were held back. An error means
 // the question could not be answered (no [ryoku] section, an unsynced db, no
@@ -83,10 +78,8 @@ func refreshDBArgs(force bool) []string {
 
 // ryokuInstallArgs installs exactly the set, from our repo.
 //
-// `-S <targets>`, never `-Su`: a sysupgrade is the user's lane. Explicit
-// targets also move a package DOWN, which is what a channel move and a
-// rollback onto a frozen release need (`-Su` only ever moves up); the set
-// itself excludes older serves on an ordinary update (installedRyokuSet).
+// Explicit targets also move a package DOWN, which a channel move and rollback
+// need; the set excludes older serves on an ordinary update.
 // `--needed` leaves a package already at the repo's version alone, so a run
 // with nothing to do is a no-op instead of a reinstall.
 //
@@ -152,7 +145,8 @@ func systemLanePending(ryokuTargets []string) []updateItem {
 	var updates []updateItem
 	for _, line := range lines(out) {
 		fields := strings.Fields(line)
-		if len(fields) < 4 || fields[2] != "->" || ours[fields[0]] || externalReleasePkgs[fields[0]] {
+		if len(fields) < 4 || fields[2] != "->" || ours[fields[0]] || externalRelease(fields[0]) ||
+			fields[len(fields)-1] == "[ignored]" { // held back on this box, so -Syu would not take it
 			continue
 		}
 		updates = append(updates, updateItem{Name: fields[0], Old: fields[1], New: fields[3]})

@@ -201,6 +201,10 @@ func TestProductManifestPathsAndDestinations(t *testing.T) {
 		"ancestor destination": func(manifest *ProductManifest) {
 			manifest.Files[1].Destination = manifest.Files[0].Destination + "/preview.png"
 		},
+		"descendant destination": func(manifest *ProductManifest) {
+			manifest.Files[0].Destination = "assets/deep/preview.png"
+			manifest.Files[1].Destination = "assets"
+		},
 	}
 	for name, mutate := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -264,13 +268,13 @@ func TestProductManifestLimitBoundaries(t *testing.T) {
 		return files
 	}
 
-	manifest.Files = makeFiles(2048, 0)
+	manifest.Files = makeFiles(8192, 0)
 	if err := validateProductManifest("rices", entry, manifest); err != nil {
-		t.Fatalf("2,048 files rejected: %v", err)
+		t.Fatalf("8,192 files rejected: %v", err)
 	}
-	manifest.Files = makeFiles(2049, 0)
+	manifest.Files = makeFiles(8193, 0)
 	if err := validateProductManifest("rices", entry, manifest); err == nil {
-		t.Fatal("2,049 files accepted")
+		t.Fatal("8,193 files accepted")
 	}
 	manifest.Files = makeFiles(1, 256<<20)
 	if err := validateProductManifest("rices", entry, manifest); err != nil {
@@ -305,5 +309,25 @@ func TestProductVersion(t *testing.T) {
 	}
 	if productUpdateAvailable("", "1.2.4") {
 		t.Fatal("missing installed receipt version reported an update")
+	}
+}
+
+func TestShellManifestPartsWithoutABar(t *testing.T) {
+	widget := ShellManifest{ComponentsOnly: true, FrameHost: "each"}
+	if err := validateShellManifest("widget", widget); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*ShellManifest){
+		"an entry with no bar":     func(s *ShellManifest) { s.Entry = "qml/Main.qml" },
+		"a bar with no entry":      func(s *ShellManifest) { s.StandaloneBar = true },
+		"a desktop with no entry":  func(s *ShellManifest) { s.ComponentsOnly = false },
+		"a desktop's bar entry":    func(s *ShellManifest) { s.BarEntry = "qml/Bar.qml" },
+		"a desktop's own surfaces": func(s *ShellManifest) { s.SubshellOwns = []string{"osd"} },
+	} {
+		shell := widget
+		change(&shell)
+		if err := validateShellManifest("widget", shell); err == nil {
+			t.Errorf("accepted %s", name)
+		}
 	}
 }

@@ -11,8 +11,8 @@
 #      resolved from there first. Their compile deps and the plugin's
 #      reachability-metadata zip are not vendored yet, so these two builds are
 #      not fully offline and --offline is deliberately not asserted.
-#   2. ryoku-hub and ryoku-rashin ran a bare `go build`, which downloads modules
-#      from proxy.golang.org. They build -mod=vendor from a committed vendor/.
+#   2. ryoku-hub ran a bare `go build`, which downloads modules
+#      from proxy.golang.org. It builds -mod=vendor from a committed vendor/.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -60,6 +60,7 @@ for p in "${go_pkgs[@]}"; do
   grep -qE 'go build[^|&]*-mod=vendor' <<<"$(payload_build_body "$p")" \
     || fail "$n: go build must pass -mod=vendor so it never reaches proxy.golang.org"
 done
+
 
 # every Go module with dependencies must vendor them; a stdlib-only module needs
 # nothing, since `go build` then never consults a proxy.

@@ -1,13 +1,12 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell.Services.Pipewire
 import shell.services
 import Ryoku.Ui.Singletons
 
 // One state source feeds both the shipped visuals and installed designs.
-// Volume and microphone read PipeWire, brightness reads the daemon OSD feed,
-// and keyboard layout comes from the shared layout service.
+// Volume, microphone, and brightness all read the daemon's `audio`/`osd`
+// topics, and keyboard layout comes from the shared layout service.
 //
 // A fresh shell receives initial device values as it connects. Those signals
 // are not user actions, so volume, microphone and brightness arm after a short
@@ -23,29 +22,31 @@ QtObject {
     readonly property bool isMic: kind === "mic"
     readonly property bool isBrightness: kind === "brightness"
     readonly property bool isKeyboard: kind === "keyboard"
+    // A lock readout is a produced line like the keyboard layout, not a level.
+    readonly property bool isLock: kind === "lock"
 
-    readonly property var device: isVolume ? Pipewire.defaultAudioSink
-        : isMic ? Pipewire.defaultAudioSource : null
-    readonly property var audio: (device && device.audio) ? device.audio : null
-    readonly property bool muted: audio ? audio.muted : false
+    readonly property bool muted: isMic ? OsdFeed.micMuted : OsdFeed.muted
     // Audio boost can legitimately reach 150%, so the scale must keep unity
     // visible instead of making every boosted keypress look identical.
-    readonly property real maxValue: (isVolume && Config.qsbar
-        && Config.qsbar.audioBoost === true) ? 1.5 : 1.0
+    readonly property real maxValue: (isVolume && Config.audio
+        && Config.audio.boost === true) ? 1.5 : 1.0
     readonly property real value: isBrightness
         ? OsdFeed.brightness
-        : ((isVolume || isMic) && audio
-            ? Math.max(0, Math.min(root.maxValue, audio.volume)) : 0)
+        : Math.max(0, Math.min(root.maxValue,
+            isMic ? OsdFeed.micVolume : OsdFeed.volume))
     readonly property bool over: root.value > 1.005
     readonly property string layout: KeyboardLayout.variant || I18n.tr("Unknown")
     readonly property string label: isKeyboard
-        ? root.layout : Math.round(root.value * 100) + "%"
+        ? root.layout : isLock ? OsdFeed.lockText
+        : Math.round(root.value * 100) + "%"
 
     // Muted wins, then audio and microphone use the reference 66/33/0 buckets.
     // Brightness uses high above 66, medium above 33 and low below that.
     readonly property string iconName: {
         if (isKeyboard)
             return "input-keyboard";
+        if (isLock)
+            return OsdFeed.lockIcon;
         const pct = Math.round(value * 100);
         if (isBrightness)
             return pct > 66 ? "brightness-high" : pct > 33 ? "brightness-medium" : "brightness-low";
@@ -65,8 +66,8 @@ QtObject {
     // grace and only a later switch shows.
     property bool flashing: false
     property bool armed: false
-    readonly property var gateSource: root.isBrightness ? OsdFeed
-        : (root.isVolume || root.isMic) ? root.audio
+    readonly property var gateSource: (root.isBrightness || root.isVolume
+            || root.isMic) ? OsdFeed
         : (root.isKeyboard && KeyboardLayout.variant !== "") ? KeyboardLayout : null
 
     function armWhenReady() {
@@ -87,7 +88,26 @@ QtObject {
         root.hideTimer.stop();
         flashing = false;
     }
-    Component.onCompleted: root.armWhenReady()
+    // replay is the window that did not exist when the press landed. A live
+    // request always shows. A late window only shows a request still inside
+    // the replay span, so a monitor connected later stays quiet.
+    function takeLock(replay) {
+        if (!root.isLock || OsdFeed.lockSeq === root.seenLock)
+            return;
+        root.seenLock = OsdFeed.lockSeq;
+        if (OsdFeed.lockSeq <= 0)
+            return;
+        if (replay === true && (OsdFeed.lockAt <= 0
+                || Date.now() - OsdFeed.lockAt > OsdFeed.lockReplayMs))
+            return;
+        root.flash(true);
+    }
+
+    property int seenLock: 0
+    Component.onCompleted: {
+        root.armWhenReady();
+        root.takeLock(true);
+    }
 
     property Timer armTimer: Timer {
         interval: 700
@@ -99,17 +119,24 @@ QtObject {
         onTriggered: root.flashing = false
     }
 
-    property PwObjectTracker tracker: PwObjectTracker {
-        objects: root.device ? [root.device] : []
-    }
-
     property Connections audioEvents: Connections {
-        target: root.audio
-        function onVolumesChanged() {
-            if (!root.isMic || (root.audio && OsdFeed.acceptsMicVolume(root.audio.volume)))
+        target: (root.isVolume || root.isMic) ? OsdFeed : null
+        function onVolumeChanged() {
+            if (root.isVolume)
                 root.flash(false);
         }
-        function onMutedChanged() { root.flash(false); }
+        function onMutedChanged() {
+            if (root.isVolume)
+                root.flash(false);
+        }
+        function onMicVolumeChanged() {
+            if (root.isMic && OsdFeed.acceptsMicVolume(OsdFeed.micVolume))
+                root.flash(false);
+        }
+        function onMicMutedChanged() {
+            if (root.isMic)
+                root.flash(false);
+        }
     }
 
     property Connections brightnessEvents: Connections {
@@ -131,5 +158,12 @@ QtObject {
     property Connections keyboardEvents: Connections {
         target: root.isKeyboard ? KeyboardLayout : null
         function onVariantChanged() { root.flash(false); }
+    }
+
+    // A lock readout is already an explicit user action, so it skips the
+    // startup grace the device-driven sources wait out.
+    property Connections lockEvents: Connections {
+        target: root.isLock ? OsdFeed : null
+        function onLockRequested() { root.takeLock(false); }
     }
 }
