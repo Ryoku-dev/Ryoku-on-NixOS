@@ -1954,6 +1954,30 @@ in
       ];
     };
 
+    # Kit starts this on demand when the user opens Ryoku Hub pairing.
+    # Upstream ships the unit in its user systemd directory, while NixOS
+    # keeps unit ownership declarative and does not materialize upstream units.
+    systemd.user.services.ryoku-hub-mobile = {
+      description = "Ryoku Hub phone connection";
+
+      partOf = [ "ryoku-session.target" ];
+      after = [ "ryoku-session.target" ];
+      path = [ legacyRyokuPkgs.ryoku-hub ] ++ runtimePackages;
+
+      unitConfig = {
+        ConditionUser = "!@system";
+        ConditionEnvironment = "WAYLAND_DISPLAY";
+      };
+
+      serviceConfig = {
+        ExecStart = "${legacyRyokuPkgs.ryoku-hub}/bin/ryoku-hub mobile serve";
+        UMask = "0077";
+        NoNewPrivileges = true;
+        Restart = "on-failure";
+        RestartSec = "3s";
+      };
+    };
+
     # Rashin is optional at the application level: the service
     # exists on every Ryoku system, while `serve --if-enabled`
     # exits immediately until the user enables Rashin.
