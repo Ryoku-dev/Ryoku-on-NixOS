@@ -32,10 +32,6 @@ type RetiredCompositorArtifacts struct {
 	SessionHandle  string
 }
 
-// RetiredCompositor preserves the single-entry API used by the NixOS port.
-// The port has no retired compositor packages to migrate.
-func RetiredCompositor() RetiredCompositorArtifacts { return RetiredCompositorArtifacts{} }
-
 // RetiredCompositors preserves enough package and session identity to move
 // older installations to an installed, supported provider.
 func RetiredCompositors() []RetiredCompositorArtifacts {
@@ -59,11 +55,8 @@ func RetiredCompositors() []RetiredCompositorArtifacts {
 
 // RetiredCompositorLive avoids removing the running session's package and
 // config before the user has logged into a supported compositor.
-func RetiredCompositorLive(retired ...RetiredCompositorArtifacts) bool {
-	if len(retired) == 0 || retired[0].SessionHandle == "" {
-		return false
-	}
-	return strings.TrimSpace(os.Getenv(retired[0].SessionHandle)) != ""
+func RetiredCompositorLive(retired RetiredCompositorArtifacts) bool {
+	return strings.TrimSpace(os.Getenv(retired.SessionHandle)) != ""
 }
 
 type Detection struct {
@@ -306,48 +299,6 @@ func GeneratedConfig(name string) []string {
 	return append([]string(nil), generatedConfig[name]...)
 }
 
-const generatedBaselineMarkerPrefix = "# ryoku-baseline-sha256="
-
-// GeneratedConfigBaselineMarker identifies a provider render with the baseline
-// it was composed from. Providers without a whole-file baseline return no mark.
-func GeneratedConfigBaselineMarker(name string, baseline []byte) string {
-	return ""
-}
-
-// GeneratedConfigIsRender distinguishes provider-authored output from a
-// user_edits fork. The legacy header keeps pre-marker renders upgradeable.
-func GeneratedConfigIsRender(name string, body []byte) bool {
-	return false
-}
-
-// GeneratedConfigStale reports whether an existing whole-file render was
-// composed from a different shipped baseline. A missing baseline means the
-// provider is not shipped by this config base, so its retained tree is left
-// alone.
-func GeneratedConfigStale(name, baseConfigDir, configHome string) bool {
-	entry := ConfigEntry(name)
-	if configHome == "" || entry == "" {
-		return false
-	}
-	required := []string{entry}
-	// The Lua provider loads generated overrides only when present.
-	// The other two providers reject a missing include at startup.
-	if name == ProviderNiri || name == ProviderUmbriel {
-		required = append(required, ConfigSeeds(name)...)
-		required = append(required, GeneratedConfig(name)...)
-	}
-	for _, rel := range required {
-		if filepath.Dir(rel) != ConfigDir(name) {
-			continue // optional user_edits copy
-		}
-		info, err := os.Stat(filepath.Join(configHome, rel))
-		if err != nil || !info.Mode().IsRegular() {
-			return false
-		}
-	}
-	return true
-}
-
 // ConfigReady checks the files the session needs to read. A package can
 // install the static tree even if rendering a mandatory include failed.
 func ConfigReady(name, home string) bool {
@@ -509,25 +460,25 @@ func desktopEntryLaunches(body []byte, bin, launcher string) bool {
 // from: SDDM's configured SessionDir first, then the XDG data dirs every
 // greeter scans. A var so a test can point the scan at a sandbox tree.
 var sessionEntryDirs = func() []string {
-    dirs := []string{}
+	dirs := []string{}
 
-    // Use the actual SDDM session directory configured by NixOS.
-    if d := strings.TrimSpace(os.Getenv("RYOKU_SDDM_SESSION_DIR")); d != "" {
-        dirs = append(dirs, d)
-    }
+	// Use the actual SDDM session directory configured by NixOS.
+	if d := strings.TrimSpace(os.Getenv("RYOKU_SDDM_SESSION_DIR")); d != "" {
+		dirs = append(dirs, d)
+	}
 
-    dirs = append(dirs,
-        "/usr/local/share/wayland-sessions",
-        "/usr/share/wayland-sessions",
-    )
+	dirs = append(dirs,
+		"/usr/local/share/wayland-sessions",
+		"/usr/share/wayland-sessions",
+	)
 
-    for _, d := range filepath.SplitList(os.Getenv("XDG_DATA_DIRS")) {
-        if d != "" {
-            dirs = append(dirs, filepath.Join(d, "wayland-sessions"))
-        }
-    }
+	for _, d := range filepath.SplitList(os.Getenv("XDG_DATA_DIRS")) {
+		if d != "" {
+			dirs = append(dirs, filepath.Join(d, "wayland-sessions"))
+		}
+	}
 
-    return dirs
+	return dirs
 }
 
 // SessionGap names what stops this provider from being entered at the greeter

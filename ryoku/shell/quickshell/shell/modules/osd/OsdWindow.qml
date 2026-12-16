@@ -18,58 +18,20 @@ Scope {
     required property var modelData
     required property string kind
 
-    // Logical sizes follow this output's UI scale. Nacre's independent OSD
-    // scale applies only to the shipped panel and its slide headroom.
-    readonly property real us: Tokens.uiScaleFor(modelData ? modelData.name : "")
-    readonly property real pad: 16 * win.us
-    readonly property real osdScale: Config.barStyle === "nacre"
-        ? Config.normalizedNacre.osdScale : 1
-    readonly property real slide: 18 * win.us
-    // Store designs own their size and edge choice while the shell keeps the
-    // window, input policy and timing.
-    readonly property bool storeRuns: designLoader.storeRuns
-    readonly property bool stockRuns: Designs.osdReady && !win.storeRuns
-
-    property real prog: feed.flashing ? 1 : 0
-    Behavior on prog {
-        NumberAnimation {
-            duration: Motion.effects
-            easing.type: Easing.OutCubic
-        }
-    }
-
-    // A store design's reveal keeps its window mapped long enough to finish
-    // an exit animation; the shipped design uses the host's eased progress.
-    screen: modelData
-    visible: Designs.osdReady
-        && (feed.flashing || (win.storeRuns ? designLoader.reveal : win.prog) > 0.01)
-        && !Config.styleOwnsFeedbackFor(
-            modelData ? modelData.name : ""
-        )
-    color: "transparent"
-    exclusionMode: ExclusionMode.Normal
-    exclusiveZone: 0
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-    WlrLayershell.namespace: "ryoku-osd"
-
-    // Single-edge anchors let layer shell centre the other axis. Center leaves
-    // every edge free; the shipped panel keeps its original bottom span.
-    anchors.bottom: !win.storeRuns || designLoader.placement === "bottom"
-    anchors.top: win.storeRuns && designLoader.placement === "top"
-    anchors.left: !win.storeRuns || designLoader.placement === "left"
-    anchors.right: !win.storeRuns || designLoader.placement === "right"
-    margins.bottom: win.storeRuns && designLoader.placement === "bottom"
-        ? 24 * win.us : (!win.storeRuns ? 24 * win.osdScale * win.us : 0)
-    margins.top: win.storeRuns && designLoader.placement === "top" ? 24 * win.us : 0
-    margins.left: win.storeRuns && designLoader.placement === "left" ? 24 * win.us : 0
-    margins.right: win.storeRuns && designLoader.placement === "right" ? 24 * win.us : 0
-
-    implicitWidth: win.storeRuns && designLoader.item
-        ? designLoader.item.implicitWidth : 0
-    implicitHeight: win.storeRuns && designLoader.item
-        ? designLoader.item.implicitHeight
-        : box.height * win.osdScale + win.slide * win.osdScale
+    // A selected osd contribution draws in this window, in place of Ryoku's
+    // look; the keyboard-layout readout stays Ryoku's own. A lock readout is a
+    // produced line too, so a store design that only knows levels never sees it.
+    readonly property bool ownLine: host.kind === "keyboard" || host.kind === "lock"
+    readonly property var selection: !host.ownLine ? Shells.selected("osd") : null
+    readonly property bool storeChosen: !host.ownLine && (host.selection !== null
+        || (Designs.osd !== Designs.shipped && Designs.osdUrl !== ""))
+    // Kairos and Orpheus draw their own volume and brightness feedback; the
+    // keyboard layout is still the shell's to show. A selection makes the
+    // style own the OSD too, but its drawing is this window's.
+    readonly property bool styleOwns: !host.ownLine && Config.styleOwnsFeedback
+        && host.selection === null
+    // mirrored here so the loader never reads its own item
+    property bool lingering: false
 
     OsdSource {
         id: feed

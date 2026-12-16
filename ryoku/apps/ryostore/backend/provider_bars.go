@@ -389,11 +389,6 @@ func setBarStyleSelection(path, id string) error {
 	if path == defaultShellConfigPath() && barStyleShellPatch(id) == nil {
 		return nil
 	}
-	unlock, err := lockConfigFile(path)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	return writeBarStyleSelection(path, id)
 }
 

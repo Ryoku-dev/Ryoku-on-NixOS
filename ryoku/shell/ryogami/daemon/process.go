@@ -473,7 +473,7 @@ func (m *managedProcess) ensure(extra ...string) bool {
 }
 
 func (d *daemon) refreshWorkshopOnPickerStart() {
-	if !d.featureSteam() {
+	if d.store == nil || !d.featureSteam() {
 		return
 	}
 	d.rescan(false)
@@ -501,12 +501,14 @@ func (m *managedProcess) unsubscribed(id uint64) {
 	}
 }
 
-// A resident picker hears the event; a dead one cold-starts straight onto the folio.
-func (d *daemon) openSettings(tab string) {
-	if d.ui.ensure("RYOGAMI_START_SETTINGS=" + tab) {
-		d.broadcast("ryogami.wall.settings", map[string]interface{}{"tab": tab})
-	} else {
-		go d.refreshWorkshopOnPickerStart()
+// pickerPendingFor turns a cold-start environment into the event a starting
+// picker receives once it subscribes, so either path lands on the same view.
+func pickerPendingFor(extra []string) pickerPendingEvent {
+	env := map[string]string{}
+	for _, entry := range extra {
+		if k, v, ok := strings.Cut(entry, "="); ok {
+			env[k] = v
+		}
 	}
 	if tab, ok := env["RYOGAMI_START_SETTINGS"]; ok {
 		return pickerPendingEvent{name: "ryogami.wall.settings", data: settingsTarget(tab, env["RYOGAMI_START_SECTION"], env["RYOGAMI_START_CONTROL"])}

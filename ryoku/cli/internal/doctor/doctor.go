@@ -4905,8 +4905,8 @@ func repairHyprDropin(dir string, d hyprDropin, live bool) bool {
 // brackets, which a whole generated drop-in (no brackets inside its string
 // literals) never has. unreadable file is left alone, not clobbered.
 func hyprLuaParseable(path string) bool {
-	if sys.Has("luac") {
-		return exec.Command("luac", "-p", path).Run() == nil
+	if luac := sys.FindExecutable("luac"); luac != "" {
+		return exec.Command(luac, "-p", path).Run() == nil
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {

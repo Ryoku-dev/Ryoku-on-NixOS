@@ -181,6 +181,10 @@ pkgs.stdenv.mkDerivation {
     # as a final packaging step and fail the build if the Nix label disappears.
     # This keeps every Ryoku-on-NixOS generation pinned to the correct identity.
     hub_qml="$cfg/quickshell/hub/Hub.qml"
+    if [ -f "$cfg/quickshell/hub/ShellBody.qml" ]; then
+      hub_qml="$cfg/quickshell/hub/ShellBody.qml"
+      sed -i 's/I18n.tr("Ryoku Settings")/I18n.tr("RYOKU NIX") + " · " + I18n.tr("Settings")/' "$hub_qml"
+    fi
     sed -Ei 's/RYOKU[[:space:]]+(ARCH|NIXOS)/RYOKU NIX/Ig' "$hub_qml"
 
     if ! grep -Fq 'I18n.tr("RYOKU NIX")' "$hub_qml"; then

@@ -199,8 +199,7 @@ func BenchmarkMonitorSpawnProxy(b *testing.B) {
 
 func TestUnchangedWMFrameDoesNotRepublish(t *testing.T) {
 	d := &daemon{
-		wmc:       wm.OpenNamed("does-not-exist"),
-		widgetSig: make(chan struct{}, 1),
+		wmc: wm.OpenNamed("does-not-exist"),
 	}
 	d.wmTopic = newStateTopic()
 	sub := d.wmTopic.subscribe()
@@ -219,11 +218,6 @@ func TestUnchangedWMFrameDoesNotRepublish(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("initial changed frame was not published")
 	}
-	select {
-	case <-d.widgetSig:
-	default:
-		t.Fatal("initial changed workspace frame did not wake widget gate")
-	}
 	d.wmMu.Lock()
 	before := d.wmVersions[string(wm.FrameWorkspaces)]
 	d.wmMu.Unlock()
@@ -241,10 +235,5 @@ func TestUnchangedWMFrameDoesNotRepublish(t *testing.T) {
 	case <-sub.frames:
 		t.Fatal("unchanged frame republished wm topic")
 	case <-time.After(50 * time.Millisecond):
-	}
-	select {
-	case <-d.widgetSig:
-		t.Fatal("unchanged frame woke widget gate")
-	default:
 	}
 }

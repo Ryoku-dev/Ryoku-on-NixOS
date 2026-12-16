@@ -73,13 +73,13 @@ Singleton {
 
     function check() { Bus.call("updates.check", {}); }
 
-    function apply(t) {
-        try {
-            var o = JSON.parse(t);
-            root.backend = o.backend || root.backend;
-            root.canUpdate = root.backend !== "nix" || o.canUpdate === true;
-            root.source = o.source || "";
-            root.frame = o;
+    function apply(o) {
+        if (!o || typeof o !== "object")
+            return;
+        root.backend = o.backend || root.backend;
+        root.canUpdate = root.backend !== "nix" || o.canUpdate === true;
+        root.source = o.source || "";
+        root.frame = o;
 
         // a packaged box on a named release: show the release names,
         // else the commit pair a checkout reports.

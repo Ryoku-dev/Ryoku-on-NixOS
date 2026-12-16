@@ -45,6 +45,8 @@ func TestHyperionCatalogRetiresObsoleteOfferings(t *testing.T) {
 		"launcher-images": true, "bundles": true, "flatpak": true,
 		"omarchy-plugins": true, "profiles": true, "barstyles": true,
 	}
+	// The port retains Flatpak on non-NixOS hosts.
+	retired[flatpakCategory] = isNixOS()
 	seen := map[string]bool{}
 	for _, provider := range providers() {
 		id := provider.Category().ID
@@ -71,7 +73,7 @@ func TestRetiredInternalInstallersCannotFetch(t *testing.T) {
 }
 
 func TestHyperionRetiredRoutesRejectNewNavigation(t *testing.T) {
-	for _, section := range []string{"ryotunes-skins", "decors", "launcher-images", "bundles", "flatpak", "apps", "ryoku-apps", "omarchy-plugins"} {
+	for _, section := range []string{"ryotunes-skins", "decors", "launcher-images", "bundles", "apps", "ryoku-apps", "omarchy-plugins"} {
 		if storeSection(section) {
 			t.Errorf("retired route %q remains open", section)
 		}

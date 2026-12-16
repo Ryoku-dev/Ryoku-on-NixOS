@@ -571,19 +571,11 @@ Scope {
             redo: () => p.enqueue(cmd)
         });
     }
-    property var _settingsQueue: []
-    function _runSettingsQueue() {
-        if (settingsProc.running)
-            return;
-        if (!root._settingsQueue || root._settingsQueue.length === 0)
-            return;
-        settingsProc.command = root._settingsQueue.shift();
-        settingsProc.running = true;
-    }
-    // Load native, Python, iRiS and ii desktop widgets when output geometry
-    // and their own configuration are ready. Plugin discovery is independent:
-    // Registry.plugins starts empty and fills when the scan finishes.
-    // Do not hide every unrelated widget if discovery fails or stalls.
+    // Gate every widget's visibility on the layer being sized and Config +
+    // Registry loaded, so nothing flashes at its default before the real
+    // enabled flags arrive. An undefined here would short-circuit the visible
+    // bindings to undefined and leave them at their `true` default, rendering
+    // disabled widgets.
     readonly property bool reloadReady: readiness.ready
 
     ReloadReadiness {
@@ -2044,91 +2036,7 @@ Scope {
                 root.showMenu(p[0], p[1], p[2]);
             }
             sourceComponent: Component {
-                WidgetMenu {
-                    monitor: root.monitorName
-                    onCustomizeRequested: (w) => root.openInspector(w)
-                }
-            }
-        }
-
-        // The system desktop right-click menu (bare wallpaper): the shared
-        // iRiS-structured surface, its own loader so it never rides the widget one.
-        Loader {
-            id: desktopMenuLoader
-            anchors.fill: parent
-            z: 90
-            active: false
-            onItemChanged: if (item && root.pendingDesktopMenu) {
-                const p = root.pendingDesktopMenu;
-                root.pendingDesktopMenu = null;
-                root.openDesktopMenu(p[0], p[1]);
-            }
-            sourceComponent: Component {
-                DesktopContextMenu { desktop: root }
-            }
-        }
-
-        // per-tile right-click menu, hoisted to PanelWindow level so the
-        // click-away catcher covers the whole desktop and a tile that
-        // vanishes (Hide) doesn't pull the menu down with it.
-        Loader {
-            id: pluginMenuLoader
-            anchors.fill: parent
-            z: 90
-            active: false
-            onItemChanged: if (item && root.pendingPluginMenu) {
-                const p = root.pendingPluginMenu;
-                root.pendingPluginMenu = null;
-                root.openPluginMenu(p[0], p[1], p[2], p[3], p[4], p[5]);
-            }
-            sourceComponent: Component {
-            PluginWidgetMenu {
-                id: pluginMenu
-                z: 90
-                onHideRequested: (id) => {
-                    hide.command = [root.placeTool, id, "enabled", "false"];
-                    hide.running = true;
-                    pluginMenu.close();
-                }
-                onLockToggled: (id) => {
-                    const dw = win.placementOf(id);
-                    const x = (dw.x !== undefined) ? dw.x : 80;
-                    const y = (dw.y !== undefined) ? dw.y : 80;
-                    const sc = (dw.scale !== undefined) ? dw.scale : 1;
-                    const lk = !(dw.locked === true);
-                    lockProc.command = [root.placeTool, id, "desktopWidget",
-                        "" + x, "" + y, "" + sc, "" + lk];
-                    lockProc.running = true;
-                }
-                onSettingChanged: (id, key, value) => {
-                    var obj = {};
-                    obj[key] = value;
-                    // queue so a two-key change (colour mode: colorAuto + color)
-                    // can't stomp itself on the single settings Process.
-                    root._settingsQueue.push([root.placeTool, id, "settings", JSON.stringify(obj)]);
-                    root._runSettingsQueue();
-                }
-                onSizeChanged: (id, sc) => {
-                    const dw = win.placementOf(id);
-                    const x = (dw.x !== undefined) ? dw.x : 80;
-                    const y = (dw.y !== undefined) ? dw.y : 80;
-                    const lk = (dw.locked === true);
-                    // scale only: opacity arg omitted -> ryoku-plugins-place keeps it.
-                    sizeProc.command = [root.placeTool, id, "desktopWidget",
-                        "" + x, "" + y, "" + sc, "" + lk];
-                    sizeProc.running = true;
-                }
-                onPlacementOpacityChanged: (id, op) => {
-                    const dw = win.placementOf(id);
-                    const x = (dw.x !== undefined) ? dw.x : 80;
-                    const y = (dw.y !== undefined) ? dw.y : 80;
-                    const lk = (dw.locked === true);
-                    // opacity only: scale left "" so the tool keeps the current one.
-                    opacityProc.command = [root.placeTool, id, "desktopWidget",
-                        "" + x, "" + y, "", "" + lk, "" + op];
-                    opacityProc.running = true;
-                }
-            }
+                DesktopPopupMenu {}
             }
         }
     }

@@ -62,7 +62,7 @@ func runIsolated(m *testing.M) int {
 		}
 	}
 	for _, name := range testUtilities {
-		for _, dir := range []string{"/usr/bin", "/bin"} {
+		for _, dir := range []string{"/usr/bin", "/bin", "/run/current-system/sw/bin"} {
 			real := filepath.Join(dir, name)
 			if info, err := os.Stat(real); err == nil && info.Mode().IsRegular() {
 				if err := os.Symlink(real, filepath.Join(bin, name)); err != nil {

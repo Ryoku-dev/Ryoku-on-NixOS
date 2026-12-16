@@ -112,11 +112,22 @@ func TestLockerProcessLookupIncludesSessionWrapper(t *testing.T) {
 	}
 }
 
+// A multicall sleep binary dispatches on argv[0], so it cannot impersonate
+// Quickshell. Run this test binary with the client command line instead.
+func lockClientFixture(path string) *exec.Cmd {
+	cmd := exec.Command(os.Args[0], "-test.run=^TestLockClientFixture$")
+	cmd.Args[0] = "quickshell -p " + path
+	return cmd
+}
+
+func TestLockClientFixture(t *testing.T) {
+	if strings.HasPrefix(os.Args[0], "quickshell -p ") {
+		time.Sleep(30 * time.Second)
+	}
+}
+
 func TestLockerProcessLookupFindsRetainedStageClient(t *testing.T) {
-	cmd := exec.Command(
-		"bash", "-c",
-		"exec -a 'quickshell -p /tmp/qylock-next/lockscreen/lock_shell.qml' sleep 10",
-	)
+	cmd := lockClientFixture("/tmp/qylock-next/lockscreen/lock_shell.qml")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -216,10 +227,7 @@ func TestLockProofRequiresSelectedSessionAndGeneration(t *testing.T) {
 
 	start := func(session, processToken string) *exec.Cmd {
 		t.Helper()
-		cmd := exec.Command(
-			"bash", "-c",
-			"exec -a 'quickshell -p /tmp/quickshell-lockscreen/test/lock_shell.qml' sleep 30",
-		)
+		cmd := lockClientFixture("/tmp/quickshell-lockscreen/test/lock_shell.qml")
 		cmd.Env = append(os.Environ(),
 			"XDG_SESSION_ID="+session,
 			"QYLOCK_PROOF_TOKEN="+processToken,
@@ -296,10 +304,7 @@ func TestInvalidProofCleanupCannotDeleteRecoveredClientProof(t *testing.T) {
 	cleared := make(chan error, 1)
 	go func() { cleared <- clearInvalidLockProof() }()
 
-	cmd := exec.Command(
-		"bash", "-c",
-		"exec -a 'quickshell -p /tmp/qylock-next/lockscreen/lock_shell.qml' sleep 30",
-	)
+	cmd := lockClientFixture("/tmp/qylock-next/lockscreen/lock_shell.qml")
 	cmd.Env = append(os.Environ(),
 		"XDG_SESSION_ID=session-a",
 		"QYLOCK_PROOF_TOKEN="+newToken,

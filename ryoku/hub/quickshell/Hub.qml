@@ -1,6 +1,4 @@
 import QtQuick
-import QtQuick.Window
-import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
 import Quickshell.Bluetooth
@@ -9,38 +7,16 @@ import Ryoku.Ui.Singletons
 import Ryoku.Ui as RyokuUi
 import Ryoku.Text
 import "Singletons"
-// The pages load by URL, so nothing else imports their directory, and
-// Quickshell writes a qmldir only for directories reached by an import.
-// Without one a page cannot name its siblings (UpdatesPage's UpdateRun) and
-// fails to load.
-import "pages"
-import "schema/DesktopPage.js" as DesktopSchema
-import "schema/GlobalPage.js" as GlobalSchema
-import "schema/BarStudioPage.js" as BarStudioSchema
-import "schema/ControlsPage.js" as ControlsSchema
-import "schema/GameBarPage.js" as GameBarSchema
-import "schema/WindowSettings.js" as WindowSettingsSchema
-import "schema/PluginsPage.js" as PluginsSchema
-import "schema/InputPage.js" as InputSchema
-import "schema/KeybindsPage.js" as KeybindsSchema
-import "schema/DisplaysPage.js" as DisplaysSchema
-import "schema/GpuPage.js" as GpuSchema
-import "schema/RecordingPage.js" as RecordingSchema
-import "schema/DictationPage.js" as DictationSchema
-import "schema/LauncherPage.js" as LauncherSchema
-import "schema/FastfetchPage.js" as FastfetchSchema
-import "schema/LockscreenPage.js" as LockscreenSchema
-import "schema/AnimationsPage.js" as AnimationsSchema
-import "schema/AddonsPage.js" as AddonsSchema
-import "schema/WindowRulesPage.js" as WindowRulesSchema
-import "schema/AppOverridesPage.js" as AppOverridesSchema
-import "schema/LayerRulesPage.js" as LayerRulesSchema
-import "schema/SessionPage.js" as SessionSchema
-import "schema/PerformancePage.js" as PerformanceSchema
-import "schema/UpdatesPage.js" as UpdatesSchema
-import "ReloadCoverModel.js" as ReloadCoverModel
+import "components"
+import "components/nav"
+import "components/sheet"
+import "components/about"
+import "registry/registry.js" as Registry
+import "registry/provider-map.js" as ProviderMap
+import "schema/index.js" as Schemas
+import "ShellIndex.js" as ShellIndex
+import "registry/numbering.js" as Numbering
 import "KeepsakeSequence.js" as Keepsake
-import Ryoku.FrameBars
 
 // the Settings frame: a rail of categories, the category's pages, the page
 FocusScope {
@@ -55,67 +31,14 @@ FocusScope {
     }
     Connections { target: Badge; function onCaptureRequested() { badgeCapture.take("sync"); } }
 
-    implicitWidth: 1400
-    implicitHeight: 880
-    color: Tokens.paper
-    focus: true
-
-    // A local, durable unlock marker. No global shortcut and no config schema changes.
-    property bool keepsakeOpen: false
-    property int keepsakeIndex: 0
-    property double keepsakeLastAt: 0
-
-    function keepsakeTextFocused() {
-        const window = hub.Window.window;
-        let item = window ? window.activeFocusItem : null;
-        while (item && item !== hub) {
-            const type = String(item).toLowerCase();
-            if (type.indexOf("textinput") >= 0 || type.indexOf("textedit") >= 0
-                    || type.indexOf("textfield") >= 0)
-                return true;
-            item = item.parent;
-        }
-        return false;
-    }
-
-    readonly property bool nixManaged:
-        (Quickshell.env("RYOKU_UPDATE_BACKEND") || "") === "nix"
-
-    // ── which page ───────────────────────────────────────────────────────
-    property string section: "windowmanager"
-    property string connectionSub: ""
-    // remember the last section so a reopen lands where you left, not the default.
-    // Read once at startup by `sectionGet` below; written here on every change.
-    onSectionChanged: Quickshell.execDetached(["ryoku-hub", "config", "set", "section", hub.section])
-    // Retired page names stay useful as entry points, but the desktop owns the
-    // editors now. A direct navigation call hands off without changing the
-    // already-open Hub's current page.
-    function editorSectionFor(target) {
-        if (target === "visualizer" || target === "desktop-scene-visualizer")
-            return "visualizer";
-        if (target === "widgets" || target === "desktop-scene-widgets")
-            return "widgets";
-        if (target === "stage" || target === "desktop-scene")
-            return "depth";
-        return "";
-    }
-    function canonicalSection(s) {
-        if (s === "windows") return "windowmanager";
-        if (s === "cursor") return "input";
-        if (s === "autostart" || s === "environment") return "session";
-        if (s === "sidebar" || s === "sidebars-left" || s === "sidebars-right") return "controls";
-        return s;
-    }
-    // An explicit jump must win over the remembered section. `sectionGet` is
-    // asynchronous, so navigation latches before changing the current page.
-    function navigate(target) {
-        var editorSection = hub.editorSectionFor(target);
-        if (editorSection !== "") {
-            hub.navigated = true;
-            editorHandoff.command = ["qs", "-c", "shell", "ipc", "call",
-                "desktop", "editSection", editorSection, ""];
-            editorHandoff.running = true;
-            return;
+    property string categoryId: "appearance"
+    property string pageId: ""
+    // About is the one page that shows the package counts and the rest of the full read-out
+    onPageIdChanged: {
+        if (hub.pageId === "about") {
+            SysInfo.load();
+            if (Version.rawVersion)
+                Version.refresh();
         }
     }
     // "home": no page is open; "category": one is
@@ -138,190 +61,15 @@ FocusScope {
     property int keepsakeIndex: 0
     property double keepsakeLastAt: 0
 
-    // progressive disclosure: one global Advanced switch (in the rail) reveals the
-    // deep knobs across every schema page. persisted like `section`, restored at
-    // startup by `advancedGet` below.
-    property bool advanced: false
-    onAdvancedChanged: Quickshell.execDetached(["ryoku-hub", "config", "set", "advanced", hub.advanced ? "1" : "0"])
-
-    // The daemon owns this preference; the shared file reader covers startup
-    // before the first settings frame arrives.
-    readonly property bool showJapaneseGloss: Settings.ready
-        ? Settings.get("showJapaneseGloss") !== false
-        : UiPreferences.showJapaneseGloss
-    readonly property string brandMark: showJapaneseGloss ? "力" : "R"
-
-    // The full catalogue. `wired` marks the pages whose content and
-    // persistence are ported; the rest render an honest porting plate rather
-    // than a settings page that cannot save. `needs` is what the active window
-    // manager must offer for a page to mean anything: a behavioural capability
-    // (`cap`), a provider being present at all (`provider`), or the page holding
-    // at least one row the provider actually backs (`rows`, tested against the
-    // effective set of Hub rows plus the provider's own). A page with no `needs`
-    // is compositor-neutral and always shows. The rail lists every section it
-    // can back, grouped by task, so a control is never shown that nothing would
-    // write. The rail scrolls; the "Advanced" switch at its foot only reveals the
-    // deep per-page knobs inside a schema page, never whole sections, so a page
-    // stays calm until asked. Compositor-owned pages sit together under one group
-    // so a compositor's settings live in one place, not sprinkled through the list.
-    readonly property var groups: [
-        { name: "OVERVIEW", items: [ { key: "profile", name: "Profile" }, { key: "global", name: "General" }, { key: "updates", name: "Updates" } ] },
-        { name: "DEVICES", items: [
-            { key: "displays", name: "Displays", needs: { cap: "monitorConfig" } }, { key: "connections", name: "Connections" },
-            { key: "input", name: "Input" }, { key: "gpu", name: "Graphics & Power" } ] },
-        { name: "LOOK", items: [
-            { key: "animations", name: "Animations" }, { key: "lockscreen", name: "Lockscreen" } ] },
-        { name: "COMPOSITOR", items: [
-            { key: "windowmanager", name: "Window Manager", needs: { provider: true } }, { key: "plugins", name: "Plugins", needs: { cap: "plugins" } },
-            { key: "layerrules", name: "Layer Rules", adv: true, needs: { rows: true } } ] },
-        { name: "DESKTOP", items: [
-            { key: "subshells", name: "Subshells", wired: true }, { key: "bar-studio", name: "Bar Studio", wired: true }, { key: "desktop", name: "Desktop", wired: true },
-            { key: "controls", name: "Controls", wired: true }, { key: "overlays", name: "Overlays", wired: true },
-            { key: "gamebar", name: "Game Bar" },
-            { key: "launcher", name: "App Launcher" } ] },
-        { name: "KEYS & APPS", items: [
-            { key: "keybinds", name: "Keybinds" }, { key: "appoverrides", name: "App Overrides", adv: true },
-            { key: "windowrules", name: "Window Rules", adv: true } ] },
-        { name: "SYSTEM", items: [
-            { key: "performance", name: "Performance" }, { key: "session", name: "Session" },
-            { key: "recording", name: "Recording" }, { key: "dictation", name: "Dictation" }, { key: "fastfetch", name: "Fastfetch", adv: true },
-            { key: "import", name: "Import config", adv: true, wired: true } ] },
-        { name: "EXTEND", items: [
-            { key: "addons", name: "Add-ons" }, { key: "rashin", name: "Rashin" } ] },
-        { name: "", items: hub.nixManaged
-            ? [
-                { key: "nixos-info", name: "NixOS information" },
-                { key: "credits", name: "Credits" }
-              ]
-            : [ { key: "credits", name: "Credits" } ] }
-    ]
-
-    // Each section's terse kanji, paired with its Latin name in the rail. Latin
-    // names the thing; the kanji is its seal. The two scripts sitting together
-    // is the texture, and every gloss is the real word, never decoration:
-    // 外観 = appearance, 接続 = connections, 演算 = compute (Machine), and so on.
-    readonly property var jpName: ({
-        "profile": "横顔", "displays": "画面", "input": "入力", "keybinds": "操作",
-        "connections": "接続", "gpu": "演算", "recording": "録画", "dictation": "音声",
-        "plugins": "補", "subshells": "殻", "bar-studio": "帯", "desktop": "卓上", "controls": "操作",
-        "overlays": "重ね", "launcher": "起動", "fastfetch": "情報", "lockscreen": "施錠", "animations": "動き",
-        "gamebar": "遊戯",
-        "addons": "拡張", "windowrules": "規則", "appoverrides": "上書", "layerrules": "階層",
-        "session": "起動", "performance": "性能", "rashin": "羅針",
-        "updates": "更新", "nixos-info": "雪", "credits": "謝辞", "global": "全般", "import": "取込", "windowmanager": "合成"
-    })
-
-    // Extra search vocabulary per section: the words a user actually types that
-    // the labels never use. This is what lets the search reach a page with no
-    // schema rows (Connections, Rashin) and cover synonyms the copy avoids
-    // (transparency->opacity, startup->autostart, screensaver->lockscreen).
-    readonly property var sectionKeywords: ({
-        "global": "language locale region formats format date time number currency text size font scale icons icon theme appearance location city weather timezone international i18n l10n",
-        "profile": "dashboard status overview telemetry hostname cpu gpu memory uptime specs",
-        "displays": "monitor screen resolution refresh scale rotation arrange mirror hidpi dual second external multiple",
-        "connections": "wifi wi-fi wireless bluetooth network hotspot tether internet ethernet pair pairing device phone android kde connect scrcpy mirror webcam microphone clipboard adb",
-        "input": "keyboard mouse touchpad pointer trackpad sensitivity scroll layout dvorak remap capslock repeat gesture",
-        "keybinds": "shortcuts hotkeys binds keys browser terminal editor files launch super",
-        "gpu": "graphics nvidia amd vram passthrough vfio rendering hybrid performance cpu governor epp frequency thermal battery charge ceiling aspm profile",
-        "recording": "screen record capture video screencast screenshot fps codec framerate",
-        "dictation": "voice typing speech transcribe whisper microphone stt",
-        "windowmanager": "compositor window manager wm wayland switch change swap session provider window windows rounding corners softness gaps border borders thickness colour tiling layout opacity transparency transparent dim blur shadow float snap resize animation spread offset",
-        "plugins": "plugin plugins hyprland compositor hyprpm title bar titlebar hyprbars glass hyprglass image border imgborders cursor motion dynamic cursors focus flash hyprfocus key sound sounds keyboard keysounds typing click clicky thock creamy cherry mx topre mechvibes switch version abi mismatch rebuild build update add git repository install",
-        "subshells": "subshell full shell gokko caelestia tansu python imi macshell serpantinum desktop panels dock launcher quick settings bar",
-        "bar-studio": "bar frame rails zones widgets menus surfaces style catalogue layout framebars sidebar dock dockapps pinned pin magnify autohide auto-hide media chip peek labels edge taskbar",
-        "desktop": "desktop brand logo mark name wallpaper picker clipboard sidebar sidebars controls today panel corner",
-        "controls": "controls quick settings super escape sidebar panel layout sections order graph vitals levels media plugins",
-        "overlays": "osd volume popup brightness popup notifications popups toasts sidebar super escape quick settings design designs store",
-        "gamebar": "game bar gamebar overlay ingame in-game widgets dim snap snapping grid spring damping edges curve pinned pin drag capture performance fps",
-        "launcher": "launcher spotlight command palette greeting weather home",
-        "fastfetch": "fetch neofetch terminal system info logo ascii emblem readout",
-        "lockscreen": "lock screensaver signin greeter skin theme login",
-        "animations": "animation animations motion transition bezier curve speed feel wobbly disable enable toggle",
-        "addons": "installed plugin addon extension manage enable remove update widget bundle extras store marketplace browse",
-        "windowrules": "window rule float pin size place opacity class title override",
-        "appoverrides": "app override per-app opacity blur corner class inherit opaque transparent",
-        "layerrules": "layer rule namespace blur dim bar notification surface",
-        "session": "session login startup autostart launch run command boot environment variable env var export",
-        "performance": "performance battery power saving save lowpower potato lag cpu gpu ram memory idle freeze reduce motion fps",
-        "rashin": "rashin agent ai assistant hermes vault memory skills chat code llm needle",
-        "updates": "update upgrade version channel commit behind check origin",
-        "nixos-info": "nix nixos guide packages flake rebuild update generation rollback configuration declarative kernel driver",
-        "import": "import bring migrate dotfiles config existing kitty fish fastfetch drop folder git backup undo restore adopt",
-        "credits": "credits thanks acknowledgement gratitude contributor"
-    })
-
-    // ── global search ────────────────────────────────────────────────────
-    // The rail search matches page titles AND every option (label, hint, key)
-    // inside every schema page, so "noise" finds the Blur noise control from
-    // anywhere. Ranking is fuzzy: exact word > substring > subsequence.
-    // section -> its schema rows, the one source for both global search and the
-    // compositor-driving classification, so the two cannot drift apart.
-    readonly property var sectionRows: ({
-        "bar-studio": BarStudioSchema.rows, "desktop": DesktopSchema.rows, "controls": ControlsSchema.rows,
-        "windowmanager": WindowSettingsSchema.rows, "plugins": PluginsSchema.rows,
-        "input": InputSchema.rows, "keybinds": KeybindsSchema.rows,
-        "displays": DisplaysSchema.rows, "gpu": GpuSchema.rows,
-        "recording": RecordingSchema.rows, "dictation": DictationSchema.rows,
-        "launcher": LauncherSchema.rows, "fastfetch": FastfetchSchema.rows,
-        "lockscreen": LockscreenSchema.rows,
-        "animations": AnimationsSchema.rows, "addons": AddonsSchema.rows,
-        "windowrules": WindowRulesSchema.rows, "appoverrides": AppOverridesSchema.rows,
-        "layerrules": LayerRulesSchema.rows, "session": SessionSchema.rows,
-        "performance": PerformanceSchema.rows,
-        "updates": UpdatesSchema.rows, "global": GlobalSchema.rows,
-        "gamebar": GameBarSchema.rows
-    })
-    readonly property var searchIndex: {
-        var srcs = hub.sectionRows;
-        // a real, navigable setting vs a doc-only "surface" row (an action button
-        // or a dynamic-title note) whose engineering copy must never surface.
-        var isSetting = function (r) {
-            if (!r || !r.label) return false;
-            if (r.ctl === "action" || r.ctl === "layoutdemo") return false;
-            if (/^\s*\(/.test(r.label) || /\((action bar|quick action)\)/.test(r.label)) return false;
-            return true;
-        };
-        // a result breadcrumb shows the group; the schemas hide engineering notes
-        // in it (parentheticals, <dynamic> tokens), so drop those from display.
-        var cleanGroup = function (g) {
-            if (!g) return "";
-            if (g.indexOf("(") >= 0 || g.indexOf("<") >= 0) return "";
-            return g;
-        };
-        var nameOf = {}, out = [];
-        for (var gi = 0; gi < groups.length; gi++)
-            for (var ii = 0; ii < groups[gi].items.length; ii++) {
-                var it = groups[gi].items[ii];
-                nameOf[it.key] = it.name;
-                // a page the active provider cannot back is hidden in the rail, so
-                // the deep-link path through a search hit must be closed here too.
-                if (!hub.needsMet(it)) continue;
-                var pkw = sectionKeywords[it.key] || "";
-                // the window-manager page answers to the running compositor's own
-                // name, read live from the provider rather than a hardcoded list, so
-                // a user reaches it by typing the name of the desktop they run.
-                if (it.key === "windowmanager" && Settings.provider)
-                    pkw += " " + Settings.provider;
-                out.push({ section: it.key, sectionName: it.name, group: "", tab: "", label: it.name, desc: "", kw: pkw, key: "", isPage: true });
-            }
-        // Updates left the rail for the top-right corner button, so it has no
-        // page row here; its one setting still surfaces in search, named right.
-        nameOf["updates"] = "Updates";
-        for (var k in srcs) {
-            // rows on a filtered page never surface either, or the gate is cosmetic.
-            if (!hub.sectionAvailable(k)) continue;
-            var rows = srcs[k] || [];
-            for (var ri = 0; ri < rows.length; ri++) {
-                var r = rows[ri];
-                if (!isSetting(r)) continue;
-                if (!Settings.supports(r.caps, r.hostCaps)) continue;
-                if (!Settings.modelsKey(r.key)) continue;
-                // a setting also matches its option values (h264, dwindle, dark,
-                // fahrenheit): index the lowercase ones (skips DisplaysPage's
-                // capitalised doc placeholders) so an enum value finds its row.
-                var optkw = (r.keywords || "") + " " + (r.opts ? r.opts.filter(function (o) { return typeof o === "string" && /^[a-z0-9][a-z0-9 ._/-]*$/.test(o); }).join(" ") : "");
-                out.push({ section: k, sectionName: nameOf[k] || k, group: cleanGroup(r.group), tab: r.tab || "", label: r.label, desc: r.desc || "", kw: optkw, key: r.key || "", isPage: false });
-            }
+    function keepsakeTextFocused() {
+        var window = hub.Window.window;
+        var item = window ? window.activeFocusItem : null;
+        while (item && item !== hub) {
+            var type = String(item).toLowerCase();
+            if (type.indexOf("textinput") >= 0 || type.indexOf("textedit") >= 0 ||
+                type.indexOf("textfield") >= 0)
+                return true;
+            item = item.parent;
         }
         return false;
     }
@@ -345,102 +93,34 @@ FocusScope {
         }
         return null;
     }
-    function sectionAvailable(s) {
-        if (s === "keepsake") return false;
-        var it = hub.itemFor(s);
-        return it ? hub.needsMet(it) : true;
+    readonly property var outline: hub.outlined ? hub.outlined.outline : []
+    readonly property int outlineIndex: hub.outlined ? hub.outlined.currentSection : -1
+    function chooseSection(index) {
+        if (hub.outlined)
+            hub.outlined.chooseSection(index);
     }
-    // Whether the active provider backs at least one setting on this page, tested
-    // against the effective row set under the same supports + modelsKey gate the
-    // rows themselves pass. A keyless row (a header or an action) is not a setting
-    // the provider models, so it never keeps an otherwise-empty page alive.
-    function hasModeledRow(s) {
-        var rows = hub.effectiveRows(s);
-        for (var i = 0; i < rows.length; i++) {
-            var r = rows[i];
-            if (!r || !r.key) continue;
-            if (!Settings.supports(r.caps, r.hostCaps)) continue;
-            if (Settings.modelsKey(r.key)) return true;
+    readonly property var changes: Changes
+    readonly property bool searching: hub.query.trim().length > 0
+
+    // whether RyoManager is here to take its pages over; the pages are read again with the gate
+    property bool managerKnown: false
+    property bool manager: false
+    Process {
+        command: ["sh", "-c", "command -v ryoku-manager"]
+        running: true
+        onExited: code => {
+            Registry.useManager(code === 0);
+            hub.manager = code === 0;
+            hub.managerKnown = true;
+            hub.openPendingStart(false);
         }
     }
-    // The rows that back a page: the Hub's static schema for it plus the active
-    // provider's own schema rows for the same page, so a row that has migrated
-    // into the provider still counts. One source, so the gate and the page never
-    // read a different row set.
-    function effectiveRows(s) {
-        var base = hub.sectionRows[s] || [];
-        var prov = ProviderSchema.rowsFor(s);
-        return (prov && prov.length) ? base.concat(prov) : base;
-    }
-    function pageFile(s) {
-        var map = {
-            "plugins": "PluginsPage", "profile": "ProfilePage",
-            "subshells": "SubshellsPage", "bar-studio": "BarStudioPage", "desktop": "DesktopPage", "controls": "ControlsPage", "overlays": "OverlaysPage", "session": "SessionPage",
-            "layerrules": "LayerRulesPage", "windowrules": "WindowRulesPage",
-            "appoverrides": "AppOverridesPage", "animations": "AnimationsPage",
-            "input": "InputPage", "keybinds": "KeybindsPage",
-            "dictation": "DictationPage", "displays": "DisplaysPage",
-            "connections": "ConnectionsPage", "gpu": "GpuPage",
-            "updates": "UpdatesPage", "rashin": "RashinPage",
-            "recording": "RecordingPage", "performance": "PerformancePage",
-            "launcher": "LauncherPage", "lockscreen": "LockscreenPage",
-            "fastfetch": "FastfetchPage", "addons": "AddonsPage",
-            "nixos-info": "NixOSInfoPage", "credits": "CreditsPage", "gamebar": "GameBarPage"
-        };
-        map.global = "GlobalPage";
-        map["import"] = "ImportPage";
-        map.windowmanager = "WindowManagerPage";
-        return map[s] ? Qt.resolvedUrl("pages/" + map[s] + ".qml") : "";
-    }
-    function openPick(r) { picker.openFor(r); }
 
-    // Compositor actions and the live window list for the pages, over the daemon
-    // wm seam so no page forks a compositor CLI.
-    readonly property var wmWindows: Settings.windows
-    readonly property var wmConfigFiles: Settings.configFiles
-    function wmSettingsFilename() {
-        var files = hub.wmConfigFiles || [];
-        for (var i = 0; i < files.length; i++) {
-            var leaf = String(files[i]).split("/").pop();
-            var dot = leaf.lastIndexOf(".");
-            if (dot >= 0)
-                return "settings" + leaf.slice(dot);
-        }
-        return "desktop.json";
-    }
-    function wmAct(action, args) { Settings.send("wm.act", { action: action, args: args || [] }); }
-
-    // ── the store ─────────────────────────────────────────────────────────
-    // draft is the live full map; committed mirrors disk; defs are factory.
-    property var draft: ({})
-    property var committed: ({})
-    property bool pristine: true
-
-    readonly property var defs: ({
-        "frameRadius": 9, "roundness": 10, "frameBorder": 59, "frameEnabled": true,
-        "frameSmoothing": 8, "frameOpacity": 1, "shadowStrength": 0.63, "shadowSize": 12,
-        "frameThickness": 2, "frameCorner": 8,
-        "surfaceColor": "#0f1115", "osdRadius": 28, "osdOpacity": 1,
-        "fontFamily": "Space Grotesk", "terminalFontFamily": "JetBrainsMono Nerd Font",
-        "fontSize": 11, "fontScale": 1.3,
-        "frameBars": FrameBars.defaultConfig(),
-        "weatherLocation": "", "weatherUnit": "auto", "formatLocale": "",
-        "general.clock_format_24_h": false,
-        "reloadCover": ReloadCoverModel.empty(),
-        "language": "Auto", "barStyle": "karuma", "showJapaneseGloss": true, "obi": {}, "nacre": NacreConfig.defaultConfig(), "qsbar": {}, "dock": {},
-        "notifications.show_images": false,
-        "deckFrostEnabled": true, "deckFrost": 0.45,
-        "clipboard.widthPercent": 65, "clipboard.heightPercent": 42, "clipboard.bottomPercent": 0,
-        "clipboard.panelRadius": 18, "clipboard.paneRadius": 12, "clipboard.cardRadius": 9,
-        "clipboard.pruneWeekly": false,
-        "gamebar.enabled": true, "gamebar.dim": 0.62, "gamebar.fade": 200,
-        "gamebar.scale": 1, "gamebar.radius": 14,
-        "gamebar.snap": true, "gamebar.snapReach": 9, "gamebar.snapGrid": 24,
-        "gamebar.guideGrid": true, "gamebar.gridStep": 48, "gamebar.gridAlpha": 0.28,
-        "gamebar.spring": 3.2, "gamebar.damping": 0.58, "gamebar.mass": 1,
-        "gamebar.voiceAvatars": 8, "gamebar.voiceDim": true, "gamebar.voiceDimOpacity": 0.5,
-        "gamebar.voiceAvatarSize": 52, "gamebar.voiceNames": true,
-        "gamebar.voiceControls": true, "gamebar.voiceBgOpacity": 0.72
+    readonly property var gate: ({
+        manager: hub.manager,
+        known: Settings.loaded,
+        provider: Settings.provider,
+        supports: function (cap) { return Settings.supports(cap); }
     })
     // the provider schema is read once a page or search needs it; Home never does
     readonly property bool providerWanted: hub.pageId !== "" || hub.searchArmed
@@ -1231,11 +911,8 @@ FocusScope {
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
-                if (hub.navigated)
-                    return;
-                var s = hub.canonicalSection(this.text.trim());
-                if (s === "keepsake") return;
-                if (s && hub.pageFile(s) !== "" && hub.sectionAvailable(s)) hub.section = s;
+                if (hub.lastSection === "")
+                    hub.lastSection = this.text.trim();
             }
         }
     }
@@ -1306,715 +983,8 @@ FocusScope {
         onTriggered: hub.openPendingStart(true)
     }
 
-    Keys.onEscapePressed: {
-        if (hub.keepsakeOpen) { hub.keepsakeOpen = false; return; }
-        else if (diffPop.open) diffPop.open = false;
-        else if (hub.query !== "") { hub.query = ""; searchField.clear(); hub.searchCursor = 0; }
-        else hub.requestQuit();
-    }
-    Keys.onPressed: (e) => {
-        if ((e.key === Qt.Key_K || e.key === Qt.Key_F) && (e.modifiers & Qt.ControlModifier)) {
-            searchField.grabFocus();
-            e.accepted = true;
-            return;
-        }
-        if (hub.keepsakeTextFocused()) {
-            hub.keepsakeIndex = 0;
-            return;
-        }
-        const letter = e.key === Qt.Key_W ? "W" : e.key === Qt.Key_S ? "S"
-            : e.key === Qt.Key_A ? "A" : e.key === Qt.Key_D ? "D" : "";
-        const next = Keepsake.step(hub.keepsakeIndex, hub.keepsakeLastAt, letter,
-            Date.now(), e.modifiers !== Qt.NoModifier, e.isAutoRepeat);
-        hub.keepsakeIndex = next.index;
-        hub.keepsakeLastAt = next.at;
-        if (next.complete) {
-
-            hub.navigated = true;
-            hub.keepsakeOpen = true;
-            e.accepted = true;
-        }
-    }
-
-    // ── rail ────────────────────────────────────────────────────────────
     Item {
-        id: rail
-        anchors { left: parent.left; top: parent.top; bottom: bar.top }
-        width: Tokens.railW
-        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Tokens.line }
-
-        Column {
-            id: railHead
-            anchors { left: parent.left; right: parent.right; top: parent.top }
-            anchors.margins: Tokens.s5
-            spacing: Tokens.s4
-
-            // the masthead as a poster plate: framed, register-ticked, with the
-            // seal and a /// mark. The reference sheet's title block, scaled down.
-            Rectangle {
-                width: parent.width
-                height: 64
-                color: "transparent"
-                radius: Tokens.radius
-                border.width: Tokens.border
-                border.color: Tokens.line
-                Row {
-                    anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: Tokens.s4 }
-                    spacing: Tokens.s3
-                    Text { text: hub.brandMark; color: Tokens.ink; font.family: Tokens.jp; font.pixelSize: 22 }
-                    Column {
-                        spacing: 1
-                        anchors.verticalCenter: parent.verticalCenter
-                        Text {
-                            text: I18n.tr("RYOKU NIX"); color: Tokens.ink; font.family: Tokens.ui
-                            font.pixelSize: 14; font.weight: Font.Medium; font.letterSpacing: 2.4
-                        }
-                        Text {
-                            text: I18n.tr("SETTINGS"); color: Tokens.inkMuted
-                            font.family: Tokens.mono; font.pixelSize: 10; font.letterSpacing: 1.4
-                        }
-                    }
-                }
-            }
-            Field {
-                id: searchField
-                width: parent.width
-                toolbar: true
-                placeholder: I18n.tr("Search settings…")
-                onEdited: (t) => { hub.query = t; hub.searchCursor = 0 }
-                onAccepted: hub.activateSearch(hub.searchCursor)
-                Keys.onUpPressed: (e) => {
-                    if (hub.searchResults.length === 0) return;
-                    hub.searchCursor = (hub.searchCursor - 1 + hub.searchResults.length) % hub.searchResults.length;
-                    searchList.positionViewAtIndex(hub.searchCursor, ListView.Contain);
-                    e.accepted = true;
-                }
-                Keys.onDownPressed: (e) => {
-                    if (hub.searchResults.length === 0) return;
-                    hub.searchCursor = (hub.searchCursor + 1) % hub.searchResults.length;
-                    searchList.positionViewAtIndex(hub.searchCursor, ListView.Contain);
-                    e.accepted = true;
-                }
-            }
-        }
-
-        // The one global switch at the foot: Advanced reveals the deep per-page
-        // knobs inside a schema page (the rail always lists every section). It
-        // persists and restores at startup by `advancedGet` / the settings
-        // daemon.
-        Item {
-            id: advToggle
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-            anchors.leftMargin: Tokens.s5; anchors.rightMargin: Tokens.s5
-            anchors.bottomMargin: Tokens.s4
-            height: Tokens.ctlH
-            Rectangle {
-                anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: -Tokens.s3 }
-                height: 1; color: Tokens.lineSoft
-            }
-            Text {
-                anchors { left: parent.left; right: advSw.left; rightMargin: Tokens.s3; verticalCenter: parent.verticalCenter }
-                elide: Text.ElideRight
-                text: I18n.tr("Advanced")
-                color: hub.advanced ? Tokens.ink : Tokens.inkMuted
-                font.family: Tokens.ui; font.pixelSize: Tokens.fSmall
-                font.weight: Font.Medium; font.letterSpacing: Tokens.trackLabel
-            }
-            Sw {
-                id: advSw
-                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                on: hub.advanced
-                onToggled: (v) => hub.advanced = v
-            }
-        }
-
-        Flickable {
-            id: navFlick
-            anchors { left: parent.left; right: parent.right; top: railHead.bottom; bottom: advToggle.top }
-            anchors.margins: Tokens.s5
-            anchors.topMargin: Tokens.s4
-            contentHeight: nav.height
-            clip: true
-            ScrollBar.vertical: ScrollRail { policy: ScrollBar.AsNeeded }
-            WheelScroll { }
-
-            // keep the active section on screen: jumping there by search, IPC or
-            // a config-restored section must never leave the selection clipped at
-            // the rail edge. Only scrolls when the item is actually off-screen,
-            // and animates the scroll, so an in-view click never jumps the rail.
-            function reveal(it) {
-                var y = it.mapToItem(nav, 0, 0).y;
-                if (y >= contentY && y + it.height <= contentY + height)
-                    return;
-                var max = Math.max(0, nav.height - height);
-                railScroll.to = Math.max(0, Math.min(y - height / 2, max));
-                railScroll.restart();
-            }
-            NumberAnimation {
-                id: railScroll
-                target: navFlick; property: "contentY"
-                duration: Tokens.move; easing.type: Tokens.ease
-            }
-
-            Column {
-                id: nav
-                width: navFlick.width - 12
-                spacing: 0
-
-                Repeater {
-                    model: hub.groups
-                    Column {
-                        id: grp
-                        required property var modelData
-                        required property int index
-                        width: nav.width
-                        spacing: 0
-
-                        // a breath between groups, so the rail reads as clusters
-                        // rather than one long list of rows
-                        Item { width: 1; height: grp.index === 0 ? 0 : Tokens.s2 }
-
-                        // which group holds the open section: its header lifts up
-                        // the ink ramp (faint -> dim) as a quiet "you are here",
-                        // monochrome, never a colour, so the bone-plate item stays
-                        // the one emphasis.
-                        readonly property bool activeGroup: grp.modelData.items.some(function (i) { return i.key === hub.section; })
-
-                        Item {
-                            // the header shows only while the group has a visible
-                            // item: a section the active provider cannot back, or a
-                            // power-user (adv) section with Advanced off, drops out,
-                            // and a group whose every item drops out folds its header
-                            // away instead of leaving a bare label. The open section
-                            // always counts, so you never lose your place.
-                            readonly property bool anyShown: grp.modelData.items.some(function (i) {
-                                return hub.needsMet(i) && (!i.adv || hub.advanced || hub.section === i.key);
-                            })
-                            width: parent.width
-                            height: !anyShown ? 0 : (grp.modelData.name === "" ? Tokens.s4 : 34)
-                            visible: anyShown
-                            Row {
-                                visible: grp.modelData.name !== ""
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.bottomMargin: 2
-                                spacing: Tokens.s2
-                                // the poster's plate numerals: each group carries
-                                // its index, 01..05, in tabular mono.
-                                Text {
-                                    text: (grp.index + 1 < 10 ? "0" : "") + (grp.index + 1)
-                                    color: grp.activeGroup ? Tokens.inkDim : Tokens.inkFaint
-                                    font.family: Tokens.mono; font.pixelSize: 9
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
-                                Text {
-                                    text: I18n.tr(grp.modelData.name); color: grp.activeGroup ? Tokens.inkDim : Tokens.inkFaint
-                                    font.family: Tokens.ui; font.pixelSize: 9
-                                    font.weight: Font.Medium; font.letterSpacing: 2
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
-                                Rectangle {
-                                    width: Math.max(0, nav.width - 130); height: 1; color: Tokens.lineSoft
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
-                                Rectangle {
-                                    width: 1; height: 5; color: grp.activeGroup ? Tokens.lineStrong : Tokens.line
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.verticalCenterOffset: -2
-                                }
-                            }
-                        }
-
-                        Repeater {
-                            model: grp.modelData.items
-                            Item {
-                                id: navItem
-                                required property var modelData
-                                // Advanced off hides the power-user (adv) sections
-                                // from the rail while search still reaches them; a
-                                // section the active provider cannot back is hidden
-                                // outright and unreachable. The open section stays put
-                                // so turning Advanced off never strands you on a page
-                                // the rail no longer lists.
-                                readonly property bool shown: hub.needsMet(modelData)
-                                    && (!modelData.adv || hub.advanced || hub.section === modelData.key)
-                                width: nav.width
-                                height: shown ? 36 : 0
-                                visible: shown
-                                readonly property bool sel: hub.section === modelData.key
-                                onSelChanged: if (sel) navFlick.reveal(navItem)
-                                Component.onCompleted: if (sel) navFlick.reveal(navItem)
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    anchors.topMargin: 1; anchors.bottomMargin: 1
-                                    radius: Tokens.radius
-                                    color: navItem.sel ? Tokens.bone : (nh.hovered ? Tokens.tint10 : "transparent")
-                                    Behavior on color { ColorAnimation { duration: Tokens.snap } }
-                                }
-                                // selection is typography, never a coloured bar:
-                                // the live section takes the sheet's // lead. On
-                                // the right, every item carries its kanji seal,
-                                // Latin and Japanese sitting side by side.
-                                Row {
-                                    x: Tokens.s3
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: Tokens.s2
-                                    Text {
-                                        id: navLead
-                                        visible: navItem.sel
-                                        text: "//"
-                                        color: Tokens.inkOnBoneDim
-                                        font.family: Tokens.mono; font.pixelSize: 11
-                                        anchors.verticalCenter: parent.verticalCenter
-                                    }
-                                    Text {
-                                        id: navLatin
-                                        text: I18n.tr(navItem.modelData.name)
-                                        color: navItem.sel ? Tokens.inkOnBone : Tokens.inkDim
-                                        font.family: Tokens.ui; font.pixelSize: 14
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        elide: Text.ElideRight
-                                        width: Math.max(0, navKana.x - Tokens.s2 - Tokens.s3
-                                            - (navItem.sel ? navLead.width + Tokens.s2 : 0))
-                                        Behavior on color { ColorAnimation { duration: Tokens.snap } }
-                                    }
-                                }
-                                Text {
-                                    id: navKana
-                                    anchors { right: parent.right; rightMargin: Tokens.s3; verticalCenter: parent.verticalCenter }
-                                    text: hub.showJapaneseGloss ? (hub.jpName[navItem.modelData.key] || "") : ""
-                                    color: navItem.sel ? Tokens.inkOnBoneDim : Tokens.inkFaint
-                                    font.family: Tokens.jp; font.pixelSize: 12
-                                    Behavior on color { ColorAnimation { duration: Tokens.snap } }
-                                }
-                                HoverHandler { id: nh; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: { hub.query = ""; searchField.clear(); hub.section = navItem.modelData.key } }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // ── the page ──────────────────────────────────────────────────────────
-    Item {
-        id: pageArea
-        // full/framed and the ledger are derived from the section via the sets
-        // above, never the loaded item, so the chrome holds still through an
-        // async page swap (only the page content fades). A porting page (no
-        // file) stays framed too.
-        // the section on screen, not the one just clicked: the incoming page
-        // loads async, and until it reveals the outgoing page keeps its own
-        // frame (a porting page never loads, so it takes the click).
-        readonly property string laidOut: hub.pageFile(hub.section) === "" ? hub.section : pageHost.shown
-        readonly property bool full: hub.pageFile(pageArea.laidOut) !== "" && !hub.framedSet[pageArea.laidOut]
-        anchors.top: parent.top
-        anchors.bottom: pageArea.full ? parent.bottom : bar.top
-        anchors.topMargin: pageArea.full ? 0 : Tokens.s5
-        anchors.bottomMargin: pageArea.full ? 0 : Tokens.s3
-        // Framed pages fill the window beside the rail: the Hub opens
-        // page-wide, and a page that refuses the width it was given wastes it.
-        // Nothing needs a global cap -- a page that reads better on a shorter
-        // measure (a paragraph, a list, a release note) caps its own blocks, and
-        // a grid page caps itself through its cards. Placed by `x` alone (an
-        // anchor here would silently win and pin the page to the rail).
-        width: parent.width - rail.width - (pageArea.full ? 0 : 2 * Tokens.s6)
-        x: rail.width + (pageArea.full
-            ? 0
-            : Math.max(Tokens.s6, Math.round((parent.width - rail.width - width) / 2)))
-
-        // Each page has its own loader: the incoming page loads async into a
-        // hidden loader, then takes over with a settle slide in the direction
-        // of the navigation, so the content never blanks to bare paper
-        // mid-swap (that blank was the "flicker on section change") and never
-        // sits half-transparent over its successor (the crossfade read as the
-        // words flashing). The visible page is never disturbed while another
-        // loads, even on rapid switches, and a stale load from a superseded
-        // switch never reveals. A page left recently is still loaded and
-        // takes over at once.
-        Item {
-            id: pageHost
-            anchors.fill: parent
-            clip: true
-            readonly property string src: hub.pageFile(hub.section)
-            property Item front: null
-            // the loader parked mid-slide, waiting for its exit to finish
-            property Item parking: null
-            // the settle slide: content enters from the direction of travel and
-            // its predecessor leaves the other way, both fully opaque. A
-            // crossfade put two half-transparent pages on screen at once, which
-            // read as the words flashing.
-            property int dir: 1
-            readonly property int slide: Tokens.s6 * 2
-            // the rail/router set `section` before the async load lands, so the
-            // direction of travel is decided here, once, off the section the
-            // screen is still showing.
-            property string shown: hub.section
-            Connections {
-                target: hub
-                function onSectionChanged() {
-                    pageHost.dir = pageHost.indexOf(hub.section) >= pageHost.indexOf(pageHost.shown) ? 1 : -1;
-                }
-            }
-            function indexOf(section) {
-                var n = 0;
-                for (var gi = 0; gi < hub.groups.length; gi++)
-                    for (var ii = 0; ii < hub.groups[gi].items.length; ii++) {
-                        var it = hub.groups[gi].items[ii];
-                        if (!hub.needsMet(it)) continue;
-                        if (it.key === section) return n;
-                        n++;
-                    }
-                return -1;
-            }
-            onSrcChanged: pageHost.swap()
-            Component.onCompleted: pageHost.swap()
-            // A page stays loaded for a short while after it is left, so
-            // going back to it is instant instead of a fresh load. Kept short
-            // and few: pages read their data when they load and some poll
-            // while loaded, so one left alone longer reloads fresh.
-            property var cache: ({})
-            property var hiddenAt: ({})
-            readonly property int keepMs: 20000
-            readonly property int keepMax: 5
-            function swap() {
-                var src = "" + pageHost.src;
-                var l = pageHost.cache[src];
-                if (l && l.status === Loader.Ready) {
-                    pageHost.reveal(l);
-                    return;
-                }
-                if (l && l.status === Loader.Error) {
-                    if (pageHost.settling === l)
-                        pageHost.endSettle();
-                    l.destroy();
-                    delete pageHost.cache[src];
-                    l = null;
-                }
-                if (l || !src.length)
-                    return;
-                l = pageLoader.createObject(pageHost, { source: src });
-                pageHost.cache[src] = l;
-                pageHost.trim();
-            }
-            function trim() {
-                var now = Date.now(), keys = Object.keys(pageHost.cache);
-                var cur = "" + pageHost.src;
-                var idle = keys.filter(function(k) {
-                    var l = pageHost.cache[k];
-                    return k !== cur && l !== pageHost.front && l !== pageHost.settling;
-                });
-                idle.sort(function(a, b) { return (pageHost.hiddenAt[a] || 0) - (pageHost.hiddenAt[b] || 0); });
-                var over = keys.length - pageHost.keepMax;
-                for (var i = 0; i < idle.length; i++) {
-                    var k = idle[i];
-                    if (over > 0 || now - (pageHost.hiddenAt[k] || 0) > pageHost.keepMs) {
-                        if (pageHost.parking === pageHost.cache[k])
-                            pageHost.parking = null;
-                        pageHost.cache[k].destroy();
-                        delete pageHost.cache[k];
-                        delete pageHost.hiddenAt[k];
-                        over--;
-                    }
-                }
-            }
-            Timer {
-                interval: 5000
-                repeat: true
-                running: true
-                onTriggered: pageHost.trim()
-            }
-            function reveal(l) {
-                if (l.source != pageHost.src)
-                    return;
-                if (pageHost.settling === l)
-                    pageHost.endSettle();
-                var out = pageHost.front;
-                pageHost.front = l;
-                pageHost.shown = hub.section;
-                // a superseded switch still mid-slide: snap the old exit home
-                // before the new pair takes over, or a parked loader can be
-                // left slid and half-visible under the new page.
-                if (pageHost.parking && pageHost.parking !== out) {
-                    pageHost.parking.opacity = 0;
-                    pageHost.parking.x = 0;
-                    pageHost.parking = null;
-                }
-                l.z = 1;
-                l.opacity = 1;
-                inAnim.target = l; inAnim.from = pageHost.dir * pageHost.slide; inAnim.to = 0;
-                inAnim.restart();
-                // pages paint no background, so an outgoing page left on screen
-                // shows through the incoming one and then vanishes in one frame
-                // (the "snap"). Hide it as the incoming page takes over.
-                if (out && out !== l) {
-                    outAnim.stop();
-                    out.z = 0; out.opacity = 0; out.x = 0;
-                    pageHost.parking = null;
-                    pageHost.hiddenAt["" + out.source] = Date.now();
-                }
-            }
-            // A page's card grids (CardColumns) re-lay for a while after it
-            // loads, as its cards' heights settle (a heavy page like
-            // Animations takes a couple of hundred ms). Revealing on onLoaded
-            // showed those unlaid frames (cards stacked over each other) and
-            // then a snap, so the incoming page stays hidden until every grid
-            // on it reports `settled` and the page is not still fetching
-            // (`loading`), capped so a page that never settles still shows.
-            // The waiting page stays visible at opacity 0 (and takes no
-            // input): Qt lays out only visible items, so a page hidden while
-            // it waited reported settled cards that re-laid the moment it
-            // appeared.
-            property Item settling: null
-            property var settleGrids: []
-            function settleThenReveal(l) {
-                pageHost.endSettle();
-                pageHost.settling = l;
-                var grids = [], stack = l.item ? [l.item] : [];
-                while (stack.length) {
-                    var it = stack.pop();
-                    if (it.settled !== undefined && it.colWidth !== undefined) {
-                        grids.push(it);
-                        continue;
-                    }
-                    var kids = it.children;
-                    if (kids) for (var i = 0; i < kids.length; i++) stack.push(kids[i]);
-                }
-                pageHost.settleGrids = grids;
-                for (var g = 0; g < grids.length; g++)
-                    grids[g].settledChanged.connect(pageHost.recheck);
-                if (l.item && l.item.loading !== undefined)
-                    l.item.loadingChanged.connect(pageHost.recheck);
-                settleCap.restart();
-                pageHost.checkSettled();
-            }
-            function endSettle() {
-                settleCap.stop();
-                var l = pageHost.settling;
-                for (var g = 0; g < pageHost.settleGrids.length; g++)
-                    pageHost.settleGrids[g].settledChanged.disconnect(pageHost.recheck);
-                if (l && l.item && l.item.loading !== undefined)
-                    l.item.loadingChanged.disconnect(pageHost.recheck);
-                pageHost.settleGrids = [];
-                pageHost.settling = null;
-            }
-            // revealing from inside the settled write re-enters its binding
-            function recheck() { recheckTimer.restart(); }
-            Timer { id: recheckTimer; interval: 0; onTriggered: pageHost.checkSettled() }
-            function checkSettled() {
-                var l = pageHost.settling;
-                if (!l || (l.item && l.item.loading === true))
-                    return;
-                for (var g = 0; g < pageHost.settleGrids.length; g++)
-                    if (!pageHost.settleGrids[g].settled)
-                        return;
-                pageHost.endSettle();
-                pageHost.reveal(l);
-            }
-            Timer {
-                id: settleCap
-                interval: 250
-                onTriggered: {
-                    var l = pageHost.settling;
-                    pageHost.endSettle();
-                    if (l)
-                        pageHost.reveal(l);
-                }
-            }
-            NumberAnimation {
-                id: inAnim
-                property: "x"
-                duration: Tokens.move
-                easing.type: Tokens.ease
-            }
-            NumberAnimation {
-                id: outAnim
-                property: "x"
-                duration: Tokens.move
-                easing.type: Tokens.ease
-                onFinished: {
-                    if (pageHost.parking) {
-                        pageHost.parking.opacity = 0;
-                        pageHost.parking.x = 0;
-                        pageHost.parking = null;
-                    }
-                }
-            }
-            // sized, not anchors.fill: an anchor would silently win over the
-            // slide's x and pin the page back in place.
-            Component {
-                id: pageLoader
-                Loader {
-                    id: pl
-                    width: pageHost.width
-                    height: pageHost.height
-                    x: 0
-                    asynchronous: true
-                    opacity: 0
-                    visible: opacity > 0.01 || pageHost.settling === pl
-                    enabled: opacity > 0.01
-                    onLoaded: {
-                        if (item)
-                            item.hub = hub;
-                        if (pl.source == pageHost.src)
-                            pageHost.settleThenReveal(pl);
-                    }
-                }
-            }
-        }
-
-        // honest interim: a page whose content is not ported yet says so,
-        // rather than showing settings it cannot persist.
-        Column {
-            visible: hub.pageFile(hub.section) === ""
-            anchors.top: parent.top; anchors.left: parent.left
-            spacing: Tokens.s2
-            Row {
-                spacing: Tokens.s2
-                Rectangle { width: 16; height: 1; color: Tokens.ink; anchors.verticalCenter: parent.verticalCenter }
-                Text { text: hub.brandMark; color: Tokens.ink; font.family: Tokens.jp; font.pixelSize: 11; anchors.verticalCenter: parent.verticalCenter }
-                Text {
-                    text: I18n.tr(hub.groupFor(hub.section)); color: Tokens.inkMuted
-                    font.family: Tokens.ui; font.pixelSize: 9; font.weight: Font.Medium
-                    font.letterSpacing: Tokens.trackMark; anchors.verticalCenter: parent.verticalCenter
-                }
-            }
-            Text { text: I18n.tr(hub.nameFor(hub.section)); color: Tokens.ink; font.family: Tokens.display; font.pixelSize: Tokens.fTitle }
-            Item { width: 1; height: Tokens.s4 }
-            Text {
-                text: I18n.tr("PORTING IN PROGRESS"); color: Tokens.inkDim; font.family: Tokens.ui
-                font.pixelSize: 11; font.weight: Font.Medium; font.letterSpacing: 2
-            }
-            Text {
-                width: 520
-                text: I18n.tr("This page is being rebuilt into the monochrome instrument. Its settings and surfaces are wired page by page; the Shell page is the proven pattern.")
-                color: Tokens.inkMuted; font.family: Tokens.ui; font.pixelSize: 13; wrapMode: Text.WordWrap
-            }
-        }
-    }
-
-
-    // ── updates: a corner button, not a rail row ────────────────────────────
-    // Updates left the rail for a button in the top-right corner: an English
-    // UPDATES chip that opens the Updates page and wears a red dot
-    // (`Tokens.alert`, a fixed attention red) when the channel sits behind
-    // origin. It rides the top strip beside every page's head: same right inset
-    // as the page's content (S6, so it lines up with the last card rather than
-    // floating inside it) and a box tall enough to read as a control next to the
-    // head instead of a scrap of chrome above it. The `Updates` singleton
-    // self-checks on load and on cadence, so the dot is live.
-    Item {
-        id: updatesBtn
-        anchors { top: parent.top; right: parent.right }
-        anchors.topMargin: Tokens.s4; anchors.rightMargin: Tokens.s6
-        z: 60
-        width: ubLabel.implicitWidth + Tokens.s4 * 2
-        height: 30
-        readonly property bool here: hub.section === "updates"
-        Rectangle {
-            anchors.fill: parent
-            radius: Tokens.radius
-            color: updatesBtn.here ? Tokens.bone : (ubh.hovered ? Tokens.paperLift : Tokens.paper)
-            border.width: Tokens.border
-            border.color: (updatesBtn.here || ubh.hovered) ? Tokens.lineStrong : Tokens.line
-            antialiasing: false
-            Behavior on color { ColorAnimation { duration: Tokens.snap } }
-            Behavior on border.color { ColorAnimation { duration: Tokens.snap } }
-        }
-        Text {
-            id: ubLabel
-            anchors.centerIn: parent
-            text: I18n.tr("UPDATES")
-            color: updatesBtn.here ? Tokens.inkOnBone : Tokens.inkDim
-            font.family: Tokens.ui; font.pixelSize: Tokens.fSmall
-            font.weight: Font.Medium; font.letterSpacing: Tokens.trackLabel
-            Behavior on color { ColorAnimation { duration: Tokens.snap } }
-        }
-        // the one red accent: an update is waiting on the channel.
-        Rectangle {
-            visible: Updates.available
-            width: 8; height: 8; radius: 4
-            color: Tokens.alert
-            border.width: 1; border.color: Tokens.paper
-            antialiasing: true
-            anchors { right: parent.right; top: parent.top; rightMargin: -2; topMargin: -2 }
-        }
-        HoverHandler { id: ubh; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: hub.section = "updates" }
-    }
-
-    // ── settings files: a masthead chip beside UPDATES ───────────────────────
-    // Opens a popover naming the files that back the current page: the user-owned
-    // layer (kept on update, edits win) and the shipped base it overrides.
-    Item {
-        id: filesBtn
-        anchors { top: parent.top; right: updatesBtn.left }
-        anchors.topMargin: Tokens.s4; anchors.rightMargin: Tokens.s3
-        z: 60
-        visible: hub.settingsFiles().length > 0
-        width: fbLabel.implicitWidth + Tokens.s4 * 2
-        height: 30
-        Rectangle {
-            anchors.fill: parent
-            radius: Tokens.radius
-            color: filesPop.open ? Tokens.bone : (fbh.hovered ? Tokens.paperLift : Tokens.paper)
-            border.width: Tokens.border
-            border.color: (filesPop.open || fbh.hovered) ? Tokens.lineStrong : Tokens.line
-            antialiasing: false
-            Behavior on color { ColorAnimation { duration: Tokens.snap } }
-            Behavior on border.color { ColorAnimation { duration: Tokens.snap } }
-        }
-        Text {
-            id: fbLabel
-            anchors.centerIn: parent
-            text: I18n.tr("FILES")
-            color: filesPop.open ? Tokens.inkOnBone : Tokens.inkDim
-            font.family: Tokens.ui; font.pixelSize: Tokens.fSmall
-            font.weight: Font.Medium; font.letterSpacing: Tokens.trackLabel
-            Behavior on color { ColorAnimation { duration: Tokens.snap } }
-        }
-        HoverHandler { id: fbh; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: filesPop.open = !filesPop.open }
-    }
-
-    // ── action bar ─────────────────────────────────────────────────────────
-    ActionBar {
-        id: bar
-        visible: !pageArea.full
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        dirty: hub.dirty
-        cleanText: pageHost.shown === "controls" && pageHost.front && pageHost.front.item
-            ? pageHost.front.item.footerText
-            : I18n.tr("SAVED · LIVE ON YOUR DESKTOP")
-        onSaved: hub.save()
-        onReverted: hub.revert()
-        onReset: {
-            if (pageHost.shown === "controls" && pageHost.front && pageHost.front.item)
-                pageHost.front.item.resetLayout();
-            else if (pageHost.shown === "global" && pageHost.front && pageHost.front.item)
-                pageHost.front.item.resetDefaults();
-            else
-                hub.resetDefaults();
-        }
-        onDiffRequested: diffPop.toggle()
-    }
-    Text {
-        visible: hub.wmSaveError !== ""
-        z: 70
-        anchors { right: parent.right; rightMargin: Tokens.s6; bottom: bar.top; bottomMargin: Tokens.s2 }
-        width: Math.min(560, implicitWidth)
-        text: hub.wmSaveError
-        color: Tokens.ink
-        font.family: Tokens.ui
-        font.pixelSize: Tokens.fSmall
-        wrapMode: Text.WordWrap
-        horizontalAlignment: Text.AlignRight
-    }
-
-    // ── catalogue overlay (font pick) ──────────────────────────────────────
-    Item {
-        id: picker
+        id: frame
         anchors.fill: parent
 
         Rectangle {
@@ -2355,64 +1325,54 @@ FocusScope {
         }
     }
 
-
-    // The unlocked chapter leaves a quiet halo around the whole Hub frame.
-    Item {
-        id: keepsakeFrameGlow
-        anchors.fill: parent
-        z: 895
-        opacity: hub.section === "keepsake" ? 1 : 0
-        visible: opacity > 0.001
-        Behavior on opacity {
-            NumberAnimation { duration: Tokens.dur(2200); easing.type: Easing.InOutSine }
-        }
-        Repeater {
-            model: 3
-            Rectangle {
-                required property int index
-                anchors.fill: parent
-                anchors.margins: index * 5
-                radius: Tokens.radius + index * 4
-                color: "transparent"
-                border.width: 1
-                border.color: Qt.rgba(Tokens.sun.r, Tokens.sun.g, Tokens.sun.b,
-                    0.21 - index * 0.065)
-            }
-        }
-    }
-
-
+    // Hidden keepsake is local to Settings, never appears in the navigation.
     Item {
         id: keepsakeOverlay
         anchors.fill: parent
         z: 1100
         visible: hub.keepsakeOpen
         focus: visible
+
         onVisibleChanged: {
-            if (visible) {
-                forceActiveFocus();
-            } else {
+            if (visible) forceActiveFocus();
+            else {
                 hub.keepsakeIndex = 0;
                 hub.keepsakeLastAt = 0;
                 hub.forceActiveFocus();
             }
         }
-        Keys.onEscapePressed: (event) => {
+        Keys.onEscapePressed: event => {
             hub.keepsakeOpen = false;
             event.accepted = true;
         }
 
         Rectangle {
             anchors.fill: parent
-            color: Tokens.paper
+            color: Lithic.ground
             MouseArea { anchors.fill: parent }
         }
-
         Loader {
             anchors.fill: parent
             active: hub.keepsakeOpen
             source: "pages/KeepsakePage.qml"
-            onLoaded: { if (item) item.hub = hub; }
+            onLoaded: if (item) item.hub = hub
+        }
+    }
+
+    Component {
+        id: placardComponent
+        Placard {
+            id: card
+            property var entry: null
+            property string key: ""
+            // worded as it shows, so a change of language (the language row itself) reads in
+            // the new language
+            message: !card.entry ? "" : card.entry.notice ? card.entry.notice
+                : I18n.tr("%1 changed").replace("%1", I18n.tr(card.entry.label))
+            autoDismiss: true
+            actionText: I18n.tr("Undo")
+            onActionTriggered: Changes.undoEntry(card.entry)
+            onClosed: placards.closed(card)
         }
     }
 }

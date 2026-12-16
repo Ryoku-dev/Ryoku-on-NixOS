@@ -636,7 +636,7 @@ Item {
     }
     Process {
         id: catProc
-        command: ["ryostore", "catalog", "--category", "plugins"]
+        command: ["ryostore", "catalog", "--category", "plugins", "--installed"]
         environment: Spawn.env
         stdout: StdioCollector { id: catOut }
         stderr: StdioCollector { id: catErr }
@@ -677,7 +677,7 @@ Item {
     }
     Process {
         id: bundleProc
-        command: ["ryostore", "catalog", "--category", "bundles"]
+        command: ["ryostore", "catalog", "--category", "bundles", "--installed"]
         environment: Spawn.env
         stdout: StdioCollector { id: bundleOut }
         stderr: StdioCollector { id: bundleErr }

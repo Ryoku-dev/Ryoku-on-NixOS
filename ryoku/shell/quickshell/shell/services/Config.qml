@@ -72,50 +72,30 @@ Singleton {
     property alias qsbar: adapter.qsbar
     property alias kairos: adapter.kairos
     property alias chroma: adapter.chroma
+    property alias displays: adapter.displays
     property alias orpheus: adapter.orpheus
 
     // Style stores are loaded here, but each style persists through the daemon.
     property alias python: adapter.python
-    property alias nomarchy: adapter.nomarchy
-    property alias displays: adapter.displays
     readonly property var inir: adapter.inir
 
-    // Folder styles may own notification and feedback surfaces.
-    readonly property bool styleOwnsBanners: (barStyle === "python"
-        && !(root.python && root.python.general && root.python.general.notifications === false))
-        || (barStyle === "nomarchy"
-        && !(root.nomarchy && root.nomarchy.notifications === false))
-        || (barStyle === "iris" && (root.inir?.iris?.modules?.notificationPopup ?? true))
-        || barStyle === "tansu"
-        || barStyle === "caelestia"
-        || barStyle === "imi"
-        || (barStyle === "gokko" && BarProducts.gokkoReady)
-    // Only a style that plays its own notification sound silences the shell's
-    // cue; Nomarchy and Tansu draw banners but play nothing themselves.
-    readonly property bool styleOwnsNotificationSound: (barStyle === "python"
-        && !(root.python && root.python.general && root.python.general.notifications === false))
-        || (barStyle === "gokko" && BarProducts.gokkoReady)
-    readonly property bool styleOwnsFeedback: (barStyle === "python"
-        && !(root.python && root.python.general && root.python.general.osd === false))
-        || (barStyle === "nomarchy"
-        && !(root.nomarchy && root.nomarchy.osd === false))
-        || (barStyle === "iris" && (root.inir?.iris?.modules?.osd ?? true))
-        || barStyle === "caelestia"
-        || barStyle === "imi"
+    readonly property bool styleOwnsBanners: Shells.owns("notifications")
+    readonly property bool styleOwnsNotificationSound: Shells.owns("notificationSound")
+    readonly property bool styleOwnsFeedback: Shells.owns("osd")
+    readonly property bool styleOwnsRecording: Shells.owns("recording")
 
-    // Desktop-wide shortcuts stay with Ryoku. Shima substitutes its own
-    // shortcuts sheet because it adds a style-only element view.
-    function styleOwns(surface) {
-        return SurfaceRoutes.styleOwns(surface, barStyle)
-    }
-
-    // Shima's banner slider owns the fallback only while Shima draws the banners.
-    readonly property int styleNotificationMs: {
-        if (barStyle !== "iris")
-            return 0
-        const raw = Number(root.inir?.iris?.notifications?.duration ?? 4000)
-        const seconds = isFinite(raw) ? raw / 1000 : 4
-        return Math.round(Math.max(2, Math.min(12, seconds)) * 1000)
+    // frame: the whole parsed shell.json, for keys the adapter does not declare
+    // (an item's own switches). value() reads it by dotted path.
+    property var frame: ({})
+    function value(path) {
+        let node = root.frame;
+        const parts = String(path || "").split(".");
+        for (let i = 0; i < parts.length; ++i) {
+            if (node === null || typeof node !== "object")
+                return undefined;
+            node = node[parts[i]];
+        }
+        return node;
     }
 
     // dock: the universal app dock store. It is top-level because design,
@@ -355,7 +335,7 @@ Singleton {
         "osdOpacity", "deckFrostEnabled", "deckFrost", "fontScale", "fontFamily",
         "terminalFontFamily", "fontSize", "weatherLocation", "weatherUnit", "formatLocale",
         "screenShader", "frameBars", "batteryAlerts", "theme", "notifications", "sounds",
-        "audio", "barStyle", "subshell", "launcherTarget", "obi", "nacre", "qsbar", "kairos",
+        "audio", "barStyle", "chroma", "displays", "subshell", "launcherTarget", "obi", "nacre", "qsbar", "kairos",
         "orpheus", "python", "inir", "dock", "designs", "clipboard", "phone", "gamebar"
     ]
     property var adapterDefaults: ({})
@@ -442,35 +422,64 @@ Singleton {
                     "radius_widget": 8,
                     "radius_window": 8
                 }
-            })
-            property var notifications: ({
-                "notification_position": "Right",
-                "popup_window_margins": 0,
-                "show_images": false
-            })
-            property var sounds: ({})
-            property string barStyle: "karuma"
-            property string launcherTarget: "studio"
-            property var obi: ({})
-            property var nacre: NacreConfig.defaultConfig()
-            property var qsbar: ({})
-            property var kairos: ({})
-            property var chroma: ({})
-            property var karuma: ({})
-            property var orpheus: ({})
-            property var python: ({})
-            property var nomarchy: ({
-                "notifications": true,
-                "osd": true
-            })
-            property var displays: ({})
-            property var inir: ({})
-            property var dock: ({
-                "enabled": false,
-                "design": "ryoku",
-                "edge": "auto",
-                "edgeGap": 0,
-                "autohide": false,
+            }
+        })
+        property var notifications: ({
+            "notification_position": "Right",
+            "popup_window_margins": 0,
+            "show_images": false,
+            "critical_bypass_dnd": true
+        })
+        property var sounds: ({})
+        property var audio: ({ "boost": false, "volumeStep": 5 })
+        property string barStyle: "orpheus"
+        property string subshell: ""
+        property string launcherTarget: "studio"
+        property var obi: ({})
+        property var nacre: ({})
+        property var qsbar: ({})
+        property var chroma: ({})
+        property var displays: ({})
+        property var kairos: ({})
+        property var orpheus: ({})
+        property var python: ({})
+        property var inir: ({})
+        property var dock: ({
+            "enabled": false,
+            "design": "ryoku",
+            "edge": "auto",
+            "edgeGap": 0,
+            "autohide": false,
+            "revealOnEmpty": true,
+            "size": 44,
+            "pinned": [],
+            "magnify": true,
+            "style": "islands",
+            "frost": true,
+            "shadow": true,
+            "labels": true,
+            "media": false,
+            "windowPreviews": true,
+            "python": {
+                "onTop": true,
+                "floating": false,
+                "opacity": 100,
+                "exclusive": false,
+                "smartAutohide": true,
+                "autohideTimeout": 1000,
+                "overrideBoundsCorrection": false,
+                "enableScrolling": false,
+                "visibleElements": 7,
+                "hoverScale": 120,
+                "cascadeScale": false
+            },
+            "shima": {
+                "shape": "auto",
+                "notch": true,
+                "material": "inherit",
+                "magnifySize": 150,
+                "launcher": true,
+                "reserveSpace": true,
                 "revealOnEmpty": true,
                 "badges": true
             }

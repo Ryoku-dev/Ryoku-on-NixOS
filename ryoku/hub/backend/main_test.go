@@ -21,6 +21,7 @@ var testUtilities = []string{
 // test reaches a real ryoku-host (snapper), ryoku, pkexec, systemctl, ryogami, nmcli
 // or compositor provider; HOME, the XDG dirs, the session sockets and both buses are private
 func TestMain(m *testing.M) {
+	os.Setenv("RYOKU_UPDATE_BACKEND", "pacman")
 	root, err := os.MkdirTemp("", "hub-test-")
 	if err != nil {
 		panic(err)
@@ -32,8 +33,8 @@ func TestMain(m *testing.M) {
 		}
 	}
 	for _, name := range testUtilities {
-		dirs := []string{"/usr/bin", "/bin"}
-		if prefix := os.Getenv("RYOKU_TEST_MEDIA_TOOLS"); prefix != "" && (name == "cwebp" || name == "dwebp") {
+		dirs := []string{"/usr/bin", "/bin", "/run/current-system/sw/bin"}
+		if prefix := os.Getenv("RYOKU_TEST_MEDIA_TOOLS"); prefix != "" && (name == "cwebp" || name == "dwebp" || name == "img2webp") {
 			if !filepath.IsAbs(prefix) {
 				panic("RYOKU_TEST_MEDIA_TOOLS must be absolute")
 			}

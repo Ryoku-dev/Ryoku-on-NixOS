@@ -10,7 +10,6 @@ on:
       - 'ryoku/shell/ryogami/daemon/**'
       - 'ryoku/apps/ryostore/backend/**'
       - 'ryoku/hub/backend/**'
-      - 'ryoku/rashin/backend/**'
       - '.github/workflows/go-unit-tests.yml'
   push:
     branches:
@@ -21,7 +20,6 @@ on:
       - 'ryoku/shell/ryogami/daemon/**'
       - 'ryoku/apps/ryostore/backend/**'
       - 'ryoku/hub/backend/**'
-      - 'ryoku/rashin/backend/**'
       - '.github/workflows/go-unit-tests.yml'
   workflow_dispatch:
 
@@ -129,29 +127,14 @@ jobs:
         with:
           go-version-file: ryoku/hub/backend/go.mod
 
+      - name: Install card media test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap webp ffmpeg
+
       - name: Build, vet, and test
         shell: bash
         working-directory: ryoku/hub/backend
-        run: |
-          go build ./...
-          go vet ./...
-          go test ./...
-
-  rashin-backend:
-    name: rashin backend
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: ryoku/rashin/backend/go.mod
-
-      - name: Build, vet, and test
-        shell: bash
-        working-directory: ryoku/rashin/backend
         run: |
           go build ./...
           go vet ./...

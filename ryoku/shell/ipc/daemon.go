@@ -109,13 +109,6 @@ type suspendRequest struct {
 }
 
 type daemon struct {
-	desktopChangeMu sync.Mutex
-	shimaPrevious   string
-	shimaBlocked    bool
-	gateMu          sync.Mutex
-	gateWant        map[string]bool
-	gateWake        map[string]chan struct{}
-
 	shellSyncMu      sync.Mutex
 	shellSyncTimer   *time.Timer
 	shellSyncRunMu   sync.Mutex
@@ -762,17 +755,6 @@ func (d *daemon) strayPids() []int {
 				break
 			}
 		}
-		// The desktop root is the native shell or a supervised Shima root. A
-		// daemon started after a crash has not chosen one yet, so a leftover of
-		// either form is a second desktop whichever this daemon runs.
-		shimaRoot := false
-		if !matches {
-			matches = selectsComponent(argv, nativeSelect("shell"))
-		}
-		if !matches {
-			shimaRoot = shimaRootArgv(argv)
-			matches = shimaRoot
-		}
 		if !matches {
 			continue
 		}
@@ -782,9 +764,6 @@ func (d *daemon) strayPids() []int {
 		}
 		if !sameSessionEnv(string(envRaw), myHome, myCfg) {
 			continue
-		}
-		if shimaRoot && !strings.Contains("\x00"+string(envRaw), "\x00RYOKU_SHIMA_MANAGED=1\x00") {
-			continue // an iNiR the user started themselves, not one we supervised
 		}
 		out = append(out, pid)
 	}
@@ -1067,14 +1046,6 @@ func (d *daemon) supervise(name string) {
 			return
 		default:
 		}
-		for !d.gateAllows(name) {
-			select {
-			case <-d.quit:
-				return
-			case <-d.gateWaitCh(name):
-			case <-time.After(5 * time.Second):
-			}
-		}
 		// Never start a second copy of a surface: anything already rendering this
 		// component is a leftover (our own child is tracked, so it is excluded),
 		// and it goes before we draw over it.
@@ -1083,7 +1054,7 @@ func (d *daemon) supervise(name string) {
 		cmd, desktop, err := d.desktopCommand()
 		if err != nil {
 			if desktop != nil {
-				d.fallbackShima(err.Error())
+				d.fallbackRuntime(desktop.item, err.Error())
 			}
 			time.Sleep(backoff)
 			backoff = nextRuntimeBackoff(backoff)
@@ -1099,24 +1070,24 @@ func (d *daemon) supervise(name string) {
 			cmd.Stderr = logFile
 		}
 		if err := cmd.Start(); err != nil {
-			if name == "shell" && desktop != nil && !desktop.shima {
+			if name == "shell" && desktop != nil && !desktop.runtime {
 				d.offerCrash(crashOffer{"ryoku", "failed-start"})
 			}
-			if desktop != nil && desktop.shima {
+			if desktop != nil && desktop.runtime {
 				if desktop.ready != "" {
 					os.Remove(desktop.ready)
 				}
-				d.fallbackShima(err.Error())
+				d.fallbackRuntime(desktop.item, err.Error())
 			}
 			time.Sleep(backoff)
-			if desktop != nil && desktop.shima {
+			if desktop != nil && desktop.runtime {
 				backoff = nextRuntimeBackoff(backoff)
 			} else {
 				backoff = capDur(backoff*2, 30*time.Second)
 			}
 			continue
 		}
-		if desktop != nil && desktop.shima {
+		if desktop != nil && desktop.runtime {
 			d.setRuntimeRun(desktop)
 		}
 		d.mu.Lock()
@@ -1129,10 +1100,10 @@ func (d *daemon) supervise(name string) {
 			}
 		}
 		exited := make(chan struct{})
-		if desktop != nil && desktop.shima {
+		if desktop != nil && desktop.runtime {
 			go d.watchDesktop(cmd, desktop, exited, runtimeReadyTimeout)
 		}
-		if name == "shell" && (desktop == nil || !desktop.shima) {
+		if name == "shell" && (desktop == nil || !desktop.runtime) {
 			// A shell that stays up past its crash window is the desktop coming
 			// back after a boot; record it for the boot guard (ryoku boot-guard),
 			// which reverts an update whose next boots never get here.
@@ -1149,7 +1120,7 @@ func (d *daemon) supervise(name string) {
 		close(exited)
 		reapProcessGroup(cmd.Process.Pid)
 		if desktop != nil {
-			d.restoreAfterShima(desktop, cmd)
+			d.restoreAfterDesktop(desktop)
 		}
 		d.clearRuntimeRun(desktop)
 		killedHolding := <-heldAtKill
@@ -1187,7 +1158,7 @@ func (d *daemon) supervise(name string) {
 			backoff = time.Second
 			continue
 		}
-		if name == "shell" && desktop != nil && !desktop.shima {
+		if name == "shell" && desktop != nil && !desktop.runtime {
 			d.offerCrash(crashOffer{"ryoku", shellCrash(cmd.ProcessState, killedHolding, time.Since(start))})
 		}
 		if killedHolding > 0 {
@@ -1208,7 +1179,7 @@ func (d *daemon) supervise(name string) {
 				fmt.Fprintf(os.Stderr, "%s died at once: %s\n", name, line)
 			}
 			// Back off exponentially so a crash loop cannot spin the CPU.
-			if desktop != nil && desktop.shima {
+			if desktop != nil && desktop.runtime {
 				backoff = nextRuntimeBackoff(backoff)
 			} else {
 				backoff = capDur(backoff*2, 30*time.Second)
@@ -1221,61 +1192,6 @@ func (d *daemon) supervise(name string) {
 		}
 	}
 }
-
-// gateAllows reports whether the supervisor may (re)start name now. Any
-// component without a gate defaults to true, so gating is strictly opt-in and a
-// cleared gate never blocks a start.
-func (d *daemon) gateAllows(name string) bool {
-	d.gateMu.Lock()
-	defer d.gateMu.Unlock()
-	w, ok := d.gateWant[name]
-	return !ok || w
-}
-
-// gateWaitCh returns name's wake channel, creating it on first use so a parked
-// supervisor can block until its gate opens.
-func (d *daemon) gateWaitCh(name string) chan struct{} {
-	d.gateMu.Lock()
-	defer d.gateMu.Unlock()
-	ch := d.gateWake[name]
-	if ch == nil {
-		ch = make(chan struct{}, 1)
-		d.gateWake[name] = ch
-	}
-	return ch
-}
-
-// setGate opens or closes a component's run gate. Opening wakes a parked
-// supervisor; closing SIGTERMs the live process so its supervisor parks instead
-// of respawning. Only real state changes act.
-func (d *daemon) setGate(name string, want bool) {
-	d.gateMu.Lock()
-	prev, ok := d.gateWant[name]
-	d.gateWant[name] = want
-	ch := d.gateWake[name]
-	if ch == nil {
-		ch = make(chan struct{}, 1)
-		d.gateWake[name] = ch
-	}
-	d.gateMu.Unlock()
-	if ok && prev == want {
-		return
-	}
-	if want {
-		select {
-		case ch <- struct{}{}:
-		default:
-		}
-		return
-	}
-	d.mu.Lock()
-	cmd := d.proc[name]
-	d.mu.Unlock()
-	if cmd != nil && cmd.Process != nil {
-		_ = cmd.Process.Signal(syscall.SIGTERM)
-	}
-}
-
 
 func (d *daemon) signalQuit() {
 	d.mu.Lock()
@@ -1306,13 +1222,9 @@ func (d *daemon) shutdown() {
 	}
 	d.mu.Lock()
 	pids := make([]int, 0, len(d.proc))
-	var groups []int
 	for _, c := range d.proc {
 		if c != nil && c.Process != nil {
 			pids = append(pids, c.Process.Pid)
-			if c.SysProcAttr != nil && c.SysProcAttr.Setpgid {
-				groups = append(groups, c.Process.Pid)
-			}
 		}
 	}
 	d.mu.Unlock()
@@ -1326,10 +1238,8 @@ func (d *daemon) shutdown() {
 		signalAll(left, syscall.SIGKILL)
 		waitGone(left, time.Second)
 	}
-	// A supervised root's own group (Shima and its watchers) is outside
-	// KillMode=process's reach once this daemon exits.
-	for _, pgid := range groups {
-		stopProcessGroup(pgid, time.Second)
+	for _, pid := range pids {
+		reapProcessGroup(pid)
 	}
 }
 

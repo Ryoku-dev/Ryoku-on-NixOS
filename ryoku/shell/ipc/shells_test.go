@@ -318,12 +318,95 @@ func TestPaletteHookUsesActiveIndexItem(t *testing.T) {
 	}
 }
 
+func TestRuntimeInstallRunsOnceAndCommandCarriesManagedEnvironment(t *testing.T) {
+	oldRunner := runItemScript
+	t.Cleanup(func() { runItemScript = oldRunner })
+	calls := map[string]int{}
+	runItemScript = func(path string, env []string, args ...string) error {
+		calls[path]++
+		return nil
+	}
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	item := shellItem{
+		ID: "alpha", Category: "barstyles", Dir: "/items/alpha",
+		Runtime: shellRuntime{Check: "/hooks/check", Install: "/hooks/install", Start: "/hooks/start"},
+	}
+	d := &daemon{shellIndex: &shellIndex{Active: "alpha", Items: []shellItem{item}}}
+	for range 2 {
+		cmd, run, err := d.desktopCommand()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !run.runtime || cmd.Path != "/hooks/start" {
+			t.Fatalf("runtime command = %q, managed = %t", cmd.Path, run.runtime)
+		}
+		env := strings.Join(cmd.Env, "\n")
+		if !strings.Contains(env, "RYOKU_RUNTIME_MANAGED=1") || !strings.Contains(env, "RYOKU_RUNTIME_READY_FILE=") {
+			t.Fatal("runtime command is missing managed environment")
+		}
+		os.Remove(run.ready)
+	}
+	if calls["/hooks/check"] != 2 || calls["/hooks/install"] != 1 {
+		t.Fatalf("runtime calls = %#v", calls)
+	}
+}
+
+func TestRuntimeCheckCanKeepResidentShell(t *testing.T) {
+	oldRunner := runItemScript
+	t.Cleanup(func() { runItemScript = oldRunner })
+	runItemScript = func(path string, env []string, args ...string) error {
+		if path == "/hooks/check" {
+			return errors.New("not wanted")
+		}
+		return nil
+	}
+	item := shellItem{ID: "alpha", Category: "barstyles", Runtime: shellRuntime{Check: "/hooks/check", Start: "/hooks/start"}}
+	d := &daemon{shellIndex: &shellIndex{Active: "alpha", Items: []shellItem{item}}}
+	cmd, run, err := d.desktopCommand()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.runtime || filepath.Base(cmd.Path) != "qs" {
+		t.Fatalf("failed runtime check selected %q, managed = %t", cmd.Path, run.runtime)
+	}
+}
+
 func TestRuntimeBackoffCaps(t *testing.T) {
 	if got := nextRuntimeBackoff(time.Second); got != 2*time.Second {
 		t.Fatalf("first backoff = %s", got)
 	}
 	if got := nextRuntimeBackoff(20 * time.Second); got != 30*time.Second {
 		t.Fatalf("capped backoff = %s", got)
+	}
+}
+
+func TestRuntimeFailureFallsBackThroughIndex(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	path := filepath.Join(t.TempDir(), "shell.json")
+	if err := os.WriteFile(path, []byte(`{"barStyle":"alpha","keep":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	failed := shellItem{ID: "alpha", Category: "barstyles"}
+	fallback := shellItem{ID: "beta", Category: "subshells"}
+	d := &daemon{
+		settings:   newSettingsStore(path),
+		shellIndex: &shellIndex{Schema: 1, Active: "alpha", Fallback: "beta", Items: []shellItem{failed, fallback}},
+	}
+	oldSync := runRyostoreShellsSync
+	t.Cleanup(func() { runRyostoreShellsSync = oldSync })
+	runRyostoreShellsSync = func(bool) error {
+		index := shellIndex{Schema: 1, Active: "beta", Fallback: "beta", Items: []shellItem{failed, fallback}}
+		body, _ := json.Marshal(index)
+		file := shellsIndexPath()
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(file, body, 0o600)
+	}
+	d.fallbackRuntime(&failed, "failed")
+	if got := d.activeBarStyle(); got != "beta" {
+		t.Fatalf("fallback active item = %q", got)
 	}
 }
 

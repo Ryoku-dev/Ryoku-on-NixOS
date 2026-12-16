@@ -8,7 +8,7 @@ import (
 )
 
 var storeSections = map[string]struct{}{
-	"discover": {}, "library": {}, "lockscreens": {}, "colorschemes": {},
+	flatpakCategory: {}, "discover": {}, "library": {}, "lockscreens": {}, "colorschemes": {},
 	"subshells": {}, "rices": {}, "docks": {}, "launchers": {}, "osds": {}, "notifications": {}, "sidebars": {},
 	"fastfetch": {}, "plugins": {}, "decor": {}, "fastfetch-emblems": {},
 	"vesktop-themes": {}, "sources": {}, "profiles": {}, "barstyles": {},

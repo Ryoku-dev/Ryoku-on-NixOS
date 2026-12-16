@@ -25,18 +25,8 @@ func Version(args []string) error {
 			raw = true
 		}
 	}
-	base, sha := versionParts()
-	version := base
-	if version == "" {
-		version = "dev"
-	} else if !strings.HasPrefix(version, "v") {
-		version = "v" + version
-	}
+	version, sha := versionParts()
 	if nixBackend() && sys.LithicTerminal() && !branch && !raw {
-		version := "dev"
-		if base != "" {
-			version = "v" + base
-		}
 		printLithicVersion(os.Stdout, sys.Lithic(), ReleaseName(), version, localNixChannel())
 		return nil
 	}
@@ -87,13 +77,14 @@ func ReleaseName() string {
 	return strings.TrimSpace(string(b))
 }
 
-// versionParts returns (base semver, short sha) for the running Ryoku. On a
-// checkout: the VERSION file + git HEAD. On a packaged install: parsed from the
-// pacman version (packagedVersionParts). Any field comes back "" when
-// undeterminable.
+// versionParts returns the display version and short revision.
 func versionParts() (base, sha string) {
 	if nixBackend() {
-		return nixVersion(), ""
+		version := nixVersion()
+		if version == "" || version == "dev" {
+			return "dev", ""
+		}
+		return "v" + strings.TrimPrefix(version, "v"), ""
 	}
 
 	if repo := sys.ResolveRepo(); repo != "" {

@@ -59,10 +59,7 @@ func stubRetiredCompositor(t *testing.T, installed map[string]bool) (*[][]string
 }
 
 func TestReconcileRetiredCompositorSwapsVariantBeforeCleanup(t *testing.T) {
-	if wm.RetiredCompositor().VariantPackage == "" {
-		t.Skip("no compositor is retired on NixOS")
-	}
-	legacy := wm.RetiredCompositor()
+	legacy := wm.RetiredCompositors()[0]
 	target := "ryoku-desktop-" + wm.ProviderNiri
 	installed := map[string]bool{legacy.VariantPackage: true, legacy.Packages[0]: true}
 	calls, home := stubRetiredCompositor(t, installed)
@@ -103,10 +100,7 @@ func TestReconcileRetiredCompositorSwapsVariantBeforeCleanup(t *testing.T) {
 }
 
 func TestReconcileRetiredCompositorDefersRemovalForLiveSession(t *testing.T) {
-	if wm.RetiredCompositor().VariantPackage == "" {
-		t.Skip("no compositor is retired on NixOS")
-	}
-	legacy := wm.RetiredCompositor()
+	legacy := wm.RetiredCompositors()[0]
 	target := "ryoku-desktop-" + wm.ProviderNiri
 	installed := map[string]bool{legacy.VariantPackage: true, legacy.Packages[0]: true}
 	calls, home := stubRetiredCompositor(t, installed)

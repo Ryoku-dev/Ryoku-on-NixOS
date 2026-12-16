@@ -1040,6 +1040,12 @@ func syncProductDerivedState(journal productTransactionJournal, committed bool) 
 	case "plugins":
 		return writePluginIndexLocked()
 	case "subshells", "barstyles":
+		// Keep the legacy bar view consistent during removal and recovery.
+		if journal.Category == "barstyles" && journal.Source == "" {
+			if err := writeBarStyleIndexLocked(); err != nil {
+				return err
+			}
+		}
 		// The shells index is rebuilt once the transaction has committed; the
 		// item's colour schemes and selection fallbacks belong to it.
 		if err := syncShellColorschemes(journal); err != nil {

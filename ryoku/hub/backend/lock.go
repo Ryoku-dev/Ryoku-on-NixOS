@@ -505,10 +505,11 @@ func escalateGreeter(slug string, clock24h bool) error {
 	}
 
 	cmd := exec.Command("pkexec", append([]string{program}, args...)...)
+	var out bytes.Buffer
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = &out
 	cmd.Stderr = &out
-	err := runForwardingStop(cmd)
+	err = runForwardingStop(cmd)
 	if err == nil {
 		return nil
 	}

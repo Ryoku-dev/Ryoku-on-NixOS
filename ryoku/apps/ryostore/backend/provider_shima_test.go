@@ -30,7 +30,7 @@ func TestShimaRemovalPreservesSettingsAndUnrelatedFiles(t *testing.T) {
 	if err := removeShima(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if readBarStyleSelection(config) != "sumi" {
+	if readBarStyleSelection(config) != shellFallbackID {
 		t.Fatal("active runtime not moved to fallback")
 	}
 	if _, err := os.Lstat(profile); !os.IsNotExist(err) {

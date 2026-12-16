@@ -64,7 +64,7 @@ func submissionJudgeVectors(t *testing.T, cases []submissionVector) []submission
 	}
 	// TestMain pins PATH to a fixed tool set, so look where it does
 	python := ""
-	for _, dir := range []string{"/usr/bin", "/bin"} {
+	for _, dir := range []string{"/usr/bin", "/bin", "/run/current-system/sw/bin"} {
 		if candidate := filepath.Join(dir, "python3"); isFile(candidate) {
 			python = candidate
 			break

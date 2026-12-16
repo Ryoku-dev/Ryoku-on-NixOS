@@ -39,15 +39,11 @@ func providersForOS(nixos bool) []Provider {
 		newFastfetchProvider(c),
 		newVesktopThemesProvider(c),
 		pluginProvider{cache: c},
-		newOmarchyPluginProvider(),
 	}
 	if !nixos {
 		provs = append(provs, newFlatpakProvider())
 	}
 	return append(provs,
-		bundleProvider{cache: c, status: defaultBundleStatus, launch: launchBundleInstall},
-		newDecorProvider(c),
-		newLauncherImageProvider(c),
 		newFastfetchEmblemProvider(c),
 	)
 }

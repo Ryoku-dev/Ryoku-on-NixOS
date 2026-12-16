@@ -326,6 +326,7 @@ func TestUsersPasswordDoesNotWaitForEndOfInput(t *testing.T) {
 // An account added in the Hub logs into the administrator's shell (fish on a
 // default install), not a bare bash that skips the Ryoku terminal setup.
 func TestUsersAddUsesTheAdministratorsShell(t *testing.T) {
+	t.Setenv("RYOKU_UPDATE_BACKEND", "pacman")
 	dir := t.TempDir()
 	fish := filepath.Join(dir, "fish")
 	if err := os.WriteFile(fish, []byte("#!/bin/sh\n"), 0o755); err != nil {
