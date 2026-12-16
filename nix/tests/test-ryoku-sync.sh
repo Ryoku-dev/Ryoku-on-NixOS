@@ -472,4 +472,42 @@ run_sync unstable --dry-run || fail 'sync stopped on a commit whose last trailer
 [[ $(<"$output") == *"Target: $trailer_target"* ]] || fail 'trailer commit was not the target'
 [[ $(<"$output") == *'Fixed: a visible thing'* ]] || fail 'Note: trailer was not collected'
 
+# First-party apps upstream under a top-level apps/ never enter the port, but
+# ryoku/apps/ (the shipped config apps) still syncs. Upstream imports apps with
+# a no-squash subtree add, so the rule must also hold across that merge.
+mkdir -p "$upstream/apps/plain" "$upstream/ryoku/apps/plain"
+printf 'upstream-only app\n' >"$upstream/apps/plain/file.txt"
+printf 'shipped config app\n' >"$upstream/ryoku/apps/plain/file.txt"
+commit_all "$upstream" 'feat: add an app and a config app'
+write_checked "$(git -C "$upstream" rev-parse HEAD)"
+run_sync unstable --dry-run
+apps_sync=$(sed -n 's/^Commit: //p' "$output")
+[[ -n $apps_sync ]] || fail 'apps dry run printed no commit'
+assert_absent_at "$runner" "$apps_sync" apps/plain/file.txt
+assert_file_at "$runner" "$apps_sync" ryoku/apps/plain/file.txt 'shipped config app'
+
+app_repo="$root/app"
+git init -q -b unstable-dev "$app_repo"
+mkdir -p "$app_repo/.github/workflows"
+printf 'app source\n' >"$app_repo/main.go"
+printf 'app release\n' >"$app_repo/.github/workflows/release.yml"
+commit_all "$app_repo" 'feat: app history'
+GIT_AUTHOR_NAME='Test Maintainer' GIT_AUTHOR_EMAIL=test@example.com \
+  GIT_COMMITTER_NAME='Test Maintainer' GIT_COMMITTER_EMAIL=test@example.com \
+  git -C "$upstream" subtree add -q --prefix=apps/imported "$app_repo" unstable-dev \
+    >/dev/null 2>&1 || fail 'git subtree add failed'
+subtree_merge=$(git -C "$upstream" rev-parse HEAD)
+git -C "$upstream" rev-parse -q --verify "$subtree_merge^2" >/dev/null \
+  || fail 'subtree add did not make a merge'
+write_checked "$subtree_merge"
+run_sync unstable --dry-run
+apps_sync=$(sed -n 's/^Commit: //p' "$output")
+[[ $(<"$output") == *"Target: $subtree_merge"* ]] || fail 'subtree merge was not the target'
+assert_absent_at "$runner" "$apps_sync" apps/imported/main.go
+assert_absent_at "$runner" "$apps_sync" apps/imported/.github/workflows/release.yml
+assert_absent_at "$runner" "$apps_sync" apps/plain/file.txt
+assert_file_at "$runner" "$apps_sync" ryoku/apps/plain/file.txt 'shipped config app'
+[[ -z $(git -C "$runner" ls-tree -r --name-only "$apps_sync" -- apps) ]] \
+  || fail 'top-level apps/ reached the sync tree'
+
 printf 'ok: ryoku sync reporting, merge rules, lane targets and branch protection\n'

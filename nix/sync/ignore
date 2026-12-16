@@ -6,3 +6,5 @@
 !ryoku/rashin/wiki/
 !ryoku/cli/plugin_template/
 !ryoku/hub/backend/assets/
+# First-party apps live upstream under apps/; the port builds them from their own repos.
+apps/
