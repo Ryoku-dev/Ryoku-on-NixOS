@@ -1962,7 +1962,7 @@ in
 
       partOf = [ "ryoku-session.target" ];
       after = [ "ryoku-session.target" ];
-      path = [ legacyRyokuPkgs.ryoku-hub ] ++ runtimePackages;
+      path = [ legacyRyokuPkgs.ryoku-hub (import ../packages/ryoku-hub-helpers.nix { inherit pkgs; src = self; }) ] ++ runtimePackages;
 
       unitConfig = {
         ConditionUser = "!@system";

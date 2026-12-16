@@ -21,6 +21,8 @@ in
       } ];
     }
     (lib.mkIf cfg.enable {
+      # Ryoku Hub's authenticated mobile listener binds local/Tailscale addresses.
+      networking.firewall.allowedTCPPorts = [ 47618 ];
       programs.kdeconnect = {
         enable = true;
         package = ryokuNixpkgs.kdePackages.kdeconnect-kde;
