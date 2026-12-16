@@ -935,44 +935,11 @@ Item {
                         text: I18n.tr("This computer")
                         typeRole: "section"
                     }
-                    // the standing facts as a datasheet: keys in mono, one vein rule, values
-                    Row {
+                    ComputerFacts {
+                        width: parent.width
                         visible: root.blockOn("specs") && root.datasheet.length > 0
-                        spacing: LithicTokens.space.s3
-                        Column {
-                            id: sheetKeys
-                            Repeater {
-                                model: root.datasheet
-                                delegate: Label {
-                                    required property var modelData
-                                    height: Lithic.type.detail.lineHeight + LithicTokens.space.s1
-                                    verticalAlignment: Text.AlignVCenter
-                                    text: modelData.key
-                                    typeRole: Tone.engraved ? "monoSm" : "detail"
-                                    inkRole: Tone.engraved ? "fg3" : "fg2"
-                                }
-                            }
-                        }
-                        Rectangle {
-                            opacity: Tone.engraved ? 1 : 0
-                            width: Lithic.style.size.hairline
-                            height: sheetKeys.height
-                            color: Lithic.vein
-                        }
-                        Column {
-                            Repeater {
-                                model: root.datasheet
-                                delegate: Label {
-                                    required property var modelData
-                                    width: Math.max(0, column.width - sheetKeys.width - 2 * LithicTokens.space.s3 - Lithic.style.size.hairline)
-                                    height: Lithic.type.detail.lineHeight + LithicTokens.space.s1
-                                    verticalAlignment: Text.AlignVCenter
-                                    text: modelData.value
-                                    typeRole: "detail"
-                                    inkRole: "fg"
-                                }
-                            }
-                        }
+                        rows: root.datasheet
+                        engraved: Tone.engraved
                     }
                     Grid {
                         id: readings

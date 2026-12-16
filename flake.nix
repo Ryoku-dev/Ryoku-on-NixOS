@@ -431,6 +431,7 @@ EOF
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-december-desktop.patch
           ./nix/patches/hyperion-release-hub.patch
+          ./nix/patches/hyperion-home-facts.patch
         ];
         postPatch = (old.postPatch or "") + ''
           # Keep Kit's phone panel on the shared Ryoku source. Hyperion's
@@ -458,6 +459,7 @@ EOF
             cp "${umbrielRyokuSrc}/$file" "$file"
           done
           hub=ryoku/hub/quickshell
+          cp ${./ryoku/hub/quickshell/components/ComputerFacts.qml} "$hub/components/ComputerFacts.qml"
           mkdir -p "$hub/assets/ryodecors" "$hub/assets/rewards" "$hub/art/maintainers"
           cp -r ${./nix/assets/hyperion-progression/ryodecors}/. "$hub/assets/ryodecors/"
           cp -r ${./nix/assets/hyperion-progression/badges}/. "$hub/assets/badges/"
