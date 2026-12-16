@@ -718,7 +718,6 @@ EOF
     lib.concatMap optionalPkg ([
       "adw-gtk3"
       "gnome-themes-extra"
-      "papirus-icon-theme"
       "bibata-cursors"
 
       "yt-dlp"
@@ -927,6 +926,9 @@ EOF
     glib
     libnotify
     xdg-utils
+
+    # Expose the same Papirus output the shell uses to generate Ryoku Folders.
+    qtPkgs.papirus-icon-theme
   ]
   ++ lib.optionals withUmbriel [ umbrielSessionStart legacyRyokuPkgs.ryoku-wm-umbriel legacyRyokuPkgs.umbriel pkgs.wlsunset ]
   ++ lib.optionals (!niriOnly) [ ryokuHyprPlugins ryokuWmHyprland ]
