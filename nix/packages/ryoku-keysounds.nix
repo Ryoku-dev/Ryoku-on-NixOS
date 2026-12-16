@@ -52,10 +52,14 @@ pkgs.hyprlandPlugins.mkHyprlandPlugin {
 
     # The upstream Arch build can be repaired from Settings. On NixOS
     # plugin ABI ownership belongs to the generation instead.
+    hint='rebuild it from Ryoku Settings > Windows > Window manager'
+    if grep -Fq 'rebuild it from Settings > Plugins' main.cpp; then
+      hint='rebuild it from Settings > Plugins'
+    fi
     substituteInPlace \
       main.cpp \
       --replace-fail \
-        'rebuild it from Settings > Plugins' \
+        "$hint" \
         'restart Hyprland after updating the NixOS Ryoku generation'
   '';
 

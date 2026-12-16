@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	wm "ryoku-wm"
@@ -495,10 +497,8 @@ func reassertCursor() error {
 	return nil
 }
 
-// outputRequest is niri's top-level Output request, not an Action: it turns one
-// named connector on or off. The action is a unit variant, so it serialises as
-// a bare string ("On" | "Off"), the shape act_test pins.
-func outputRequest(name, action string) map[string]any {
+// Niri encodes power actions as strings and mode changes as objects.
+func outputRequest(name string, action any) map[string]any {
 	return map[string]any{"Output": map[string]any{"output": name, "action": action}}
 }
 
