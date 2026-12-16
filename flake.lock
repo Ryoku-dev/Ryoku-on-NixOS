@@ -507,18 +507,18 @@
     "ryostoreUnified": {
       "flake": false,
       "locked": {
-        "lastModified": 1797366588,
-        "narHash": "sha256-0q0cFUNxD8rJOOw/d/BTPuCD14vkJGYN7depB2kYzHk=",
-        "owner": "Ryoku-dev",
-        "repo": "ryostore",
-        "rev": "937a02308f6e4ec1e26a200dac603560d826ee99",
-        "type": "github"
+        "lastModified": 1797375110,
+        "narHash": "sha256-45aOBQkRqGEM2lNGpD9irD9UAOJYyENe1mgJ2ZtZpzo=",
+        "ref": "unstable-dev",
+        "rev": "e6bdaeb78dee34c03e69be614a624eadabb4c883",
+        "revCount": 127,
+        "type": "git",
+        "url": "https://github.com/Ryoku-dev/ryostore-app.git"
       },
       "original": {
-        "owner": "Ryoku-dev",
         "ref": "unstable-dev",
-        "repo": "ryostore",
-        "type": "github"
+        "type": "git",
+        "url": "https://github.com/Ryoku-dev/ryostore-app.git"
       }
     },
     "ryotunes": {

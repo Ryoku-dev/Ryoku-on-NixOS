@@ -16,7 +16,7 @@
     };
     ryomarket.url = "github:Ryoku-dev/ryomarket/feature/hyperion-v2";
     ryostoreUnified = {
-      url = "github:Ryoku-dev/ryostore/unstable-dev";
+      url = "git+https://github.com/Ryoku-dev/ryostore-app.git?ref=unstable-dev";
       flake = false;
     };
 
@@ -1047,7 +1047,7 @@
           test -x ${hyperionRyostore}/bin/ryostore
           test -f ${hyperionRyoMarket.content}/share/ryostore/subshells/registry.json
           test -f ${hyperionRyoMarket.content}/share/ryostore/media/glasspane/widgets-dark.png
-          grep -q '^Name=Ryostore$' ${hyperionRyoMarket}/share/applications/dev.ryoku.Ryomarket.desktop
+          grep -q '^Name=Ryostore$' ${hyperionRyoMarket}/share/applications/dev.ryoku.Ryostore.desktop
           grep -q 'RYOSTORE_CONTENT_ROOT' ${hyperionRyoMarket}/bin/ryomarket
           test "$(${hyperionRyoMarket}/bin/ryomarket --verify-update)" = "${ryostoreUnified.rev}"
           touch "$out"
