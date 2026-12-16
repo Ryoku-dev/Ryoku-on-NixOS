@@ -53,12 +53,14 @@ function launcherFixture(running = false) {
     mkdirSync(dirname(entry), { recursive: true });
     writeFileSync(entry, "");
     writeFileSync(log, "");
+    writeFileSync(join(box, "bins"), "");
     const stub = join(box, "qs");
-    writeFileSync(stub, "#!" + process.execPath + "\n" + String.raw`
+    const stubSource = "#!" + process.execPath + "\n" + String.raw`
 const fs = require("node:fs");
 const path = require("node:path");
 const box = process.env.KIT_TEST_BOX;
 const file = name => path.join(box, name);
+fs.appendFileSync(file("bins"), path.basename(process.argv[1]) + "\n");
 const log = event => fs.appendFileSync(file("calls"), JSON.stringify(event) + "\n");
 const delay = ms => new Promise(done => setTimeout(done, ms));
 const [flag, entry, ...command] = process.argv.slice(2);
@@ -123,8 +125,12 @@ function apply(state, request) {
     log({ type: "exit" });
     fs.writeFileSync(file("exited"), "");
 })().catch(error => { console.error(error); process.exit(1); });
-`);
+`;
+    writeFileSync(stub, stubSource);
     chmodSync(stub, 0o755);
+    const ryokuQs = join(box, "ryoku-qs");
+    writeFileSync(ryokuQs, stubSource);
+    chmodSync(ryokuQs, 0o755);
     if (running) {
         writeFileSync(join(box, "state"), JSON.stringify({ open: false }));
         writeFileSync(join(box, "ready"), "");
@@ -139,6 +145,7 @@ function apply(state, request) {
     const events = () => readFileSync(log, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));
     return {
         box, entry, events,
+        bins: () => readFileSync(join(box, "bins"), "utf8").split("\n").filter(Boolean),
         state: () => JSON.parse(readFileSync(join(box, "state"), "utf8")),
         run: args => {
             const out = spawnSync("bash", [script, ...args], { env, encoding: "utf8", timeout: 15000 });
@@ -214,6 +221,7 @@ if (!existsSync(script)) {
         checkWarm(["commands", "group:saved:my-commands"], ["ipc", "call", "kit", "open", "commands", "group:saved:my-commands", "{}", ""], "page ids keep colons");
         checkWarm(["", "screen"], ["ipc", "call", "kit", "open", "", "screen", "{}", ""], "an explicitly empty section preserves remembered selection");
         checkWarm(["--toggle", "--monitor", "HDMI-A-1"], ["ipc", "call", "kit", "toggle", "HDMI-A-1"], "toggle has only its monitor argument");
+        equal([...new Set(warm.bins())], ["ryoku-qs"], "launcher prefers ryoku-qs when it is available");
         warm.resetLog();
         const override = join(warm.box, "entry with spaces.qml");
         equal(warm.run(["--qml", override, "phone", "screen"]), 0, "explicit QML entry succeeds");

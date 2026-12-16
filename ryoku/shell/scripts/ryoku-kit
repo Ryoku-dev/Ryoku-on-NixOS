@@ -43,11 +43,18 @@ case "$section" in
 esac
 entry=$(realpath -m -- "$entry")
 
+# NixOS ships ryoku-qs with the flake-owned Quickshell and QML import paths.
+# Plain qs may resolve to another build without Ryoku's modules.
+qs_bin=qs
+if command -v ryoku-qs >/dev/null 2>&1; then
+  qs_bin=ryoku-qs
+fi
+
 request() {
   if [[ $action == toggle ]]; then
-    qs -p "$entry" ipc call kit toggle "$monitor" >/dev/null 2>&1
+    "$qs_bin" -p "$entry" ipc call kit toggle "$monitor" >/dev/null 2>&1
   else
-    qs -p "$entry" ipc call kit open "$section" "$page" "$args" "$monitor" >/dev/null 2>&1
+    "$qs_bin" -p "$entry" ipc call kit open "$section" "$page" "$args" "$monitor" >/dev/null 2>&1
   fi
 }
 
@@ -77,7 +84,7 @@ for (( attempt = 0; attempt < 100; attempt++ )); do
       -u __QUICKSHELL_CRASH_DUMP_FD -u __QUICKSHELL_CRASH_LOG_FD -u __QUICKSHELL_CRASH_SIGNAL \
       RYOKU_KIT_ACTION="$action" RYOKU_KIT_SECTION="$section" \
       RYOKU_KIT_PAGE="$page" RYOKU_KIT_ARGS="$args" RYOKU_KIT_MONITOR="$monitor" \
-      bash -c 'qs -p "$1" 9>&-; exit $?' ryoku-kit "$entry" </dev/null >/dev/null 2>&1
+      bash -c '"$2" -p "$1" 9>&-; exit $?' ryoku-kit "$entry" "$qs_bin" </dev/null >/dev/null 2>&1
     exit 0
   fi
   # Retry the lock too: a closing instance can lose IPC before it exits.
