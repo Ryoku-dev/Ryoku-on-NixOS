@@ -8,6 +8,9 @@ additional implementation detail.
 
 ### Fixed
 
+- Hyperion's Phone Link status now reads the NixOS phone module, and Resolver
+  calls the packaged NixOS DNS helper.
+
 - On NixOS 26.05, the idle service starts with Ryoku's generated power policy
   even on accounts without a personal Hyprland idle configuration.
 

@@ -305,6 +305,16 @@
             --replace-fail '@native@' "${hyperionChannelCli}/bin/ryoku" \
             --replace-fail '@hyperion@' "$out/bin/.ryoku-hyperion-entry"
           chmod +x "$out/bin/ryoku"
+
+          # Hyperion's host helper does not know about the NixOS phone module.
+          # Route only phone actions through the NixOS-aware host CLI; keep
+          # Hyperion's host implementation for the rest of its commands.
+          mv "$out/bin/ryoku-host" "$out/bin/.ryoku-hyperion-host"
+          substitute ${./nix/scripts/ryoku-hyperion-host} "$out/bin/ryoku-host" \
+            --replace-fail '@bash@' "${hyperionPkgs.runtimeShell}" \
+            --replace-fail '@native@' "${hyperionChannelCli}/bin/ryoku-host" \
+            --replace-fail '@hyperion@' "$out/bin/.ryoku-hyperion-host"
+          chmod +x "$out/bin/ryoku-host"
         '';
         postPatch = (old.postPatch or "") + hyperionWmContract "vendor/ryoku-wm" + ''
           cp ${./ryoku/cli/internal/sys/lithic.go} internal/sys/lithic.go
@@ -430,7 +440,14 @@
         buildPhase = builtins.replaceStrings
           [ (toString hyperionRyoku.desktopData) ] [ (toString hyperionDesktopData) ]
           old.buildPhase;
-        postPatch = (old.postPatch or "") + hyperionWmContract "ryoku/shell/ipc/vendor/ryoku-wm";
+        postPatch = (old.postPatch or "") + hyperionWmContract "ryoku/shell/ipc/vendor/ryoku-wm" + ''
+          # The shell daemon runs from the Nix store, so its resolver bridge
+          # must use the packaged NixOS helper instead of an FHS fallback.
+          substituteInPlace network.go \
+            --replace-fail \
+              'var dnsPackagedHelper = "/usr/bin/ryoku-dns"' \
+              'var dnsPackagedHelper = "${ryoku.nixosSystemBridge}/bin/ryoku-dns"'
+        '';
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-settings-provider.patch
           ./nix/patches/hyperion-renderer-fallback.patch
