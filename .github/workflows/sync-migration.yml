@@ -1,0 +1,130 @@
+name: Sync Ryoku into migration branch
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: Branch to sync Ryoku into
+        required: true
+        default: migration/single-branch
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  statuses: write
+  checks: write
+
+jobs:
+  sync:
+    name: Sync upstream unstable
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: ryoku-sync-migration
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout migration sync code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: migration/single-branch
+          fetch-depth: 0
+
+      - name: Sync Ryoku
+        id: sync
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+        run: nix/sync/ryoku-sync --base-branch "$TARGET_BRANCH"
+
+      - name: Save sync result
+        if: always()
+        env:
+          CREATED: ${{ steps.sync.outputs.created || 'false' }}
+          HEAD_SHA: ${{ steps.sync.outputs.head }}
+          CONFLICTS: ${{ steps.sync.outputs.conflicts || '0' }}
+        run: |
+          jq -n \
+            --arg created "$CREATED" \
+            --arg head "$HEAD_SHA" \
+            --arg conflicts "$CONFLICTS" \
+            '{created: $created, head: $head, conflicts: $conflicts}' \
+            > "sync-migration.json"
+
+      - name: Upload sync result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sync-migration-result
+          path: sync-migration.json
+          if-no-files-found: error
+
+  checks:
+    name: Check migration sync
+    needs: sync
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    concurrency:
+      group: ryoku-sync-checks-migration
+      cancel-in-progress: true
+
+    steps:
+      - name: Download sync result
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sync-migration-result
+
+      - name: Read sync result
+        id: result
+        run: |
+          file="sync-migration.json"
+          created=$(jq -r '.created' "$file")
+          head=$(jq -r '.head' "$file")
+          conflicts=$(jq -r '.conflicts' "$file")
+          eligible=false
+          if [[ $created == true && $conflicts == 0 && -n $head ]]; then
+            eligible=true
+          fi
+          echo "eligible=$eligible" >> "$GITHUB_OUTPUT"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout sync commit
+        if: steps.result.outputs.eligible == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ steps.result.outputs.head }}
+          fetch-depth: 0
+
+      - name: Install Nix
+        if: steps.result.outputs.eligible == 'true'
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+        with:
+          determinate: false
+          extra-conf: |
+            extra-substituters = https://ryotunes.cachix.org
+            extra-trusted-public-keys = ryotunes.cachix.org-1:QNocajCsVm/IAMb8LPOWJi72XwqiexW9ec0UqeXLpGs=
+
+      - name: Run NixOS checks
+        if: steps.result.outputs.eligible == 'true'
+        run: nix/sync/run-checks
+
+      - name: Publish check status
+        if: always() && steps.result.outputs.eligible == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ steps.result.outputs.head }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          state=success
+          description='Nix checks passed'
+          if [[ $JOB_STATUS != success ]]; then
+            state=failure
+            description='Nix checks failed'
+          fi
+          gh api "repos/${{ github.repository }}/statuses/$HEAD_SHA" \
+            --method POST \
+            -f state="$state" \
+            -f context='ryoku-sync/checks' \
+            -f description="$description" \
+            -f target_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
