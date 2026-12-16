@@ -6,6 +6,8 @@
     # This tested Hyperion revision is an ancestor of Arch unstable-dev.
     # Advance it independently after rebasing the NixOS-specific patches.
     ryokuHyperion.url = "github:Ryoku-dev/ryoku/1275af127286299d58b923498cfd527d86210ec4";
+    ryokuHyperion.inputs.bibataMaterialSrc.follows = "bibataMaterialSrc";
+    ryokuHyperion.inputs.skwdWall.inputs.nixpkgs.follows = "ryokuHyperion/nixpkgs";
     umbriel = {
       url = "github:noctalia-dev/umbriel/7bf60c5823f2bde80ea5878352dd399c1addbd62";
       inputs.nixpkgs.follows = "ryokuPackagesNixpkgs";
@@ -14,7 +16,11 @@
       url = "github:Ryoku-dev/ryoku/7561099c2c518c8796adaad7f321ff2bd993d270";
       flake = false;
     };
-    ryomarket.url = "github:Ryoku-dev/ryomarket/feature/hyperion-v2";
+    ryomarket = {
+      url = "github:Ryoku-dev/ryomarket/feature/hyperion-v2";
+      inputs.nixpkgs.follows = "ryokuHyperion/nixpkgs";
+      inputs.ryoku.follows = "ryokuHyperion";
+    };
     ryostoreUnified = {
       url = "git+https://github.com/Ryoku-dev/ryostore-app.git?ref=unstable-dev";
       flake = false;
@@ -55,9 +61,8 @@
       flake = false;
     };
 
-    skwdWall = {
-      url = "github:liixini/skwd-wall/nix";
-    };
+    # Both desktops use the same standalone skwd-paper binary.
+    skwdWall.follows = "ryokuHyperion/skwdWall";
 
     hyprglassSrc = {
       url = "github:hyprnux/hyprglass/v1.1.1";
@@ -113,7 +118,16 @@
 
       skwdPaper = skwdWall.packages.${system}.skwd-paper;
 
+      stageOnDemand = import ./nix/packages/ryostage-on-demand.nix {
+        pkgs = hyperionPkgs;
+        nixpkgs = ryokuHyperion.inputs.nixpkgs;
+      };
+
       ryoku = import ./nix/packages {
+        stageOnDemand = stageOnDemand pkgs;
+        # The shared bridges ship in Hyperion too. Reuse its Python and system
+        # libraries while keeping a single helper path for polkit and the CLI.
+        bridgePkgs = hyperionPkgs;
         inherit
           pkgs
           hyprglassSrc
@@ -206,7 +220,7 @@
       hyperionQuickshellPath = builtins.replaceStrings
         [ (toString hyperionPkgs.quickshell) ] [ (toString hyperionQuickshell) ];
       hyperionHelpers = hyperionRyoku.helpers.overrideAttrs (old: {
-        installPhase = hyperionQuickshellPath old.installPhase;
+        installPhase = stageOnDemand hyperionPkgs (hyperionQuickshellPath old.installPhase);
       });
       # Keep Ryogami's normal Go unit tests, but do not gate a system build on
       # ImageMagick/FFmpeg subprocesses and wall-clock watcher assertions.
@@ -358,6 +372,15 @@
         '';
       });
 
+      # Mobile needs the synced Go backend, but can share Hyperion's runtime
+      # and assets instead of pulling in a second complete desktop data tree.
+      hyperionMobileHub = import ./nix/packages/ryoku-hub.nix {
+        pkgs = hyperionPkgs;
+        src = self;
+        paletteBridge = hyperionRyoku.paletteBridge;
+        desktopData = hyperionDesktopData;
+      };
+
       # Keep Hyperion's prompt/cancellation behavior, but activate SDDM through
       # the NixOS helper instead of re-executing the mutable-host installer.
       hyperionHub = hyperionRyoku.hub.overrideAttrs (old: {
@@ -368,7 +391,7 @@
 export PATH="${hyperionPkgs.lib.makeBinPath [ hyperionPkgs.glib ]}:$PATH"
 export GSETTINGS_SCHEMA_DIR="${hyperionPkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${hyperionPkgs.gsettings-desktop-schemas.name}/glib-2.0/schemas"
 case "$1" in
-  mobile) exec ${ryoku.hub}/bin/ryoku-hub "$@" ;;
+  mobile) exec ${hyperionMobileHub}/bin/ryoku-hub "$@" ;;
   *) exec "''${0%/*}/ryoku-hub-hyperion" "$@" ;;
 esac
 EOF

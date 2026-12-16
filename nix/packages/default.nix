@@ -1,5 +1,7 @@
 {
   pkgs,
+  bridgePkgs ? pkgs,
+  stageOnDemand ? (phase: phase),
   src,
   hyprglassSrc,
   bibataMaterialSrc,
@@ -56,7 +58,8 @@ let
   };
 
   nixUpdate = import ./ryoku-nix-update.nix {
-    inherit pkgs src;
+    pkgs = bridgePkgs;
+    inherit src;
   };
 
   hub = import ./ryoku-hub.nix {
@@ -102,10 +105,10 @@ let
     inherit pkgs src;
   };
 
-  helpers = import ./ryoku-helpers.nix {
+  helpers = (import ./ryoku-helpers.nix {
     inherit pkgs src;
     bridgeCommands = nixosSystemBridge.passthru.commands;
-  };
+  }).overrideAttrs (old: { installPhase = stageOnDemand old.installPhase; });
 
   hyprglass = import ./ryoku-hyprglass.nix {
     inherit pkgs;
@@ -138,7 +141,8 @@ let
   };
 
   nixosSystemBridge = import ./ryoku-nixos-system-bridge.nix {
-    inherit pkgs src;
+    pkgs = bridgePkgs;
+    inherit src;
   };
 
   blobs = import ./ryoku-blobs.nix {

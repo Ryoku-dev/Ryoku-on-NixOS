@@ -28,6 +28,7 @@ let
         then legacyRyokuPkgs.ryoku-hyperion-niri-nixos-bundle
         else legacyRyokuPkgs.ryoku-hyperion-nixos-bundle;
       ryoku-shell = ryokuHyperionPackages.shell;
+      ryoku-hub = self.packages.${system}.ryoku-hyperion-hub;
       ryoku-qml = self.packages.${system}.ryoku-hyperion-qml-runtime;
       ryoku-wm-hyprland = ryokuHyperionPackages.wmHyprland;
       ryoku-wm-niri = ryokuHyperionPackages.wmNiri;
@@ -711,7 +712,7 @@ EOF
     ++ lib.optionals (hasOptionalApp "mise") [ pkgs.mise ]
     # Hyperion's shell daemon keeps the clipboard alive after the source app
     # closes with wl-clip-persist (an Arch ryoku-desktop hard dependency).
-    ++ lib.optionals cfg.hyperionPackages.enable [ ryokuNixpkgs.wl-clip-persist ];
+    ++ lib.optionals cfg.hyperionPackages.enable [ pkgs.wl-clip-persist ];
 
   optionalRuntime =
     lib.concatMap optionalPkg ([
@@ -1108,7 +1109,7 @@ in
     (import ./gpu-passthrough.nix { inherit self; })
     ./release-identity.nix
     ./runtime-state-ownership.nix
-    (import ./phone.nix { inherit ryokuNixpkgs; })
+    (import ./phone.nix { ryokuNixpkgs = pkgs; })
   ];
 
   options.programs.ryoku = {
@@ -1962,7 +1963,7 @@ in
 
       partOf = [ "ryoku-session.target" ];
       after = [ "ryoku-session.target" ];
-      path = [ legacyRyokuPkgs.ryoku-hub (import ../packages/ryoku-hub-helpers.nix { inherit pkgs; src = self; }) ] ++ runtimePackages;
+      path = [ ryokuPkgs.ryoku-hub (import ../packages/ryoku-hub-helpers.nix { inherit pkgs; src = self; }) ] ++ runtimePackages;
 
       unitConfig = {
         ConditionUser = "!@system";
@@ -1970,7 +1971,7 @@ in
       };
 
       serviceConfig = {
-        ExecStart = "${legacyRyokuPkgs.ryoku-hub}/bin/ryoku-hub mobile serve";
+        ExecStart = "${ryokuPkgs.ryoku-hub}/bin/ryoku-hub mobile serve";
         UMask = "0077";
         NoNewPrivileges = true;
         Restart = "on-failure";

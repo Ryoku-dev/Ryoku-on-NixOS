@@ -14,7 +14,7 @@ let
     pkgs.systemd
     pkgs.python3
 
-    pkgs.docker
+    pkgs.docker-client
   ];
 
   # Privileged commands owned by this bridge. Other Ryoku packages must not
