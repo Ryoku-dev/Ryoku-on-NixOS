@@ -443,7 +443,7 @@
         postPatch = (old.postPatch or "") + hyperionWmContract "ryoku/shell/ipc/vendor/ryoku-wm" + ''
           # The shell daemon runs from the Nix store, so its resolver bridge
           # must use the packaged NixOS helper instead of an FHS fallback.
-          substituteInPlace network.go \
+          substituteInPlace ryoku/shell/ipc/network.go \
             --replace-fail \
               'var dnsPackagedHelper = "/usr/bin/ryoku-dns"' \
               'var dnsPackagedHelper = "${ryoku.nixosSystemBridge}/bin/ryoku-dns"'
