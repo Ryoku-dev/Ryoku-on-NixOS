@@ -24,6 +24,13 @@ pkgs.stdenv.mkDerivation {
 
     # Upstream targets the normal Arch/FHS location. NixOS keeps the
     # helper inside polkit's immutable `out` output instead.
+    substituteInPlace folders.go \
+      --replace-fail '"/usr/share/icons/Papirus"' '"${pkgs.papirus-icon-theme}/share/icons/Papirus"' \
+      --replace-fail 'func selectFolderTheme(cur string) {' \
+        'func selectFolderTheme(cur string) {
+                if os.Getenv("RYOKU_GENERATE_FOLDERS_ONLY") == "1" { return }
+                if b, err := os.ReadFile(filepath.Join(ryokuConfigDir(), "icon-theme")); err == nil && strings.TrimSpace(string(b)) != "" { return }'
+
     substituteInPlace polkit.go \
       --replace-fail \
         'var polkitHelperPath = "/usr/lib/polkit-1/polkit-agent-helper-1"' \

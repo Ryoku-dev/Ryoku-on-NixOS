@@ -365,6 +365,8 @@
           mv "$out/bin/ryoku-hub" "$out/bin/ryoku-hub-hyperion"
           cat > "$out/bin/ryoku-hub" <<'EOF'
 #!${hyperionPkgs.runtimeShell}
+export PATH="${hyperionPkgs.lib.makeBinPath [ hyperionPkgs.glib ]}:$PATH"
+export GSETTINGS_SCHEMA_DIR="${hyperionPkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${hyperionPkgs.gsettings-desktop-schemas.name}/glib-2.0/schemas"
 case "$1" in
   mobile) exec ${ryoku.hub}/bin/ryoku-hub "$@" ;;
   *) exec "''${0%/*}/ryoku-hub-hyperion" "$@" ;;
@@ -470,6 +472,12 @@ EOF
         postPatch = (old.postPatch or "") + hyperionWmContract "ryoku/shell/ipc/vendor/ryoku-wm" + ''
           # The shell daemon runs from the Nix store, so its resolver bridge
           # must use the packaged NixOS helper instead of an FHS fallback.
+          substituteInPlace ryoku/shell/ipc/folders.go \
+            --replace-fail '"/usr/share/icons/Papirus"' '"${hyperionPkgs.papirus-icon-theme}/share/icons/Papirus"' \
+            --replace-fail 'func selectFolderTheme(cur string) {' \
+              'func selectFolderTheme(cur string) {
+                if os.Getenv("RYOKU_GENERATE_FOLDERS_ONLY") == "1" { return }
+                if b, err := os.ReadFile(filepath.Join(ryokuConfigDir(), "icon-theme")); err == nil && strings.TrimSpace(string(b)) != "" { return }'
           substituteInPlace ryoku/shell/ipc/network.go \
             --replace-fail \
               'var dnsPackagedHelper = "/usr/bin/ryoku-dns"' \
@@ -578,6 +586,7 @@ EOF
             cli = hyperionCli;
             ryostore = hyperionRyostore;
             hub = hyperionHub;
+            shell = hyperionShell;
             desktopData = hyperionDesktopData;
             qml = hyperionQmlRuntime;
             wmNiri = hyperionWmNiri;

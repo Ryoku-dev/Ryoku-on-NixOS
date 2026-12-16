@@ -120,6 +120,14 @@ pkgs.writeShellApplication {
     ''}
     export RYOKU_CONFIG_BASE="$base"
 
+    # Generate the theme before Hub reapplies the user's saved choice.
+    # Keep the generator's automatic theme selection out of the live session.
+    folder_theme="''${XDG_DATA_HOME:-$HOME/.local/share}/icons/ryoku-folders"
+    if [ ! -e "$folder_theme" ] || [ -L "$folder_theme" ]; then
+      RYOKU_GENERATE_FOLDERS_ONLY=1 ${ryoku.shell}/bin/ryoku-shell folders ||
+        printf 'Ryoku: could not generate folder icons\n' >&2
+    fi
+
     ${ryoku.cli}/bin/.ryoku-wrapped materialize
     ${pkgs.lib.optionalString hyperion ''
       # Run only the retired-widget migration, never the general doctor.
