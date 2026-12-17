@@ -125,6 +125,28 @@ func (c countingProvider) Load(ctx context.Context, refresh bool) ([]Item, Sourc
 	return c.fakeProvider.Load(ctx, refresh)
 }
 
+func TestBrowseProvidersDoNotLoadLegacyCatalogue(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	var legacyLoads, revampedLoads int32
+	provs := browseProviders([]Provider{
+		countingProvider{fakeProvider{category: Category{ID: "plugins"}, items: []Item{{ID: "old", Category: "plugins"}}}, &legacyLoads},
+		countingProvider{fakeProvider{category: Category{ID: "subshells"}, items: []Item{{ID: "new", Category: "subshells"}}}, &revampedLoads},
+	})
+	var out bytes.Buffer
+	if err := runCatalog(&out, provs, []string{"--refresh"}); err != nil {
+		t.Fatal(err)
+	}
+	var cat Catalog
+	if err := json.Unmarshal(out.Bytes(), &cat); err != nil {
+		t.Fatal(err)
+	}
+	if legacyLoads != 0 || revampedLoads != 1 || len(cat.Items) != 1 || cat.Items[0].ID != "new" {
+		t.Fatalf("legacy=%d revamped=%d items=%+v", legacyLoads, revampedLoads, cat.Items)
+	}
+}
+
 type failWriter struct{}
 
 func (failWriter) Write([]byte) (int, error) { return 0, errors.New("write failed") }
@@ -285,7 +307,7 @@ func TestRunCatalogRebuildsOfflineSnapshot(t *testing.T) {
 	// A snapshot flagged offline (however it arose) must not be served forever:
 	// the next non-refresh launch rebuilds live and comes back online, so the
 	// store self-heals instead of pinning "offline" until a manual refresh.
-	snapshot := filepath.Join(extrasCacheDir(), "catalog.json")
+	snapshot := snapshotPath()
 	if err := os.MkdirAll(filepath.Dir(snapshot), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -311,6 +333,45 @@ func TestRunCatalogRebuildsOfflineSnapshot(t *testing.T) {
 	}
 	if cat.Offline {
 		t.Fatalf("store stayed offline after a healthy relaunch")
+	}
+}
+
+// A snapshot written while a category failed (an older binary refusing a new
+// registry field) must not be served on: the next launch rebuilds it live, so
+// the category comes back after an update without a manual refresh.
+func TestRunCatalogRebuildsSnapshotWithFailedCategory(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	snapshot := snapshotPath()
+	if err := os.MkdirAll(filepath.Dir(snapshot), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// a snapshot healthy in every other way (same machine), so only the failed category forces the rebuild
+	machine, err := json.Marshal(probeMachine())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := []byte(`{"machine":` + string(machine) + `,"categories":[{"id":"rices","name":"Rices","error":"rices/registry.json: invalid rices collection"}],"items":[{"id":"stale","category":"rices"}]}` + "\n")
+	if err := os.WriteFile(snapshot, seed, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var loads int32
+	healthy := []Provider{countingProvider{
+		fakeProvider{category: Category{ID: "rices", Name: "Rices", Group: "wear"}, items: []Item{{ID: "demo", Category: "rices"}}},
+		&loads,
+	}}
+	var buf bytes.Buffer
+	if err := runCatalog(&buf, healthy, nil); err != nil {
+		t.Fatalf("relaunch: %v", err)
+	}
+	if got := atomic.LoadInt32(&loads); got != 1 {
+		t.Fatalf("snapshot with a failed category served instead of rebuilt: loads = %d, want 1", got)
+	}
+	var cat Catalog
+	if err := json.Unmarshal(buf.Bytes(), &cat); err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if len(cat.Items) != 1 || cat.Items[0].ID != "demo" || cat.Categories[0].Error != "" {
+		t.Fatalf("catalogue after rebuild = %#v", cat)
 	}
 }
 
@@ -511,6 +572,88 @@ func TestCatalogJSONZeroStateContract(t *testing.T) {
 	for _, k := range []string{"offline", "cachedAt", "error"} {
 		if _, ok := cm[k]; ok {
 			t.Fatalf("optional category key %q must be omitted at zero value, got %s", k, cat)
+		}
+	}
+}
+
+func TestExpiredSnapshotFindsNewRelease(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	category := Category{ID: "rices", Name: "Rices"}
+	old := []Provider{fakeProvider{category: category, items: []Item{{ID: "arcane", Version: "1"}}}}
+	if err := runCatalog(io.Discard, old, nil); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(snapshotPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot Catalog
+	if err := json.Unmarshal(raw, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	snapshot.GeneratedAt = time.Now().Add(-catalogSnapshotMaxAge - time.Second).UTC().Format(time.RFC3339)
+	raw, err = json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeSnapshot(raw)
+	fresh := []Provider{fakeProvider{category: category, items: []Item{{ID: "arcane", Version: "2"}, {ID: "glasspane", Version: "1"}}}}
+	var out bytes.Buffer
+	if err := runCatalog(&out, fresh, nil); err != nil {
+		t.Fatal(err)
+	}
+	var got Catalog
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 2 || got.Items[0].Version != "2" {
+		t.Fatalf("stale catalogue: %+v", got.Items)
+	}
+}
+
+// Settings lists what this computer has, whatever the store offers today, with pictures read
+// from disk once they are there.
+func TestRunInstalledListsOnlyInstalledWithCachedPictures(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	warmed := []string{}
+	start := startWarm
+	startWarm = func(category string) { warmed = append(warmed, category) }
+	defer func() { startWarm = start }()
+	read := func() []Item {
+		provs := []Provider{fakeProvider{category: Category{ID: "launchers"}, items: []Item{
+			{ID: "offered", Category: "launchers", Art: "https://example.invalid/offered.webp"},
+			{ID: "mine", Category: "launchers", Installed: true, Art: "https://example.invalid/mine.webp",
+				Previews: []ComponentPreview{{Kind: "launcher", ID: "mine", Screenshots: []string{"https://example.invalid/shot.png"}}}},
+		}}}
+		var out bytes.Buffer
+		if err := runInstalled(&out, provs, []string{"--category", "launchers", "--installed"}); err != nil {
+			t.Fatal(err)
+		}
+		var cat Catalog
+		if err := json.Unmarshal(out.Bytes(), &cat); err != nil {
+			t.Fatal(err)
+		}
+		return cat.Items
+	}
+	items := read()
+	if len(items) != 1 || items[0].ID != "mine" || len(warmed) != 1 {
+		t.Fatalf("items=%+v warmed=%v", items, warmed)
+	}
+	for _, url := range []string{"https://example.invalid/mine.webp", "https://example.invalid/shot.png"} {
+		if err := atomicWrite(cachedAssetPath(url), []byte("picture"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items = read()
+	if !strings.HasPrefix(items[0].Art, "file://") || !strings.HasPrefix(items[0].Previews[0].Screenshots[0], "file://") || len(warmed) != 1 {
+		t.Fatalf("cached pictures were not used: %+v warmed=%v", items, warmed)
+	}
+	for _, args := range [][]string{{"--installed"}, {"--installed", "--refresh"}, {"--installed", "--category", "nothing"}} {
+		if err := runInstalled(io.Discard, nil, args); err == nil {
+			t.Fatalf("%v was accepted", args)
 		}
 	}
 }

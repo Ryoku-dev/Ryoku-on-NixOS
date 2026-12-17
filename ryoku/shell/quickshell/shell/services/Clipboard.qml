@@ -2,31 +2,29 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import Ryoku.Ui
+import Ryoku.Ui.Singletons
 
 // QML view of the daemon `clipboard` topic. The selection watcher and the whole
 // history live in ryoku-shell (clipboard.go), so QML never runs an external
-// history tool: `subscribe clipboard` streams a full {entries:[...]} frame,
-// newest first, on every change, and copy/delete/clear intents ride back over a
-// second connection. Each entry already carries its resolved view: a "text"
+// history tool: the bus streams a full {entries:[...]} frame, newest first, on
+// every change, and copy/delete/clear intents ride back as bus calls. Each
+// entry already carries its resolved view: a "text"
 // entry has a 200-character preview, an "image" entry has a persisted thumbnail
 // file and size (thumb, thumbW/thumbH) plus its source pixel size (w/h), and a
-// "binary" entry has its mime and byte size.
-// Copy re-sets the Wayland selection; there is no synthetic paste. Contract 07
-// sec 2.2/3/4.2.
+// "binary" entry has its mime and byte size. at is when it was copied, in ms.
+// Copy re-sets the Wayland selection, there is no synthetic paste.
+// read marks a picture whose text has been read, and reading counts the pictures
+// still to read while the reader is awake. The text itself stays out of the frame.
 Singleton {
     id: root
 
     property var entries: []
-    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
+    property int reading: 0
 
-    function apply(line) {
-        try {
-            const frame = JSON.parse(line);
-            root.entries = Array.isArray(frame.entries) ? frame.entries : [];
-        } catch (e) {
-            // A malformed frame must never wedge the panel; keep the last good set.
-        }
+    function apply(frame) {
+        root.entries = frame && Array.isArray(frame.entries) ? frame.entries : [];
+        root.reading = frame ? Number(frame.reading) || 0 : 0;
     }
 
     // Copy re-sets the Wayland selection to this entry and promotes it to the
@@ -38,54 +36,29 @@ Singleton {
     // Star toggles an entry between the history and Starred panes; a starred
     // entry survives a clear and is protected from history overflow.
     function star(id, starred) { root.send("clipboard.star", { entry: id, starred: starred }); }
+    // the reader stays up two minutes past the last wake, the palette wakes it while open and as it closes
+    function wake() { root.send("clipboard.wake", {}); }
+    function words(cb) {
+        Bus.call("clipboard.words", {}, (ok, result) => cb(ok && result && typeof result === "object" ? result : {}));
+    }
 
     function send(method, args) {
-        ctl.queued += "call " + method + " " + JSON.stringify(args) + "\n";
-        if (ctl.connected)
-            ctl.flushQueued();
-        else
-            ctl.connected = true;
+        Bus.call(method, args);
     }
 
-    // Subscription: connect, ask once, then stream. A second write to this
-    // connection would half-close the stream (daemon rule), so calls use ctl.
-    Socket {
-        id: sub
-        path: root.sockPath
-        parser: SplitParser { onRead: line => root.apply(line) }
-        Component.onCompleted: connected = true
-        onConnectionStateChanged: {
-            if (connected) {
-                write("subscribe clipboard\n");
-                flush();
-            } else {
+    BusTopic {
+        id: topicFeed
+        topic: "clipboard"
+        onUpdated: root.apply(topicFeed.data)
+    }
+
+    Connections {
+        target: Bus
+        function onConnectedChanged() {
+            if (!Bus.connected) {
                 root.entries = [];
-                retry.restart();
+                root.reading = 0;
             }
         }
-    }
-
-    // The daemon may be down when the shell loads (or restart under it); retry
-    // quietly so the panel repopulates once it returns.
-    Timer {
-        id: retry
-        interval: 2000
-        onTriggered: if (!sub.connected) sub.connected = true
-    }
-
-    Socket {
-        id: ctl
-        path: root.sockPath
-        property string queued: ""
-
-        function flushQueued() {
-            if (queued.length === 0)
-                return;
-            write(queued);
-            flush();
-            queued = "";
-        }
-
-        onConnectionStateChanged: if (connected) flushQueued()
     }
 }

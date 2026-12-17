@@ -2,9 +2,10 @@
 # build the Ryoku live ISO.
 #
 # stages a throwaway copy of this archiso profile, bakes the prebuilt
-# installer (TUI + backend) + the repo payload into its airootfs, then hands
-# the staged copy to mkarchiso. the committed profile under installation/iso
-# is never mutated: every generated artifact lands in the staging tree.
+# installers (the Shinkigen GUI, the text TUI, the backend) + the repo payload
+# into its airootfs, then hands the staged copy to mkarchiso. the committed
+# profile under installation/iso is never mutated: every generated artifact
+# lands in the staging tree.
 #
 # usage:
 #   ./build.sh                build the ISO (mkarchiso; root + archiso)
@@ -15,8 +16,13 @@
 #   RYOKU_ISO_WORK    mkarchiso work   (./work)
 #   RYOKU_ISO_STAGE   staging tree     (./staging)
 #   RYOKU_ISO_REPRO   1 = pin packages to the commit-dated Arch archive (off)
+#   RYOKU_ISO_REPO_URL  package source (testing on unstable-dev, stable otherwise)
 #   RYOKU_ISO_WORKTREE 1 = bake the working tree (uncommitted and untracked,
 #                     non-ignored files) instead of HEAD, for a local test ISO
+#
+# every ISO carries both installers: tty1 starts the Shinkigen GUI
+# (installation/shinkigen), and the boot menu's "Ryoku installer (text)" entry
+# starts the text TUI.
 set -euo pipefail
 
 PROFILE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)   # installation/iso
@@ -53,16 +59,28 @@ PAYLOAD_NAME=$(tr -d '[:space:]' <"$REPO_ROOT/CODENAME" 2>/dev/null || echo unkn
 STAGE_ONLY=0
 [[ ${1:-} == --stage-only ]] && STAGE_ONLY=1
 
-# variant selector: plain (stock Arch) or cachyos (the full CachyOS layer baked
-# into the offline closure). baked into the airootfs as a marker the installer
-# reads (ryoku-install), and passed to offline-repo.sh so the closure carries
-# the cachy packages. one flag, gated reads: the two ISOs share every path but
-# this switch.
+# The marker fixes the offline edition or enables the online target picker.
 VARIANT=${RYOKU_VARIANT:-plain}
 
 log() { printf '\033[1;35m::\033[0m %s\n' "$*"; }
 die() { printf 'build.sh: error: %s\n' "$*" >&2; exit 1; }
-case $VARIANT in plain | cachyos) ;; *) die "RYOKU_VARIANT must be plain or cachyos, got: $VARIANT" ;; esac
+case $VARIANT in plain | cachyos | universal) ;; *) die "RYOKU_VARIANT must be plain, cachyos or universal, got: $VARIANT" ;; esac
+
+# A frozen build fixes what is on the USB. Installed machines keep following
+# its moving channel, including when they first connect after an offline install.
+if [[ -z ${RYOKU_ISO_REPO_URL:-} ]]; then
+  if [[ $(git -C "$REPO_ROOT" branch --show-current) == unstable-dev ]]; then
+    RYOKU_ISO_REPO_URL=https://repo.ryoku.dev/stable/channels/testing/x86_64
+  else
+    RYOKU_ISO_REPO_URL=https://repo.ryoku.dev/stable/x86_64
+  fi
+fi
+case $RYOKU_ISO_REPO_URL in
+  */channels/testing/*) PAYLOAD_CHANNEL=testing ;;
+  *) PAYLOAD_CHANNEL=stable ;;
+esac
+PAYLOAD_MODE=offline
+[[ $VARIANT != universal && ${RYOKU_OFFLINE_SKIP:-0} != 1 ]] || PAYLOAD_MODE=online
 
 # bake the repo from tracked files only (git archive at HEAD), so gitignored
 # dev cruft (editor / AI-tooling configs, build dirs, ISOs) never ships.
@@ -79,7 +97,13 @@ stage_repo() {
     rm -f "$idx"
     log "RYOKU_ISO_WORKTREE=1: baking the working tree ($tree) instead of HEAD"
   fi
-  git -C "$src" archive --format=tar "$tree" | tar -C "$dst" -xf -
+  local -a paths=()
+  if [[ $VARIANT == universal ]]; then
+    # Large development trees and installers for already-running Linux
+    # systems have no role on the network image.
+    paths=(. ':(exclude)ryoku-shell-installer' ':(exclude)fedora' ':(exclude)tests' ':(exclude)nix')
+  fi
+  git -C "$src" archive --format=tar "$tree" -- "${paths[@]}" | tar -C "$dst" -xf -
 }
 
 # populate a local [ryoku] repo the staged pacman.conf's file:// token points at,
@@ -114,8 +138,7 @@ stage_ryoku_repo() {
     compgen -G "$dst/ryoku-cursors-*.pkg.tar.zst" >/dev/null \
       || die "local [ryoku] repo $src has no ryoku-cursors package; rebuild it (release/repo/build-repo.sh) or repoint RYOKU_ISO_LOCAL_REPO"
   else
-    local base=${RYOKU_ISO_REPO_URL:-https://repo.ryoku.dev/stable/$arch}
-    base=${base%/}
+    local base=${RYOKU_ISO_REPO_URL%/}
     log "Fetching [ryoku] db + ryoku-cursors from $base"
     curl -fsSL --retry 2 --max-time 30 -o "$dst/ryoku.db" "$base/ryoku.db" \
       || die "cannot reach the [ryoku] repo at $base -- publish the repo first, or set RYOKU_ISO_LOCAL_REPO to a build-repo.sh out/ tree"
@@ -139,6 +162,7 @@ stage_ryoku_repo() {
 [[ -f $BACKEND_DIR/ryoku-install ]] || die "backend not found at $BACKEND_DIR/ryoku-install"
 [[ -d $BACKEND_DIR/lib ]]        || die "backend lib not found at $BACKEND_DIR/lib"
 [[ -f $REPO_ROOT/installation/installerplan/choices.tsv ]] || die "installer choice manifest not found"
+[[ -f $INSTALL_DIR/shinkigen/stage.sh ]] || die "Shinkigen stager not found at $INSTALL_DIR/shinkigen/stage.sh"
 
 # 1. fresh profile copy. profile components only, never build dirs.
 log "Staging profile -> $PROFILE_STAGE"
@@ -154,6 +178,10 @@ AIROOTFS=$PROFILE_STAGE/airootfs
 # shellcheck source=stage-variant.sh
 source "$PROFILE_DIR/stage-variant.sh"
 ryoku_stage_variant "$VARIANT" "$PROFILE_STAGE"
+
+# The Shinkigen GUI installer and its boot entries, on the same staged copy
+# (installation/shinkigen/README.md).
+bash "$INSTALL_DIR/shinkigen/stage.sh" "$PROFILE_STAGE" || die "staging Shinkigen failed"
 
 # reproducible package set (opt-in). the default build pulls whatever the live
 # mirrors currently serve, so two builds weeks apart differ by upstream package
@@ -202,6 +230,10 @@ install -d "$AIROOTFS/usr/share/ryoku/installation/installerplan"
 install -m0644 "$REPO_ROOT/installation/installerplan/choices.tsv" \
   "$AIROOTFS/usr/share/ryoku/installation/installerplan/choices.tsv"
 
+# Shinkigen's GUI, art, compiled shaders and VERSION/CODENAME ride in this payload.
+bash "$INSTALL_DIR/shinkigen/stage.sh" --check-payload "$AIROOTFS/usr/share/ryoku" ||
+  die "the Shinkigen payload is incomplete"
+
 # provenance stamp. records the exact commit + version baked into this payload
 # so the target's deploy step can flag drift from the live [ryoku] repo. keep
 # the format greppable (key=value); iso-stage-check.sh strips it before diffing.
@@ -210,6 +242,8 @@ commit=$PAYLOAD_COMMIT
 date=$PAYLOAD_DATE
 version=$PAYLOAD_VERSION
 name=$PAYLOAD_NAME
+channel=$PAYLOAD_CHANNEL
+mode=$PAYLOAD_MODE
 EOF
 
 # variant marker: the installer (ryoku-install) reads this to decide whether to
@@ -236,13 +270,10 @@ log "Building ryoku-hub from $REPO_ROOT/ryoku/hub/backend"
 install -d "$AIROOTFS/usr/share/ryoku/ryoku/hub/backend"
 ( cd "$REPO_ROOT/ryoku/hub/backend" && CGO_ENABLED=0 go build -trimpath -ldflags '-s -w -buildid=' -o "$AIROOTFS/usr/share/ryoku/ryoku/hub/backend/ryoku-hub" . )
 
-# 4c. prebuild the Ryoku.Blobs and Ryoku.Spatial3D QML plugins (the frame
-#     renderer and the Stage depth mesh) into the payload, same model as
-#     ryoku-shell. target has no build toolchain; build deps live on the build
-#     host only.
+# 4c. prebuild the Ryoku QML plugins into the payload, the target has no build toolchain
 command -v cmake >/dev/null 2>&1 || die "cmake is required to build the Ryoku QML plugins (pacman -S cmake ninja qt6-shadertools qt6-quick3d)"
 command -v ninja >/dev/null 2>&1 || die "ninja is required to build the Ryoku QML plugins (pacman -S cmake ninja)"
-log "Building Ryoku.Blobs and Ryoku.Spatial3D plugins from $REPO_ROOT/ryoku/shell/plugin"
+log "Building the Ryoku QML plugins from $REPO_ROOT/ryoku/shell/plugin"
 RYOKU_BLOBS_BUILD="$STAGE_DIR/blobs-build" \
   "$REPO_ROOT/ryoku/shell/plugin/build.sh" \
   "$AIROOTFS/usr/share/ryoku/ryoku/shell/plugin/dist"
@@ -252,7 +283,7 @@ RYOKU_BLOBS_BUILD="$STAGE_DIR/blobs-build" \
 #     CachyOS + the desktop set) with NO network (installation/backend/lib/
 #     offline.sh). the download is cached under offline-cache/ (gitignored) and
 #     reused across builds; RYOKU_OFFLINE_SKIP=1 builds a networked ISO instead.
-if [[ ${RYOKU_OFFLINE_SKIP:-0} != 1 ]]; then
+if [[ $PAYLOAD_MODE == offline ]]; then
   log "Baking offline package closure ($VARIANT) -> /usr/share/ryoku/offline/repo"
   # the same [ryoku] source the live ISO's own stanza uses (RYOKU_ISO_REPO_URL,
   # a frozen releases/<tag>/ directory for a release ISO), so the offline
@@ -260,9 +291,17 @@ if [[ ${RYOKU_OFFLINE_SKIP:-0} != 1 ]]; then
   RYOKU_OFFLINE_CACHE=${RYOKU_OFFLINE_CACHE:-$PROFILE_DIR/offline-cache-$VARIANT} \
   RYOKU_VARIANT="$VARIANT" \
     "$PROFILE_DIR/offline-repo.sh" "$REPO_ROOT" "$AIROOTFS/usr/share/ryoku/offline/repo" \
-      "${RYOKU_ISO_REPO_URL:-https://repo.ryoku.dev/stable/x86_64}"
+      "$RYOKU_ISO_REPO_URL"
 else
-  log "RYOKU_OFFLINE_SKIP=1: skipping the offline repo bake (networked ISO)"
+  log "Network installation: skipping the offline package repository"
+  if [[ $VARIANT == universal ]]; then
+    payload=$AIROOTFS/usr/share/ryoku
+    for backend in installation/backend/ryoku-install void/iso/backend/ryoku-install installation/iso/online/nixos.sh; do
+      [[ -x $payload/$backend ]] || die "missing online installer: $backend"
+    done
+    install -m0755 "$payload/installation/iso/online/ryoku-install" "$AIROOTFS/usr/local/bin/ryoku-install"
+    bash "$payload/void/iso/stage-xbps.sh" "$AIROOTFS"
+  fi
 fi
 
 # 5. keep the staged launchers executable. profiledef file_permissions also
@@ -297,7 +336,7 @@ or, equivalently, from inside the staged profile:
 EOF
   exit 1
 fi
-if [[ $VARIANT == cachyos ]]; then
+if [[ $VARIANT == cachyos || $VARIANT == universal ]]; then
   # CachyOS's own buildiso requires host trust too. A local CachyOS build
   # therefore populates the build host keyring before mkarchiso resolves it.
   log "Populating CachyOS signing trust on the build host"

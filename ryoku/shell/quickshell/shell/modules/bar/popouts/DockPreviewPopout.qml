@@ -19,6 +19,8 @@ import Ryoku.Ui.Singletons
 Popout {
     id: root
 
+    required property string monitorName
+
     // ---- layout ------------------------------------------------------------
     readonly property real pad: 12 * root.s
     readonly property real tileW: 184 * root.s
@@ -34,7 +36,8 @@ Popout {
     // the close grace. Without it, leaving the icon empties the window list and
     // collapses the body -- and its input mask -- out from under a pointer on
     // its way onto the strip, so the popout shuts the instant you reach for it.
-    readonly property string cls: DockPreview.hoveredClass
+    readonly property bool ownsHover: DockPreview.monitorName === root.monitorName
+    readonly property string cls: root.ownsHover ? DockPreview.hoveredClass : ""
     property string shownClass: ""
     onClsChanged: if (root.cls !== "") root.shownClass = root.cls;
     // Every open window of the hovered class, across all workspaces. A window on
@@ -42,6 +45,14 @@ Popout {
     // falls back to the app icon tile and a focus click.
     readonly property var windows: root.shownClass === "" ? [] : Wm.windows.filter(w => w.appId === root.shownClass)
     readonly property int n: root.windows.length
+    // Tiles are keyed by window id so a title or focus update does not rebuild
+    // every capture; each rebuild opens and closes compositor frames.
+    readonly property var windowIds: root.windows.map(w => w.id)
+    readonly property var windowById: {
+        const byId = ({});
+        for (const w of root.windows) byId[w.id] = w;
+        return byId;
+    }
 
     // desktop-entry app label + icon for the header / capture fallback.
     readonly property var entry: root.shownClass !== "" ? DesktopEntries.heuristicLookup(root.shownClass) : null
@@ -56,6 +67,8 @@ Popout {
     edgeGap: DockPreview.margin > 0 ? DockPreview.margin : 10 * root.s
     radius: Theme.radiusWindow
     triggerHovered: root.cls !== ""
+    onHeldOpenChanged: DockPreview.holds.set(root.monitorName, root.heldOpen)
+    Component.onDestruction: DockPreview.holds.set(root.monitorName, false)
     alongCenter: {
         // Hold the last icon's centre through the brief cls-empty tick on
         // icon-exit (so a switch between icons slides rather than snapping to a
@@ -111,11 +124,15 @@ Popout {
         Row {
             spacing: root.tileGap
             Repeater {
-                model: root.windows
+                model: ScriptModel { values: root.windowIds }
                 delegate: Item {
                     id: tile
-                    required property var modelData
-                    readonly property bool hasCapture: !!(tile.modelData && tile.modelData.toplevel)
+                    required property string modelData
+                    readonly property var win: root.windowById[tile.modelData] ?? null
+                    // Set by the X: the capture stops asking for frames, then the
+                    // window closes, so no request lands on a window already gone.
+                    property bool closing: false
+                    readonly property bool hasCapture: !!(tile.win && tile.win.toplevel)
                     // A handle is not a capture. Frames only arrive where the
                     // compositor offers a window-copy protocol, and a window on a
                     // hidden workspace never renders, so the tile must follow real
@@ -139,8 +156,8 @@ Popout {
                             id: sc
                             anchors.fill: parent
                             anchors.margins: Theme.borderWidth
-                            captureSource: tile.hasCapture ? tile.modelData.toplevel : null // qmllint disable unresolved-type
-                            live: root.prog > 0.004
+                            captureSource: tile.hasCapture ? tile.win.toplevel : null // qmllint disable unresolved-type
+                            live: root.prog > 0.004 && !tile.closing
                             visible: tile.shown
                         }
                         Image {
@@ -162,7 +179,7 @@ Popout {
                             // Focus the specific window so a tile for a window on
                             // another workspace switches to it; the provider handles
                             // the unmapped (hidden) case.
-                            onClicked: Wm.focusWindow(tile.modelData.id)
+                            onClicked: Wm.focusWindow(tile.modelData)
                         }
 
                         // close (X), revealed on hover of the tile
@@ -185,7 +202,10 @@ Popout {
                             MouseArea {
                                 anchors.fill: parent
                                 // The X closes the window.
-                                onClicked: Wm.closeWindow(tile.modelData.id)
+                                onClicked: {
+                                    tile.closing = true;
+                                    closeTimer.restart();
+                                }
                             }
                         }
                     }
@@ -193,12 +213,18 @@ Popout {
                     Text {
                         anchors { top: frame.bottom; topMargin: 4 * root.s; horizontalCenter: frame.horizontalCenter }
                         width: root.tileW
-                        text: tile.modelData.title || root.appLabel
+                        text: (tile.win && tile.win.title) || root.appLabel
                         color: Theme.onSurfaceVariant
                         font.family: Theme.fontPrimary
                         font.pixelSize: 10 * root.s
                         elide: Text.ElideRight
                         horizontalAlignment: Text.AlignHCenter
+                    }
+
+                    Timer {
+                        id: closeTimer
+                        interval: 150
+                        onTriggered: Wm.closeWindow(tile.modelData)
                     }
                 }
             }

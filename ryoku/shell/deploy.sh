@@ -4,6 +4,7 @@
 # including the Hyprland config. Builds ryoku-shell and puts it on PATH.
 #
 #   deploy.sh              build + install, then apply live (provider config.reload).
+#   deploy.sh --commands-only  rebuild ryoku and refresh Kit's command catalog.
 #   deploy.sh --no-reload  build + install + stage the files, but DO NOT touch
 #                          the running session. The new config takes effect on
 #                          the next login. Useful so a live swap can't disrupt
@@ -54,14 +55,16 @@ piece_note() {
 # because a cold cache compiles it too, and that first build is the one that
 # needs an honest bar; a warm build names only what changed and ends early,
 # and the console fills from last time's duration instead.
-build_go() { # build_go <dir> <output> [package]
+build_go() { # build_go <dir> <output> [package] [build flags...]
   local dir=$1 out=$2 pkg=${3:-.} total
+  if (( $# >= 3 )); then shift 3; else shift "$#"; fi
+  local -a build_flags=("$@")
   if [[ -z ${RYOKU_UPDATE_PROGRESS:-} ]]; then
-    (cd "$dir" && go build -o "$out" "$pkg")
+    (cd "$dir" && go build "${build_flags[@]}" -o "$out" "$pkg")
     return
   fi
-  total=$(cd "$dir" && go list -deps "$pkg" 2>/dev/null | wc -l || true)
-  (cd "$dir" && go build -v -o "$out" "$pkg" 2>&1 |
+  total=$(cd "$dir" && go list -deps "${build_flags[@]}" "$pkg" 2>/dev/null | wc -l || true)
+  (cd "$dir" && go build -v "${build_flags[@]}" -o "$out" "$pkg" 2>&1 |
     awk -v t="${total:-0}" '/^[^ :]+$/ { n++; printf "[%d/%d] %s\n", n, t, $0; next } { print }')
 }
 
@@ -74,6 +77,19 @@ piece_exit() {
   fi
 }
 trap 'status=$?; piece_exit "$status"; exit "$status"' EXIT
+
+if [[ ${1:-} == --commands-only ]]; then
+  catalog=quickshell/shell/modules/kit/sections/commands/catalog
+  piece cli "the ryoku command and Kit command reference"
+  mkdir -p "$bindir" "$cfg/$catalog"
+  build_go "$here/../cli" "$bindir/ryoku"
+  for file in "$here/$catalog"/*.json; do
+    target="$cfg/$catalog/${file##*/}"
+    cmp -s "$file" "$target" || install -m644 "$file" "$target"
+  done
+  piece_end
+  exit 0
+fi
 
 host_pkgmgr() {
   if command -v ryoku-host >/dev/null 2>&1; then
@@ -182,7 +198,7 @@ runit_service_supervised() {
 
 runit_service_running() {
   runit_service_supervised "$1" &&
-    sv status "$1" 2>/dev/null | grep -q '^run:'
+    grep -q '^run:' <<<"$(sv status "$1" 2>/dev/null)"
 }
 
 runit_restart_service() {
@@ -449,6 +465,18 @@ restart_shell() {
   return 1
 }
 
+reload_wm_config() {
+  local rc=0 err
+  # rc 4 is a compositor that watches its own config; its notice is not news.
+  err=$("$bindir/ryoku" wm act config.reload 2>&1 >/dev/null) || rc=$?
+  if (( rc == 0 || rc == 4 )); then
+    return 0
+  fi
+  [[ -z $err ]] || printf '%s\n' "$err" >&2
+  say "window-manager config reload failed with exit $rc" >&2
+  return "$rc"
+}
+
 start_session_power_units() {
   local status
   if [ -d /run/systemd/system ]; then
@@ -619,9 +647,9 @@ mv -Tf "$qylock_installer_root/lockscreen.next" \
   "$qylock_installer_root/lockscreen"
 # ryostage: the wallpaper engine's launcher, not a ryoku-* name.
 install -m755 "$here/scripts/ryostage" "$bindir/ryostage"
-# The .sh helpers the shell drives by bare name: the Stash sidebar's cobalt queue
-# and its compress/install/download backends, the LocalSend LAN transfer, the
-# clipboard-thumbnail generator. Shell scripts, so they ride the shell to PATH.
+# The .sh helpers the shell drives by bare name: the compress/install backends,
+# the LocalSend LAN transfer, the clipboard-thumbnail generator. Shell scripts,
+# so they ride the shell to PATH.
 for s in "$here/scripts"/*.sh; do
   [[ -f $s ]] || continue
   install -m755 "$s" "$bindir/${s##*/}"
@@ -629,6 +657,8 @@ done
 # Depth and Parallax merged into ryostage; a checkout box that installed the old
 # helpers keeps them on PATH forever otherwise (pacman drops them on packaged boxes).
 rm -f "$bindir"/ryoku-{depth,parallax-engine}
+# The retired download engine scripts and container helper, for the same reason.
+rm -f "$bindir"/stash-{cobalt,cobalt-server,download}.sh "$bindir"/ryoku-docker
 
 # Build ryogami-live, the software-decode video-wallpaper daemon the shell drives
 # for live wallpapers. Needs wayland-scanner + a C toolchain + ffmpeg/wayland dev
@@ -656,10 +686,6 @@ say "installed $bindir/ryogami"
 
 # The daemon finds the picker entry from the session's XDG data home at runtime.
 datadir="${XDG_DATA_HOME:-$HOME/.local/share}"
-nomarchy_source="$datadir/ryoku/nomarchy-package"
-rm -rf "$nomarchy_source"
-mkdir -p "$nomarchy_source"
-cp -a "$here/nomarchy/." "$nomarchy_source/"
 install -Dm644 "$here/ryogami/picker/shell.qml" "$datadir/ryogami/shell.qml"
 say "installed ryogami picker entry -> $datadir/ryogami/shell.qml"
 # The retired wall-ui picker ran from its own tree; the daemon restart below keeps
@@ -671,65 +697,87 @@ rm -rf "$datadir/ryogami/wall-ui"
 # shells out to it for the keybind legend and its TOML config).
 piece hub "ryoku-hub, the settings backend"
 build_go "$here/../hub/backend" ryoku-hub
+"$here/../hub/input/build.sh" "$bindir/ryoku-hub-input"
+"$here/../hub/stream/build.sh" "$bindir/ryoku-hub-stream"
 piece_end
 install -m755 "$here/../hub/backend/ryoku-hub" "$bindir/ryoku-hub"
 say "installed $bindir/ryoku-hub"
-# Build the Ryoku Rashin backend (the optional agent OS daemon; a separate Go
-# binary that serves the dashboard and bridges the Hermes agent over ACP).
-piece rashin "ryoku-rashin, the agent daemon"
-build_go "$here/../rashin/backend" ryoku-rashin
+
+# The daemon's shells sync and the doctor call `ryostore internal ...`; a
+# packaged ryostore older than this checkout fails them and the bar goes with it.
+piece ryostore "ryostore, the store backend"
+build_go "$here/../apps/ryostore/backend" ryostore
 piece_end
-install -m755 "$here/../rashin/backend/ryoku-rashin" "$bindir/ryoku-rashin"
-# `rashin` is the terminal-lane command: the same binary under a second name
-# (busybox pattern), argv0 routes a bare argument to the terminal ask.
-ln -sf ryoku-rashin "$bindir/rashin"
-say "installed $bindir/ryoku-rashin (and the rashin command)"
-# Pre-index the checkout for the Rashin vault: dev-machine equivalent of the
-# snapshot the package ships to /usr/share/ryoku/rashin.
-"$bindir/ryoku-rashin" repo-index "$here/../.." \
-  "${XDG_STATE_HOME:-$HOME/.local/state}/ryoku/rashin-repo.md"
-say "indexed ryoku repo for rashin"
-# Rashin's user units point at the binaries available in this checkout. The
-# runit translations resolve the same path through RYOKU_BIN_DIR.
+install -m755 "$here/../apps/ryostore/backend/ryostore" "$bindir/ryostore"
+say "installed $bindir/ryostore"
+
+piece ryostore-app "Ryostore, the store app"
+store_build="${XDG_CACHE_HOME:-$HOME/.cache}/ryoku/ryostore-build"
+"$repo_root/release/packages/ryoku-desktop/ryostore-source.sh" build "$store_build" "$repo_root/.ryostore-source"
+store_home="${XDG_DATA_HOME:-$HOME/.local/share}/ryostore"
+install -d "$store_home/bin" "$store_home/share/ryostore"
+cp -a "$store_build/stage/share/ryostore/." "$store_home/share/ryostore/"
+for market_bin in ryostore-app ryostore-portable ryostore-nix ryostore-content; do
+  install -m755 "$store_build/stage/bin/$market_bin" "$store_home/bin/$market_bin"
+  ln -sfn "$store_home/bin/$market_bin" "$bindir/$market_bin"
+done
+# the app was called RyoMarket before: take away what an earlier deploy put down
+for old_bin in ryomarket ryomarket-portable ryomarket-nix; do
+  rm -f "$bindir/$old_bin" "$store_home/bin/$old_bin"
+done
+piece_end
+
+piece ryoget "ryoget, downloads"
+CGO_ENABLED=0 build_go "$here/ryoget" ryoget . -trimpath -mod=vendor \
+  -tags nosqlite,purego_utp
+piece_end
+install -m755 "$here/ryoget/ryoget" "$bindir/ryoget"
+say "installed $bindir/ryoget"
 if [ -d /run/systemd/system ]; then
   mkdir -p "$cfg/systemd/user"
-  sed "s|^ExecStart=.*|ExecStart=$bindir/ryoku-rashin serve --if-enabled|" \
-    "$here/../rashin/systemd/ryoku-rashin.service" > "$cfg/systemd/user/ryoku-rashin.service"
-  say "installed rashin systemd user unit"
-  prowl_bin=$(command -v prowl 2>/dev/null || true)
-  if [[ -n $prowl_bin ]]; then
-    sed "s|/usr/bin/prowl|$prowl_bin|g" \
-      "$here/../rashin/systemd/ryoku-prowl.service" > "$cfg/systemd/user/ryoku-prowl.service"
-    say "installed prowl systemd user unit"
-  else
-    say "skipped prowl systemd user unit: prowl is not installed"
-  fi
+  unit_tmp="$cfg/systemd/user/.ryoget.service.new.$$"
+  sed "s|/usr/bin/ryoget|$bindir/ryoget|g" \
+    "$here/ryoget/packaging/systemd/ryoget.service" > "$unit_tmp"
+  chmod 644 "$unit_tmp"
+  mv -f "$unit_tmp" "$cfg/systemd/user/ryoget.service"
   systemctl --user daemon-reload 2>/dev/null || true
 fi
-# Rashin is on by default: bring it up at boot now unless the user opted out.
-"$bindir/ryoku-rashin" ensure 2>/dev/null || true
+
+piece ryoseek "ryoseek, search"
+CGO_ENABLED=0 build_go "$here/ryoget" ryoseek ./cmd/ryoseek -trimpath -mod=vendor
+piece_end
+install -m755 "$here/ryoget/ryoseek" "$bindir/ryoseek"
+say "installed $bindir/ryoseek"
+if [ -d /run/systemd/system ]; then
+  mkdir -p "$cfg/systemd/user"
+  unit_tmp="$cfg/systemd/user/.ryoseek.service.new.$$"
+  sed "s|/usr/bin/ryoseek|$bindir/ryoseek|g" \
+    "$here/ryoget/packaging/systemd/ryoseek.service" > "$unit_tmp"
+  chmod 644 "$unit_tmp"
+  mv -f "$unit_tmp" "$cfg/systemd/user/ryoseek.service"
+  systemctl --user daemon-reload 2>/dev/null || true
+fi
+
 piece cli "the ryoku command"
 build_go "$here/../cli" ryoku
 build_go "$here/../cli" ryoku-host ./cmd/ryoku-host
-# An app may carry Go helper(s): a subdir with a go.mod builds to a bin named
-# for the module (ryovm/fetch -> ryovm-fetch). They compile with the CLI piece
-# because they are command-line helpers rather than part of the app surface.
-for appdir in "$here"/../apps/*/; do
-  for gomod in "${appdir}"*/go.mod; do
-    [[ -f $gomod ]] || continue
-    helperdir=${gomod%/go.mod}
-    helper="$(sed -n -E 's/^module[[:space:]]+//p' "$gomod" | head -1)"
-    [[ -n $helper ]] || continue
-    say "building $helper"
-    build_go "$helperdir" "$helper"
-    install -m755 "$helperdir/$helper" "$bindir/$helper"
-  done
-done
 piece_end
 install -m755 "$here/../cli/ryoku" "$bindir/ryoku"
+install -m755 "$here/../cli/ryoku-host" "$bindir/ryoku-host"
+dev_bin_dropin() {
+  local unit="$cfg/systemd/user/$1" dir="$cfg/systemd/user/$1.d"
+  shift
+  mkdir -p "$dir"
+  {
+    printf '[Service]\n'
+    grep -oE '^Exec[A-Za-z]+=' "$unit" | sort -u
+    grep -E '^Exec[A-Za-z]+=' "$unit" | sed 's|/usr/bin/|%h/.local/bin/|'
+    printf '%s\n' "$@"
+  } >"$dir/ryoku-dev-bin.conf"
+}
 # every system helper the package ships to /usr/bin, by the same globs, so a new
-# hardware or container helper reaches a checkout the moment it lands.
-for s in "$here/../../system/hardware"/*/ryoku-* "$here/../../system/containers"/ryoku-*; do
+# hardware helper reaches a checkout the moment it lands.
+for s in "$here/../../system/hardware"/*/ryoku-*; do
   [[ -f $s && -x $s ]] || continue
   install -m755 "$s" "$bindir/${s##*/}"
 done
@@ -740,29 +788,73 @@ done
 # above no longer matches it, so install it by name.
 install -m755 "$here/../../system/extras/ryostore-install" "$bindir/ryostore-install"
 install -m755 "$here/quickshell/plugins/ryoku-plugins-place" "$bindir/ryoku-plugins-place"
-# AI-usage guard and collectors: refresh the caches for the qsbar AI pill,
-# driven by the timer installed below. The package ships them to /usr/bin; the
-# dev loop puts the current copies on PATH.
-for s in "$here/../rashin/usage"/ryoku-ai-usage \
-  "$here/../rashin/usage"/claude-usage "$here/../rashin/usage"/codex-usage \
-  "$here/../rashin/usage"/opencode-usage; do
-  install -m755 "$s" "$bindir/${s##*/}"
-done
-say "installed the AI-usage guard and collectors to $bindir"
+# The native payload above owns the optional usage dispatcher and collectors.
+"$bindir/ryoku" vault refresh \
+  || say "vault refresh failed: run $bindir/ryoku vault refresh to retry"
 say "installed Ryoku CLI and hardware helpers"
+
+piece dictation "ryoku-dictate, the voice typing engine"
+dictation_args=()
+(( reload )) || dictation_args+=(--no-reload)
+PATH="$bindir:$PATH" "$here/../dictation/deploy.sh" "${dictation_args[@]}"
+piece_end
 
 # Privileged network helpers + their polkit rules. A packaged install ships these
 # to /usr/bin and /usr/share/polkit-1/rules.d; a dev box has neither, so pkexec
-# has no rule to match and the qsbar DNS/wifi toggles silently fail. Install them
-# here when sudo is available (skipped cleanly in a sudo-less/CI env), and skip
-# each dest that already matches so a redeploy is a no-op.
+# network controls cannot match a rule. Install them here when sudo is available
+# (skipped cleanly in a sudo-less/CI env), and skip matching destinations.
 if command -v sudo >/dev/null 2>&1; then
   netdir="$here/../../system/hardware/network"
   _priv_install() { # src dest mode
     cmp -s "$1" "$2" && return 0
     sudo install -Dm"$3" "$1" "$2" || true
   }
+  _priv_link() { # target dest
+    [[ -L $2 && $(readlink "$2") == "$1" ]] && return 0
+    sudo install -d -m755 "$(dirname "$2")" || return 0
+    sudo ln -sfn "$1" "$2" || true
+  }
+  # an unowned copy of a path a newer ryoku-desktop ships blocks a plain pacman -Syu
+  _desktop_install() { # src dest mode
+    if [[ $package_manager == pacman ]] && pacman -Q ryoku-desktop >/dev/null 2>&1; then
+      local owned
+      owned=$(pacman -Qlq ryoku-desktop 2>/dev/null) || owned=
+      if [[ $'\n'$owned$'\n' != *$'\n'"$2"$'\n'* ]]; then
+        if [[ -e $2 ]] && ! pacman -Qo "$2" >/dev/null 2>&1; then
+          sudo rm -f "$2" || true
+        fi
+        return 0
+      fi
+    fi
+    _priv_install "$@"
+  }
   _priv_install "$here/../cli/ryoku-host" /usr/bin/ryoku-host 755
+  _priv_install "$repo_root/system/extras/ryoku-pkg-blackarch" \
+    /usr/bin/ryoku-pkg-blackarch 755
+  _priv_install "$repo_root/system/policy/dev.ryoku.profiles.policy" \
+    /usr/share/polkit-1/actions/dev.ryoku.profiles.policy 644
+  _priv_install "$repo_root/system/policy/dev.ryoku.hosts.policy" \
+    /usr/share/polkit-1/actions/dev.ryoku.hosts.policy 644
+  _priv_install "$repo_root/system/policy/55-ryoku-profiles.rules" \
+    /usr/share/polkit-1/rules.d/55-ryoku-profiles.rules 644
+  _priv_install "$repo_root/system/policy/dev.ryoku.apps.policy" \
+    /usr/share/polkit-1/actions/dev.ryoku.apps.policy 644
+  _priv_install "$repo_root/system/policy/56-ryoku-apps.rules" \
+    /usr/share/polkit-1/rules.d/56-ryoku-apps.rules 644
+  _priv_install "$repo_root/system/policy/dev.ryoku.browser.policy" \
+    /usr/share/polkit-1/actions/dev.ryoku.browser.policy 644
+  _priv_install "$repo_root/system/policy/57-ryoku-browser.rules" \
+    /usr/share/polkit-1/rules.d/57-ryoku-browser.rules 644
+  source "$here/deploy-assets.sh"
+  _deploy_asset "$package_manager" "$repo_root/ryoku/apps/npm/npmrc" /usr/share/ryoku/npmrc 644
+  _deploy_assets "$package_manager" "$repo_root/ryoku/assets/brand" /usr/share/ryoku/brand
+  _deploy_assets "$package_manager" "$repo_root/ryoku/assets/harness" /usr/share/ryoku/harness
+  # `ryoku-host svc` and the doctor read the manifest ryoku-desktop ships; a
+  # Fedora checkout box has no such package. Void lays it with its runit tree.
+  if [[ $package_manager == dnf ]]; then
+    _priv_install "$repo_root/system/services/manifest.tsv" \
+      /usr/share/ryoku/services.tsv 644
+  fi
   if [[ $package_manager == xbps ]]; then
     _priv_install "$repo_root/void/packages/translations.tsv" \
       /usr/share/ryoku/packages/void.tsv 644
@@ -776,10 +868,42 @@ if command -v sudo >/dev/null 2>&1; then
   # package's older wrapper and logs in with its startup and failure rules.
   _priv_install "$here/../lockscreen/sddm/ryoku-wayland-session" \
     /usr/share/ryoku/lockscreen/ryoku-wayland-session 755
+  # The login screen guard: restarts SDDM when it runs with no greeter and no
+  # session. The runit copy lands with the other void/init services below.
+  _priv_install "$here/../lockscreen/sddm/ryoku-greeter-guard" \
+    /usr/share/ryoku/lockscreen/ryoku-greeter-guard 755
+  if [ -d /run/systemd/system ]; then
+    for unit in ryoku-profile-scope.service ryoku-profile-scope.path \
+      ryoku-profile-session.service; do
+      _priv_install "$here/systemd/user/$unit" "/usr/lib/systemd/user/$unit" 644
+    done
+    _priv_link ../ryoku-profile-scope.service \
+      /usr/lib/systemd/user/default.target.wants/ryoku-profile-scope.service
+    _priv_link ../ryoku-profile-session.service \
+      /usr/lib/systemd/user/default.target.wants/ryoku-profile-session.service
+    _priv_link ../ryoku-profile-scope.path \
+      /usr/lib/systemd/user/paths.target.wants/ryoku-profile-scope.path
+    _desktop_install "$here/systemd/environment.d/98-ryoku-dbus.conf" \
+      /usr/lib/environment.d/98-ryoku-dbus.conf 644
+    _desktop_install "$here/xdg/dbus-1/services/org.freedesktop.secrets.service" \
+      /usr/share/ryoku/xdg/dbus-1/services/org.freedesktop.secrets.service 644
+    _priv_install "$here/../lockscreen/sddm/ryoku-greeter-guard.service" \
+      /usr/lib/systemd/system/ryoku-greeter-guard.service 644
+    sudo systemctl enable --quiet ryoku-greeter-guard.service || true
+  fi
   _priv_install "$netdir/ryoku-dns" /usr/bin/ryoku-dns 755
   _priv_install "$netdir/50-ryoku-dns.rules" /usr/share/polkit-1/rules.d/50-ryoku-dns.rules 644
   _priv_install "$netdir/ryoku-wifi-powersave" /usr/bin/ryoku-wifi-powersave 755
   _priv_install "$netdir/49-ryoku-wifi-powersave.rules" /usr/share/polkit-1/rules.d/49-ryoku-wifi-powersave.rules 644
+  # Game Mode pkexecs only the root-owned /usr/bin copy, so the dev box needs it
+  # there too; the ~/.local/bin copy is never what polkit authorizes.
+  _priv_install "$here/../../system/hardware/power/ryoku-game-tune" /usr/bin/ryoku-game-tune 755
+  _priv_install "$here/../../system/hardware/power/53-ryoku-game-tune.rules" \
+    /usr/share/polkit-1/rules.d/53-ryoku-game-tune.rules 644
+  # ryoku-power also pkexecs only /usr/bin/ryoku-power per 47-ryoku-power.rules.
+  _priv_install "$here/../../system/hardware/power/ryoku-power" /usr/bin/ryoku-power 755
+  _priv_install "$here/../../system/hardware/power/47-ryoku-power.rules" \
+    /usr/share/polkit-1/rules.d/47-ryoku-power.rules 644
   _priv_install "$netdir/ryoku-network-kill" /usr/bin/ryoku-network-kill 755
   _priv_install "$netdir/55-ryoku-network-kill.rules" /usr/share/polkit-1/rules.d/55-ryoku-network-kill.rules 644
   if [ -d /run/systemd/system ]; then
@@ -803,7 +927,11 @@ if command -v sudo >/dev/null 2>&1; then
       sudo udevadm trigger --action=change --subsystem-match=tpmrm --settle 2>/dev/null || true
     fi
     sudo systemctl daemon-reload || true
-    sudo systemctl enable --quiet ryoku-network-kill-guard.service ryoku-network-kill-disconnect.service || true
+    # Only with the kill switch on, as the switch itself and the service manifest
+    # have it. Enabled always, every doctor run turned them off again.
+    if sudo test -e /var/lib/ryoku/network-kill-switch.enabled; then
+      sudo systemctl enable --quiet ryoku-network-kill-guard.service ryoku-network-kill-disconnect.service || true
+    fi
     say "installed privileged network helpers + polkit rules"
     if [[ $package_manager == pacman ]]; then
       # Boot look: lay the splash theme, Limine art and ryoku-boot-apply, then apply
@@ -844,16 +972,6 @@ printf '%s\n' "$repo_root" > "$state_dir/repo"
 git -C "$repo_root" rev-parse HEAD > "$state_dir/deployed" 2>/dev/null || rm -f "$state_dir/deployed"
 say "recorded update-channel checkout -> $state_dir/repo"
 
-# The `ryoku` agent skill resolves through the repo pointer just recorded:
-# `ryoku-rashin wire` looks at RYOKU_RASHIN_SKILLS, then /usr/share/ryoku/skills
-# (absent on a checkout), then <repo>/ryoku/rashin/skills via ~/.local/state/
-# ryoku/repo, so it finds THIS checkout's skill dir with no separate symlink.
-# Refresh the links now, but only when a Rashin vault already exists (the user
-# opted in); never wire agents for a box that left Rashin off.
-if [[ -d "$datadir/ryoku/rashin" && -x "$bindir/ryoku-rashin" ]]; then
-  "$bindir/ryoku-rashin" wire >/dev/null 2>&1 || true
-  say "refreshed rashin agent wiring (ryoku skill + vault pointers)"
-fi
 
 # Build the Ryoku.Blobs QML plugin (the frame's blob renderer) and install the
 # module onto the user's QML import path. ryoku-shell points QML2_IMPORT_PATH
@@ -880,10 +998,10 @@ if command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1; then
   fi
   "$here/plugin/build.sh" "$qmldir"
   [ -n "$qtver" ] && printf '%s\n' "$qtver" > "$qtstamp"
-  say "installed Ryoku.Blobs -> $qmldir/Ryoku/Blobs"
+  say "installed Ryoku.Blobs, Ryoku.Spatial3D and Ryoku.Bus -> $qmldir/Ryoku"
   piece_end
 else
-  say "skipping Ryoku.Blobs plugin (cmake/ninja not found)"
+  say "cmake/ninja not found: Ryoku.Bus, Ryoku.Blobs and Ryoku.Spatial3D are not built, and the shell cannot load without Ryoku.Bus" >&2
   piece_end skipped
 fi
 
@@ -956,22 +1074,23 @@ compile_app() { # compile_app <dir/> <name>: builds into <dir>/build
 for appdir in "$here"/../apps/*/; do
   appname=${appdir%/}
   appname=${appname##*/}
+  [[ $appname != ryoni ]] || continue
   if [[ -f "${appdir}CMakeLists.txt" ]]; then
     compile_app "$appdir" "$appname"
   fi
 done
-# The Rashin companion window ships with ryoku-rashin, not with ryoku/apps.
-compile_app "$here/../rashin/app/" rashin-app
 
 piece modules "shell and Hub modules"
 # Install the Ryoku.Ui QML module: the design system every surface imports --
-# the shell's configs, the Hub and the first-party apps. Pure QML, a plain copy.
+# the shell's configs, the Hub and the first-party apps. packages ship it compiled
+# but this root comes first on the daemon's import path, so a dev box never mixes the two
 # Note the import path only reaches `qs` when the daemon launches it; a Hub
 # started from a keybind needs QML_IMPORT_PATH from the session
-# (hyprland/modules/env.lua). An installed system puts it in /usr/lib/qt6/qml
-# instead, which Qt finds unaided.
+# (hyprland/modules/env.lua).
 say "installing Ryoku.Ui module"
 "$here/../ui/install.sh" "$qmldir"
+say "installing Lithic module"
+"$here/../../docs/lithic/library/qml/install.sh" "$qmldir"
 
 # Install the translation catalog + langs.json where every surface's I18n looks
 # first on a dev box (~/.local/share/ryoku/i18n). Without this the shell and Hub
@@ -1025,6 +1144,7 @@ piece_end
 # icon ride along. Drop in a new app dir and it ships.
 for appdir in "$here"/../apps/*/; do
   appname="$(basename "$appdir")"
+  [[ $appname != ryoni ]] || continue
   if [[ -d "${appdir}quickshell" ]]; then
     mkdir -p "$cfg/quickshell/$appname"
     cp -a "${appdir}quickshell/." "$cfg/quickshell/$appname/"
@@ -1032,27 +1152,28 @@ for appdir in "$here"/../apps/*/; do
   if [[ -f "${appdir}CMakeLists.txt" ]] && command -v cmake >/dev/null 2>&1; then
     install -m755 "${appdir}build/$appname" "$bindir/$appname"
   fi
-  [[ -d "${appdir}quickshell" || -f "${appdir}CMakeLists.txt" ]] || continue
+  [[ -d "${appdir}quickshell" || -f "${appdir}CMakeLists.txt" || -f "${appdir}market/go.mod" ]] || continue
   for b in "${appdir}bin/"*; do [[ -f "$b" ]] && install -m755 "$b" "$bindir/$(basename "$b")"; done
   for d in "${appdir}"*.desktop; do [[ -f "$d" ]] && install -Dm644 "$d" "$appshare/applications/$(basename "$d")"; done
-  icon="${appdir}quickshell/logo.svg"
+  if [[ -f "${appdir}market/go.mod" ]]; then icon="${appdir}logo.svg"; else icon="${appdir}quickshell/logo.svg"; fi
   [[ -f "$icon" ]] || icon="${appdir}logo.svg"
   [[ -f "$icon" ]] || icon="$here/../assets/brand/logo-mark.svg"
   install -Dm644 "$icon" "$appshare/icons/hicolor/scalable/apps/$appname.svg"
   say "installed app $appname"
 done
-if command -v cmake >/dev/null 2>&1; then
-  install -m755 "$here/../rashin/app/build/rashin-app" "$bindir/rashin-app"
-fi
-install -Dm644 "$here/../rashin/app/rashin-app.desktop" "$appshare/applications/rashin-app.desktop"
-install -Dm644 "$here/../rashin/app/logo.svg" "$appshare/icons/hicolor/scalable/apps/rashin-app.svg"
-say "installed app rashin-app"
+install -Dm644 "$store_build/stage/share/applications/ryostore.desktop" "$appshare/applications/ryostore.desktop"
+install -Dm644 "$store_build/stage/share/icons/hicolor/scalable/apps/dev.ryoku.Ryostore.svg" "$appshare/icons/hicolor/scalable/apps/dev.ryoku.Ryostore.svg"
+rm -f "$appshare/icons/hicolor/scalable/apps/dev.ryoku.Ryomarket.svg" "$appshare/applications/dev.ryoku.Ryomarket.desktop"
+
 
 # Ryoku Hub (hub/): the surface is deployed above; ship a launcher entry so it
-# shows in the app launcher search too, next to the Super+comma keybind.
+# shows in the app launcher search too, next to the Super+comma keybind. Card
+# Studio rides inside the Hub tree (hub/studio) and gets its own entry.
 install -Dm644 "$here/../hub/ryoku-hub.desktop" "$appshare/applications/ryoku-hub.desktop"
 install -Dm644 "$here/../assets/brand/logo.svg" "$appshare/icons/hicolor/scalable/apps/ryoku-hub.svg"
-say "installed ryoku-hub launcher entry"
+install -Dm644 "$here/../hub/ryoku-card-studio.desktop" "$appshare/applications/ryoku-card-studio.desktop"
+install -Dm644 "$here/../assets/brand/logo.svg" "$appshare/icons/hicolor/scalable/apps/ryoku-card-studio.svg"
+say "installed ryoku-hub and ryoku-card-studio launcher entries"
 
 # In-session lockscreen (qylock). Every deploy stages the complete replacement
 # beside the running client. ryoku-shell.service promotes it only after the old
@@ -1078,25 +1199,11 @@ stage_qylock_user() {
 # it needs no network; the stanza is added once and repointed when the tracked
 # branch changes, and a [ryoku] that points somewhere Ryoku does not publish
 # (a private mirror) is left alone. Skipped cleanly without sudo (CI).
-# The Chromium wrapper this script once laid into ~/.local/bin is retired
-# first so it can never shadow the app.
-if [[ -f "$bindir/ryotunes" ]] && [[ "$(head -c 2 "$bindir/ryotunes" 2>/dev/null)" == '#!' ]] \
-   && grep -q 'music.youtube.com' "$bindir/ryotunes"; then
-  rm -f "$bindir/ryotunes" "$appshare/applications/ryotunes.desktop" \
-    "$appshare/icons/hicolor/scalable/apps/ryotunes.svg"
-  say "retired the ryotunes chromium wrapper"
-fi
-# a locally built copy from the interim makepkg path shadows the package on PATH
-if [[ -x "$bindir/ryotunes" ]] && [[ -f "$HOME/.local/share/ryoku/ryotunes.commit" ]]; then
-  rm -f "$bindir/ryotunes" "$appshare/applications/ryotunes.desktop" \
-    "$HOME/.local/share/ryoku/ryotunes.commit" "$appshare"/icons/hicolor/*/apps/ryotunes.png
-  say "retired the locally built ryotunes (the package takes over)"
-fi
 if command -v sudo >/dev/null 2>&1 && command -v pacman >/dev/null 2>&1; then
   _rkey=EB6D3C0F55A7B3CABA6B2838847B274F025DD6E3
   _rbase="https://repo.ryoku.dev/stable"
   case "${RYOKU_CHANNEL:-$(sed -n 's/^RYOKU_CHANNEL=//p' "$HOME/.config/environment.d/ryoku.conf" 2>/dev/null)}" in
-    unstable-dev) _rserver="$_rbase/channels/testing/\$arch" ;;
+    unstable-dev | hyperion) _rserver="$_rbase/channels/testing/\$arch" ;;
     *)            _rserver="$_rbase/\$arch" ;;
   esac
   _rcur="$(awk '/^\[ryoku\]/{f=1;next} /^\[/{f=0} f && /^Server/{sub(/^Server *= */,""); print; exit}' /etc/pacman.conf)"
@@ -1110,7 +1217,9 @@ if command -v sudo >/dev/null 2>&1 && command -v pacman >/dev/null 2>&1; then
     sudo sed -i "/^\[ryoku\]/,/^\[/ s|^Server *=.*|Server = $_rserver|" /etc/pacman.conf
   fi
   # -Syu, not -Sy + -S: a refreshed db with an un-upgraded system is the
-  # partial-upgrade trap, and a packaged box upgrades on every update anyway.
+  # partial-upgrade trap. Only for the first install, as it upgrades the whole
+  # base, and that is `ryoku update --system`'s to do. Later runs update this
+  # one app.
   _plog="$HOME/.cache/ryoku/deploy-pacman.log"
   mkdir -p "$(dirname "$_plog")"
   # the redirect is the user's file, which is the intent (shellcheck SC2024 is
@@ -1120,11 +1229,21 @@ if command -v sudo >/dev/null 2>&1 && command -v pacman >/dev/null 2>&1; then
   # the boot configs); once ryoku-desktop packages them an unowned copy otherwise
   # aborts the whole -Syu with "exists in filesystem" and nothing upgrades.
   # Mirrors updater.RyokuOverwriteGlob / the doctor's ryokuSystemGlobs.
-  _rovw='/usr/bin/ryoku-*,/usr/lib/systemd/system/ryoku-*,/usr/lib/initcpio/install/ryoku-*,/usr/share/polkit-1/rules.d/*ryoku*.rules,/usr/share/plymouth/themes/ryoku/*,/usr/share/ryoku/boot/*,/usr/share/ryoku/lockscreen/ryoku-*,/usr/share/ryoku/lockscreen/install-qylock,/etc/systemd/logind.conf.d/10-ryoku-lid.conf,/etc/boot/hooks/post.d/*ryoku*,/etc/modules-load.d/*ryoku*,/usr/lib/udev/rules.d/*ryoku*.rules,/usr/local/share/applications/mimeapps.list'
-  _pac_ryotunes() { sudo pacman -Syu --needed --noconfirm --overwrite "$_rovw" ryotunes; }
+  _rovw='/usr/bin/ryoku-*,/usr/lib/systemd/system/ryoku-*,/usr/lib/initcpio/install/ryoku-*,/usr/share/polkit-1/rules.d/*ryoku*.rules,/usr/share/plymouth/themes/ryoku/*,/usr/share/ryoku/boot/*,/usr/share/ryoku/lockscreen/ryoku-*,/usr/share/ryoku/lockscreen/install-qylock,/etc/systemd/logind.conf.d/10-ryoku-lid.conf,/etc/boot/hooks/post.d/*ryoku*,/etc/modules-load.d/*ryoku*,/usr/lib/udev/rules.d/*ryoku*.rules,/usr/local/share/applications/mimeapps.list,/usr/lib/environment.d/*ryoku*,/usr/share/ryoku/xdg/dbus-1/services/*'
+  # LC_ALL=C: the stray parse below reads pacman's English "exists in filesystem"
+  _pac_ryotunes() { sudo env LC_ALL=C pacman -Syu --needed --noconfirm --overwrite "$_rovw" ryotunes; }
+  # Only retire a checkout launcher once the replacement is installed and verified.
+  _ryotunes_installed() {
+    say "ryotunes from [ryoku]: $(pacman -Q ryotunes 2>/dev/null | awk '{print $2}')${1:-}"
+    "$bindir/ryoku" apps reconcile ryotunes || say "  check the Ryotunes launcher with ryoku doctor"
+  }
   # shellcheck disable=SC2024
-  if _pac_ryotunes >"$_plog" 2>&1; then
-    say "ryotunes from [ryoku]: $(pacman -Q ryotunes 2>/dev/null | awk '{print $2}')"
+  if pacman -Q ryotunes >/dev/null 2>&1; then
+    sudo "$bindir/ryoku-host" apps ryoku update ryotunes >"$_plog" 2>&1 ||
+      say "  ryotunes kept at its installed version; see $_plog"
+    _ryotunes_installed
+  elif _pac_ryotunes >"$_plog" 2>&1; then
+    _ryotunes_installed
   elif grep -q 'exists in filesystem' "$_plog"; then
     # a new package now claims files that exist unowned (an installer/deploy
     # stray for any package, not just ryoku): remove the ones no package owns and
@@ -1136,12 +1255,38 @@ if command -v sudo >/dev/null 2>&1 && command -v pacman >/dev/null 2>&1; then
     done < <(sed -n 's/.*: \(\/[^ ]*\) exists in filesystem.*/\1/p' "$_plog")
     # shellcheck disable=SC2024
     if [ "${#_strays[@]}" -gt 0 ] && sudo rm -f "${_strays[@]}" && _pac_ryotunes >>"$_plog" 2>&1; then
-      say "ryotunes from [ryoku]: $(pacman -Q ryotunes 2>/dev/null | awk '{print $2}') (cleared ${#_strays[@]} unowned file(s))"
+      _ryotunes_installed " (cleared ${#_strays[@]} unowned file(s))"
     else
       say "  ryotunes not installed from [ryoku] (file conflicts remain; see $_plog)"
     fi
   else
     say "  ryotunes not installed from [ryoku] (channel unreachable or not published yet); see $_plog"
+  fi
+  # gpk: Settings and Ryostore drive its event stream, which the checkout's pin
+  # carries before the channel this box takes [ryoku] from may serve it. When
+  # the pinned gpk is newer than the installed one, build that PKGBUILD (it
+  # repackages the upstream release binary after checking its sha256) and
+  # install it. Once the channel serves the pin this is a no-op.
+  _gpk_pkgbuild="$repo_root/release/packages/gpk/PKGBUILD"
+  _gpk_pin="$(sed -n 's/^pkgver=//p' "$_gpk_pkgbuild" 2>/dev/null)-$(sed -n 's/^pkgrel=//p' "$_gpk_pkgbuild" 2>/dev/null)"
+  _gpk_have="$(pacman -Q gpk 2>/dev/null | awk '{print $2}')"
+  if [[ $_gpk_pin != -* && $_gpk_pin != *- ]] &&
+     { [[ -z $_gpk_have ]] || (($(vercmp "$_gpk_have" "$_gpk_pin") < 0)); }; then
+    if [[ $EUID -eq 0 ]] || ! command -v makepkg >/dev/null 2>&1; then
+      say "  gpk ${_gpk_have:-absent} is older than the pinned $_gpk_pin; building it needs makepkg as a regular user"
+    else
+      _gpk_build="$(mktemp -d)"
+      cp "$_gpk_pkgbuild" "$_gpk_build/PKGBUILD"
+      # shellcheck disable=SC2024
+      if (cd "$_gpk_build" && PKGDEST="$_gpk_build" makepkg --force --noconfirm --nodeps) >>"$_plog" 2>&1 &&
+         _gpk_file="$(find "$_gpk_build" -maxdepth 1 -name 'gpk-*.pkg.tar.*' ! -name '*.sig' -print -quit)" &&
+         [[ -n $_gpk_file ]] && sudo pacman -U --needed --noconfirm "$_gpk_file" >>"$_plog" 2>&1; then
+        say "gpk from the checkout's pin: $(pacman -Q gpk 2>/dev/null | awk '{print $2}')"
+      else
+        say "  gpk $_gpk_pin not built from the checkout's pin; see $_plog"
+      fi
+      rm -rf "$_gpk_build"
+    fi
   fi
 elif [[ $package_manager == dnf ]]; then
   say "skipping packaged externals that are not in the Fedora Ryoku package set"
@@ -1173,6 +1318,12 @@ say "seeded decor art -> $decordir"
 install -Dm644 "$here/../apps/nautilus/ryoku-stash-menu.py" \
   "$appshare/nautilus-python/extensions/ryoku-stash-menu.py"
 say "installed nautilus stash menu -> $appshare/nautilus-python/extensions"
+
+# Dolphin's Set as Ryoku Wallpaper through ryogami. A user service menu only loads when
+# it is executable; the package's system copy needs no exec bit.
+install -Dm755 "$here/../apps/dolphin/ryoku-set-wallpaper.desktop" \
+  "$appshare/kio/servicemenus/ryoku-set-wallpaper.desktop"
+say "installed dolphin wallpaper menu -> $appshare/kio/servicemenus"
 
 # The compositor config comes from the ACTIVE provider's payload, so a checkout
 # on niri deploys ryoku/niri exactly the way one on Hyprland deploys
@@ -1372,29 +1523,18 @@ mkdir -p "$cfg/wireplumber"; cp -a "$here/../apps/wireplumber/." "$cfg/wireplumb
 mkdir -p "$cfg/environment.d"; cp -a "$here/environment.d/." "$cfg/environment.d/"
 if [ -d /run/systemd/system ]; then
   mkdir -p "$cfg/systemd/user"; cp -a "$here/systemd/user/." "$cfg/systemd/user/"
-  # the AI usage units ship with ryoku-rashin, which the dev loop always builds
-  cp -a "$here/../rashin/systemd/ryoku-ai-usage.service" \
-    "$here/../rashin/systemd/ryoku-ai-usage.timer" "$cfg/systemd/user/"
   # The dev deploy runs these units' binaries from ~/.local/bin; the package ships
   # /usr/bin. The unit stays byte-for-byte as shipped and a drop-in repoints its
   # Exec lines: an edited copy reads as a hand edit to `ryoku materialize`, which
   # forks it into user_edits, and that fork outlives the ~/.local/bin build it
   # names once the box is back on packages, so the shell never starts again.
-  dev_bin_dropin() {
-    local unit="$cfg/systemd/user/$1" dir="$cfg/systemd/user/$1.d"
-    shift
-    mkdir -p "$dir"
-    {
-      printf '[Service]\n'
-      grep -oE '^Exec[A-Za-z]+=' "$unit" | sort -u
-      grep -E '^Exec[A-Za-z]+=' "$unit" | sed 's|/usr/bin/|%h/.local/bin/|'
-      printf '%s\n' "$@"
-    } >"$dir/ryoku-dev-bin.conf"
-  }
   dev_bin_dropin ryoku-shell.service
+  dev_bin_dropin ryoku-hub-mobile.service
   dev_bin_dropin ryoku-idle.service
   dev_bin_dropin ryoku-clamshell.service
-  dev_bin_dropin ryoku-ai-usage.service
+  dev_bin_dropin ryoku-profile-scope.service
+  dev_bin_dropin ryoku-profile-session.service
+  dev_bin_dropin ryoku-bt-agent.service
   # Ryogami resolves the staged picker from XDG_DATA_HOME when it starts.
   dev_bin_dropin ryogami.service
   systemctl --user daemon-reload 2>/dev/null || true
@@ -1405,7 +1545,6 @@ if [ -d /run/systemd/system ]; then
   # install deploy does not start it early; the restart relaunches the resident
   # picker too.
   systemctl --user try-restart ryogami.service 2>/dev/null || true
-  systemctl --user enable --now ryoku-ai-usage.timer 2>/dev/null || true
   # the BlueZ pairing agent (#308): the unit rides the materialized config dir;
   # start it now so a converted dev box pairs BLE HID without a relogin.
   systemctl --user enable --now ryoku-bt-agent.service 2>/dev/null || true
@@ -1538,9 +1677,8 @@ if (( wm_live && reload )); then
     "$bindir/ryoku-power-cutover" session-bind
     restart_shell
     wm_reload_rc=0
-    "$bindir/ryoku" wm act config.reload >/dev/null || wm_reload_rc=$?
-    if (( wm_reload_rc != 0 && wm_reload_rc != 4 )); then
-      say "window-manager config reload failed with exit $wm_reload_rc" >&2
+    reload_wm_config || wm_reload_rc=$?
+    if (( wm_reload_rc != 0 )); then
       piece_end failed
       exit "$wm_reload_rc"
     fi
@@ -1579,9 +1717,8 @@ if (( wm_live && reload )); then
     "$bindir/ryoku-power-cutover" session-bind
     restart_shell
     wm_reload_rc=0
-    "$bindir/ryoku" wm act config.reload >/dev/null || wm_reload_rc=$?
-    if (( wm_reload_rc != 0 && wm_reload_rc != 4 )); then
-      say "window-manager config reload failed with exit $wm_reload_rc" >&2
+    reload_wm_config || wm_reload_rc=$?
+    if (( wm_reload_rc != 0 )); then
       piece_end failed
       exit "$wm_reload_rc"
     fi

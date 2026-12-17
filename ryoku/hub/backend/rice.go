@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -128,7 +129,7 @@ var riceRyogamiLook = []string{"components", "display", "effects", "features", "
 // language, the units/weather block, and per-monitor scaling never travel, and
 // the launcher hero travels as a bundled asset rather than an absolute path.
 var riceShellOmit = []string{"weatherLocation", "weatherUnit", "formatLocale", "language", "general", "displays"}
-var riceLauncherOmit = []string{"weatherUnit", "heroImage"}
+var riceLauncherOmit = []string{"heroImage"}
 
 // readJSONMap reads a store file into a generic map; a missing or torn file
 // reads as an empty map so an overlay still lands on a fresh key set.
@@ -718,6 +719,10 @@ func captureRice(name string, layers []string) (Rice, error) {
 			"profile": extractStore(profileConfigPath(), nil),
 		},
 	}
+	if isFile(starshipStatePath()) {
+		st := readStarshipState()
+		r.Look["starship"] = map[string]any{"layout": st.Layout, "palette": st.Palette}
+	}
 	if len(layers) == 1 && layers[0] == "all" {
 		layers = append(append([]string{}, riceHyprLayers...), riceExtraLayers...)
 	}
@@ -759,10 +764,26 @@ func captureRice(name string, layers []string) (Rice, error) {
 	}
 	ta := themeAppsOn(st)
 	r.Color.ThemeApps = &ta
-	if err := saveRice(r); err != nil {
+	// The capture builds in a hidden staging folder and lands in one rename, so a
+	// failed one never lists a half-made rice nor half-overwrites an earlier rice
+	// of the same name.
+	dir := filepath.Join(ricesDir(), ".capture-"+slug)
+	if err := os.RemoveAll(dir); err != nil {
 		return r, err
 	}
-	dir := filepath.Join(ricesDir(), slug)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return r, err
+	}
+	if err := finishRiceCapture(&r, dir); err != nil {
+		_ = os.RemoveAll(dir)
+		return r, err
+	}
+	return r, nil
+}
+
+// finishRiceCapture bundles the capture's assets into the staging dir, writes
+// its manifest there and moves the finished rice into place.
+func finishRiceCapture(r *Rice, dir string) error {
 	wp := currentWallpaper()
 	if isFile(wp) {
 		asset := "wall" + filepath.Ext(wp)
@@ -858,7 +879,37 @@ func captureRice(name string, layers []string) (Rice, error) {
 	if slug := readLockPref(qylockThemePref()); slug != "" {
 		r.Assets.Lock = slug
 	}
-	return r, saveRice(r)
+	if err := atomicWrite(filepath.Join(dir, "rice.json"), mustJSON(*r), 0o644); err != nil {
+		return err
+	}
+	return replaceRiceDir(dir, filepath.Join(ricesDir(), r.Slug))
+}
+
+// replaceRiceDir moves a finished capture to dst. An earlier rice there is set
+// aside first and put back if the move fails, so it is replaced only whole.
+func replaceRiceDir(src, dst string) error {
+	old := filepath.Join(filepath.Dir(dst), ".replaced-"+filepath.Base(dst))
+	if err := os.RemoveAll(old); err != nil {
+		return err
+	}
+	hadOld := true
+	if err := os.Rename(dst, old); errors.Is(err, os.ErrNotExist) {
+		hadOld = false
+	} else if err != nil {
+		return err
+	}
+	if err := os.Rename(src, dst); err != nil {
+		if hadOld {
+			_ = os.Rename(old, dst)
+		}
+		return err
+	}
+	if hadOld {
+		// the new rice is in place; a set-aside copy that will not go is hidden
+		// and cleared by the next capture of this name
+		_ = os.RemoveAll(old)
+	}
+	return nil
 }
 
 // isEmptyLayer treats a nil, empty array, or empty object as no config, so a
@@ -877,7 +928,13 @@ func isEmptyLayer(v any) bool {
 
 // riceRun / riceReload wrap the external effects (wallpaper daemon, cursor,
 // compositor reload) so tests can observe an apply without a live session.
-var riceRun = func(name string, args ...string) error { return exec.Command(name, args...).Run() }
+var riceRun = func(name string, args ...string) error {
+	out, err := exec.Command(name, args...).CombinedOutput()
+	if msg := strings.TrimSpace(string(out)); err != nil && msg != "" {
+		return fmt.Errorf("%w: %s", err, msg)
+	}
+	return err
+}
 var riceReload = func() { reloadDesktop() }
 
 func wallpaperDir() string { return filepath.Join(os.Getenv("HOME"), "Pictures", "Wallpapers") }
@@ -906,14 +963,23 @@ func readPalette(path string) map[string]string {
 var backupStores = []string{
 	"desktop.json", "shell.json", "launcher.json", "theme.json", "ryogami.json",
 	"widgets.json", "visualizer.json", "decor.json", "brand.json", "profile.json",
-	"plugins.json", "stage.json", "matugen.json",
+	"plugins.json", "stage.json", "matugen.json", "starship.json",
 }
+
+// absentMarker lists the files a snapshot found missing, so a restore removes what an apply created
+const absentMarker = ".absent"
 
 func snapshotStores(slot string) error {
 	dir := filepath.Join(ricesDir(), slot)
+	// a slot is one moment: a copy left from an older snapshot would restore stale settings
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	var absent []string
 	for _, f := range backupStores {
 		src := filepath.Join(ryokuConfigDir(), f)
 		if !isFile(src) {
+			absent = append(absent, f)
 			continue
 		}
 		if err := copyFile(src, filepath.Join(dir, f)); err != nil {
@@ -921,25 +987,48 @@ func snapshotStores(slot string) error {
 		}
 	}
 	if wp := currentWallpaper(); wp != "" {
-		_ = atomicWrite(filepath.Join(dir, "wallpaper.path"), []byte(wp), 0o644)
+		if err := atomicWrite(filepath.Join(dir, "wallpaper.path"), []byte(wp), 0o644); err != nil {
+			return err
+		}
 	}
 	// the fastfetch readout and the qylock skin live outside ~/.config/ryoku, so
 	// snapshot them explicitly to keep a revert whole.
 	if isFile(fastfetchConfigPath()) {
-		_ = copyFile(fastfetchConfigPath(), filepath.Join(dir, "fastfetch.jsonc"))
+		if err := copyFile(fastfetchConfigPath(), filepath.Join(dir, "fastfetch.jsonc")); err != nil {
+			return err
+		}
+	} else {
+		absent = append(absent, "fastfetch.jsonc")
 	}
 	if slug := readLockPref(qylockThemePref()); slug != "" {
-		_ = atomicWrite(filepath.Join(dir, "lock.slug"), []byte(slug), 0o644)
+		if err := atomicWrite(filepath.Join(dir, "lock.slug"), []byte(slug), 0o644); err != nil {
+			return err
+		}
 	}
-	return nil
+	return atomicWrite(filepath.Join(dir, absentMarker), []byte(strings.Join(absent, "\n")), 0o644)
 }
 
-// ensureBaseline snapshots the pristine pre-rice setup exactly once; it is never
-// overwritten, so the user can always return to how the machine shipped/was.
-func ensureBaseline() {
-	if !isFile(filepath.Join(ricesDir(), ".baseline", "desktop.json")) {
-		_ = snapshotStores(".baseline")
+// keepBaseline keeps the first applied rice's starting point as the pristine
+// pre-rice setup; it is never overwritten, so the user can always return to how
+// the machine shipped/was.
+func keepBaseline(from string) error {
+	dir := filepath.Join(ricesDir(), ".baseline")
+	if isFile(filepath.Join(dir, absentMarker)) || isFile(filepath.Join(dir, "desktop.json")) {
+		return nil
 	}
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(from)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if err := copyFile(filepath.Join(from, e.Name()), filepath.Join(dir, e.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // restoreRice reverts to a reserved slot (.baseline = pristine pre-rice,
@@ -947,14 +1036,34 @@ func ensureBaseline() {
 // reloads so the live session matches the reverted files.
 func restoreRice(slot string) error {
 	dir := filepath.Join(ricesDir(), slot)
+	absent := map[string]bool{}
+	if b, err := os.ReadFile(filepath.Join(dir, absentMarker)); err == nil {
+		for _, f := range strings.Fields(string(b)) {
+			absent[f] = true
+		}
+	}
 	restored := false
+	var errs []error
 	for _, f := range backupStores {
 		src := filepath.Join(dir, f)
-		if !isFile(src) {
+		dst := filepath.Join(ryokuConfigDir(), f)
+		if !isFile(src) && !absent[f] {
 			continue
 		}
-		if err := copyFile(src, filepath.Join(ryokuConfigDir(), f)); err != nil {
-			return err
+		var err error
+		switch {
+		case f == "matugen.json":
+			err = restoreMatugen(src)
+		case f == "theme.json":
+			err = restoreTheme(src)
+		case absent[f]:
+			err = removeIfPresent(dst)
+		default:
+			err = copyFile(src, dst)
+		}
+		// a daemon that is down could not have changed its file, so an unchanged one needs nothing
+		if err != nil && !sameFileState(src, dst) {
+			errs = append(errs, err)
 		}
 		restored = true
 	}
@@ -962,20 +1071,71 @@ func restoreRice(slot string) error {
 		return fmt.Errorf("no backup to restore at %q", slot)
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "wallpaper.path")); err == nil && isFile(strings.TrimSpace(string(b))) {
-		_ = riceRun("ryogami", "wallpaper", "set", strings.TrimSpace(string(b)))
+		_ = riceRun("ryogami", "wallpaper", "set", "--screen", "*", strings.TrimSpace(string(b)))
 	} else {
 		_ = riceRun("ryogami", "wallpaper", "repaint")
 	}
 	if src := filepath.Join(dir, "fastfetch.jsonc"); isFile(src) {
-		_ = copyFile(src, fastfetchConfigPath())
+		if err := copyFile(src, fastfetchConfigPath()); err != nil {
+			errs = append(errs, err)
+		}
+	} else if absent["fastfetch.jsonc"] {
+		if err := removeIfPresent(fastfetchConfigPath()); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "lock.slug")); err == nil {
 		if slug := strings.TrimSpace(string(b)); slug != "" {
 			_ = setLockSkinIn(qylockThemesDir(), qylockThemePref(), slug)
 		}
 	}
+	if isFile(starshipStatePath()) {
+		if err := applyStarship(readStarshipState(), false); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	_, _ = desktopClient().Apply(desktopStorePath())
 	riceReload()
+	return errors.Join(errs...)
+}
+
+// sameFileState reports whether two paths hold the same bytes or are both missing
+func sameFileState(a, b string) bool {
+	if !isFile(a) && !isFile(b) {
+		return true
+	}
+	return filesIdentical(a, b)
+}
+
+// restoreMatugen reverts matugen.json through its one writer: every field the backup lacks goes back to its default.
+func restoreMatugen(src string) error {
+	saved := readJSONMap(src)
+	fields := map[string]any{}
+	for field := range matugenSettingKeys {
+		fields[field] = saved[field]
+	}
+	if err := setMatugenFields(fields, false); err != nil {
+		return fmt.Errorf("restore matugen.json: %w", err)
+	}
+	return nil
+}
+
+// restoreTheme reverts theme.json: the hub's fields as saved, the daemon's through it, and anything the backup lacks dropped or reset.
+func restoreTheme(src string) error {
+	saved := readJSONMap(src)
+	fields := map[string]any{}
+	for field := range readJSONMap(themeStatePath()) {
+		fields[field] = nil
+	}
+	for field := range themeSettingKeys {
+		fields[field] = nil
+	}
+	for field, v := range saved {
+		fields[field] = v
+	}
+	if err := writeThemeFields(fields); err != nil {
+		return fmt.Errorf("restore theme.json: %w", err)
+	}
 	return nil
 }
 
@@ -1071,8 +1231,9 @@ func riceWindowSections(r Rice, provider string) map[string]any {
 	return jsonMerge(shared, specific)
 }
 
-// applyRice merges a rice onto the live stores and reloads. it first snapshots
-// the current setup into .previous (and .baseline once) so revert is one click.
+// applyRice merges a rice onto the live stores and reloads. it snapshots the
+// current setup first: a failed apply rolls back to it, and a successful one
+// keeps it as .previous (and .baseline once) so revert is one click.
 func applyRice(slug string, layers []string) error {
 	if err := ensureUserRice(slug); err != nil {
 		return err
@@ -1081,12 +1242,33 @@ func applyRice(slug string, layers []string) error {
 	if err != nil {
 		return err
 	}
-	_ = snapshotStores(".previous")
-	ensureBaseline()
+	if err := snapshotStores(".pending"); err != nil {
+		return fmt.Errorf("snapshot current setup: %w", err)
+	}
+	pending := filepath.Join(ricesDir(), ".pending")
+	defer os.RemoveAll(pending)
+	if err := layRice(r, dir, layers); err != nil {
+		// a half-applied rice must not become what the next attempt keeps as .previous
+		if rerr := restoreRice(".pending"); rerr != nil {
+			return errors.Join(err, fmt.Errorf("roll back: %w", rerr))
+		}
+		return err
+	}
+	_ = keepBaseline(pending)
+	previous := filepath.Join(ricesDir(), ".previous")
+	if err := os.RemoveAll(previous); err != nil {
+		return fmt.Errorf("keep the undo point: %w", err)
+	}
+	if err := os.Rename(pending, previous); err != nil {
+		return fmt.Errorf("keep the undo point: %w", err)
+	}
+	return nil
+}
 
-	// a store write failing (disk full, bad perms) must surface: silently
-	// applying half a rice reports success over mixed state. .previous (above)
-	// is the one-click way back either way.
+// layRice lays a rice onto the stores. a store write failing (disk full, bad
+// perms) or a refused daemon step must surface: silently applying half a rice
+// reports success over mixed state.
+func layRice(r Rice, dir string, layers []string) error {
 	provider, _ := wmSplit()
 	if err := overlayHyprSections(riceWindowSections(r, provider), riceWindowLook); err != nil {
 		return fmt.Errorf("apply window look: %w", err)
@@ -1173,8 +1355,18 @@ func applyRice(slug string, layers []string) error {
 		}
 	}
 	if len(r.Look["matugen"]) > 0 {
-		if err := overlayStore(matugenStorePath(), r.Look["matugen"], nil); err != nil {
+		if err := setMatugenFields(r.Look["matugen"], false); err != nil {
 			return fmt.Errorf("apply matugen look: %w", err)
+		}
+	}
+	// A prompt layout the recipient lacks leaves their prompt as it was.
+	if sp := r.Look["starship"]; len(sp) > 0 {
+		layout, _ := sp["layout"].(string)
+		palette, _ := sp["palette"].(string)
+		if layout != "" {
+			if err := applyStarship(starshipState{Layout: layout, Palette: palette}, true); err != nil {
+				fmt.Fprintf(os.Stderr, "ryoku-hub: rice apply: prompt left as it was: %v\n", err)
+			}
 		}
 	}
 	// a rice built after the toggle carries its app-theming choice; apply it so
@@ -1199,7 +1391,7 @@ func applyRice(slug string, layers []string) error {
 		dst := filepath.Join(destDir, r.Slug+filepath.Ext(r.Assets.Wallpaper))
 		src := filepath.Join(dir, r.Assets.Wallpaper)
 		if filesIdentical(src, dst) || copyFile(src, dst) == nil {
-			_ = riceRun("ryogami", "wallpaper", "set", dst)
+			_ = riceRun("ryogami", "wallpaper", "set", "--screen", "*", dst)
 		}
 	}
 	// Colour is set AFTER the wallpaper: `wallpaper set` re-derives the palette
@@ -1233,7 +1425,9 @@ func applyRice(slug string, layers []string) error {
 		if len(r.Look["theme"]) == 0 {
 			st.Scheme = "" // older rice carried no scheme; clear as before
 		}
-		saveThemeState(st)
+		if err := saveThemeState(st); err != nil {
+			return fmt.Errorf("apply theme: %w", err)
+		}
 		if pal := readPalette(filepath.Join(dir, r.Color.Palette)); pal != nil {
 			writePalette(pal)
 		}
@@ -1242,10 +1436,12 @@ func applyRice(slug string, layers []string) error {
 		selectShellTheme("Wallpaper")
 		st := riceThemeState()
 		st.FollowWallpaper = true
-		saveThemeState(st)
+		if err := saveThemeState(st); err != nil {
+			return fmt.Errorf("apply theme: %w", err)
+		}
 	}
 	if r.Assets.Hero != "" {
-		dst := filepath.Join(ryokuConfigDir(), "rice-hero"+filepath.Ext(r.Assets.Hero))
+		dst := filepath.Join(ryokuConfigDir(), "rice-hero-"+r.Slug+filepath.Ext(r.Assets.Hero))
 		if copyFile(filepath.Join(dir, r.Assets.Hero), dst) == nil {
 			setLauncherHero(dst)
 		}
@@ -1290,6 +1486,12 @@ func applyRice(slug string, layers []string) error {
 		if err := overlayStore(profileConfigPath(), prof, nil); err != nil {
 			return fmt.Errorf("apply profile: %w", err)
 		}
+	}
+	if err := riceRun("ryostore", "internal", "shells-require", "--install"); err != nil {
+		return fmt.Errorf("install rice shell items: %w", err)
+	}
+	if err := riceRun("ryoku-shell", "shells", "commit"); err != nil {
+		return fmt.Errorf("commit rice shell selection: %w", err)
 	}
 
 	_, _ = desktopClient().Apply(desktopStorePath())
@@ -1354,6 +1556,8 @@ func listRiceEntries() []riceListEntry {
 		_, dir, _ := loadRice(r.Slug)
 		if p := filepath.Join(dir, "preview.png"); isFile(p) {
 			e.Preview = "file://" + p
+		} else if p := filepath.Join(dir, "preview.webp"); isFile(p) { // from the Store
+			e.Preview = "file://" + p
 		} else if r.Assets.Wallpaper != "" && !e.Live && isFile(filepath.Join(dir, r.Assets.Wallpaper)) {
 			// never hand a video to an <Image>; a live rice without a rendered
 			// preview falls back to the tile silhouette.
@@ -1414,8 +1618,8 @@ func homeRel(p string) string {
 func riceTouches(r Rice, dir string) []riceTouch {
 	cfg := ryokuConfigDir()
 	touches := []riceTouch{
-		{homeRel(filepath.Join(cfg, "hypr.json")), "config", "window", "Windows: decoration and motion", len(r.Look["hypr"]) > 0},
-		{homeRel(filepath.Join(cfg, "shell.json")), "config", "widgets", "Shell: every bar style and its widgets", len(r.Look["shell"]) > 0},
+		{homeRel(desktopStorePath()), "config", "window", "Windows: decoration and motion", len(r.Look["hypr"]) > 0},
+		{homeRel(filepath.Join(cfg, "shell.json")), "config", "widgets", "Shell: style, colours, bar styles and widgets", len(r.Look["shell"]) > 0},
 		{homeRel(filepath.Join(cfg, "theme.json")), "config", "palette", "Colours: palette master", r.Color.Mode != "" || len(r.Look["theme"]) > 0},
 		{homeRel(filepath.Join(cfg, "launcher.json")), "config", "rocket", "Launcher: hero and card", len(r.Look["launcher"]) > 0 || r.Assets.Hero != ""},
 		{homeRel(filepath.Join(cfg, "widgets.json")), "config", "widgets", "Desktop widgets: look and placement", true},
@@ -1426,7 +1630,8 @@ func riceTouches(r Rice, dir string) []riceTouch {
 		{homeRel(filepath.Join(cfg, "decor.json")), "config", "image", "Desktop decors (pictures bundled)", len(r.Look["decor"]) > 0},
 		{homeRel(filepath.Join(cfg, "profile.json")), "config", "image", "Profile plate: hero decor", len(r.Look["profile"]) > 0},
 		{homeRel(filepath.Join(cfg, "ryogami.json")), "config", "wallpaper", "Wallpaper surface: transitions and modes", len(r.Look["ryogami"]) > 0},
-		{homeRel(filepath.Join(hyprConfigDir(), "settings.lua")), "output", "refresh", "Hyprland settings (regenerated)", true},
+		{homeRel(starshipStatePath()), "config", "terminal", "Terminal prompt: layout and colours", len(r.Look["starship"]) > 0},
+		{homeRel(desktopStorePath()), "output", "refresh", "Window manager settings (regenerated)", true},
 	}
 	if r.Color.Mode == "fixed" {
 		touches = append(touches,
@@ -1547,6 +1752,10 @@ func exportRice(slug, dest string) (string, error) {
 			return "", err
 		}
 	}
+	dropPlace(r.Look)
+	if err := atomicWrite(filepath.Join(out, "rice.json"), mustJSON(r), 0o644); err != nil {
+		return "", err
+	}
 	cfgDir := filepath.Join(out, "configs")
 	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
 		return "", err
@@ -1563,6 +1772,28 @@ func exportRice(slug, dest string) (string, error) {
 		return "", err
 	}
 	return out, nil
+}
+
+// dropPlace takes out where the author lives: a subshell can keep the city and
+// coordinates it looked up for the weather among its settings.
+func dropPlace(look map[string]map[string]any) {
+	var drop func(v any)
+	drop = func(v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			delete(v, "location")
+			for _, inner := range v {
+				drop(inner)
+			}
+		case []any:
+			for _, inner := range v {
+				drop(inner)
+			}
+		}
+	}
+	for _, vals := range look {
+		drop(vals)
+	}
 }
 
 func exportReadme(r Rice) string {
@@ -1597,7 +1828,7 @@ func exportReadme(r Rice) string {
 	if len(r.Look["decor"]) > 0 {
 		b.WriteString("  decor-*      the desktop decors' pictures\n")
 	}
-	fmt.Fprintf(&b, "\nDrop this folder into ~/.config/ryoku/rices/ and apply it from\nRyoku Settings > Appearance > Rices, or `ryoku-hub rice apply %s`.\n", r.Slug)
+	fmt.Fprintf(&b, "\nDrop this folder into ~/.config/ryoku/rices/ and apply it from\nthe Ryogami picker's Rices tab, or `ryoku-hub rice apply %s`.\n", r.Slug)
 	return b.String()
 }
 
@@ -1730,7 +1961,15 @@ func preflightData() map[string]any {
 		}
 	}
 	wall := currentWallpaper()
+	style := "lithic"
+	if th, ok := readJSONMap(shellStorePath())["theme"].(map[string]any); ok {
+		if d, ok := th["design"].(string); ok && d != "" {
+			style = d
+		}
+	}
 	return map[string]any{
+		"style":      style,
+		"prompt":     isFile(starshipStatePath()),
 		"wallpaper":  wall != "" && isFile(wall),
 		"live":       isVideo(wall),
 		"decors":     decors,
@@ -1754,7 +1993,7 @@ func ricePreflight() error { return printJSON(preflightData()) }
 
 func runRice(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("rice needs list|preflight|capture|apply|restore|save|fork|delete|import|publish|setwall|files|export|emblem")
+		return fmt.Errorf("rice needs list|preflight|capture|apply|restore|save|fork|delete|import|picture|setwall|files|export|emblem")
 	}
 	switch args[0] {
 	case "preflight":
@@ -1762,14 +2001,7 @@ func runRice(args []string) error {
 	case "list":
 		return printJSON(listRiceEntries())
 	case "capture":
-		if len(args) < 2 {
-			return fmt.Errorf("rice capture needs a name")
-		}
-		r, err := captureRice(args[1], args[2:])
-		if err != nil {
-			return err
-		}
-		return printJSON(r)
+		return runRiceCapture(args[1:])
 	case "apply":
 		if len(args) < 2 {
 			return fmt.Errorf("rice apply needs a slug")
@@ -1826,11 +2058,8 @@ func runRice(args []string) error {
 			return err
 		}
 		return printJSON(nr)
-	case "publish":
-		if len(args) < 3 {
-			return fmt.Errorf("rice publish needs a slug and a store path")
-		}
-		return publishRice(args[1], args[2])
+	case "picture":
+		return ricePicture(args[1:])
 	case "setwall":
 		if len(args) < 3 {
 			return fmt.Errorf("rice setwall needs a slug and an image path")

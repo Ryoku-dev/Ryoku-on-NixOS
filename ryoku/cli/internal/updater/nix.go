@@ -77,6 +77,7 @@ func nixStatus() statusReport {
 }
 
 func nixUpdate() error {
+	defer nixLithic("Update")()
 	progress.begin(nixSteps)
 
 	progress.at("resolve")
@@ -107,28 +108,13 @@ func nixUpdate() error {
 	return finishRun()
 }
 
+// Keep old shortcuts usable without offering a second NixOS channel.
 func NixTrack(args []string) error {
-	if len(args) != 1 {
-		return fmt.Errorf("usage: ryoku track <stable|unstable>")
+	if len(args) == 1 {
+		switch strings.TrimSpace(args[0]) {
+		case "stable", "main", "unstable", "unstable-dev", "hyperion":
+			return sys.Run("ryoku-nix-update", "update")
+		}
 	}
-
-	channel := strings.TrimSpace(args[0])
-
-	switch channel {
-	case "stable", "main":
-		channel = "stable"
-	case "unstable", "unstable-dev":
-		channel = "unstable"
-	default:
-		return fmt.Errorf(
-			"unknown NixOS channel %q (use: stable or unstable)",
-			channel,
-		)
-	}
-
-	return sys.Run(
-		"ryoku-nix-update",
-		"track",
-		channel,
-	)
+	return fmt.Errorf("Ryoku on NixOS follows main. Use ryoku update")
 }

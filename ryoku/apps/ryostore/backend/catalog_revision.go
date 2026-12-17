@@ -22,8 +22,13 @@ func catalogRevision(cat Catalog) string {
 	lines := make([]string, 0, len(cat.Items))
 	for i := range cat.Items {
 		it := &cat.Items[i]
-		lines = append(lines, strings.Join([]string{it.Category, it.ID, it.Version, it.ManifestSHA256,
-			gateFingerprint(it), provenanceFingerprint(it)}, "\x1f"))
+		line := strings.Join([]string{it.Category, it.ID, it.Version, it.ManifestSHA256,
+			gateFingerprint(it), provenanceFingerprint(it)}, "\x1f")
+		// unmeasured items keep their revision, and the delta stays out since it moves every lab run
+		if tier := itemResourceTier(it); tier != "" {
+			line += "\x1ftier:" + tier
+		}
+		lines = append(lines, line)
 	}
 	sort.Strings(lines)
 	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
@@ -60,15 +65,28 @@ func pauseFingerprint(it *Item) string {
 	return "paused:" + hex.EncodeToString(sum[:8])
 }
 
-// provenanceFingerprint digests the links a product advertises for itself. They
-// are display-only, but a catalogue that gained them on an unchanged item is
-// still a change the user should see, so the pair is hashed rather than embedded:
-// a registry value can never forge a field or line boundary into the revision.
+// provenanceFingerprint digests the links a product advertises for itself and
+// its official and upstream-tracked flags. They are display-only, but a
+// catalogue that gained them on an unchanged item is still a change the user
+// should see, so they are hashed rather than embedded: a registry value can
+// never forge a field or line boundary into the revision. An item with neither
+// flag keeps the digest it had before the flags existed.
 func provenanceFingerprint(it *Item) string {
-	if it.Upstream == "" && it.Discord == "" {
+	flags := ""
+	if it.Official {
+		flags += "o"
+	}
+	if it.UpstreamTracked {
+		flags += "u"
+	}
+	if it.Upstream == "" && it.Discord == "" && flags == "" {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(it.Upstream + "\x1f" + it.Discord))
+	payload := it.Upstream + "\x1f" + it.Discord
+	if flags != "" {
+		payload += "\x1f" + flags
+	}
+	sum := sha256.Sum256([]byte(payload))
 	return "prov:" + hex.EncodeToString(sum[:8])
 }
 
@@ -76,7 +94,7 @@ func provenanceFingerprint(it *Item) string {
 // per source (under the same per-base cache dir) so switching bases never
 // cross-contaminates the "seen" baseline.
 func seenRevisionPath() string {
-	return filepath.Join(extrasCacheDir(), "seen-revision")
+	return filepath.Join(catalogCacheDir(), "seen-revision")
 }
 
 func readSeenRevision() string {

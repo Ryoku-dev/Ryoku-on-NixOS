@@ -12,11 +12,12 @@ Singleton {
     // The collectors write under ~/.cache whatever XDG_CACHE_HOME says, so the
     // reader follows them rather than the XDG variable.
     readonly property string cacheDir: Quickshell.env("HOME") + "/.cache"
-    readonly property var toolIds: ["claude", "codex", "opencode"]
+    readonly property var toolIds: ["claude", "codex", "opencode", "grok"]
     readonly property var labels: ({
         claude: "Claude",
         codex: "Codex",
-        opencode: "OpenCode"
+        opencode: "OpenCode",
+        grok: "Grok"
     })
 
     property var tools: ({})
@@ -43,6 +44,10 @@ Singleton {
             tokens: "",
             rate: "",
             today: 0,
+            tokens7d: 0,
+            costToday: 0,
+            cost7d: 0,
+            limitCheckedAt: 0,
             recent: [],
             model: "",
             models: [],
@@ -212,6 +217,10 @@ Singleton {
         result.tokens = root.usageText(data);
         result.rate = root.rateText(data);
         result.today = parseInt(data._today_tokens) || 0;
+        result.tokens7d = parseInt(data._7d_tokens) || 0;
+        result.costToday = Number(data._cost_today) || 0;
+        result.cost7d = Number(data._cost_7d) || 0;
+        result.limitCheckedAt = parseInt(data._limit_checked_at) || 0;
         result.recent = data._recent_days instanceof Array ? data._recent_days : [];
         result.model = String(data._model || "");
         result.models = data._models instanceof Array ? data._models : [];
@@ -288,6 +297,31 @@ Singleton {
         const selected = ids && ids.length !== undefined
             ? Array.from(ids) : root.toolIds;
         root.reloadRequested(selected);
+    }
+
+    function pace(id, weekly, nowSec) {
+        const data = root.tool(id);
+        const seconds = weekly ? 604800 : 18000;
+        const used = weekly ? data.pct7d : data.pct5h;
+        const reset = weekly ? data.reset7d : data.reset5h;
+        const none = { available: false, used: used, expected: 0, delta: 0,
+            exhaustTs: 0 };
+        const now = Number(nowSec);
+        if (!isFinite(now) || !(weekly ? data.has7d : data.has5h)
+                || !(reset > 0))
+            return none;
+        const left = reset - now;
+        if (left <= 0 || left > seconds + 60)
+            return none;
+        const elapsed = 1 - Math.min(left, seconds) / seconds;
+        const expected = elapsed * 100;
+        let exhaustTs = 0;
+        if (elapsed >= 0.05 && used > 0 && used < 100) {
+            const full = now + (100 - used) / used * elapsed * seconds;
+            exhaustTs = full < reset ? full : 0;
+        }
+        return { available: true, used: used, expected: Math.round(expected),
+            delta: Math.round(used - expected), exhaustTs: exhaustTs };
     }
 
     function refresh() {
@@ -376,6 +410,7 @@ Singleton {
             root.refreshing = false;
         }
     }
+
 
     Timer {
         id: refreshTimeout

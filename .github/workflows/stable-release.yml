@@ -58,10 +58,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          # bump none: a release is a named, frozen copy of what main already
-          # is, so the tag takes VERSION as it stands (the unstable bump bot
-          # advances it on every unstable-dev push; main inherits the value at
-          # fast-forward). a bump rewrites VERSION on main first.
+          # A release without a bump tags the current VERSION.
           if [[ "${{ inputs.bump_type }}" == none ]]; then
             if [[ "${{ inputs.release_stage }}" != keep ]]; then
               echo "::error::bump_type none tags the current VERSION; release_stage must be keep."
@@ -109,22 +106,6 @@ jobs:
           git tag -a "$RELEASE_TAG" -m "Ryoku $RELEASE_TAG"
           git push origin "refs/tags/$RELEASE_TAG"
 
-      - name: Dispatch repo publish
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.release.outputs.tag }}
-        run: |
-          set -euo pipefail
-
-          # a tag pushed by GITHUB_TOKEN doesn't fire publish-repo's tag
-          # trigger, so dispatch it explicitly. publish-repo builds the frozen
-          # releases/<tag>/ set, moves the stable pointer onto it, records the
-          # release in the ledger, and dispatches the ISO build from that
-          # directory once it is verified, so nothing here races the upload.
-          gh workflow run publish-repo.yml --ref "$RELEASE_TAG"
-          echo "::notice::Dispatched publish-repo.yml on $RELEASE_TAG."
-
       - name: Dispatch release notes
         shell: bash
         env:
@@ -133,8 +114,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          # the release-notes workflow only reaches main once unstable-dev merges
-          # in, so tolerate its absence on an older main instead of failing here.
           if gh workflow run release-notes.yml --ref main -f mode=stable -f ref="$RELEASE_TAG" 2>/tmp/rn.err; then
             echo "::notice::Dispatched release-notes.yml for $RELEASE_TAG."
           else

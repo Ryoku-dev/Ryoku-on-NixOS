@@ -15,7 +15,7 @@ import (
 
 // plugin.go is the `ryoku plugin` CLI: install a shell plugin from a git repo
 // or a local folder, remove it, list what is installed, or validate a local
-// plugin tree (export and share live in plugin_share.go). Install stages a copy,
+// plugin tree (export lives in plugin_export.go). Install stages a copy,
 // validates the manifest against the shared rules (relative entry points, a
 // known host set, no symlinks, an id that is neither a reserved built-in widget
 // nor already installed), then installs it through ryostore's transaction into
@@ -28,15 +28,6 @@ var knownHosts = map[string]bool{"framePopout": true, "desktopWidget": true, "to
 // pluginIDRe is the id grammar the shell's discover.sh enforces: lowercase
 // alphanumerics and dashes, not starting with a dash.
 var pluginIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
-
-// builtinWidgetIDs is the reserved built-in widget id set (contract 1). It is
-// the fallback when the catalogue file cannot be found, so a manifest can never
-// claim a built-in id even before the catalogue ships.
-var builtinWidgetIDs = []string{
-	"launcher", "workspaces", "status", "memory", "cpu", "volume", "ai", "clock",
-	"media", "quick", "network", "battery", "brightness", "power", "bluetooth",
-	"cputemp", "gpu", "storage", "layout",
-}
 
 // manifest is the validated subset of a plugin manifest the CLI reasons about.
 type manifest struct {
@@ -75,16 +66,14 @@ func cmdPlugin(args []string) error {
 		return cmdPluginValidate(args[1:])
 	case "export":
 		return cmdPluginExport(args[1:])
-	case "share":
-		return cmdPluginShare(args[1:])
 	case "-h", "--help", "help":
 		return pluginUsage()
 	}
-	return fmt.Errorf(i18n.T("unknown plugin command %q (use: new, add, remove, list, validate, export, share)"), args[0])
+	return fmt.Errorf(i18n.T("unknown plugin command %q (use: new, add, remove, list, validate, export)"), args[0])
 }
 
 func pluginUsage() error {
-	fmt.Print(i18n.T("Usage: ryoku plugin <command>\n\n  new <id> [--bar|--desktop|--popout|--sidebar] [--name N] [--author \"N <m>\"] [--to <dir>]\n                                     scaffold a new plugin folder and git-init it\n                                     (--bar is the default host; adds a panel)\n  add <git-url|dir> [--bar] [--yes] [--allow-findings]\n                                     fetch, validate, audit, and install a plugin;\n                                     --bar puts it on the QS Bar;\n                                     --allow-findings installs despite blocking audit findings\n  remove <id>                        uninstall a plugin and drop its placement\n  list [--json]                      installed plugins (--json adds capabilities)\n  validate <dir> [--allow <rule,..>] validate manifest and run the R1-R11 audit\n  export <id> [--to <path>]          write a deterministic .tar.gz\n  share <id>                         export and open the Ryostore PR flow\n"))
+	fmt.Print(i18n.T("Usage: ryoku plugin <command>\n\n  new <id> [--bar|--desktop|--popout|--sidebar] [--name N] [--author \"N <m>\"] [--to <dir>]\n                                     scaffold a new plugin folder and git-init it\n                                     (--bar is the default host; adds a panel)\n  add <git-url|dir> [--bar] [--yes] [--allow-findings]\n                                     fetch, validate, audit, and install a plugin;\n                                     --bar puts it on the QS Bar;\n                                     --allow-findings installs despite blocking audit findings\n  remove <id>                        uninstall a plugin and drop its placement\n  list [--json]                      installed plugins (--json adds capabilities)\n  validate <dir> [--allow <rule,..>] validate manifest and run the R1-R11 audit\n  export <id> [--to <path>]          write a deterministic .tar.gz\n"))
 	return nil
 }
 
@@ -93,23 +82,38 @@ func pluginsInstallRoot() string {
 	return filepath.Join(sys.Xdg("XDG_DATA_HOME", ".local/share"), "ryoku", "plugins")
 }
 
-// catalogPath resolves the widget catalogue: the packaged base (or
-// RYOKU_CONFIG_BASE) first, then a dev checkout via ResolveRepo.
+// catalogPath resolves an installed shell item's widget catalogue through the
+// generated shells index. Packed and absent items have no live catalogue.
 func catalogPath() string {
-	rel := filepath.Join("quickshell", "shell", "modules", "bar", "barstyles", "qsbar", "core", "widgets.json")
-	if p := filepath.Join(sys.BaseConfigDir(), rel); sys.Exists(p) {
-		return p
+	indexPath := filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "ryoku", "store", "shells.json")
+	body, err := os.ReadFile(indexPath)
+	if err != nil {
+		return ""
 	}
-	if repo := sys.ResolveRepo(); repo != "" {
-		if p := filepath.Join(repo, "ryoku", "shell", rel); sys.Exists(p) {
-			return p
+	var index struct {
+		Items []struct {
+			Source   string `json:"source"`
+			Dir      string `json:"dir"`
+			Prepared bool   `json:"prepared"`
+		} `json:"items"`
+	}
+	if json.Unmarshal(body, &index) != nil {
+		return ""
+	}
+	for _, item := range index.Items {
+		if item.Source != "store" || !item.Prepared || !filepath.IsAbs(item.Dir) {
+			continue
+		}
+		path := filepath.Join(item.Dir, "qml", "core", "widgets.json")
+		if sys.Exists(path) {
+			return path
 		}
 	}
-	return filepath.Join(sys.BaseConfigDir(), rel)
+	return ""
 }
 
-// reservedIDs is the set of ids a plugin may not claim: the built-in widgets
-// from the catalogue, or the fixed built-in set when the catalogue is absent.
+// reservedIDs returns ids from the installed widget catalogue. Without that
+// item, validation skips this collision check.
 func reservedIDs() map[string]bool {
 	out := map[string]bool{}
 	if b, err := os.ReadFile(catalogPath()); err == nil {
@@ -122,11 +126,6 @@ func reservedIDs() map[string]bool {
 					out[w.ID] = true
 				}
 			}
-		}
-	}
-	if len(out) == 0 {
-		for _, id := range builtinWidgetIDs {
-			out[id] = true
 		}
 	}
 	return out
@@ -323,7 +322,7 @@ func cmdPluginRemove(args []string) error {
 		return fmt.Errorf(i18n.T("plugin %q is not installed"), id)
 	}
 	// Remove THROUGH ryostore so the receipt, the content-hashed view, and the
-	// index entry are torn down together.
+	// index entry are torn down together; it finds the store that owns the id.
 	if err := sys.Run(storeTool(), "remove", "plugins", id); err != nil {
 		return fmt.Errorf(i18n.T("remove %q: %w"), id, err)
 	}
@@ -384,7 +383,8 @@ func addAllowed(allow map[string]bool, list string) {
 }
 
 // pluginRow is one `plugin list` element. source is "store" for a receipt-owned
-// install and "dev" for a RYOSTORE_PLUGINS_DIR override.
+// install and "dev" for a RYOSTORE_PLUGINS_DIR override; store names the store a
+// user added that the plugin came from, empty for the official stores.
 type pluginRow struct {
 	ID           string         `json:"id"`
 	Name         string         `json:"name"`
@@ -394,6 +394,7 @@ type pluginRow struct {
 	Enabled      bool           `json:"enabled"`
 	Host         string         `json:"host"`
 	Source       string         `json:"source"`
+	Store        string         `json:"store,omitempty"`
 	Capabilities map[string]any `json:"capabilities,omitempty"`
 }
 
@@ -419,7 +420,11 @@ func cmdPluginList(args []string) error {
 		if r.Enabled {
 			state = i18n.T("on:") + r.Host
 		}
-		fmt.Printf("%-20s %-10s %-6s %-12s %s\n", r.ID, r.Version, r.Source, state, strings.Join(r.Hosts, ","))
+		source := r.Source
+		if r.Store != "" {
+			source += ":" + r.Store
+		}
+		fmt.Printf("%-20s %-10s %-6s %-12s %s\n", r.ID, r.Version, source, state, strings.Join(r.Hosts, ","))
 	}
 	return nil
 }
@@ -431,7 +436,7 @@ func pluginListRows() []pluginRow {
 	state := readPluginsState()
 	rows := []pluginRow{}
 	seen := map[string]bool{}
-	add := func(id, dir, version, source string) {
+	add := func(id, dir, version, source, store string) {
 		if id == "" || seen[id] {
 			return
 		}
@@ -445,7 +450,7 @@ func pluginListRows() []pluginRow {
 		rows = append(rows, pluginRow{
 			ID: id, Name: manifestName(m, id), Version: version,
 			Hosts: manifestHosts(m), Dir: dir,
-			Enabled: st.enabled, Host: st.host, Source: source,
+			Enabled: st.enabled, Host: st.host, Source: source, Store: store,
 			Capabilities: caps,
 		})
 	}
@@ -460,18 +465,11 @@ func pluginListRows() []pluginRow {
 			}
 			pdir := filepath.Join(dir, e.Name())
 			id := manifestString(readManifestMap(filepath.Join(pdir, "manifest.json")), "id")
-			add(id, pdir, "", "dev")
+			add(id, pdir, "", "dev", "")
 		}
 	}
-	entries, err := os.ReadDir(storeReceiptDir())
-	if err == nil {
-		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-				continue
-			}
-			id := strings.TrimSuffix(e.Name(), ".json")
-			add(id, filepath.Join(pluginsInstallRoot(), id), receiptVersion(id), "store")
-		}
+	for _, r := range pluginReceipts() {
+		add(r.id, r.dir, receiptVersion(r.path), "store", r.store)
 	}
 	return rows
 }
@@ -498,17 +496,59 @@ func devPluginDirs() []string {
 // package.
 func storeTool() string { return "ryostore" }
 
-// storeReceiptDir is where the store writes plugin receipts.
-func storeReceiptDir() string {
-	return filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "ryoku", "store", "plugins")
+// storeStateDir is the store's state root; the official stores' plugin
+// receipts sit in plugins/, a store the user added keeps its own under
+// sources/<store>/plugins/.
+func storeStateDir() string {
+	return filepath.Join(sys.Xdg("XDG_STATE_HOME", ".local/state"), "ryoku", "store")
+}
+
+// pluginReceipt is one store-installed plugin: its receipt, the directory its
+// files live in, and the user-added store it came from ("" for official).
+type pluginReceipt struct {
+	id, path, dir, store string
+}
+
+// pluginReceipts lists every store-installed plugin, official stores first.
+// Ryostore installs one copy of an id at a time, whichever store it came from.
+func pluginReceipts() []pluginReceipt {
+	var out []pluginReceipt
+	scan := func(receipts, files, store string) {
+		entries, err := os.ReadDir(receipts)
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+				continue
+			}
+			id := strings.TrimSuffix(e.Name(), ".json")
+			out = append(out, pluginReceipt{id: id, path: filepath.Join(receipts, e.Name()), dir: filepath.Join(files, id), store: store})
+		}
+	}
+	scan(filepath.Join(storeStateDir(), "plugins"), pluginsInstallRoot(), "")
+	stores, _ := os.ReadDir(filepath.Join(storeStateDir(), "sources"))
+	for _, store := range stores {
+		if store.IsDir() {
+			scan(filepath.Join(storeStateDir(), "sources", store.Name(), "plugins"),
+				filepath.Join(sys.Xdg("XDG_DATA_HOME", ".local/share"), "ryoku", "sources", store.Name(), "plugins"),
+				store.Name())
+		}
+	}
+	return out
 }
 
 func pluginHasReceipt(id string) bool {
-	return sys.Exists(filepath.Join(storeReceiptDir(), id+".json"))
+	for _, r := range pluginReceipts() {
+		if r.id == id {
+			return true
+		}
+	}
+	return false
 }
 
-func receiptVersion(id string) string {
-	b, err := os.ReadFile(filepath.Join(storeReceiptDir(), id+".json"))
+func receiptVersion(path string) string {
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return ""
 	}

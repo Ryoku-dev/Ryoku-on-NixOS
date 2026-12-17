@@ -1,0 +1,9 @@
+#!@bash@
+case "${1:-}" in
+    phone)
+        exec @native@ "$@"
+        ;;
+    *)
+        exec @hyperion@ "$@"
+        ;;
+esac

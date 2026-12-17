@@ -17,40 +17,55 @@ type Provider interface {
 	Remove(ctx context.Context, id string) error
 }
 
-// providers is the ordered catalogue registry in rail order. Each later task
-// appends its provider here; BuildCatalog preserves this order. All providers
-// share one cache so a single probe fetches each source once.
+// providers is the ordered catalogue registry in rail order. BuildCatalog
+// preserves this order. Providers from the same source share a cache.
 func providers() []Provider {
 	return providersForOS(isNixOS())
 }
 
 func providersForOS(nixos bool) []Provider {
 	c := newCache()
+	catalog := newCatalogCache()
 	provs := []Provider{
 		newLockProvider(c),
-		newRiceProvider(c),
 		newColorschemeProvider(c),
-		newBarProvider(c),
+		newShellItemProvider("subshells", catalog),
+		newRiceProvider(catalog),
 		newShellQMLProvider(dockProducts, c),
 		newShellQMLProvider(launcherProducts, c),
 		newShellQMLProvider(osdProducts, c),
 		newShellQMLProvider(notificationProducts, c),
 		newShellQMLProvider(sidebarProducts, c),
 		newFastfetchProvider(c),
-		newRyotunesSkinsProvider(c),
 		newVesktopThemesProvider(c),
 		pluginProvider{cache: c},
-		newOmarchyPluginProvider(),
 	}
 	if !nixos {
 		provs = append(provs, newFlatpakProvider())
 	}
 	return append(provs,
-		bundleProvider{cache: c, status: defaultBundleStatus, launch: launchBundleInstall},
-		newDecorProvider(c),
-		newLauncherImageProvider(c),
 		newFastfetchEmblemProvider(c),
 	)
+}
+
+// browseProviders keeps the new store's visible catalogue to the supported
+// subshell and rice sources while preserving legacy providers for removal.
+func browseProviders(provs []Provider) []Provider {
+	result := make([]Provider, len(provs))
+	for i, provider := range provs {
+		if id := provider.Category().ID; id == "subshells" || id == "rices" {
+			result[i] = provider
+		} else {
+			result[i] = unlistedProvider{Provider: provider}
+		}
+	}
+	return result
+}
+
+type unlistedProvider struct{ Provider }
+
+func (unlistedProvider) Load(context.Context, bool) ([]Item, SourceState, error) {
+	return nil, SourceState{}, nil
 }
 
 // owned reports whether the item is present on the machine: fully installed, or
@@ -84,6 +99,7 @@ func BuildCatalog(ctx context.Context, provs []Provider, refresh bool) Catalog {
 	cat := Catalog{
 		GeneratedAt:   time.Now().UTC().Format(time.RFC3339),
 		WindowManager: runningWindowManager(),
+		Machine:       probeMachine(),
 		Categories:    make([]Category, len(provs)),
 		Items:         []Item{},
 	}
@@ -96,20 +112,32 @@ func BuildCatalog(ctx context.Context, provs []Provider, refresh bool) Catalog {
 		c.CachedAt = r.state.CachedAt
 		if r.err != nil {
 			c.Error = r.err.Error()
-		} else {
-			c.Count = len(r.items)
-			settings := hasSettingsSection(c.ID)
-			for j := range r.items {
-				r.items[j].HasSettings = settings
-				if r.items[j].owned() {
-					c.InstalledCount++
-				}
-				if !isBuiltinCatalogItem(r.items[j]) {
-					hasRemoteItems = true
-				}
-			}
-			cat.Items = append(cat.Items, r.items...)
 		}
+		// A failing provider returns no items, except a category joined with
+		// user stores: their items still list when the official store fails.
+		c.Count = len(r.items)
+		settings := hasSettingsSection(c.ID)
+		for j := range r.items {
+			item := &r.items[j]
+			item.HasSettings = settings
+			if item.Source == "" {
+				item.Source, item.SourceName = officialItemSource(*item)
+			}
+			// a built-in ships with Ryoku, so Ryoku made it
+			if isBuiltinCatalogItem(*item) {
+				item.Official = true
+			}
+			if item.owned() {
+				c.InstalledCount++
+			}
+			if !isBuiltinCatalogItem(*item) {
+				hasRemoteItems = true
+			}
+		}
+		if shellCategory(c.ID) {
+			adviseShellItems(r.items, cat.Machine)
+		}
+		cat.Items = append(cat.Items, r.items...)
 		if c.Offline || c.Error != "" {
 			anyFailure = true
 		}

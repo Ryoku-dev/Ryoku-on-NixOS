@@ -1,5 +1,13 @@
-{ pkgs, ryoku }:
+{ pkgs, ryoku, niriOnly ? false, hyperion ? false, userQml ? null, umbrielProvider ? null }:
 
+let
+  # Ryoku QML modules linked into ~/.local/lib/qt6/qml/Ryoku: every module of
+  # the complete user QML tree when there is one, the shell's own otherwise.
+  ryokuQmlModules =
+    if userQml == null
+    then pkgs.lib.concatMapStringsSep " " (m: "\"$qml/Ryoku/${m}\"") [ "Ui" "PluginKit" "FrameBars" "Blobs" "Wm" ]
+    else "\"$qml\"/Ryoku/*";
+in
 pkgs.writeShellApplication {
   name = "ryoku-materialize";
 
@@ -9,6 +17,7 @@ pkgs.writeShellApplication {
     gnugrep
     jq
     systemd
+    util-linux
     # `ryoku materialize` reapplies the Hub's icon theme through these.
     glib
     ryoku.hub
@@ -16,7 +25,7 @@ pkgs.writeShellApplication {
 
   text = ''
     base="${ryoku.desktopData}/share/ryoku/config"
-    qml="${ryoku.qml}/lib/qt-6/qml"
+    qml="${if userQml == null then "${ryoku.qml}/lib/qt-6/qml" else "${userQml}/lib/qt-6/qml"}"
 
     config_home="''${XDG_CONFIG_HOME:-$HOME/.config}"
     user_units="$config_home/systemd/user"
@@ -25,6 +34,22 @@ pkgs.writeShellApplication {
     backup="$state/backups/$stamp"
 
     mkdir -p "$state"
+
+    # The compositor wrapper, ryoku-nix-session-start and the user service can
+    # all materialize at login. Serialize them: every step below assumes it is
+    # the only writer.
+    exec 9>"$state/materialize.lock"
+    flock 9
+
+    # Replace a file in one rename so an interrupted run never leaves a
+    # truncated config behind.
+    install_atomic() {
+      local src="$1" dest="$2" part
+      mkdir -p -- "''${dest%/*}"
+      part="$dest.ryoku-nix.$$"
+      install -m0644 -- "$src" "$part"
+      mv -f -- "$part" "$dest"
+    }
 
     # ----------------------------------------------------------
     # First deployment backup
@@ -90,10 +115,30 @@ pkgs.writeShellApplication {
     # Upstream materialization
     # ----------------------------------------------------------
 
+    ${pkgs.lib.optionalString hyperion ''
+      export RYOKU_WM_EXPERIMENTAL=${if umbrielProvider == null then "0" else "1"}
+    ''}
     export RYOKU_CONFIG_BASE="$base"
 
-    ${ryoku.cli}/bin/ryoku materialize
-    ${ryoku.cli}/bin/ryoku migrate-shell-config
+    # Generate the theme before Hub reapplies the user's saved choice.
+    # Keep the generator's automatic theme selection out of the live session.
+    folder_theme="''${XDG_DATA_HOME:-$HOME/.local/share}/icons/ryoku-folders"
+    if [ ! -e "$folder_theme" ] || [ -L "$folder_theme" ]; then
+      RYOKU_GENERATE_FOLDERS_ONLY=1 ${ryoku.shell}/bin/ryoku-shell folders ||
+        printf 'Ryoku: could not generate folder icons\n' >&2
+    fi
+
+    ${ryoku.cli}/bin/.ryoku-wrapped materialize
+    ${pkgs.lib.optionalString hyperion ''
+      # Run only the retired-widget migration, never the general doctor.
+      if ! PATH="${ryoku.ryostore}/bin:${ryoku.desktopData}/bin:$PATH" \
+        ${ryoku.cli}/bin/.ryoku-wrapped retired-mjw; then
+        printf 'Ryoku: retired MJW widget migration failed; retrying next materialization\n' >&2
+      fi
+    ''}
+    ${pkgs.lib.optionalString (!hyperion) ''
+      ${ryoku.cli}/bin/ryoku migrate-shell-config
+    ''}
 
     niri_gpu="$config_home/niri/gpu.kdl"
 
@@ -158,10 +203,8 @@ EOF
     #
     # Restore them on every materialization: losing either leaves a currently
     # running niri session alive only until its next restart.
-    install -Dm0644 "$base/niri/config.kdl" \
-      "$config_home/niri/config.kdl"
-    install -Dm0644 "$base/niri/autostart.kdl" \
-      "$config_home/niri/autostart.kdl"
+    install_atomic "$base/niri/config.kdl" "$config_home/niri/config.kdl"
+    install_atomic "$base/niri/autostart.kdl" "$config_home/niri/autostart.kdl"
 
     # Provider-generated effective config must be re-authored from desktop.json
     # on every generation switch. A provider update can change how the same
@@ -173,14 +216,21 @@ EOF
     # Ryoku preserves each provider's settings while switched away, so this also
     # guarantees that a later compositor switch starts from the current
     # generation rather than stale settings.lua/rebinds.lua or settings.kdl.
-    ${ryoku.wmHyprland}/bin/ryoku-wm-hyprland apply \
-      "$config_home/ryoku/desktop.json" >/dev/null
+    ${pkgs.lib.optionalString (!niriOnly) ''
+      ${ryoku.wmHyprland}/bin/ryoku-wm-hyprland apply \
+        "$config_home/ryoku/desktop.json" >/dev/null
+    ''}
 
     ${ryoku.wmNiri}/bin/ryoku-wm-niri apply \
       "$config_home/ryoku/desktop.json" >/dev/null
 
-    ${ryoku.wmMango}/bin/ryoku-wm-mango apply \
-      "$config_home/ryoku/desktop.json" >/dev/null
+    ${pkgs.lib.optionalString (umbrielProvider != null) ''
+      store="$config_home/ryoku/desktop.json"
+      if [[ ! -e "$store" && ! -L "$store" ]]; then
+        store=${pkgs.writeText "empty-desktop.json" "{}"}
+      fi
+      ${umbrielProvider}/bin/ryoku-wm-umbriel apply "$store" >/dev/null
+    ''}
 
     # Keep persisted Quick Settings state in step with Ryostage.
     #
@@ -232,7 +282,7 @@ EOF
         )"
 
         if [ "$migrated" != "$modules" ]; then
-          tmp="$shell_store.ryoku-nix-tmp"
+          tmp="$shell_store.ryoku-nix.$$"
 
           jq \
             --argjson modules "$migrated" \
@@ -258,13 +308,6 @@ EOF
       niri/user.kdl \
       niri/settings.kdl \
       niri/rebinds.kdl \
-      mango/monitors.conf \
-      mango/gpu.conf \
-      mango/keyboard.conf \
-      mango/monitors_user.conf \
-      mango/user.conf \
-      mango/settings.conf \
-      mango/rebinds.conf \
       fastfetch/config.jsonc \
       kitty/current-theme.conf
     do
@@ -288,7 +331,8 @@ EOF
 
     mkdir -p "$user_qml"
 
-    for module in Ui PluginKit FrameBars Blobs Wm; do
+    for module_src in ${ryokuQmlModules}; do
+      module="''${module_src##*/}"
       module_path="$user_qml/$module"
 
       # Older NixOS generations copied these modules out of the Nix store with
@@ -300,12 +344,35 @@ EOF
         find "$module_path" -type d -exec chmod u+w {} +
       fi
 
-      rm -rf -- "''${module_path:?}"
+      # Legacy real directory: it must go before a link can take its name.
+      if [ -d "$module_path" ] && [ ! -L "$module_path" ]; then
+        rm -rf -- "''${module_path:?}"
+      fi
 
-      ln -s \
-        "$qml/Ryoku/$module" \
-        "$module_path"
+      # Swap the link in with one rename so Quickshell never sees the module
+      # missing while a session is already running.
+      ln -sfn "$module_src" "$module_path.ryoku-nix.$$"
+      mv -T -- "$module_path.ryoku-nix.$$" "$module_path"
     done
+
+    ${pkgs.lib.optionalString (userQml != null) ''
+      # Compositor binds replace QML_IMPORT_PATH with ~/.local/lib/qt6/qml
+      # (Arch still has /usr/lib/qt6/qml behind it), so the Qt add-on modules
+      # Hyperion's surfaces import live here too, from Hyperion's own Qt.
+      # A real directory of the same name is the user's and is left alone.
+      user_qml_root="$HOME/.local/lib/qt6/qml"
+      for entry in "$qml"/*; do
+        name="''${entry##*/}"
+        [ "$name" = Ryoku ] && continue
+        target="$user_qml_root/$name"
+        if [ -e "$target" ] && [ ! -L "$target" ]; then
+          printf 'ryoku-materialize: keeping user QML directory %s\n' "$target" >&2
+          continue
+        fi
+        ln -sfn "$entry" "$target.ryoku-nix.$$"
+        mv -T -- "$target.ryoku-nix.$$" "$target"
+      done
+    ''}
 
     # Hyprland's bundled plugins are immutable generation-owned packages.
     # Older Ryoku-on-NixOS revisions exposed them through ~/.local symlinks;
@@ -368,6 +435,24 @@ EOF
     if [ "$palette_bridge_enabled" -eq 1 ]; then
       systemctl --user reenable ryoku-palette-bridge.service         >/dev/null 2>&1 || true
     fi
+
+    ${pkgs.lib.optionalString hyperion ''
+      # Hyperion owns the shell daemon. A user drop-in that replaces its
+      # ExecStart (a development build, an older subshell preflight) would
+      # keep running another daemon under Hyperion's shell. Disable it by
+      # renaming, never deleting: renaming it back restores it.
+      for dropin in "$user_units/ryoku-shell.service.d"/*.conf; do
+        [ -f "$dropin" ] || continue
+        if grep -Eq '^[[:space:]]*ExecStart[[:space:]]*=[[:space:]]*[^[:space:]]' "$dropin"; then
+          mv -- "$dropin" "$dropin.disabled-by-hyperion"
+          printf 'ryoku-materialize: disabled %s; Hyperion runs its own shell daemon (rename it back to re-enable)\n' "$dropin" >&2
+          systemctl --user daemon-reload 2>/dev/null || true
+        fi
+      done
+
+      # Hyperion's Ryotunes replaces RyoMarket/preview copies that shadowed it.
+      bash ${../scripts/ryoku-hyperion-retire-ryotunes} "$backup" || true
+    ''}
 
     # ----------------------------------------------------------
     # Seed visible assets without replacing user files
@@ -448,6 +533,6 @@ EOF
         "$(cat "$state/initial-backup-path")"
     fi
 
-    printf '\nLog out and start a Ryoku session (Hyprland, niri, or MangoWM).\n'
+    printf '\nLog out and start a Ryoku session (Hyprland or niri).\n'
   '';
 }

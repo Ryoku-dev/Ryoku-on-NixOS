@@ -3,7 +3,6 @@ name: Sync PR
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-    branches: [unstable-dev, main]
 
 permissions:
   contents: read
@@ -11,6 +10,15 @@ permissions:
 # Bot pushes made with GITHUB_TOKEN do not trigger pull_request workflows. The
 # sync workflow checks clean bot commits; this workflow covers maintainer pushes.
 jobs:
+  sync-test:
+    name: Test upstream sync in local repositories
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: bash nix/tests/test-ryoku-sync.sh
+
   markers:
     name: 'Sync PR: no conflict markers left'
     if: startsWith(github.head_ref, 'sync/')

@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import "../Singletons"
+import Lithic
+import shell.modules.desktop.Singletons
 import "../../../components"
 
 // The three moves: reverse, play or pause, skip. Play/pause wears the sleeve's
@@ -15,6 +16,8 @@ Row {
     // change handler for `accent` and drop the assignment.
     property color inkOnAccent: Theme.surface
     property bool playing: false
+    // the host's shared 20 Hz beat; the play seat breathes on a 40-beat cycle.
+    property int tick: 0
     property bool canPrevious: false
     property bool canNext: false
     property bool canToggle: false
@@ -32,6 +35,8 @@ Row {
         property bool live: true
         property bool pulsing: false
         signal activated()
+        // Material answers a press with the corner, never a dip
+        readonly property bool cornerPress: Theme.design === "material"
 
         width: (move.filled ? 38 : 30) * transport.s
         height: move.width
@@ -47,17 +52,14 @@ Row {
             height: width
             radius: width / 2
             color: transport.accent
-            opacity: 0.18
-            SequentialAnimation on opacity {
-                running: move.pulsing && move.visible
-                loops: Animation.Infinite
-                NumberAnimation { to: 0.08; duration: 1000; easing.type: Easing.InOutSine }
-                NumberAnimation { to: 0.26; duration: 1000; easing.type: Easing.InOutSine }
-            }
+            opacity: move.pulsing ? 0.17 + 0.09 * Math.sin(transport.tick * 0.157) : 0.18
         }
         Rectangle {
             anchors.fill: parent
-            radius: width / 2
+            radius: move.cornerPress && tap.pressed ? Lithic.style.corner.iconButtonPress * transport.s : width / 2
+            Behavior on radius {
+                NumberAnimation { duration: Lithic.duration(Lithic.style.motion.effects); easing.type: Easing.BezierSpline; easing.bezierCurve: Lithic.curve }
+            }
             color: move.filled ? transport.accent
                 : (hover.hovered ? Qt.rgba(transport.ink.r, transport.ink.g, transport.ink.b, 0.10)
                                  : "transparent")
@@ -71,7 +73,7 @@ Row {
             color: move.filled ? transport.inkOnAccent : transport.ink
         }
         // press dip: the same physical acknowledgement the menu rows use.
-        scale: tap.pressed ? 0.92 : 1
+        scale: tap.pressed && !move.cornerPress ? 0.92 : 1
         Behavior on scale { NumberAnimation { duration: Theme.quick; easing.type: Theme.ease } }
 
         HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }

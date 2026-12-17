@@ -2,17 +2,18 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Ryoku.Bus
 import Ryoku.Ui.Singletons
 import "../../../../components"
 import shell.services
 
 // Pill workspaces: each non-special workspace across all monitors is a rounded
-// pill showing up to 3 tiny app icons resolved via DesktopEntries (same method
-// as RailDock). Active workspace pill is expanded and primary-tinted; inactive
+// pill showing up to 3 tiny app icons resolved through the icon service (same
+// method as RailDock). Active workspace pill is expanded and primary-tinted; inactive
 // occupied pills are compact and dimmed; empty workspaces are a small dot.
 // Click switches workspace, vertical wheel cycles. Monitor dividers are dropped
 // in favour of letting the pill sizes carry the visual weight.
-// Caelestia-inspired approach, Ryoku design vocabulary.
+// Uses the same restrained spacing as the rest of the rail kit.
 // Contract 03 sec 2.3/2.4/4.3/4.4.
 Item {
     id: root
@@ -48,6 +49,12 @@ Item {
             (a.output > b.output ? 1 : Number(a.name) - Number(b.name)));
         return out;
     }
+    BusListModel {
+        id: entryModel
+        key: "name"
+        roles: ["name", "output"]
+        rows: root.entries
+    }
 
     // Active set is per-output (the active workspace shown on each output).
     readonly property var activeIds: {
@@ -61,15 +68,6 @@ Item {
         if (Wm.focusedWorkspace)
             s[Wm.focusedWorkspace.name] = true;
         return s;
-    }
-
-    // Icon path resolution: same two-step lookup as RailDock.
-    function iconFor(className) {
-        const desktop = DesktopEntries.heuristicLookup(className);
-        const byEntry = (desktop && desktop.icon) ?
-            Icons.path(desktop.icon, true) : "";
-        return byEntry !== "" ? byEntry :
-            Icons.path(className.toLowerCase(), true);
     }
 
     function focusWorkspace(name) {
@@ -90,7 +88,7 @@ Item {
         Row {
             spacing: 4 * root.scale
             Repeater {
-                model: root.entries
+                model: entryModel
                 delegate: pillComp
             }
         }
@@ -100,7 +98,7 @@ Item {
         Column {
             spacing: 4 * root.scale
             Repeater {
-                model: root.entries
+                model: entryModel
                 delegate: pillComp
             }
         }
@@ -306,7 +304,7 @@ Item {
                     Image {
                         id: wsIcon
                         anchors.fill: parent
-                        source: root.iconFor(wsIconItem.modelData)
+                        source: Icons.appIcon(wsIconItem.modelData)
                         sourceSize.width: root.iconPx
                         sourceSize.height: root.iconPx
                         smooth: true

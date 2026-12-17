@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 )
 
@@ -38,6 +39,8 @@ type Client struct {
 	capsMu sync.Mutex
 	capsOK bool
 	caps   Caps
+
+	warm atomic.Pointer[warmProvider]
 }
 
 // Open resolves the active provider without running it, so constructing one in
@@ -89,7 +92,7 @@ func (c *Client) CapsContext(ctx context.Context) (Caps, error) {
 	if c.bin == "" {
 		return c.caps, ErrNoProvider
 	}
-	out, err := c.runContext(ctx, "caps")
+	out, err := c.call(ctx, "caps")
 	if err != nil {
 		return c.caps, err
 	}
@@ -127,6 +130,25 @@ func (c *Client) CanContext(ctx context.Context, want Capability) bool {
 	return caps.Has(want)
 }
 
+// NestArgv is the provider command that runs a nested session of this
+// compositor in dir at width by height, for a caller that owns the process:
+// it prints {"display":"<socket>"} once the session takes clients and lasts
+// until its stdin closes or it is signalled. Checked against
+// CapNestedSession, so a compositor that cannot nest is a typed error.
+func (c *Client) NestArgv(ctx context.Context, dir string, width, height int) ([]string, error) {
+	if c.bin == "" {
+		return nil, ErrNoProvider
+	}
+	caps, err := c.CapsContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !caps.Has(CapNestedSession) {
+		return nil, fmt.Errorf("%w: %s", ErrUnsupported, CapNestedSession)
+	}
+	return []string{c.bin, "nest", dir, fmt.Sprintf("%dx%d", width, height)}, nil
+}
+
 // Act checks the capability first, so an unsupported action is a typed error
 // rather than a fork that exits zero having done nothing.
 func (c *Client) Act(a Action, args ...string) error {
@@ -148,7 +170,7 @@ func (c *Client) ActContext(ctx context.Context, a Action, args ...string) error
 		}
 	}
 	argv := append([]string{"act", string(a)}, args...)
-	_, err := c.runContext(ctx, argv...)
+	_, err := c.call(ctx, argv...)
 	return err
 }
 
@@ -171,7 +193,7 @@ func (c *Client) ActOutputContext(ctx context.Context, a Action, args ...string)
 			return "", fmt.Errorf("%w: %s", ErrUnsupported, a)
 		}
 	}
-	out, err := c.runContext(ctx, append([]string{"act", string(a)}, args...)...)
+	out, err := c.call(ctx, append([]string{"act", string(a)}, args...)...)
 	if err != nil {
 		return "", err
 	}
@@ -341,6 +363,28 @@ func (c *Client) Plugins(args ...string) ([]byte, error) {
 		return nil, fmt.Errorf("%w: plugins", ErrUnsupported)
 	}
 	return c.run(append([]string{"plugins"}, args...)...)
+}
+
+// Locks returns the provider's keyboard lock flags as JSON. A provider with no
+// lock readout returns its ordinary unknown-verb error, and the caller shows
+// nothing rather than a guess.
+func (c *Client) Locks() ([]byte, error) {
+	if c.bin == "" {
+		return nil, ErrNoProvider
+	}
+	return c.run("locks")
+}
+
+// Hyprdrive runs the provider's hyprdrive verb: its status (the binds it offers
+// and what each would take over) or a layout cycle.
+func (c *Client) Hyprdrive(args ...string) ([]byte, error) {
+	if c.bin == "" {
+		return nil, ErrNoProvider
+	}
+	if !c.Can(CapHyprdrive) {
+		return nil, fmt.Errorf("%w: hyprdrive", ErrUnsupported)
+	}
+	return c.run(append([]string{"hyprdrive"}, args...)...)
 }
 
 // Watch streams frames until ctx is done or the provider exits. onFrame runs on

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"ryoku-cli/internal/host"
@@ -138,7 +137,7 @@ func TestRecStatusLabels(t *testing.T) {
 }
 
 func TestGatherReportIncludesFindings(t *testing.T) {
-	fs := []finding{{"swap kept out of snapshots", warnRes("swapfile in @").withFix("ryoku doctor")}}
+	fs := []finding{{name: "swap kept out of snapshots", res: warnRes("swapfile in @").withFix("ryoku doctor")}}
 	rep := gatherReport(fs)
 	for _, want := range []string{"Ryoku diagnostic report", "swap kept out of snapshots", "swapfile in @", "fix: ryoku doctor", "## system", "## memory", "## packages"} {
 		if !strings.Contains(rep, want) {
@@ -1311,7 +1310,8 @@ func TestHyprFollowMouseNotDefault(t *testing.T) {
 func TestMigrateShellConfig(t *testing.T) {
 	legacy := []byte(`{
         "barEnabled": false, "barPosition": "bottom", "barHeight": 26, "atollVariant": "ryoku",
-        "sidebarLeftPanes": ["stash"], "sidebarRightPanes": ["weather", "calendar", "media"], "sidebarWidth": 360
+        "sidebarLeftPanes": ["stash"], "sidebarRightPanes": ["weather", "calendar", "media"], "sidebarWidth": 360,
+        "gamebar": {"radius": 14, "snap": true}
     }`)
 	out, changes, err := migrateShellConfig(legacy)
 	if err != nil || len(changes) == 0 {
@@ -1355,6 +1355,16 @@ func TestMigrateShellConfig(t *testing.T) {
 		if _, ok := cfg[key]; ok {
 			t.Errorf("retired key %s survived migration", key)
 		}
+	}
+	gameBar, ok := cfg["gamebar"].(map[string]any)
+	if !ok {
+		t.Fatal("gamebar settings must survive migration")
+	}
+	if _, ok := gameBar["radius"]; ok {
+		t.Error("retired gamebar.radius survived migration")
+	}
+	if _, ok := gameBar["snap"]; !ok {
+		t.Error("live gamebar settings must survive migration")
 	}
 	out, changes, err = migrateShellConfig(out)
 	if err != nil || out != nil || changes != nil {
@@ -1672,6 +1682,64 @@ func TestBarStyleDefaultsToKaruma(t *testing.T) {
 		if bs := barStyleOf([]byte(result)); bs != c.want {
 			t.Errorf("%s: barStyle = %q, want %q", c.name, bs, c.want)
 		}
+	}
+}
+
+func TestMigrateRetiresKairosKeys(t *testing.T) {
+	out, changed, err := migrateDockStore([]byte(`{"kairos":{"dateWheel":false,"musicPeek":120,"scale":1.1},"dock":{"pinned":["kitty"]}}`))
+	if err != nil || !changed {
+		t.Fatalf("migrateDockStore: changed=%v err=%v", changed, err)
+	}
+	var config map[string]any
+	if err := json.Unmarshal(out, &config); err != nil {
+		t.Fatal(err)
+	}
+	kairos := config["kairos"].(map[string]any)
+	if _, ok := kairos["dateWheel"]; ok {
+		t.Fatalf("kairos.dateWheel survived: %v", kairos)
+	}
+	if _, ok := kairos["musicPeek"]; ok {
+		t.Fatalf("kairos.musicPeek survived: %v", kairos)
+	}
+	if kairos["scale"] != 1.1 {
+		t.Fatalf("kairos.scale changed: %v", kairos)
+	}
+	if pins := config["dock"].(map[string]any)["pinned"].([]any); len(pins) != 1 || pins[0] != "kitty" {
+		t.Fatalf("dock pins changed: %v", pins)
+	}
+	if _, again, err := migrateDockStore(out); err != nil || again {
+		t.Fatalf("migration is not idempotent: changed=%v err=%v", again, err)
+	}
+}
+
+func TestMigrateAudioBoost(t *testing.T) {
+	out, changed, err := migrateDockStore([]byte(`{"qsbar":{"audioBoost":true,"barGapTop":3},"audio":{}}`))
+	if err != nil || !changed {
+		t.Fatalf("migrateDockStore: changed=%v err=%v", changed, err)
+	}
+	var config map[string]any
+	if err := json.Unmarshal(out, &config); err != nil {
+		t.Fatal(err)
+	}
+	if config["audio"].(map[string]any)["boost"] != true {
+		t.Fatalf("audio.boost was not migrated: %v", config)
+	}
+	if _, exists := config["qsbar"].(map[string]any)["audioBoost"]; exists {
+		t.Fatalf("qsbar.audioBoost survived: %v", config)
+	}
+	if _, again, err := migrateDockStore(out); err != nil || again {
+		t.Fatalf("migration is not idempotent: changed=%v err=%v", again, err)
+	}
+
+	out, changed, err = migrateDockStore([]byte(`{"qsbar":{"audioBoost":true},"audio":{"boost":false}}`))
+	if err != nil || !changed {
+		t.Fatalf("existing target migration: changed=%v err=%v", changed, err)
+	}
+	if err := json.Unmarshal(out, &config); err != nil {
+		t.Fatal(err)
+	}
+	if config["audio"].(map[string]any)["boost"] != false {
+		t.Fatalf("existing audio.boost was overwritten: %v", config)
 	}
 }
 
@@ -1997,6 +2065,90 @@ func TestMigrateStageDockStoreMovesShimaStyle(t *testing.T) {
 	if got["dock"].(map[string]any)["shima"].(map[string]any)["material"] != "solid" {
 		t.Errorf("current Shima material was overwritten: %v", got["dock"])
 	}
+}
+
+// Stage's schema writes its own default pins back into stage-editor.json on
+// every save, so doctor must not read them as a user's legacy pins.
+func TestReconcileDockStoreNeverRepinsStageDefaults(t *testing.T) {
+	root := t.TempDir()
+	cfg := filepath.Join(root, "config")
+	apps := filepath.Join(root, "share", "applications")
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+	t.Setenv("XDG_DATA_DIRS", filepath.Join(root, "share"))
+	for _, dir := range []string{filepath.Join(cfg, "ryoku", "stage"), apps} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"org.gnome.Nautilus.desktop", "kitty.desktop", "firefox.desktop"} {
+		if err := os.WriteFile(filepath.Join(apps, id), []byte("[Desktop Entry]\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shellPath := filepath.Join(cfg, "ryoku", "shell.json")
+	stagePath := filepath.Join(cfg, "ryoku", "stage", "stage-editor.json")
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pins := func() []any {
+		t.Helper()
+		raw, err := os.ReadFile(shellPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		dock, _ := got["dock"].(map[string]any)
+		list, _ := dock["pinned"].([]any)
+		return list
+	}
+	stageDefaults := `{"dock":{"enable":false,"pinnedApps":["org.kde.dolphin","kitty"]}}`
+
+	t.Run("stage defaults on a box without dolphin", func(t *testing.T) {
+		write(shellPath, `{"dock":{"design":"ryoku"}}`)
+		write(stagePath, stageDefaults)
+		for run := range 2 {
+			if res := reconcileDockStore(false); res.status >= recWarn {
+				t.Fatalf("run %d: %s", run, res.detail)
+			}
+			if got := pins(); len(got) != 0 {
+				t.Fatalf("run %d pinned %v from Stage's defaults", run, got)
+			}
+		}
+	})
+
+	t.Run("an unpinned app stays unpinned", func(t *testing.T) {
+		write(shellPath, `{"dock":{"pinned":["kitty"],"pinnedConfigured":true}}`)
+		write(stagePath, `{"dock":{"pinnedApps":["org.kde.dolphin","firefox"]}}`)
+		for run := range 2 {
+			if res := reconcileDockStore(false); res.status >= recWarn {
+				t.Fatalf("run %d: %s", run, res.detail)
+			}
+			if got := pins(); len(got) != 1 || got[0] != "kitty" {
+				t.Fatalf("run %d pins = %v, want [kitty]", run, got)
+			}
+			// Stage saves again between updates
+			write(stagePath, stageDefaults)
+		}
+	})
+
+	t.Run("legacy stage pins migrate only installed apps", func(t *testing.T) {
+		write(shellPath, `{"dock":{}}`)
+		write(stagePath, `{"dock":{"pinnedApps":["org.kde.dolphin","firefox","nautilus"]}}`)
+		if res := reconcileDockStore(false); res.status != recFixed {
+			t.Fatalf("status = %v: %s", res.status, res.detail)
+		}
+		got := pins()
+		if len(got) != 2 || got[0] != "firefox" || got[1] != "nautilus" {
+			t.Fatalf("pins = %v, want [firefox nautilus]", got)
+		}
+	})
 }
 
 // limineDropFlat mirrors the installer's promote surgery: flat placeholder
@@ -2609,89 +2761,6 @@ func TestReconcileBrandLogo(t *testing.T) {
 	})
 }
 
-func TestReconcileRyodecors(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("XDG_PICTURES_DIR", "")
-	repo := t.TempDir()
-	if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
-		t.Skipf("git unavailable: %v %s", err, out)
-	}
-	src := filepath.Join(repo, "ryoku", "assets", "ryodecors")
-	if err := os.MkdirAll(src, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, n := range []string{"a.png", "b.gif"} {
-		if err := os.WriteFile(filepath.Join(src, n), []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("RYOKU_REPO", repo)
-	dst := filepath.Join(home, "Pictures", "ryodecors")
-
-	// check-only reports the gap without copying.
-	if r := reconcileRyodecors(true); r.status != recWouldFix {
-		t.Fatalf("check-only: status=%s detail=%q, want would-fix", r.status.label(), r.detail)
-	}
-	if _, err := os.Stat(filepath.Join(dst, "a.png")); !os.IsNotExist(err) {
-		t.Fatalf("check-only must not copy anything")
-	}
-
-	// fix seeds every shipped file.
-	if r := reconcileRyodecors(false); r.status != recFixed {
-		t.Fatalf("fix: status=%s detail=%q, want fixed", r.status.label(), r.detail)
-	}
-	for _, n := range []string{"a.png", "b.gif"} {
-		if _, err := os.Stat(filepath.Join(dst, n)); err != nil {
-			t.Fatalf("expected %s seeded: %v", n, err)
-		}
-	}
-
-	// a file the user added or swapped survives, and a settled folder is a no-op.
-	userFile := filepath.Join(dst, "mine.png")
-	if err := os.WriteFile(userFile, []byte("mine"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if r := reconcileRyodecors(false); r.status != recOK {
-		t.Fatalf("idempotent run: status=%s, want ok", r.status.label())
-	}
-	if b, _ := os.ReadFile(userFile); string(b) != "mine" {
-		t.Fatalf("a user's own decor file must survive the reconciler")
-	}
-}
-
-// A localized desktop keeps its pictures in ~/Imágenes: the decor art is seeded
-// there and no stray ~/Pictures appears beside it.
-func TestReconcileRyodecorsLocalizedPictures(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("XDG_PICTURES_DIR", filepath.Join(home, "Imágenes"))
-	repo := t.TempDir()
-	if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
-		t.Skipf("git unavailable: %v %s", err, out)
-	}
-	src := filepath.Join(repo, "ryoku", "assets", "ryodecors")
-	if err := os.MkdirAll(src, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(src, "a.png"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("RYOKU_REPO", repo)
-
-	if r := reconcileRyodecors(false); r.status != recFixed {
-		t.Fatalf("fix: status=%s detail=%q, want fixed", r.status.label(), r.detail)
-	}
-	if _, err := os.Stat(filepath.Join(home, "Imágenes", "ryodecors", "a.png")); err != nil {
-		t.Fatalf("decor art must land in the XDG Pictures folder: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(home, "Pictures")); !os.IsNotExist(err) {
-		t.Fatalf("a localized desktop must not grow ~/Pictures (stat err=%v)", err)
-	}
-}
-
 // reconcileFrameBarsStyle converges a store that still names a retired bar style
 // onto the current default, leaving every other key untouched, and does nothing
 // once the value is current or absent.
@@ -2897,21 +2966,28 @@ func TestStrayRyokuFilesSelectsUnownedOnly(t *testing.T) {
 			return []string{"/usr/share/ryoku/boot/default.conf"}, nil
 		case "/etc/systemd/logind.conf.d/10-ryoku-lid.conf":
 			return []string{"/etc/systemd/logind.conf.d/10-ryoku-lid.conf"}, nil
+		case "/usr/lib/environment.d/*ryoku*":
+			return []string{"/usr/lib/environment.d/98-ryoku-dbus.conf", "/usr/lib/environment.d/99-ryoku-session.conf"}, nil
+		case "/usr/share/ryoku/xdg/dbus-1/services/*":
+			return []string{"/usr/share/ryoku/xdg/dbus-1/services/org.freedesktop.secrets.service"}, nil
 		}
 		return nil, nil
 	}
 	// packaged; the rest are seeded unowned by the installer / a dev deploy.
 	owned := func(p string) bool {
-		return p == "/usr/bin/ryoku-gpu" || p == "/usr/share/plymouth/themes/ryoku/logo.png"
+		return p == "/usr/bin/ryoku-gpu" || p == "/usr/share/plymouth/themes/ryoku/logo.png" ||
+			p == "/usr/lib/environment.d/99-ryoku-session.conf"
 	}
 	got := strayRyokuFiles(ryokuSystemGlobs, glob, owned)
 	want := map[string]bool{
-		"/usr/bin/ryoku-dns":                                       true,
-		"/usr/share/polkit-1/rules.d/50-ryoku-dns.rules":           true,
-		"/usr/share/plymouth/themes/ryoku/bullet.png":              true,
-		"/usr/lib/systemd/system/ryoku-network-kill-guard.service": true,
-		"/usr/share/ryoku/boot/default.conf":                       true,
-		"/etc/systemd/logind.conf.d/10-ryoku-lid.conf":             true,
+		"/usr/bin/ryoku-dns":                                                   true,
+		"/usr/share/polkit-1/rules.d/50-ryoku-dns.rules":                       true,
+		"/usr/share/plymouth/themes/ryoku/bullet.png":                          true,
+		"/usr/lib/systemd/system/ryoku-network-kill-guard.service":             true,
+		"/usr/share/ryoku/boot/default.conf":                                   true,
+		"/etc/systemd/logind.conf.d/10-ryoku-lid.conf":                         true,
+		"/usr/lib/environment.d/98-ryoku-dbus.conf":                            true,
+		"/usr/share/ryoku/xdg/dbus-1/services/org.freedesktop.secrets.service": true,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("strayRyokuFiles = %v, want exactly the unowned paths", got)
@@ -2972,28 +3048,6 @@ func TestUpgradeFastfetchOSLine(t *testing.T) {
 	got, changed = upgradeFastfetchOSLine(saved)
 	if !changed || !strings.Contains(got, `ryoku version --pretty 2\u003e/dev/null`) {
 		t.Fatalf("a Hub-saved config (JSON-escaped >) must be upgraded too:\n%s", got)
-	}
-}
-
-func TestStaleUserRyotunesSpotsTheWrapperOnly(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "share"))
-	bin := filepath.Join(dir, "ryotunes")
-	os.WriteFile(bin, []byte("#!/usr/bin/env bash\nexec chromium --app=https://music.youtube.com\n"), 0o755)
-	if got := staleUserRyotunes(bin); got != "the Chromium YouTube Music wrapper" {
-		t.Fatalf("wrapper not recognised: %q", got)
-	}
-	os.WriteFile(bin, []byte("\x7fELF..."), 0o755)
-	if got := staleUserRyotunes(bin); got != "" {
-		t.Fatalf("a user's own binary must be left alone, got %q", got)
-	}
-	os.MkdirAll(filepath.Join(dir, "share", "ryoku"), 0o755)
-	os.WriteFile(filepath.Join(dir, "share", "ryoku", "ryotunes.commit"), []byte("abc\n"), 0o644)
-	if got := staleUserRyotunes(bin); got != "a locally built ryotunes" {
-		t.Fatalf("dev-deploy build not recognised: %q", got)
-	}
-	if got := staleUserRyotunes(filepath.Join(dir, "missing")); got != "" {
-		t.Fatalf("missing file must be nothing, got %q", got)
 	}
 }
 
@@ -3199,6 +3253,37 @@ func TestSessionComponentUsesPackageAndServiceSeams(t *testing.T) {
 	}
 	if sessionComponentPresent([]string{"missing"}, sessionService{"--user", "down"}) {
 		t.Fatal("missing package and down service were accepted")
+	}
+}
+
+func TestSessionComponentsRecogniseTheShellPolkitAgent(t *testing.T) {
+	oldInstalled, oldService := doctorPackageInstalled, doctorService
+	t.Cleanup(func() { doctorPackageInstalled, doctorService = oldInstalled, oldService })
+	doctorPackageInstalled = func(name string) bool { return name == "pipewire" || name == "networkmanager" }
+	t.Setenv("RYOKU_WM", "")
+	t.Setenv("XDG_CURRENT_DESKTOP", wm.ProviderNiri)
+	t.Setenv("RYOKU_HOST_PKGMGR", "pacman")
+	t.Setenv("RYOKU_HOST_INIT", "systemd")
+	t.Setenv("RYOKU_POLKIT_AGENT", "1")
+	stubPath(t, map[string]string{
+		"systemctl": `case "$*" in *" -p Environment --value ryoku-shell.service") echo "RYOKU_POLKIT_AGENT=$TEST_ENABLED";; *) exit 1;; esac`,
+	})
+	for _, tc := range []struct {
+		active  bool
+		enabled string
+		want    bool
+	}{{true, "1", true}, {false, "1", false}, {true, "0", false}} {
+		t.Setenv("TEST_ENABLED", tc.enabled)
+		doctorService = func(args ...string) int {
+			if tc.active && strings.Join(args, " ") == "--user is-active ryoku-shell" {
+				return host.ExitOK
+			}
+			return host.ExitFalse
+		}
+		r := reconcileSessionComponents(true)
+		if tc.want && r.status != recOK || !tc.want && (r.status != recWarn || !strings.Contains(r.detail, "authentication agent")) {
+			t.Fatalf("active=%t enabled=%s: %+v", tc.active, tc.enabled, r)
+		}
 	}
 }
 

@@ -2,7 +2,49 @@
   description = "Nix packaging for the Ryoku desktop";
 
   inputs = {
-    ryokuUpstream.url = "github:Ryoku-dev/ryoku/unstable-dev";
+    ryokuUpstream.follows = "ryokuHyperion";
+    # This tested Hyperion revision is an ancestor of Arch unstable-dev.
+    # Advance it independently after rebasing the NixOS-specific patches.
+    ryokuHyperion.url = "github:Ryoku-dev/ryoku/1275af127286299d58b923498cfd527d86210ec4";
+    ryokuHyperion.inputs.bibataMaterialSrc.follows = "bibataMaterialSrc";
+    ryokuHyperion.inputs.skwdWall.inputs.nixpkgs.follows = "ryokuHyperion/nixpkgs";
+    umbriel = {
+      url = "github:noctalia-dev/umbriel/7bf60c5823f2bde80ea5878352dd399c1addbd62";
+      inputs.nixpkgs.follows = "ryokuPackagesNixpkgs";
+    };
+    umbrielRyokuSrc = {
+      url = "github:Ryoku-dev/ryoku/7561099c2c518c8796adaad7f321ff2bd993d270";
+      flake = false;
+    };
+    ryomarket = {
+      url = "github:Ryoku-dev/ryomarket/feature/hyperion-v2";
+      inputs.nixpkgs.follows = "ryokuHyperion/nixpkgs";
+      inputs.ryoku.follows = "ryokuHyperion";
+    };
+    ryostoreUnified = {
+      url = "git+https://github.com/Ryoku-dev/ryostore-app.git?ref=unstable-dev";
+      flake = false;
+    };
+
+    hyperionRyomanagerSrc = {
+      url = "github:Ryoku-dev/ryomanager/2eb028929d4e58e45c780d1db8fcce8653deb38a";
+      flake = false;
+    };
+
+    # Ryotunes 2.0, the Lithic rewrite Hyperion is built around (its window
+    # rules and docs/lithic target it). Hyperion's own flake still pins the
+    # retired 1.2.0 Rust/Quickshell app.
+    hyperionRyotunesSrc = {
+      url = "github:Ryoku-dev/ryotunes/hyperion";
+      flake = false;
+    };
+
+    # Ryoport's hyperion branch: the v1.0.0 fixes for the Ryoku v2 line.
+    # Built in Hyperion's package set, as upstream builds the v1.0.0 pin.
+    hyperionRyoport = {
+      url = "github:Ryoku-dev/ryoport/hyperion";
+      inputs.nixpkgs.follows = "ryokuHyperion/nixpkgs";
+    };
 
     # Compatibility input for existing consumers which follow their host
     # nixpkgs. Ryoku-owned packages deliberately do not build from this input.
@@ -12,23 +54,18 @@
     # host prevents fetchPnpmDeps and other fixed-output builders from changing
     # underneath a Ryoku release when the host updates nixos-unstable.
     ryokuPackagesNixpkgs.url =
-      "github:NixOS/nixpkgs/56c02bc00adcf003215cc4bd996d6efaf4cff188";
+      "github:NixOS/nixpkgs/1c89083e451e891152365b799595cf7790a43325";
 
-    glazepkg = {
-      url = "github:neur0map/glazepkg";
-      inputs.nixpkgs.follows = "ryokuPackagesNixpkgs";
+    inirSrc = {
+      url = "github:snowarch/iNiR/48cdcecb0f6089cfbb7019054602eab28e154b3b";
+      flake = false;
     };
 
-    hermesAgent = {
-      url = "github:NousResearch/hermes-agent";
-    };
-
-    skwdWall = {
-      url = "github:liixini/skwd-wall/nix";
-    };
+    # Both desktops use the same standalone skwd-paper binary.
+    skwdWall.follows = "ryokuHyperion/skwdWall";
 
     hyprglassSrc = {
-      url = "github:hyprnux/hyprglass/v0.7.0";
+      url = "github:hyprnux/hyprglass/v1.1.1";
       flake = false;
     };
 
@@ -41,24 +78,9 @@
       url = "git+https://codeberg.org/zacoons/imgborders.git?ref=master";
       flake = false;
     };
-
-    # RyoManager task manager, pinned to the approved Ryoku UI build.
-    ryomanagerSrc = {
-      url = "github:Ryoku-dev/ryomanager/459c6714e31276f73025369e722cf4ab48eccbc3";
-      flake = false;
-    };
-
-    # Ryotunes now comes from its own flake (RyotunesNix). It owns the Rust
-    # build, the Quickshell client and the wrapper; Ryoku only supplies the
-    # locked nixpkgs and its own QML modules. flake.lock pins the revision.
-    ryotunesNix = {
-      url = "github:Ryoku-dev/RyotunesNix";
-      inputs.nixpkgs.follows = "ryokuPackagesNixpkgs";
-      inputs.ryoku.follows = "ryokuUpstream";
-    };
   };
 
-  outputs = { self, ryokuUpstream, nixpkgs, ryokuPackagesNixpkgs, glazepkg, hermesAgent, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, ryomanagerSrc, ryotunesNix, ... }:
+  outputs = { self, umbriel, umbrielRyokuSrc, ryokuUpstream, ryokuHyperion, ryomarket, ryostoreUnified, hyperionRyomanagerSrc, hyperionRyotunesSrc, hyperionRyoport, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
     let
       version =
         builtins.replaceStrings
@@ -68,39 +90,63 @@
 
       system = "x86_64-linux";
 
-      quickshellScreencopyFixOverlay = final: prev: {
-        quickshell = prev.quickshell.overrideAttrs (old: {
-          patches = (old.patches or [ ]) ++ [
-            (prev.fetchurl {
-          url = "https://github.com/quickshell-mirror/quickshell/commit/851ab0eac6bdfa9201a1a50e7bc3a6d29af25949.patch";
-          hash = "sha256-g+8NQeFyGK9v76cPM9ogkMSfLH0SGPOyREFkTf6MJ7I=";
-        })
-          ];
-        });
+      quickshellScreencopyFixOverlay = import ./nix/packages/quickshell-screencopy-overlay.nix;
+
+      hyprDynamicCursorsOverlay = final: prev: {
+        hyprlandPlugins = prev.hyprlandPlugins // {
+          hypr-dynamic-cursors =
+            prev.hyprlandPlugins.hypr-dynamic-cursors.overrideAttrs (_old: {
+              version = "0-unstable-2026-10-05";
+
+              src = final.fetchFromGitHub {
+                owner = "VirtCode";
+                repo = "hypr-dynamic-cursors";
+                rev = "2a8d0b735328d874a78ca93b2f201649f712a74a";
+                hash = "sha256-PSt/SRtemvsoGYNFJ7YLiXGxT8EJe3AhmGwt5Vt79aA=";
+              };
+            });
+        };
       };
 
       pkgs = import ryokuPackagesNixpkgs {
         inherit system;
         overlays = [
           quickshellScreencopyFixOverlay
+          hyprDynamicCursorsOverlay
         ];
       };
 
       skwdPaper = skwdWall.packages.${system}.skwd-paper;
 
+      stageOnDemand = import ./nix/packages/ryostage-on-demand.nix {
+        pkgs = hyperionPkgs;
+        nixpkgs = ryokuHyperion.inputs.nixpkgs;
+      };
+
       ryoku = import ./nix/packages {
+        stageOnDemand = stageOnDemand pkgs;
+        # The shared bridges ship in Hyperion too. Reuse its Python and system
+        # libraries while keeping a single helper path for polkit and the CLI.
+        bridgePkgs = hyperionPkgs;
         inherit
           pkgs
           hyprglassSrc
           bibataMaterialSrc
           imgbordersSrc
-          ryomanagerSrc
-          ryotunesNix
           skwdPaper
           version
           ;
 
-        src = self;
+        # A path: input includes .git, unlike the Git source used by CI.
+        # Repository metadata and the installer's local Python bytecode cache
+        # must not change package hashes or enter outputs.
+        src = builtins.path {
+          path = self;
+          name = "source";
+          filter = path: _type:
+            path != "${self}/.git"
+            && path != "${self}/nix/apps/__pycache__";
+        };
       };
 
       ryokuDev = import ./nix/apps/ryoku-dev.nix {
@@ -111,6 +157,10 @@
       ryokuMaterialize = import ./nix/apps/ryoku-materialize.nix {
         inherit pkgs ryoku;
       };
+
+      # Hyperion onboarding. Also published as its own flake under
+      # nix/bootstrap; both evaluate to this derivation.
+      ryokuV2 = import ./nix/bootstrap/package.nix { inherit pkgs; };
 
       ryokuInstallBackend = import ./nix/apps/ryoku-install-backend.nix {
         inherit pkgs;
@@ -135,10 +185,480 @@
         ];
       };
 
+      # Hyperion's own package universe: its nixpkgs pin plus the quickshell
+      # overlay its flake applies (identical to ours), so the derivations
+      # imported below are the same ones the Hyperion flake exports.
+      hyperionPkgs = import ryokuHyperion.inputs.nixpkgs {
+        inherit system;
+        overlays = [ quickshellScreencopyFixOverlay ];
+      };
+
+      hyperionRyoku = import ./nix/packages/hyperion-upstream.nix {
+        inherit ryokuHyperion system;
+        pkgs = hyperionPkgs;
+      };
+
+      # Backport the provider capability contract without moving the rest of Hyperion.
+      hyperionWmContract = target: ''
+        for file in action.go caps.go state.go; do
+          cp "${umbrielRyokuSrc}/ryoku/wm/$file" "${target}/$file"
+        done
+      '';
+      hyperionWmProvider = name: package: package.overrideAttrs (old: {
+        postPatch = (old.postPatch or "") + hyperionWmContract "ryoku/wm" + ''
+          substituteInPlace ryoku/wm/${name}/caps.go \
+            --replace-fail 'wm.CapWindowFloat,' $'wm.CapWindowFloat,\n\twm.CapWindowPlace,'
+        '';
+      });
+      hyperionWmHyprland = hyperionWmProvider "hyprland" hyperionRyoku.wmHyprland;
+      hyperionWmNiri = hyperionWmProvider "niri" hyperionRyoku.wmNiri;
+
+      # Ignore callbacks from retired FileView watchers without changing Qt versions.
+      hyperionQuickshell = hyperionPkgs.quickshell.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./nix/patches/quickshell-fileview-watcher.patch ];
+      });
+      hyperionQuickshellPath = builtins.replaceStrings
+        [ (toString hyperionPkgs.quickshell) ] [ (toString hyperionQuickshell) ];
+      hyperionHelpers = hyperionRyoku.helpers.overrideAttrs (old: {
+        installPhase = stageOnDemand hyperionPkgs (hyperionQuickshellPath old.installPhase);
+      });
+      # Keep Ryogami's normal Go unit tests, but do not gate a system build on
+      # ImageMagick/FFmpeg subprocesses and wall-clock watcher assertions.
+      # Those integration tests must run on a host with real media tooling.
+      hyperionRyogami = hyperionRyoku.ryogami.overrideAttrs (old: {
+        installPhase = hyperionQuickshellPath old.installPhase;
+        postPatch = (old.postPatch or "") + ''
+          substituteInPlace daemon/library_import_test.go \
+            --replace-fail 'filepath.Join("..", "..", "..", "apps", "dolphin"' \
+              'filepath.Join("${ryokuHyperion}/ryoku/apps/dolphin"'
+        '';
+        buildPhase =
+          assert hyperionPkgs.lib.assertMsg
+            (hyperionPkgs.lib.hasInfix "go test -skip '^TestE2E' ./..." old.buildPhase)
+            "Hyperion Ryogami test invocation changed upstream";
+          builtins.replaceStrings
+            [ "go test -skip '^TestE2E' ./..." ]
+            [ "go test -p 1 -parallel 1 -skip '^(TestE2E.*|TestScanGeneratesThumb|TestScanSkipsFreshThumb|TestGenerateWeThumbReadsGIFFrame|TestWorkshopWatchCoalescesWriteBurst)$' ./..." ]
+            old.buildPhase;
+      });
+
+      # Apps Arch Hyperion treats as optional (ryoku-desktop optdepends and
+      # the independently released Ryotunes and Ryoport). They are not part
+      # of the system: RyoMarket's Hyperion edition installs them into the
+      # user's Nix profile from the packages below, and
+      # ryoku-hyperion-shipped-apps delivers the shipped ones once.
+      hyperionOptionalApps = with hyperionRyoku; [ ryotunes ryoport ryomanager waifu2x qmkHid ];
+      # Deliver the standalone store through the existing module. The shell
+      # still uses the legacy CLI for its internal runtime commands.
+      hyperionRetired = [ hyperionRyoku.ryomotion ];
+      hyperionModuleApps = [ hyperionRyoku.ryomarket ];
+      lithicAppIcons = ./nix/assets/lithic-app-icons;
+      # Replace package icons without rebuilding or changing the app binaries.
+      withLithicIcon = package: name: iconID: sizes:
+        hyperionPkgs.symlinkJoin {
+          inherit (package) name meta;
+          paths = [ package ];
+          passthru = package.passthru or { };
+          postBuild = ''
+            destination="$out/share/icons/hicolor/scalable/apps/${iconID}.svg"
+            rm -f "$destination"
+            install -Dm644 "${lithicAppIcons}/${name}.svg" "$destination"
+          '' + hyperionPkgs.lib.concatMapStringsSep "\n" (size: ''
+            destination="$out/share/icons/hicolor/${toString size}x${toString size}/apps/${iconID}.png"
+            rm -f "$destination"
+            install -Dm644 "${lithicAppIcons}/${name}-${toString size}.png" "$destination"
+          '') sizes;
+        };
+      hyperionRyomanager = (import (ryokuHyperion.outPath + "/nix/packages/ryomanager.nix") {
+        pkgs = hyperionPkgs;
+        ryomanagerSrc = hyperionRyomanagerSrc;
+      }).overrideAttrs (old: {
+        version = "0.2.0";
+        __intentionallyOverridingVersion = true;
+        npmDeps = hyperionPkgs.fetchNpmDeps {
+          src = "${hyperionRyomanagerSrc}/frontend";
+          hash = "sha256-8ckiUUOZA9t5M8BDCRO8hXGNFOPmATO5cc9E7p7DMy4=";
+        };
+      });
+      hyperionRyoManager = withLithicIcon hyperionRyomanager "ryomanager" "ryomanager" [ 32 64 128 256 512 ];
+      hyperionWaifu2x = withLithicIcon hyperionRyoku.waifu2x "waifu2x-ncnn-vulkan" "waifu2x-ncnn-vulkan" [ ];
+      hyperionQmkHid = withLithicIcon hyperionRyoku.qmkHid "qmk-hid" "qmk-hid" [ ];
+
+      hyperionRyoMarket = (hyperionPkgs.callPackage "${ryostoreUnified}/nix/package.nix" {
+        appsFlakeRef = "github:Ryoku-dev/Ryoku-on-NixOS/main";
+        hyperionEdition = true;
+        sourceRevision = ryostoreUnified.rev;
+      }).overrideAttrs (old: {
+        postInstall = (old.postInstall or "") + ''
+          install -Dm644 "${lithicAppIcons}/ryostore.svg" "$out/share/icons/hicolor/scalable/apps/dev.ryoku.Ryomarket.svg"
+        '';
+      });
+      hyperionRyoportPackage = withLithicIcon hyperionRyoport.packages.${system}.default "ryoport" "dev.ryoku.ryoport" [ ];
+
+      # Upstream's bundle (Hyperion nix/packages/default.nix) without those.
+      # The Niri-only bundle also drops wmHyprland.
+      # ryoku-hyperion-bundle-provenance checks both against upstream.
+      # Upstream's bundle lists store path strings, so compare by path.
+      withoutPaths = drop: builtins.filter
+        (p: !(builtins.elem (toString p) (map toString drop)));
+
+      # Port af621bd5's deployed-provider switch and NixOS session discovery
+      # into the pinned Hyperion binaries, including their vendored WM seam.
+      hyperionChannelCli = ryoku.cli.overrideAttrs (old: {
+        installPhase = builtins.replaceStrings
+          [ (toString ryoku.desktopData) ]
+          [ (toString hyperionDesktopData) ]
+          old.installPhase;
+      });
+
+      hyperionCli = hyperionRyoku.cli.overrideAttrs (old: {
+        postInstall = (old.postInstall or "") + ''
+          mv "$out/bin/ryoku" "$out/bin/.ryoku-hyperion-entry"
+          substitute ${./nix/scripts/ryoku-hyperion-cli} "$out/bin/ryoku" \
+            --replace-fail '@bash@' "${hyperionPkgs.runtimeShell}" \
+            --replace-fail '@native@' "${hyperionChannelCli}/bin/ryoku" \
+            --replace-fail '@hyperion@' "$out/bin/.ryoku-hyperion-entry"
+          chmod +x "$out/bin/ryoku"
+
+          # Hyperion's host helper does not know about the NixOS phone module.
+          # Route only phone actions through the NixOS-aware host CLI; keep
+          # Hyperion's host implementation for the rest of its commands.
+          mv "$out/bin/ryoku-host" "$out/bin/.ryoku-hyperion-host"
+          substitute ${./nix/scripts/ryoku-hyperion-host} "$out/bin/ryoku-host" \
+            --replace-fail '@bash@' "${hyperionPkgs.runtimeShell}" \
+            --replace-fail '@native@' "${hyperionChannelCli}/bin/ryoku-host" \
+            --replace-fail '@hyperion@' "$out/bin/.ryoku-hyperion-host"
+          chmod +x "$out/bin/ryoku-host"
+        '';
+        postPatch = (old.postPatch or "") + hyperionWmContract "vendor/ryoku-wm" + ''
+          cp ${./ryoku/cli/internal/sys/lithic.go} internal/sys/lithic.go
+        '';
+        installPhase = builtins.replaceStrings
+          [ (toString hyperionRyoku.desktopData) ]
+          [ (toString hyperionDesktopData) ]
+          old.installPhase;
+        patches = (old.patches or [ ]) ++ [
+          ./nix/patches/hyperion-wm-switch-nixos.patch
+          ./nix/patches/hyperion-wm-declarative-switch.patch
+          ./nix/patches/hyperion-wm-sessions-nixos.patch
+          ./nix/patches/hyperion-retired-mjw.patch
+          ./nix/patches/hyperion-materialize-umbriel.patch
+          ./nix/patches/hyperion-cli-lithic.patch
+        ];
+        doCheck = true;
+        checkPhase = ''
+          runHook preCheck
+          RYOKU_TEST_CLI="$PWD/ryoku" \
+            bash ${./nix/tests/test-hyperion-wm-switch.sh}
+          runHook postCheck
+        '';
+      });
+
+      # Catalogue migration is handled by upstream. Keep the NixOS license fix.
+      hyperionRyostore = hyperionRyoku.ryostore.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [
+          ./nix/patches/hyperion-ryostore-license.patch
+        ];
+        postPatch = (old.postPatch or "") + ''
+          substituteInPlace shell_kinds_test.go \
+            --replace-fail 'filepath.Join("..", "..", "..", "shell", "quickshell", "shell", "components.json")' \
+              '"${ryokuHyperion}/ryoku/shell/quickshell/shell/components.json"'
+        '';
+        doCheck = true;
+        checkPhase = ''
+          runHook preCheck
+          go test -mod=vendor -run 'Test(ShellCatalog|Legacy|ModifiedLegacy|ShellsRequire|ProductEntry|Unified|ExpiredSnapshot|RetainedLegacy|WarmCannot|ExplicitLegacy)' .
+          runHook postCheck
+        '';
+      });
+
+      # Mobile needs the synced Go backend, but can share Hyperion's runtime
+      # and assets instead of pulling in a second complete desktop data tree.
+      hyperionMobileHub = import ./nix/packages/ryoku-hub.nix {
+        pkgs = hyperionPkgs;
+        src = self;
+        paletteBridge = hyperionRyoku.paletteBridge;
+        desktopData = hyperionDesktopData;
+      };
+
+      # Keep Hyperion's prompt/cancellation behavior, but activate SDDM through
+      # the NixOS helper instead of re-executing the mutable-host installer.
+      hyperionHub = hyperionRyoku.hub.overrideAttrs (old: {
+        postInstall = (old.postInstall or "") + ''
+          mv "$out/bin/ryoku-hub" "$out/bin/ryoku-hub-hyperion"
+          cat > "$out/bin/ryoku-hub" <<'EOF'
+#!${hyperionPkgs.runtimeShell}
+export PATH="${hyperionPkgs.lib.makeBinPath [ hyperionPkgs.glib ]}:$PATH"
+export GSETTINGS_SCHEMA_DIR="${hyperionPkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${hyperionPkgs.gsettings-desktop-schemas.name}/glib-2.0/schemas"
+case "$1" in
+  mobile) exec ${hyperionMobileHub}/bin/ryoku-hub "$@" ;;
+  *) exec "''${0%/*}/ryoku-hub-hyperion" "$@" ;;
+esac
+EOF
+          chmod +x "$out/bin/ryoku-hub"
+        '';
+        installPhase = builtins.replaceStrings
+          [ (toString hyperionRyoku.desktopData) ]
+          [ (toString hyperionDesktopData) ]
+          old.installPhase;
+        patches = (old.patches or [ ]) ++ [
+          ./nix/patches/hyperion-wm-sessions-nixos.patch
+          ./nix/patches/hyperion-hub-declarative-switch.patch
+          ./nix/patches/hyperion-hub-go-security.patch
+          ./nix/patches/hyperion-media-runtime-test.patch
+        ];
+        postPatch = (old.postPatch or "") + hyperionWmContract "vendor/ryoku-wm" + ''
+          substituteInPlace lock.go \
+            --replace-fail 'exec.Command("pkexec", selfExe(), "lock", "apply-greeter", slug, strconv.FormatBool(clock24h))' \
+              'exec.Command("pkexec", "/run/current-system/sw/bin/ryoku-sddm-theme-apply", slug, strconv.FormatBool(clock24h))'
+          substituteInPlace lock_test.go \
+            --replace-fail '#!/bin/sh' '#!${hyperionPkgs.runtimeShell}' \
+            --replace-fail 'lock apply-greeter clockwork/tape false' \
+              '/run/current-system/sw/bin/ryoku-sddm-theme-apply clockwork/tape false'
+        '';
+        doCheck = true;
+        checkPhase = ''
+          runHook preCheck
+          go test -mod=vendor -run '^(TestSetLockSkin|TestMediaRuntimeResolvesOwnExecutable)' .
+          RYOKU_TEST_CLI=${hyperionCli}/bin/.ryoku-wrapped \
+            RYOKU_TEST_HUB="$PWD/ryoku-hub" \
+            bash ${./nix/tests/test-hyperion-wm-switch.sh}
+          runHook postCheck
+        '';
+      });
+
+      # Restore local progression without replacing upstream Card Studio or account routes.
+      hyperionDesktopData = hyperionRyoku.desktopData.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [
+          ./nix/patches/hyperion-december-desktop.patch
+          ./nix/patches/hyperion-release-hub.patch
+          ./nix/patches/hyperion-home-facts.patch
+        ];
+        postPatch = (old.postPatch or "") + ''
+          # Keep Kit's phone panel on the shared Ryoku source. Hyperion's
+          # pinned desktop still only exposes the KDE Connect pages, while
+          # the shared panel also contains the Ryoku Hub QR pairing flow.
+          phone=ryoku/shell/quickshell/shell/modules/kit/sections/phone
+          mkdir -p "$phone"
+          cp -r ${self}/ryoku/shell/quickshell/shell/modules/kit/sections/phone/. "$phone/"
+          # NixOS owns the unit declaratively. Start it on demand without
+          # trying to enable a mutable upstream user unit.
+          substituteInPlace "$phone/HubStore.qml" \
+            --replace-fail '"enable", "--now", "ryoku-hub-mobile.service"' '"start", "ryoku-hub-mobile.service"'
+
+            # Newer Lithic has its own RowPlane, which shadows the sidebar's.
+            cards=ryoku/shell/quickshell/shell/modules/sidebar/cards
+            mv "$cards/RowPlane.qml" "$cards/PagePlane.qml"
+            sed -i 's/\bRowPlane\b/PagePlane/g' "$cards/PageRow.qml" "$cards/RadioRow.qml"
+
+          for file in \
+            ryoku/hub/quickshell/pages/WindowBehaviour.qml \
+            ryoku/hub/quickshell/registry/provider-map.js \
+            ryoku/hub/quickshell/schema/window-behaviour.js \
+            ryoku/shell/quickshell/shell/modules/bar/framebars/menus/MenuLayoutSwitcher.qml \
+            ryoku/shell/quickshell/shell/modules/bar/framebars/widgets/LayoutControl.qml; do
+            cp "${umbrielRyokuSrc}/$file" "$file"
+          done
+          hub=ryoku/hub/quickshell
+          cp ${./ryoku/hub/quickshell/components/ComputerFacts.qml} "$hub/components/ComputerFacts.qml"
+          mkdir -p "$hub/assets/ryodecors" "$hub/assets/rewards" "$hub/art/maintainers"
+          cp -r ${./nix/assets/hyperion-progression/ryodecors}/. "$hub/assets/ryodecors/"
+          cp -r ${./nix/assets/hyperion-progression/badges}/. "$hub/assets/badges/"
+          cp ${./nix/assets/hyperion-progression/rewards/black-prism.gif} "$hub/assets/rewards/black-prism.gif"
+          cp ${./nix/assets/hyperion-progression/qml/ArchiveSeal.qml} "$hub/components/about/ArchiveSeal.qml"
+          cp ${./ryoku/hub/quickshell/art/maintainers/key-c418.mp3} "$hub/art/maintainers/key-c418.mp3"
+        '';
+        postInstall = (old.postInstall or "") + ''
+          cfg="$out/share/ryoku/config"
+          cp -r ${umbrielRyokuSrc}/ryoku/umbriel "$cfg/umbriel"
+          install -Dm644 ${./ryoku/apps/xfce4/helpers.rc} "$cfg/xfce4/helpers.rc"
+          install -Dm644 ${./ryoku/apps/xfce4/helpers/ryoku-terminal.desktop} \
+            "$out/share/xfce4/helpers/ryoku-terminal.desktop"
+          mkdir -p "$cfg/starship/layouts"
+          cp ryoku/apps/starship/layouts/*.toml "$cfg/starship/layouts/"
+          iconDir="$out/share/icons/hicolor/scalable/apps"
+          for icon in ryoku-settings ryoku-hub ryostore; do
+            install -Dm644 "${lithicAppIcons}/$icon.svg" "$iconDir/$icon.svg"
+          done
+          sed -i 's/^Icon=.*/Icon=ryoku-settings/' "$out/share/applications/ryoku-hub.desktop"
+
+          # Retain the legacy desktop ID for pinned shortcuts without a duplicate menu item.
+          if [ -f "$out/share/applications/ryostore.desktop" ]; then
+            sed -i '/^Name=/c\Name=Ryostore' "$out/share/applications/ryostore.desktop"
+            sed -i '/^NoDisplay=/d' "$out/share/applications/ryostore.desktop"
+            printf '\nNoDisplay=true\n' >> "$out/share/applications/ryostore.desktop"
+          fi
+        '';
+      });
+
+      hyperionShell = hyperionRyoku.shell.overrideAttrs (old: {
+        buildPhase = builtins.replaceStrings
+          [ (toString hyperionRyoku.desktopData) ] [ (toString hyperionDesktopData) ]
+          old.buildPhase;
+        postPatch = (old.postPatch or "") + hyperionWmContract "ryoku/shell/ipc/vendor/ryoku-wm" + ''
+          # The shell daemon runs from the Nix store, so its resolver bridge
+          # must use the packaged NixOS helper instead of an FHS fallback.
+          substituteInPlace ryoku/shell/ipc/folders.go \
+            --replace-fail '"/usr/share/icons/Papirus"' '"${hyperionPkgs.papirus-icon-theme}/share/icons/Papirus"' \
+            --replace-fail 'func selectFolderTheme(cur string) {' \
+              'func selectFolderTheme(cur string) {
+                if os.Getenv("RYOKU_GENERATE_FOLDERS_ONLY") == "1" { return }
+                if b, err := os.ReadFile(filepath.Join(ryokuConfigDir(), "icon-theme")); err == nil && strings.TrimSpace(string(b)) != "" { return }'
+          substituteInPlace ryoku/shell/ipc/network.go \
+            --replace-fail \
+              'var dnsPackagedHelper = "/usr/bin/ryoku-dns"' \
+              'var dnsPackagedHelper = "${ryoku.nixosSystemBridge}/bin/ryoku-dns"'
+        '';
+        patches = (old.patches or [ ]) ++ [
+          ./nix/patches/hyperion-settings-provider.patch
+          ./nix/patches/hyperion-renderer-fallback.patch
+        ];
+      });
+
+      hyperionRyoget = hyperionRyoku.ryoget.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [
+          ./nix/patches/hyperion-ryoget-go-security.patch
+        ];
+      });
+
+      hyperionComponents = map
+        (p: if toString p == toString hyperionRyoku.shell then hyperionShell
+            else if toString p == toString hyperionRyoku.ryogami then hyperionRyogami
+            else if toString p == toString hyperionRyoku.helpers then hyperionHelpers
+            else if toString p == toString hyperionRyoku.cli then hyperionCli
+            else if toString p == toString hyperionRyoku.ryostore then hyperionRyostore
+            else if toString p == toString hyperionRyoku.hub then hyperionHub
+            else if toString p == toString hyperionRyoku.ryoget then hyperionRyoget
+            else if toString p == toString hyperionRyoku.desktopData then hyperionDesktopData
+            else if toString p == toString hyperionRyoku.qml then hyperionQmlRuntime
+            else if toString p == toString hyperionRyoku.wmHyprland then hyperionWmHyprland
+            else if toString p == toString hyperionRyoku.wmNiri then hyperionWmNiri else p)
+        (withoutPaths (hyperionOptionalApps ++ hyperionRetired ++ hyperionModuleApps) hyperionRyoku.bundle.paths);
+      hyperionNiriOnlyComponents =
+        withoutPaths [ hyperionWmHyprland ] hyperionComponents;
+
+      # Keep the compositor-free cursor recipe on Hyperion's sources too.
+      hyperionCursorMaterial = import ./nix/packages/ryoku-cursor-material.nix {
+        pkgs = hyperionPkgs;
+        ryokuSrc = hyperionRyoku.cursorMaterial.src;
+        bibataSrc = ryokuHyperion.inputs.bibataMaterialSrc;
+      };
+
+      # The NixOS bridge must take precedence over upstream helpers with the
+      # same executable names.
+      hyperionNixosBridges = [
+        ryoku.nixosSystemBridge
+        ryoku.nixUpdate
+      ];
+
+      # The synced Phone panel requires the matching Lithic controls and tokens.
+      # Keep Hyperion's Qt toolchain and its accessibility compatibility fix.
+      hyperionLithic = hyperionRyoku.lithic.overrideAttrs (old: {
+        postPatch = (old.postPatch or "") + ''
+          cp -r ${./docs/lithic/library/qml/Lithic}/. qml/Lithic/
+          cp ${./docs/lithic/library/qml/CMakeLists.txt} qml/CMakeLists.txt
+          substituteInPlace qml/Lithic/Disclosure.qml \
+            --replace-fail '    Accessible.expanded: open' '    Accessible.description: open ? "Expanded" : "Collapsed"'
+        '';
+        postInstall = (old.postInstall or "") + ''
+          # Ui imports spatial.js through a filesystem-relative URL.
+          cp ${./docs/lithic/library/qml/Lithic}/*.js "$out/lib/qt-6/qml/Lithic/"
+        '';
+      });
+
+      hyperionUi = hyperionRyoku.ui.overrideAttrs (old: {
+        postPatch = (old.postPatch or "") + ''
+          cp ${./ryoku/ui/PathChooser.qml} PathChooser.qml
+          printf '\nPathChooser 1.0 PathChooser.qml\n' >> qmldir
+          cp "${umbrielRyokuSrc}/ryoku/ui/Singletons/Wm.qml" Singletons/Wm.qml
+        '';
+      });
+
+      hyperionQmlRuntime = import ./nix/packages/hyperion-qml-runtime.nix {
+        pkgs = hyperionPkgs;
+        src = ryokuHyperion;
+        upstreamQml = ryokuHyperion.packages.${system}.ryoku-qml;
+        lithic = hyperionLithic;
+        ui = hyperionUi;
+      };
+
+      hyperionRyotunes = withLithicIcon (import ./nix/packages/hyperion-ryotunes.nix {
+        inherit pkgs;
+        src = hyperionRyotunesSrc;
+        version = builtins.replaceStrings [ "\n" ] [ "" ]
+          (builtins.readFile (hyperionRyotunesSrc + "/VERSION"));
+      }) "ryotunes" "ryotunes" [ 32 64 128 256 512 ];
+
+      # The QML tree compositor-spawned surfaces see (upstream's binds set
+      # QML_IMPORT_PATH to ~/.local/lib/qt6/qml, where Arch also has
+      # /usr/lib/qt6/qml as fallback): Hyperion's Ryoku modules, Ryogami's
+      # and the Qt add-on modules of Hyperion's own Qt. qtdeclarative and
+      # Quickshell's modules are built into qs.
+      hyperionUserQml = hyperionPkgs.buildEnv {
+        name = "ryoku-hyperion-user-qml";
+        paths = [
+          hyperionQmlRuntime
+          hyperionRyogami
+          hyperionPkgs.qt6.qtmultimedia
+          hyperionPkgs.qt6.qtquick3d
+          hyperionPkgs.qt6.qtwayland
+          hyperionPkgs.qt6.qt5compat
+          hyperionPkgs.kdePackages.kirigami.unwrapped
+          hyperionPkgs.kdePackages.syntax-highlighting
+        ];
+        pathsToLink = [ "/lib/qt-6/qml" ];
+      };
+
+      mkHyperionMaterializer = niriOnly:
+        import ./nix/apps/ryoku-materialize.nix {
+          inherit pkgs niriOnly;
+          umbrielProvider = if niriOnly then null else self.packages.${system}.ryoku-wm-umbriel;
+          hyperion = true;
+          userQml = hyperionUserQml;
+          ryoku = ryoku // {
+            cli = hyperionCli;
+            ryostore = hyperionRyostore;
+            hub = hyperionHub;
+            shell = hyperionShell;
+            desktopData = hyperionDesktopData;
+            qml = hyperionQmlRuntime;
+            wmNiri = hyperionWmNiri;
+            wmHyprland = hyperionWmHyprland;
+          };
+        };
+
+      hyperionMaterializer = mkHyperionMaterializer false;
+      hyperionNiriMaterializer = mkHyperionMaterializer true;
+
+      # Hyperion is the default desktop on main.
+      ryokuHyperionNixosBundle = pkgs.symlinkJoin {
+        name = "ryoku-hyperion-nixos-bundle";
+        paths = hyperionNixosBridges ++ hyperionComponents;
+      };
+
+      # Isolated Niri-only v2 composition for programs.ryoku.hyperionNiriOnly.
+      ryokuHyperionNiriNixosBundle = pkgs.symlinkJoin {
+        name = "ryoku-hyperion-niri-nixos-bundle";
+        paths = hyperionNixosBridges ++ hyperionNiriOnlyComponents;
+      };
+
+      ryokuShima = import ./nix/packages/ryoku-shima.nix { inherit pkgs; src = inirSrc; };
+
       ryokuNixosModule =
         import ./nix/modules/ryoku.nix {
-          inherit self hermesAgent ryokuUpstream;
+          inherit self ryokuUpstream ryokuHyperion ryomarket;
           ryokuNixpkgs = pkgs;
+          ryokuHyperionNixpkgs = hyperionPkgs;
+          ryokuHyperionPackages = hyperionRyoku // {
+            desktopData = hyperionDesktopData;
+            shell = hyperionShell;
+            ryogami = hyperionRyogami;
+            helpers = hyperionHelpers;
+            quickshell = hyperionQuickshell;
+            cursorMaterial = hyperionCursorMaterial;
+            wmHyprland = hyperionWmHyprland;
+            wmNiri = hyperionWmNiri;
+          };
         };
 
       ryokuRepo = "github:Ryoku-dev/Ryoku-on-NixOS";
@@ -183,8 +703,7 @@
               browser = "chromium";
               shell = "fish";
               optionalApps = [ "prompt" ];
-              binaryCache = true;
-              ryokuSource = "${ryokuRepo}/unstable-dev";
+              ryokuSource = "${ryokuRepo}/main";
               nixpkgsSource = "github:NixOS/nixpkgs/nixos-unstable";
             };
           };
@@ -200,9 +719,9 @@
 
       nixosModules.default = ryokuNixosModule;
 
-      # Installs follow unstable-dev; ryoku-iso-stable is for images built from main.
-      nixosConfigurations.ryoku-iso = mkRyokuIso "unstable-dev";
-      nixosConfigurations.ryoku-iso-stable = mkRyokuIso "main";
+      # Keep the previous ISO output as an alias for existing build scripts.
+      nixosConfigurations.ryoku-iso = mkRyokuIso "main";
+      nixosConfigurations.ryoku-iso-stable = self.nixosConfigurations.ryoku-iso;
 
       # Evaluation-only configuration: never activated by the installer.
       nixosConfigurations.ryoku-iso-upstream-validation =
@@ -212,7 +731,55 @@
           ];
         };
 
+      # Evaluation-only configuration for the Hyperion desktop.
+      nixosConfigurations.ryoku-iso-hyperion-validation =
+        (mkIsoConfigSystem { }).extendModules {
+          modules = [
+            { programs.ryoku.hyperionPackages.enable = true; }
+          ];
+        };
+
       packages.${system} = {
+        umbriel = umbriel.packages.${system}.default;
+        inherit (umbriel.packages.${system}) xdg-desktop-portal-umbriel;
+        ryoku-wm-umbriel = (import ./nix/packages/ryoku-wm-provider.nix {
+          pkgs = hyperionPkgs;
+          src = umbrielRyokuSrc;
+          provider = "umbriel";
+        }).overrideAttrs {
+          postPatch = ''
+            substituteInPlace ryoku/wm/umbriel/wayland_session.go \
+              --replace-fail 'Exec=/usr/bin/start-umbriel' 'Exec=ryoku-umbriel-session'
+          '';
+        };
+        ryoku-shima = ryokuShima;
+        ryoku-v2 = ryokuV2;
+        ryoku-hyperion-ryogami = hyperionRyogami;
+        ryoku-hyperion-quickshell = hyperionQuickshell;
+        ryoku-hyperion-cursor-material = hyperionCursorMaterial;
+        ryoku-hyperion-hub = hyperionHub;
+        ryoku-hyperion-ryoget = hyperionRyoget;
+        ryoku-hyperion-shell = hyperionShell;
+        ryoku-hyperion-wm-hyprland = hyperionWmHyprland;
+        ryoku-hyperion-wm-niri = hyperionWmNiri;
+        ryoku-hyperion-desktop-data = hyperionDesktopData;
+        ryoku-hyperion-cli = hyperionCli;
+        ryoku-hyperion-ryostore = hyperionRyostore;
+        ryoku-hyperion-qml-runtime = hyperionQmlRuntime;
+        ryoku-hyperion-user-qml = hyperionUserQml;
+        ryoku-hyperion-materialize = hyperionMaterializer;
+        ryoku-hyperion-niri-materialize = hyperionNiriMaterializer;
+        ryomarket-hyperion = hyperionRyoMarket;
+        ryostore-unified = hyperionRyoMarket;
+        ryotunes = hyperionRyotunes;
+        ryostore = hyperionRyostore;
+        ryoport = hyperionRyoportPackage;
+        ryomanager = hyperionRyoManager;
+        waifu2x-ncnn-vulkan = hyperionWaifu2x;
+        qmk-hid = hyperionQmkHid;
+        ryoku-hyperion-desktop = ryokuHyperion.packages.${system}.ryoku-desktop;
+        ryoku-hyperion-nixos-bundle = ryokuHyperionNixosBundle;
+        ryoku-hyperion-niri-nixos-bundle = ryokuHyperionNiriNixosBundle;
         ryoku-upstream-desktop = ryokuUpstream.packages.${system}.ryoku-desktop;
         ryoku-upstream-nixos-bundle = ryokuUpstreamNixosBundle;
         ryoku-install = ryokuInstall;
@@ -236,16 +803,10 @@
         ryoku-nix-update = ryoku.nixUpdate;
         ryoku-hub = ryoku.hub;
         ryoku-palette-bridge = ryoku.paletteBridge;
-        ryoku-rashin = ryoku.rashin;
         ryoku-ryostore = ryoku.ryostore;
-        ryoku-ryomotion = ryoku.ryomotion;
-        ryoku-ryovm-helpers = ryoku.ryovmHelpers;
         ryoku-livewall = ryoku.livewall;
         ryoku-ryogami = ryoku.ryogami;
         ryoku-skwd-paper = ryoku.skwdPaper;
-        ryoku-ryotunes = ryoku.ryotunes;
-        ryomanager = ryoku.ryomanager;
-        ryotunes-unwrapped = ryoku.ryotunesUnwrapped;
         ryoku-keysounds = ryoku.keysounds;
         ryoku-qmk-hid = ryoku.qmkHid;
         ryoku-waifu2x = ryoku.waifu2x;
@@ -254,15 +815,13 @@
         ryoku-desktop-data = ryoku.desktopData;
         ryoku-wm-hyprland = ryoku.wmHyprland;
         ryoku-wm-niri = ryoku.wmNiri;
-        ryoku-wm-mango = ryoku.wmMango;
         ryoku-niri = ryoku.niri;
-        ryoku-mango = ryoku.mango;
         ryoku-xwayland-satellite = ryoku.xwaylandSatellite;
 
         # Ryoku owns its compositor ABI. These come from Ryoku's
         # locked nixpkgs rather than the host's package set.
         ryoku-hyprland = pkgs.hyprland.override {
-          makeWrapper = pkgs.makeBinaryWrapper;
+          makeBinaryWrapper = pkgs.makeBinaryWrapper;
         };
         ryoku-xdg-desktop-portal-hyprland = pkgs.xdg-desktop-portal-hyprland;
         ryoku-matugen = pkgs.matugen;
@@ -277,12 +836,16 @@
 
         ryoku-dev = ryokuDev;
         ryoku-materialize = ryokuMaterialize;
-        gpk = glazepkg.packages.${system}.gpk;
 
         default = ryoku.bundle;
       };
 
       apps.${system} = {
+        ryoku-v2 = {
+          type = "app";
+          program = "${ryokuV2}/bin/ryoku-v2";
+        };
+
         install = {
           type = "app";
           program = "${ryokuInstall}/bin/ryoku-install";
@@ -309,6 +872,131 @@
       };
 
       checks.${system} = {
+        ryoku-hyperion-phone-pairing = import ./nix/tests/hyperion-phone-pairing.nix {
+          inherit pkgs;
+          quickshell = hyperionQuickshell;
+          desktopData = hyperionDesktopData;
+          qmlRuntime = hyperionQmlRuntime;
+          hub = hyperionHub;
+        };
+
+        ryoku-hyperion-umbriel = import ./nix/tests/hyperion-umbriel.nix {
+          inherit pkgs;
+          compositor = self.packages.${system}.umbriel;
+          provider = self.packages.${system}.ryoku-wm-umbriel;
+          materializer = hyperionMaterializer;
+          slimMaterializer = hyperionNiriMaterializer;
+          hyprlandProvider = hyperionWmHyprland;
+          niriProvider = hyperionWmNiri;
+          cli = hyperionCli;
+        };
+
+        ryoku-hyperion-runtime-integrity = import ./nix/tests/hyperion-runtime-integrity.nix {
+          inherit pkgs;
+          quickshell = hyperionQuickshell;
+          desktopData = hyperionDesktopData;
+          oldQuickshell = hyperionPkgs.quickshell;
+          oldDesktopData = hyperionRyoku.desktopData;
+          fullBundle = ryokuHyperionNixosBundle;
+          niriBundle = ryokuHyperionNiriNixosBundle;
+        };
+
+        ryoku-shima-store-universe = pkgs.runCommand "ryoku-shima-store-universe-check"
+          { nativeBuildInputs = [ pkgs.python3 ]; } ''
+            python3 ${./nix/tests/test-shima-install-source.py} \
+              --project-lock ${./flake.lock} \
+              --install-source ${import ./nix/packages/shima-install-source.nix { inherit pkgs; src = self; }} \
+              --overlay ${./nix/packages/quickshell-screencopy-overlay.nix} \
+              --tokens ${./ryoku/ui/Singletons/Tokens.qml}
+            touch "$out"
+          '';
+
+        ryoku-shima-appearance = pkgs.runCommand "ryoku-shima-appearance-check"
+          { nativeBuildInputs = [ pkgs.python3 pkgs.bash ]; } ''
+            python3 ${./nix/tests/test-shima-appearance.py} --runtime ${ryokuShima}
+            touch "$out"
+          '';
+
+        ryoku-shima-layout = pkgs.runCommand "ryoku-shima-layout" {} ''
+          test -x ${ryokuShima}/bin/ryoku-shima
+          test ! -e ${ryokuShima}/bin/inir
+          test -f ${ryokuShima}/share/quickshell/inir/LICENSE
+          for family in Iris Ii Waffle; do
+            test -f ${ryokuShima}/share/quickshell/inir/Shell''${family}Panels.qml
+          done
+          ${ryokuShima}/bin/ryoku-shima --version | grep -F '2.33.0'
+          touch "$out"
+        '';
+
+        # RyoStore builds Shima from the generated install source with a pure
+        # flake evaluation. It must evaluate on its own, to the same derivation
+        # the flake ships.
+        ryoku-subshell-store-source = pkgs.runCommand "ryoku-subshell-store-source-check"
+          { nativeBuildInputs = [ pkgs.python3 pkgs.nix ]; } ''
+            python3 ${./nix/tests/test-subshell-store-source.py} \
+              --install-source ${import ./nix/packages/shima-install-source.nix { inherit pkgs; src = self; }} \
+              --nixpkgs ${ryokuPackagesNixpkgs} \
+              --inir ${inirSrc} \
+              --expected-drv ${builtins.unsafeDiscardStringContext ryokuShima.drvPath}
+            touch "$out"
+          '';
+
+        # The packaged runtime is the only Shima on a NixOS PATH. The models
+        # mirror system-path (package order, first command wins), restricted
+        # to Ryoku's own packages like ryoku-bridge-command-ownership.
+        ryoku-subshell-nix-ownership =
+          let
+            systemPathModel = name: host: pkgs.buildEnv {
+              inherit name;
+              paths = builtins.filter
+                (pkg: pkgs.lib.hasPrefix "ryoku" (pkgs.lib.getName pkg))
+                host.config.environment.systemPackages;
+              pathsToLink = [ "/bin" ];
+              ignoreCollisions = true;
+            };
+            host = mkIsoConfigSystem { };
+            shimaHost = host.extendModules {
+              modules = [ { programs.ryoku.shima.enable = true; } ];
+            };
+          in
+          pkgs.runCommand "ryoku-subshell-nix-ownership-check"
+            { nativeBuildInputs = [ pkgs.python3 ]; } ''
+              python3 ${./nix/tests/test-subshell-nix-ownership.py} \
+                --shima ${ryokuShima} \
+                --system-path ${systemPathModel "ryoku-shima-system-path-model" shimaHost} \
+                --system-path-without-shima ${systemPathModel "ryoku-system-path-model" host} \
+                --desktop-data ${ryoku.desktopData}
+              touch "$out"
+            '';
+
+        # Every host patch reaches the built runtime, and the injected bridge
+        # routes surfaces to Ryoku's tools the same way as the Arch runtime.
+        ryoku-subshell-runtime = pkgs.runCommand "ryoku-subshell-runtime-check"
+          { nativeBuildInputs = [ pkgs.python3 pkgs.git pkgs.nodejs ]; } ''
+            python3 ${./nix/tests/test-subshell-runtime.py} \
+              --runtime ${ryokuShima} \
+              --patch-dir ${./nix/packages/shima} \
+              --patch-dir ${./ryoku/shell/quickshell/inir/patches} \
+              --arch-overlay-patch ${./ryoku/shell/quickshell/shima-overlay/runtime.patch}
+            touch "$out"
+          '';
+
+        # The Python subshell's weather refresh does not start a refresh chain
+        # while the shell daemon cannot persist the location.
+        ryoku-subshell-python-weather = pkgs.runCommand "ryoku-subshell-python-weather-check"
+          {
+            nativeBuildInputs = with pkgs; [ bash coreutils gnugrep gnused jq procps util-linux ];
+          } ''
+            # The scripts call each other through /usr/bin/env, which the
+            # build sandbox lacks.
+            cp -r ${./ryoku/shell/quickshell/shell/modules/bar/barstyles/python/scripts} scripts
+            chmod -R u+w scripts
+            patchShebangs scripts
+            RYOKU_PYTHON_SCRIPTS="$PWD/scripts" \
+              bash ${./tests/subshell-python-weather-recursion.sh}
+            touch "$out"
+          '';
+
         ryoku-installer-options = import ./nix/tests/installer-options.nix {
           inherit pkgs;
           module = self.nixosModules.default;
@@ -319,6 +1007,15 @@
           ''
             RYOKU_INSTALL_TEST_BACKEND=${ryokuInstallBackend}/bin/ryoku-install-backend \
               python3 ${./nix/tests/test-installer-transaction.py}
+            touch "$out"
+          '';
+
+        # Verify the packaged installer and backend through a PTY dry run.
+        ryoku-installer-tui = pkgs.runCommand "ryoku-installer-tui-check"
+          { nativeBuildInputs = [ pkgs.python3 ]; }
+          ''
+            RYOKU_INSTALL_TEST_BINARY=${ryokuInstall}/bin/ryoku-install \
+              python3 ${./nix/tests/test-installer-tui.py}
             touch "$out"
           '';
 
@@ -364,8 +1061,8 @@
             grep -Fq -- '--override-input nixpkgs "$target_nixpkgs_ref"' "$backend"
             grep -Fq -- '--override-input ryoku "$target_source_ref"' "$backend"
             grep -Fq 'choose_install_parallelism' "$backend"
-            grep -Fq -- '--no-cache' "$backend"
-            grep -Fq 'binaryCache = ''${binary_cache_nix};' "$backend"
+            grep -Fq -- '--max-jobs "$jobs"' "$backend"
+            grep -Fq -- '--cores "$cores"' "$backend"
             touch "$out"
           '';
 
@@ -392,7 +1089,6 @@
           in
           assert generic.config.networking.hostName == "ryoku-ci";
           assert generic.config.programs.ryoku.enable;
-          assert generic.config.programs.ryoku.binaryCache.enable;
           assert generic.config.nix.package == nixpkgs.legacyPackages.${system}.nixVersions.latest;
           assert nvidia.config.services.xserver.videoDrivers == [ "nvidia" ];
           assert nvidia.config.hardware.nvidia.modesetting.enable;
@@ -416,6 +1112,21 @@
             touch "$out"
           '';
 
+        ryoku-bridge-command-ownership =
+          let
+            host = (mkIsoConfigSystem { }).config;
+          in
+          import ./nix/tests/bridge-command-ownership.nix {
+            inherit pkgs;
+            bridge = ryoku.nixosSystemBridge;
+            helpers = ryoku.helpers;
+            bundle = ryoku.bundle;
+            shell = ryoku.shell;
+            cli = ryoku.cli;
+            systemPackages = host.environment.systemPackages;
+            polkitRules = host.security.polkit.extraConfig;
+          };
+
         ryoku-installer-wrapper = import ./nix/tests/installer-wrapper.nix {
           inherit pkgs;
           installer = ryokuInstall;
@@ -426,10 +1137,99 @@
           module = self.nixosModules.default;
         };
 
+        # Hosts evaluate the module with their nixpkgs input, whose NixOS
+        # display-manager modules are what Ryoku's defaults interact with.
         ryoku-display-manager = import ./nix/tests/display-manager.nix {
-          inherit pkgs;
+          pkgs = nixpkgs.legacyPackages.${system};
           module = self.nixosModules.default;
         };
+
+        ryostore-unified-layout = pkgs.runCommand "ryostore-unified-layout" { } ''
+          test -x ${hyperionRyoMarket}/bin/ryomarket
+          test -x ${hyperionRyoMarket}/bin/ryostore-content
+          test -x ${hyperionRyostore}/bin/ryostore
+          test -f ${hyperionRyoMarket.content}/share/ryostore/subshells/registry.json
+          test -f ${hyperionRyoMarket.content}/share/ryostore/media/glasspane/widgets-dark.png
+          grep -q '^Name=Ryostore$' ${hyperionRyoMarket}/share/applications/dev.ryoku.Ryostore.desktop
+          grep -q 'RYOSTORE_CONTENT_ROOT' ${hyperionRyoMarket}/bin/ryomarket
+          test "$(${hyperionRyoMarket}/bin/ryomarket --verify-update)" = "${ryostoreUnified.rev}"
+          touch "$out"
+        '';
+
+        ryoku-hyperion-niri-only = import ./nix/tests/hyperion-niri-only.nix {
+          pkgs = nixpkgs.legacyPackages.${system};
+          module = self.nixosModules.default;
+          hyperionPackages = ryokuHyperion.packages.${system};
+          ryokuPackages = self.packages.${system};
+        };
+
+        ryoku-hyperion-lithic-settings = pkgs.runCommand "ryoku-hyperion-lithic-settings-check" { } ''
+          module=lib/qt-6/qml/Lithic/liblithic.so
+          test -s ${hyperionQmlRuntime}/"$module"
+          test -s ${hyperionLithic}/"$module"
+          cmp ${hyperionQmlRuntime}/"$module" ${hyperionLithic}/"$module"
+          if cmp -s ${ryokuHyperion.packages.${system}.ryoku-qml}/"$module" ${hyperionQmlRuntime}/"$module"; then
+            echo "Hyperion runtime still contains the unpatched Lithic module" >&2
+            exit 1
+          fi
+          touch "$out"
+        '';
+
+        ryoku-hyperion-bundle-provenance = import ./nix/tests/hyperion-bundle-provenance.nix {
+          inherit pkgs hyperionRyoku hyperionShell hyperionRyogami hyperionHelpers hyperionHub hyperionRyoget hyperionCli hyperionRyostore hyperionDesktopData hyperionOptionalApps hyperionRetired hyperionModuleApps hyperionQmlRuntime hyperionWmHyprland hyperionWmNiri;
+          hyperionPackages = ryokuHyperion.packages.${system};
+          bridges = hyperionNixosBridges;
+          fullBundle = ryokuHyperionNixosBundle;
+          niriBundle = ryokuHyperionNiriNixosBundle;
+        };
+
+        ryoku-hyperion-cli-lithic = pkgs.runCommand "ryoku-hyperion-cli-lithic-check"
+          { nativeBuildInputs = [ pkgs.python3 pkgs.bash ]; } ''
+            python3 ${./nix/tests/test-hyperion-cli-lithic.py} ${hyperionCli}/bin/ryoku
+            touch "$out"
+          '';
+
+        ryoku-hyperion-card-studio = import ./nix/tests/hyperion-card-studio.nix {
+          pkgs = hyperionPkgs;
+          desktopData = hyperionDesktopData;
+        };
+
+        # The default install's login sessions, read from its evaluated config.
+        ryoku-firstboot-session = import ./nix/tests/firstboot-session.nix {
+          pkgs = nixpkgs.legacyPackages.${system};
+          config = (mkIsoConfigSystem { }).config;
+        };
+
+        # Runs the default install's greeter guard unit as systemd starts it.
+        ryoku-firstboot-greeter-guard =
+          let
+            unit = (mkIsoConfigSystem { }).config.systemd.services.ryoku-greeter-guard;
+          in
+          pkgs.runCommand "ryoku-firstboot-greeter-guard-check" { } ''
+            GUARD=${unit.serviceConfig.ExecStart} \
+            SERVICE_PATH=${unit.environment.PATH} \
+              ${pkgs.bash}/bin/bash ${./nix/tests/test-firstboot-greeter-guard.sh}
+            touch "$out"
+          '';
+
+        # Third-party QML imports of the shell against the default install's
+        # ryoku-shell.service import path. Keep Hyperion's runtime in the check because
+        # it supplies the Lithic module imported by the shell.
+        ryoku-firstboot-qml-imports =
+          let
+            qmlPath = (mkIsoConfigSystem { }).config.systemd.user.services.ryoku-shell.environment.QML2_IMPORT_PATH;
+            thirdParty = builtins.appendContext
+              (builtins.unsafeDiscardStringContext qmlPath)
+              (nixpkgs.lib.filterAttrs (drv: _: (!(nixpkgs.lib.hasInfix "-ryoku-" drv) || nixpkgs.lib.hasInfix "-ryoku-hyperion-qml-runtime" drv))
+                (builtins.getContext qmlPath));
+          in
+          pkgs.runCommand "ryoku-firstboot-qml-imports-check"
+            { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./nix/tests/test-firstboot-qml-imports.py} "${thirdParty}" \
+                ${./ryoku/shell/quickshell} ${./ryoku/ui}
+              touch "$out"
+            '';
 
         # Core runtime
         ryoku-shell = ryoku.shell;
@@ -456,15 +1256,10 @@
         ryoku-cli = ryoku.cli;
         ryoku-hub = ryoku.hub;
         ryoku-palette-bridge = ryoku.paletteBridge;
-        ryoku-rashin = ryoku.rashin;
         ryoku-ryostore = ryoku.ryostore;
-        ryoku-ryomotion = ryoku.ryomotion;
-        ryoku-ryovm-helpers = ryoku.ryovmHelpers;
         ryoku-livewall = ryoku.livewall;
         ryoku-ryogami = ryoku.ryogami;
         ryoku-skwd-paper = ryoku.skwdPaper;
-        ryoku-ryotunes = ryoku.ryotunes;
-        ryomanager = ryoku.ryomanager;
         ryoku-keysounds = ryoku.keysounds;
         ryoku-qmk-hid = ryoku.qmkHid;
         ryoku-waifu2x = ryoku.waifu2x;
@@ -494,9 +1289,7 @@
         ryoku-desktop-data = ryoku.desktopData;
         ryoku-wm-hyprland = ryoku.wmHyprland;
         ryoku-wm-niri = ryoku.wmNiri;
-        ryoku-wm-mango = ryoku.wmMango;
         ryoku-niri = ryoku.niri;
-        ryoku-mango = ryoku.mango;
         ryoku-xwayland-satellite = ryoku.xwaylandSatellite;
         ryoku-helpers = ryoku.helpers;
         ryoku-nixos-system-bridge = ryoku.nixosSystemBridge;
@@ -571,6 +1364,87 @@
           '';
 
         # Nix update helper serialization
+        ryoku-nix-track-edit = pkgs.runCommand "ryoku-nix-track-edit-check"
+          { nativeBuildInputs = [ pkgs.python3 ]; } ''
+            cp -r ${./nix/scripts} scripts
+            cp -r ${./nix/tests} tests
+            mkdir -p bootstrap iso-configs
+            cp ${./nix/bootstrap/package.nix} bootstrap/package.nix
+            cp ${./nix/iso-configs/ryoku.nix} iso-configs/ryoku.nix
+            python3 tests/test-ryoku-nix-track-edit.py
+            python3 tests/test-hyperion-bootstrap-recovery.py
+            RYOKU_HYPERION_CLI_DISPATCH="$PWD/scripts/ryoku-hyperion-cli" bash tests/test-hyperion-cli-dispatch.sh
+            touch "$out"
+          '';
+
+        # Onboarding must not drag in gh (gnupg, pcsclite), a second Nix,
+        # or anything of the desktop, and the bootstrap flake must produce
+        # the same command as this flake.
+        ryoku-v2-bootstrap = pkgs.runCommand "ryoku-v2-bootstrap-check"
+          {
+            closure = pkgs.closureInfo { rootPaths = [ ryokuV2 ]; };
+            bootstrapLock = ./nix/bootstrap/flake.lock;
+            projectLock = ./flake.lock;
+            nativeBuildInputs = [ pkgs.jq ];
+          } ''
+            for forbidden in '-gh-[0-9]' '-gnupg-' '-pcsclite-' '-nix-[0-9]' '-nixos-rebuild' \
+                '-systemd-[0-9]' '-quickshell-' '-ryoku-shell' '-ryoku-qml' '-hyprland-' '-niri-'; do
+              if grep -E -- "$forbidden" "$closure/store-paths"; then
+                echo "ryoku-v2 closure contains $forbidden" >&2
+                exit 1
+              fi
+            done
+            test "$(jq -r .nodes.nixpkgs.locked.rev "$bootstrapLock")" = \
+                 "$(jq -r .nodes.ryokuPackagesNixpkgs.locked.rev "$projectLock")"
+            test "$(jq -r .nodes.nixpkgs.locked.narHash "$bootstrapLock")" = \
+                 "$(jq -r .nodes.ryokuPackagesNixpkgs.locked.narHash "$projectLock")"
+            touch "$out"
+          '';
+
+        ryoku-hyperion-shipped-apps = pkgs.runCommand "ryoku-hyperion-shipped-apps-check"
+          { nativeBuildInputs = with pkgs; [ bash coreutils gnugrep jq ]; } ''
+            RYOKU_SHIPPED_APPS=${./nix/scripts/ryoku-hyperion-shipped-apps} \
+              bash ${./nix/tests/test-hyperion-shipped-apps.sh}
+            touch "$out"
+          '';
+
+        # Every app RyoMarket's Hyperion edition offers is a package here.
+        ryoku-hyperion-optional-apps = pkgs.runCommand "ryoku-hyperion-optional-apps-check" { } ''
+          test -x ${hyperionRyotunes}/bin/ryotunes
+          test -x ${hyperionRyoportPackage}/bin/ryoport
+          test -x ${hyperionRyoManager}/bin/ryomanager
+          test -x ${hyperionWaifu2x}/bin/waifu2x-ncnn-vulkan
+          test -x ${hyperionQmkHid}/bin/qmk_hid
+          cmp ${lithicAppIcons}/ryotunes.svg ${hyperionRyotunes}/share/icons/hicolor/scalable/apps/ryotunes.svg
+          cmp ${lithicAppIcons}/ryoport.svg ${hyperionRyoportPackage}/share/icons/hicolor/scalable/apps/dev.ryoku.ryoport.svg
+          cmp ${lithicAppIcons}/ryomanager.svg ${hyperionRyoManager}/share/icons/hicolor/scalable/apps/ryomanager.svg
+          cmp ${lithicAppIcons}/waifu2x-ncnn-vulkan.svg ${hyperionWaifu2x}/share/icons/hicolor/scalable/apps/waifu2x-ncnn-vulkan.svg
+          cmp ${lithicAppIcons}/qmk-hid.svg ${hyperionQmkHid}/share/icons/hicolor/scalable/apps/qmk-hid.svg
+          cmp ${lithicAppIcons}/ryoku-settings.svg ${hyperionDesktopData}/share/icons/hicolor/scalable/apps/ryoku-settings.svg
+          cmp ${lithicAppIcons}/ryoku-hub.svg ${hyperionDesktopData}/share/icons/hicolor/scalable/apps/ryoku-hub.svg
+          cmp ${lithicAppIcons}/ryostore.svg ${hyperionRyoMarket}/share/icons/hicolor/scalable/apps/dev.ryoku.Ryomarket.svg
+          grep -Fx 'Icon=ryoku-settings' ${hyperionDesktopData}/share/applications/ryoku-hub.desktop
+          touch "$out"
+        '';
+
+        ryoku-hyperion-retire-ryotunes = pkgs.runCommand "ryoku-hyperion-retire-ryotunes-check"
+          { nativeBuildInputs = with pkgs; [ bash coreutils gnugrep procps ]; } ''
+            RYOKU_RETIRE_RYOTUNES=${./nix/scripts/ryoku-hyperion-retire-ryotunes} \
+              bash ${./nix/tests/test-retire-ryotunes.sh}
+            touch "$out"
+          '';
+
+        ryoku-nix-update-track-build-rollback = pkgs.runCommand
+          "ryoku-nix-update-track-build-rollback-check"
+          { nativeBuildInputs = with pkgs; [ bash coreutils gnugrep gnused jq python3 util-linux ]; }
+          ''
+            export RYOKU_NIX_UPDATE_TEST_HELPER=${./nix/scripts/ryoku-nix-update}
+            bash ${./nix/tests/test-nix-update-track-build-rollback.sh}
+            export RYOKU_NIX_FLAKE_EDITOR=${./nix/scripts/ryoku-nix-track-edit.py}
+            bash ${./nix/tests/test-nix-update-verified-revision.sh}
+            touch "$out"
+          '';
+
         ryoku-nix-update-lock = pkgs.runCommand
           "ryoku-nix-update-lock-check"
           {
@@ -620,6 +1494,26 @@
           ''
             RYOKU_NIX_UPDATE_TEST_HELPER=${./nix/scripts/ryoku-nix-update} \
               bash ${./nix/tests/test-nix-update-activation-rollback.sh}
+            touch "$out"
+          '';
+
+        # Interrupted update / channel switch must stop and restore state
+        ryoku-nix-update-interrupt = pkgs.runCommand
+          "ryoku-nix-update-interrupt-check"
+          {
+            nativeBuildInputs = with pkgs; [
+              bash
+              coreutils
+              git
+              gnugrep
+              jq
+              python3
+              util-linux
+            ];
+          }
+          ''
+            RYOKU_NIX_UPDATE_TEST_HELPER=${./nix/scripts/ryoku-nix-update} \
+              bash ${./nix/tests/test-nix-update-interrupt.sh}
             touch "$out"
           '';
 
@@ -678,21 +1572,20 @@
           }
           ''
             for autostart in ${ryoku.desktopData}/share/ryoku/config/hypr/modules/autostart.lua \
-                             ${ryoku.desktopData}/share/ryoku/config/niri/autostart.kdl \
-                             ${ryoku.desktopData}/share/ryoku/config/mango/autostart.conf
+                             ${ryoku.desktopData}/share/ryoku/config/niri/autostart.kdl
             do
               grep -Fq 'ryoku-nix-session-start' "$autostart"
             done
 
             session_module=${./nix/modules/ryoku.nix}
             grep -Fq 'dbus-update-activation-environment --systemd --all' "$session_module"
-            grep -Fq "''${materializer}/bin/ryoku-materialize || true" "$session_module"
+            grep -Fq '    ''${materializeBestEffort}' "$session_module"
             grep -Fq 'systemctl --user restart ryoku-session.target' "$session_module"
 
             niri_module=${./nix/modules/ryoku.nix}
             niri_wrapper="$TMPDIR/niri-session-wrapper-source"
             sed -n '/cat > "$out\/bin\/ryoku-niri-session"/,/chmod 0755/p' "$niri_module" > "$niri_wrapper"
-            grep -Fq "''${materializer}/bin/ryoku-materialize" "$niri_wrapper"
+            grep -Fq "''${materializeBestEffort}" "$niri_wrapper"
             grep -Fq 'exec ''${ryokuNiri}/bin/niri-session' "$niri_wrapper"
             if grep -Fq '[ ! -f "$config_home/niri/config.kdl" ]' "$niri_wrapper"; then
               echo 'Niri session wrapper still conditionally skips generation materialization' >&2
@@ -764,6 +1657,51 @@
             RYOKU_QYLOCK_NIX_MODULE=${./nix/modules/ryoku.nix} \
               python3 ${./nix/tests/test-qylock-pam-materialization.py}
 
+            check_pam() {
+              local qs="$1" pam="$2" libc="$3" ldd="$4"
+              local links
+              links=$("$ldd" "$qs/bin/.quickshell-wrapped")
+              if grep -q 'not found' <<< "$links"; then
+                printf '%s\n' "$links" >&2
+                return 1
+              fi
+              grep -F "libpam.so.0 => $pam/lib/libpam.so.0 " <<< "$links"
+              grep -F "libc.so.6 => $libc/lib/libc.so.6 " <<< "$links"
+              for module in pam_unix pam_deny; do
+                test -f "$pam/lib/security/$module.so"
+                links=$("$ldd" "$pam/lib/security/$module.so")
+                if grep -q 'not found' <<< "$links"; then
+                  printf '%s\n' "$links" >&2
+                  return 1
+                fi
+              done
+              links=$("$ldd" "$pam/lib/security/pam_unix.so")
+              grep -F "libpam.so.0 => $pam/lib/libpam.so.0 " <<< "$links"
+              grep -F "libc.so.6 => $libc/lib/libc.so.6 " <<< "$links"
+            }
+            check_pam ${pkgs.quickshell} ${pkgs.linux-pam} ${pkgs.glibc} ${pkgs.glibc.bin}/bin/ldd
+            check_pam ${hyperionQuickshell} ${hyperionPkgs.linux-pam} ${hyperionPkgs.glibc} ${hyperionPkgs.glibc.bin}/bin/ldd
+
+            touch "$out"
+          '';
+
+        ryoku-materialize-session = import ./nix/tests/materialize-session.nix {
+          inherit pkgs self;
+        };
+        ryoku-sddm-theme-apply = pkgs.runCommand
+          "ryoku-sddm-theme-apply-check"
+          { nativeBuildInputs = [ pkgs.coreutils pkgs.findutils pkgs.gawk ]; }
+          ''
+            RYOKU_PATH=${self} bash ${./nix/tests/test-sddm-theme-apply.sh}
+
+            touch "$out"
+          '';
+
+        ryoku-ci-check-coverage = pkgs.runCommand
+          "ryoku-ci-check-coverage"
+          { nativeBuildInputs = [ pkgs.python3 ]; }
+          ''
+            RYOKU_CI_ROOT=${self} python3 ${./nix/tests/test-ci-check-coverage.py}
             touch "$out"
           '';
 

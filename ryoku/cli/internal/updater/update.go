@@ -11,8 +11,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"ryoku-cli/internal/findings"
 	"ryoku-cli/internal/host"
 	"ryoku-cli/internal/sys"
+	"ryoku-cli/internal/vault"
 	i18n "ryoku-i18n"
 	wm "ryoku-wm"
 	"strings"
@@ -30,6 +32,18 @@ const snapperConfig = "root"
 var (
 	gitSteps = []runStep{
 		{Key: "snapshot", Label: i18n.T("Taking a snapshot")},
+		{Key: "channel", Label: i18n.T("Pulling the latest commits")},
+		{Key: "deploy", Label: i18n.T("Deploying the desktop")},
+		{Key: "doctor", Label: i18n.T("Healing the system")},
+		{Key: "finalize", Label: i18n.T("Finishing up")},
+	}
+	// `ryoku update --system` on a checkout. The base goes first, so the desktop
+	// is built against the libraries it will run on.
+	gitSystemSteps = []runStep{
+		{Key: "snapshot", Label: i18n.T("Taking a snapshot")},
+		{Key: "system", Label: i18n.T("Updating the system packages")},
+		{Key: "aur", Label: i18n.T("Updating AUR packages")},
+		{Key: "flatpak", Label: i18n.T("Updating Flatpak apps")},
 		{Key: "channel", Label: i18n.T("Pulling the latest commits")},
 		{Key: "deploy", Label: i18n.T("Deploying the desktop")},
 		{Key: "doctor", Label: i18n.T("Healing the system")},
@@ -257,6 +271,8 @@ func Update(args []string) (err error) {
 	}
 	defer settleConsole(&err)
 	switch {
+	case checkout && withSystem:
+		progress.begin(gitSystemSteps)
 	case checkout:
 		progress.begin(gitSteps)
 	case withSystem:
@@ -298,17 +314,25 @@ func Update(args []string) (err error) {
 	// checkout: update through the git channel. packaged: pacman + a hand-off
 	// to the freshly installed binary (stage2).
 	if checkout {
+		if withSystem {
+			if err := sys.Sudo(refreshDBArgs(false)[1:]...); err != nil {
+				progress.logf(i18n.T("Could not refresh the package databases: %v"), err)
+			}
+			runSystemLane(systemLanePending(nil))
+		}
 		if err := channelUpdate(); err != nil {
 			progress.fail(err)
 			return err
 		}
-		rashinReindex()
-		prowlRefresh()
-		upgradeRyotunes()
+		vaultRefresh()
+		upgradeIndependentApps()
 		progress.at("doctor")
 		offerSnapperHelpers()
 		runFreshDoctor(true)
 		progress.at("finalize")
+		if !withSystem {
+			reportSystemLane(systemLanePending(nil))
+		}
 		snapperPost(pre, "ryoku-update")
 		return finishRun()
 	}
@@ -349,6 +373,13 @@ func Update(args []string) (err error) {
 			e := fmt.Errorf(i18n.T("cannot read the [ryoku] repository, so there is nothing safe to update: %w"), err)
 			progress.fail(e)
 			return e
+		}
+		if updatePackageManager() == host.Pacman {
+			s, err = prepareRetiredVariantUpdate(s)
+			if err != nil {
+				progress.fail(err)
+				return err
+			}
 		}
 		set = s
 		switch {
@@ -573,8 +604,13 @@ func releaseLine(checkout bool) string {
 // filesystem" conflict paths so a failed run can clear unowned strays and
 // retry. The argv, and why it is not a sysupgrade, live in ryokuset.go.
 func runRyokuUpgrade(set []string) ([]string, error) {
-	return runUpgradeCollecting("Ryoku package upgrade", ryokuInstallArgs(set))
+	args := ryokuInstallArgs(set)
+	return runUpgradeCollecting("Ryoku package upgrade", args)
 }
+
+// systemErrorEnv carries a failed base upgrade to the end of the run, across
+// the stage2 handoff: the run goes on without it, and has to say so.
+const systemErrorEnv = "RYOKU_UPDATE_SYSTEM_ERROR"
 
 // runSystemLane is `ryoku update --system`: the user's lane, opted into. It is
 // the full sysupgrade, so it can move the kernel; that is the point of asking
@@ -591,7 +627,9 @@ func runSystemLane(pending []updateItem) {
 		command = host.DNFCommand() + " upgrade -y --refresh"
 	}
 	progress.logf(i18n.T("Updating %d system package(s) (%s, kernel included)"), len(pending), command)
+	os.Unsetenv(systemErrorEnv)
 	if err := runInhibited("System package upgrade", systemUpgradeArgs()); err != nil {
+		os.Setenv(systemErrorEnv, err.Error())
 		fmt.Fprintf(os.Stderr, i18n.T("warning: the system upgrade reported errors: %v\n"), err)
 	}
 	if manager == host.Pacman && sys.Has("yay") {
@@ -685,12 +723,51 @@ func dbRejection(err error) bool {
 // the target channel cannot satisfy. Removing an unserved meta with -Rdd lets
 // the channel transaction replace it without touching the compositor itself.
 var splitMetapackages = func() []string {
-	metas := []string{"ryoku-desktop-hyprland", "ryoku-desktop-niri"}
-	if retired := wm.RetiredCompositor().VariantPackage; retired != "" {
-		metas = append(metas, retired)
+	packages := []string{"ryoku-desktop-hyprland", "ryoku-desktop-niri"}
+	for _, retired := range wm.RetiredCompositors() {
+		packages = append(packages, retired.VariantPackage)
 	}
-	return metas
+	return packages
 }()
+
+// prepareRetiredVariantUpdate keeps a bootable supported variant in the
+// transaction before removing an obsolete split meta with an exact version pin.
+// A missing replacement in the repository leaves the old variant untouched.
+func prepareRetiredVariantUpdate(set []string) ([]string, error) {
+	for _, retired := range wm.RetiredCompositors() {
+		if !splitMetaInstalled(retired.VariantPackage) {
+			continue
+		}
+		if wm.RetiredCompositorLive(retired) {
+			return nil, fmt.Errorf(i18n.T("the retired %s desktop is still running; log into Hyprland or niri, or rerun `ryoku update` from a TTY after logging out"), retired.ConfigDir)
+		}
+		served := retiredVariantServed()
+		if served[retired.VariantPackage] {
+			continue
+		}
+		target := ryokuDesktopPkg + "-" + supportedCompositorForMove()
+		if !served[target] {
+			return nil, fmt.Errorf(i18n.T("the Ryoku repository does not serve %s; keeping the retired compositor variant installed"), target)
+		}
+		if !splitMetaInstalled(target) {
+			if err := retiredVariantPrefetch(ryokuTarget(target)); err != nil {
+				return nil, fmt.Errorf(i18n.T("could not download %s before retiring %s: %w"), target, retired.VariantPackage, err)
+			}
+		}
+		if err := splitMetaRemove(retired.VariantPackage); err != nil {
+			return nil, fmt.Errorf(i18n.T("could not remove the retired compositor variant %s: %w"), retired.VariantPackage, err)
+		}
+		progress.logf(i18n.T("Moving the retired compositor to %s before upgrading"), target)
+		set = prependMissingMoveTargets(set, ryokuTarget(target))
+	}
+	return set, nil
+}
+
+var retiredVariantServed = repoServedSet
+
+var retiredVariantPrefetch = func(pkg string) error {
+	return privileged("pacman", "-Sw", "--needed", "--noconfirm", pkg)
+}
 
 // Seams over the live box, replaced in tests.
 var (
@@ -747,11 +824,18 @@ func unownedFiles(paths []string) []string {
 
 // RyokuOverwriteGlob names the ryoku-desktop-owned paths that the ISO installer
 // and ryoku/shell/deploy.sh seed unowned before the package began owning them:
-// the privileged helpers, their polkit rules, Plymouth theme, systemd units,
-// initcpio hooks, boot configs, lockscreen bundle, logind drop-in, boot hooks,
-// modules-load policy, udev rules, and the default-app MIME map. A package
-// transition must be able to adopt these paths without an exists-in-filesystem
-// failure. Keep this in sync with the doctor's system ownership repair.
+// the privileged helpers (ryoku-dns, ryoku-network-kill, ryoku-boot-apply,
+// ryoku-wifi-powersave, ryoku-hub), their polkit rules, the Plymouth splash
+// theme, the ryoku-owned systemd units, the mkinitcpio install hooks the HOOKS
+// drop-in names, the shipped boot configs under /usr/share/ryoku/boot, the
+// logind lid-switch drop-in, the boot hook, the uinput modules-load drop-in,
+// the backlight udev rule, the lockscreen greeter bundle, the default-apps
+// mimeapps map, and the keyring's D-Bus environment drop-in and Secret Service
+// override. Every ryoku-desktop (re)install --overwrites these, or the first
+// upgrade that starts owning a seeded path aborts the whole transaction
+// ("exists in filesystem") and blocks every update until the files are removed
+// by hand. Keep in sync with the doctor's ryokuSystemGlobs, which clears the
+// same paths on an already-wedged box.
 const RyokuOverwriteGlob = "/usr/bin/ryoku-*," +
 	"/usr/lib/systemd/system/ryoku-*," +
 	"/usr/lib/initcpio/install/ryoku-*," +
@@ -764,6 +848,10 @@ const RyokuOverwriteGlob = "/usr/bin/ryoku-*," +
 	"/etc/boot/hooks/post.d/*ryoku*," +
 	"/etc/modules-load.d/*ryoku*," +
 	"/usr/lib/udev/rules.d/*ryoku*.rules," +
+	"/usr/lib/environment.d/*ryoku*," +
+	"/usr/share/ryoku/xdg/dbus-1/services/*," +
+	"/usr/share/ryoku/brand/*," +
+	"/usr/share/ryoku/npmrc," +
 	"/usr/local/share/applications/mimeapps.list"
 
 // systemUpgradeArgs is the user's lane, run only by `ryoku update --system`:
@@ -1139,9 +1227,8 @@ func updateStage2(pre string, withSystem bool) (err error) {
 	dropAbort("sleep-guard")
 	_ = powerCutoverLock.Close()
 	powerCutoverLock = nil
-	rashinReindex()
-	prowlRefresh()
-	upgradeRyotunes()
+	vaultRefresh()
+	upgradeIndependentApps()
 
 	progress.at("doctor")
 	offerSnapperHelpers()
@@ -1494,81 +1581,13 @@ func reloadLogindLidPolicy() error {
 	return nil
 }
 
-// rashinReindex refreshes the agent-OS vault after an update so agents see
-// the new system immediately. Best effort: rashin is optional and a failed
-// index never blocks an update.
-func rashinReindex() {
-	if !sys.Has("ryoku-rashin") {
-		return
+// vaultRefresh updates Ryoku's machine map after either update path. A vault
+// problem is reported but never blocks the package or checkout update.
+func vaultRefresh() {
+	progress.detailf(i18n.T("Refreshing the Ryoku vault"))
+	if err := vault.Refresh(); err != nil {
+		fmt.Fprintf(os.Stderr, i18n.T("warning: Ryoku vault refresh failed: %v\n"), err)
 	}
-	progress.detailf(i18n.T("Reindexing the Rashin vault"))
-	if err := sys.Run(pkgBin("ryoku-rashin"), "index"); err != nil {
-		fmt.Fprintf(os.Stderr, i18n.T("warning: rashin reindex failed: %v\n"), err)
-	}
-	// Re-wire every agent after the index: the shipped ryoku skill and Prowl's
-	// skills may have moved or grown with this update, and wire is idempotent.
-	if err := sys.Run(pkgBin("ryoku-rashin"), "wire"); err != nil {
-		fmt.Fprintf(os.Stderr, i18n.T("warning: rashin wire failed: %v\n"), err)
-	}
-}
-
-// prowlManagedLine names the package manager that owns prowl. The line used to
-// say "pacman" on every distribution, which is wrong on the two that are not
-// Arch: the ownership lookup behind it already asks whichever manager the host
-// runs.
-func prowlManagedLine(manager host.PackageManager) string {
-	if manager == "" {
-		return i18n.T("prowl comes from a package; refreshed with the system packages")
-	}
-	return fmt.Sprintf(i18n.T("prowl is managed by %s; refreshed with the system packages"), manager)
-}
-
-// prowlRefresh keeps a dev box's prowl current after an update. A packaged box
-// already got it with the rest of the system packages, so this runs
-// `<bin> update` only when the binary is on PATH but not owned by a package (a
-// dev or manual install). Best effort, one line either way.
-func prowlRefresh() {
-	path, err := exec.LookPath("prowl")
-	if err != nil {
-		return
-	}
-	switch prowlDecide(true, prowlPackageOwned(path)) {
-	case prowlManaged:
-		manager, _ := host.Default().PackageManager()
-		progress.detailf("%s", prowlManagedLine(manager))
-	case prowlSelfUpdate:
-		progress.detailf(i18n.T("Updating prowl"))
-		if err := sys.Run(path, "update"); err != nil {
-			fmt.Fprintf(os.Stderr, i18n.T("warning: prowl update failed: %v\n"), err)
-		}
-	}
-}
-
-// prowlPackageOwned reports whether path belongs to an installed package.
-func prowlPackageOwned(path string) bool {
-	_, err := host.Default().PackageOwner(path)
-	return err == nil
-}
-
-// prowlAction is what an update should do about prowl.
-type prowlAction int
-
-const (
-	prowlNoop       prowlAction = iota // not installed; nothing to do
-	prowlManaged                       // pacman-owned; the system upgrade covered it
-	prowlSelfUpdate                    // dev install; run `<bin> update`
-)
-
-// prowlDecide is the pure update decision, split out so it is unit-testable
-// without a live PATH or pacman.
-func prowlDecide(onPath, pacmanOwned bool) prowlAction {
-	if !onPath {
-		return prowlNoop
-	}
-	if pacmanOwned {
-		return prowlManaged
-	}
-	return prowlSelfUpdate
 }
 
 // clearStalePacmanLock mirrors doctor's reconcilePacmanLock right before the
@@ -1721,7 +1740,26 @@ func askInstall(title, detail string, pkgs []string) bool {
 // of a copy baked into update. best-effort: a finding never fails update.
 func runFreshDoctor(checkout bool) {
 	progress.detailf(i18n.T("Running ryoku doctor"))
+	began := nowMs()
 	_ = sys.Run(doctorBin(checkout), "doctor")
+	progress.setIssues(openIssues(began))
+}
+
+// openIssues is what doctor left open in the run that began then. An older
+// saved run says nothing about this update.
+func openIssues(began int64) []runIssue {
+	var issues []runIssue
+	if said := os.Getenv(systemErrorEnv); said != "" {
+		issues = append(issues, runIssue{ID: "system-packages", Name: i18n.T("system packages"), Detail: said})
+	}
+	run, err := findings.Load()
+	if err != nil || run.At < began {
+		return issues
+	}
+	for _, f := range run.Open() {
+		issues = append(issues, runIssue{ID: f.ID, Name: f.Name, Detail: f.Detail})
+	}
+	return issues
 }
 
 // doctorBin is the CLI that was just updated. A packaged box's is /usr/bin:
@@ -2119,6 +2157,11 @@ func Status(args []string) error {
 		return nil
 	}
 
+	if r.Backend == "nix" && sys.LithicTerminal() && !hasStatusDetail(args) {
+		printLithicStatus(os.Stdout, sys.Lithic(), r, ReleaseName())
+		return nil
+	}
+
 	fmt.Printf(i18n.T("config base:   %s\n"), sys.BaseConfigDir())
 	fmt.Printf(i18n.T("channel:       %s\n"), orDash(r.Channel))
 	if build := r.ChannelBuild; build != nil {
@@ -2152,6 +2195,8 @@ func Status(args []string) error {
 		if r.Available {
 			fmt.Printf("available:     %s\n", orDash(r.Latest))
 			fmt.Printf("behind:        %d commit(s)\n", r.Behind)
+		} else if strings.HasPrefix(r.Source, "github:") && !r.RevisionVerified {
+			fmt.Println("behind:        remote revision unverified")
 		} else {
 			fmt.Println("behind:        up to date")
 		}
@@ -2235,11 +2280,12 @@ type statusReport struct {
 	// waiting, kernel included. `sudo pacman -Syu` takes those; `ryoku update`
 	// deliberately does not, so Available stays about the Ryoku lane alone and
 	// the update button never offers a run that would move none of them.
-	Packages      []updateItem `json:"packages"`
-	SystemPending int          `json:"systemUpdates"`
-	Backend       string       `json:"backend,omitempty"`
-	CanUpdate     bool         `json:"canUpdate"`
-	Source        string       `json:"source,omitempty"`
+	Packages         []updateItem `json:"packages"`
+	SystemPending    int          `json:"systemUpdates"`
+	Backend          string       `json:"backend,omitempty"`
+	CanUpdate        bool         `json:"canUpdate"`
+	RevisionVerified bool         `json:"revisionVerified,omitempty"`
+	Source           string       `json:"source,omitempty"`
 	// packaged boxes: the release this box runs (/etc/ryoku-release) and the
 	// one its channel serves now (release.json beside the channel's db), so
 	// the island and the Hub can say "v0.55.7 -> v0.55.9" instead of a sha.
@@ -2284,7 +2330,7 @@ func buildStatus() statusReport {
 	// box ends up looking updated while its kernel never moves.
 	r.Packages = systemPackageUpdates()
 	r.SystemPending = len(r.Packages)
-	addRyotunesUpdate(&r)
+	addIndependentAppUpdates(&r)
 	return r
 }
 
@@ -2295,8 +2341,10 @@ func baseStatus() statusReport {
 	if r, ok := channelStatus(); ok {
 		// a checkout has no release, but it runs a named line (CODENAME)
 		r.ReleaseName = ReleaseName()
-		if check, ok := readCheckedPointer(); ok {
-			r.ChannelCheck = &check
+		if gatedChannel(r.Channel) {
+			if check, ok := readCheckedPointer(); ok {
+				r.ChannelCheck = &check
+			}
 		}
 		return r
 	}
@@ -2311,8 +2359,10 @@ func baseStatus() statusReport {
 	}
 	r := packagedStatus(installed, latest)
 	if checkout {
-		if check, ok := readCheckedPointer(); ok {
-			r.ChannelCheck = &check
+		if gatedChannel(ryokuChannel()) {
+			if check, ok := readCheckedPointer(); ok {
+				r.ChannelCheck = &check
+			}
 		}
 		return r
 	}
@@ -2440,7 +2490,7 @@ func pendingUpdates() []updateItem {
 	scanner := bufio.NewScanner(strings.NewReader(string(out)))
 	for scanner.Scan() {
 		fields := strings.Fields(scanner.Text())
-		if len(fields) >= 4 && fields[2] == "->" && !externalReleasePkgs[fields[0]] {
+		if len(fields) >= 4 && fields[2] == "->" && !externalRelease(fields[0]) {
 			updates = append(updates, updateItem{Name: fields[0], Old: fields[1], New: fields[3]})
 		}
 	}
@@ -2885,7 +2935,9 @@ func login1GraphicalUserProperties(properties map[string]dbus.Variant) bool {
 	desktop, desktopOK := properties["Desktop"].Value().(string)
 	desktop = strings.ToLower(desktop)
 	supported := false
-	for _, provider := range wm.Providers() {
+	// Detection, not an offer: a live session of an unoffered provider is
+	// still a graphical session the update must not sleep out from under.
+	for _, provider := range wm.AllProviders() {
 		if desktop == strings.ToLower(provider) {
 			supported = true
 			break

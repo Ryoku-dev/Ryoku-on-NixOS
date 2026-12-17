@@ -2,37 +2,37 @@ name: Release Notes
 
 # Publishes a GitHub Release from the Note: trailers authors wrote on their
 # commits (see CONTRIBUTING.md and bin/ryoku-release-notes). A stable v* tag
-# becomes an immutable release; each unstable-dev bump refreshes one rolling
-# "unstable" pre-release holding everything landed since the last stable tag.
+# becomes an immutable release; each main push refreshes one rolling
+# "rolling" pre-release holding everything landed since the last stable tag.
 # A stable release is also announced to Discord (the DISCORD_WEBHOOK_URL secret,
-# shared with discord-notifications.yml); the rolling unstable pre-release is not,
+# shared with discord-notifications.yml); the rolling pre-release is not,
 # to keep the channel quiet.
 #
-# stable-release.yml and unstable-version-bump.yml dispatch this explicitly,
+# stable-release.yml dispatches this explicitly,
 # because tags and commits pushed with GITHUB_TOKEN do not fire push triggers.
 # A hand-pushed v* tag still fires the push trigger below on its own.
 
 on:
   push:
     branches:
-      - unstable-dev
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
     inputs:
       mode:
-        description: stable (a v* tag) or unstable (the rolling pre-release)
+        description: stable (a v* tag) or rolling (the rolling pre-release)
         type: choice
         options:
           - stable
-          - unstable
-        default: unstable
+          - rolling
+        default: rolling
       ref:
-        description: the v* tag for stable; a commit or branch for unstable
+        description: the v* tag for stable; a commit or branch for rolling
         required: false
         default: ''
       from:
-        description: previous unstable commit for an incremental manual publish
+        description: previous rolling commit for an incremental manual publish
         required: false
         default: ''
 
@@ -70,7 +70,7 @@ jobs:
                 ref="${{ github.ref_name }}"
                 ;;
               *)
-                mode="unstable"
+                mode="rolling"
                 ref="$(git rev-parse HEAD)"
                 from="${{ github.event.before }}"
                 ;;
@@ -82,16 +82,16 @@ jobs:
           fi
           [[ -n $ref ]] || ref="$(git rev-parse HEAD)"
 
-          if [[ $mode == "unstable" ]]; then
+          if [[ $mode == "rolling" ]]; then
             if [[ -z $from || $from =~ ^0+$ ]]; then
-              if git rev-parse -q --verify 'refs/tags/unstable^{commit}' >/dev/null 2>&1; then
-                from="$(git rev-parse 'refs/tags/unstable^{commit}')"
+              if git rev-parse -q --verify 'refs/tags/rolling^{commit}' >/dev/null 2>&1; then
+                from="$(git rev-parse 'refs/tags/rolling^{commit}')"
               else
                 from="$(git rev-parse "${ref}^" 2>/dev/null || true)"
               fi
             fi
             if [[ -n $from ]] && ! git merge-base --is-ancestor "$from" "$ref" 2>/dev/null; then
-              echo "::warning::Unstable notes baseline $from is not an ancestor of $ref; using the previous commit instead."
+              echo "::warning::Rolling notes baseline $from is not an ancestor of $ref; using the previous commit instead."
               from="$(git rev-parse "${ref}^" 2>/dev/null || true)"
             fi
           fi
@@ -118,25 +118,14 @@ jobs:
             # the most recent stable tag before this one bounds the range; a
             # first-ever release has none, so the notes span all history.
             from="$(git describe --tags --abbrev=0 --match 'v*' "${REF}^" 2>/dev/null || true)"
-            # the line's name (CODENAME) titles the release; the first release
-            # of a line opens with its story from release/names.md.
             name="$(git show "$REF:CODENAME" 2>/dev/null | tr -d '[:space:]' || true)"
-            title="Ryoku ${name:+$name }${version}"
-            intro="$(mktemp)"
-            if [[ -n $name ]]; then
-              prev_name=""
-              [[ -n $from ]] && prev_name="$(git show "$from:CODENAME" 2>/dev/null | tr -d '[:space:]' || true)"
-              if [[ $prev_name != "$name" ]]; then
-                git show "$REF:release/names.md" 2>/dev/null \
-                  | awk -v h="## $name" '$0 == h {on=1; next} /^## / {on=0} on && (NF || seen) {seen=1; print}' >"$intro"
-              fi
-            fi
+            title="Ryoku on NixOS ${name:+$name }${version}"
             prerelease=""
             case "$version" in
               *alpha* | *beta* | *rc*) prerelease="--prerelease" ;;
             esac
 
-            MEDIA_REF="$REF" ./bin/ryoku-release-notes "$from" "$REF" --title "$title" --intro "$intro" >"$body"
+            MEDIA_REF="$REF" ./bin/ryoku-release-notes "$from" "$REF" --title "$title" >"$body"
 
             if gh release view "$REF" >/dev/null 2>&1; then
               gh release edit "$REF" --title "$title" --notes-file "$body"
@@ -149,12 +138,12 @@ jobs:
             # secret. The message carries the published GitHub changelog verbatim
             # (its ### New/Fixed/Removed headings render natively in Discord) in a
             # branded embed with the wordmark banner. Stable only, so the rolling
-            # unstable pre-release never floods the channel; non-fatal, so a
+            # rolling pre-release never floods the channel; non-fatal, so a
             # webhook hiccup can never fail the release.
             if [[ -n "${DISCORD_WEBHOOK_URL:-}" ]]; then
               release_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$REF"
               raw="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/ryoku/assets/brand"
-              footer="Ryoku Arch : For the sake of power and beauty."
+              footer="Ryoku on NixOS"
               notes_file="$(mktemp)"
               # pull the changelog straight from the published GitHub release, so
               # Discord shows exactly what the release page shows.
@@ -175,7 +164,7 @@ jobs:
                      allowed_mentions: { parse: [] },
                      content: ("**" + $title + " is now available.**"),
                      embeds: [ {
-                       author: { name: "Ryoku Arch", icon_url: ($raw + "/logo-mark.png") },
+                       author: { name: "Ryoku on NixOS", icon_url: ($raw + "/logo-mark.png") },
                        title: $title,
                        url: $url,
                        description: $desc,
@@ -196,18 +185,18 @@ jobs:
               esac
             fi
           else
-            # The rolling unstable release carries only this update's notes.
+            # The rolling release carries only this update's notes.
             # Recreating it still emits one release event for Discord, but old
-            # patch notes are no longer replayed on every unstable push.
+            # patch notes are no longer replayed on every rolling push.
             to="$REF"
             from="$FROM"
             version="$(git show "$to:VERSION" 2>/dev/null | tr -d '[:space:]')"
-            title="Ryoku ${version} (unstable)"
+            title="Ryoku on NixOS ${version} (rolling)"
 
             MEDIA_REF="$to" ./bin/ryoku-release-notes "$from" "$to" --title "$title" >"$body"
 
-            gh release delete unstable --cleanup-tag --yes 2>/dev/null || true
-            gh release create unstable --title "$title" --notes-file "$body" --prerelease --target "$to"
+            gh release delete rolling --cleanup-tag --yes 2>/dev/null || true
+            gh release create rolling --title "$title" --notes-file "$body" --prerelease --target "$to"
           fi
 
           {

@@ -24,8 +24,8 @@ import (
 // setting silently reverting was the hazard of the Hub and the daemon both
 // writing it directly).
 //
-// The daemon owns a typed schema for the reference namespaces plus Ryoku's Ask
-// and Controls state. Those are validated: enum membership and integer ranges
+// The daemon owns a typed schema for the reference namespaces plus Ryoku's
+// Controls state. Those are validated: enum membership and integer ranges
 // are rejected, float strength/contrast/opacity values clamp into range, and
 // Controls drops unknown or duplicate layouts; unowned top-level keys pass through.
 //
@@ -36,7 +36,7 @@ import (
 //
 //	subscribe settings                       the current file as JSON, re-pushed on any change
 //	call settings.patch {"path":..,"value":..} set one leaf (validated for schema keys)
-//	call settings.reset {"path":..}            restore a schema key to its shipped default
+//	call settings.reset {"path":..}            restore a key to its default: a schema key's shipped value, a passthrough key removed
 
 // contractKeys is the set of top-level namespaces the daemon owns a schema for.
 // A patch whose first path segment is one of these is validated; anything else is
@@ -51,16 +51,17 @@ var contractKeys = map[string]bool{
 	"menus":             true,
 	"notifications":     true,
 	"wallpaper":         true,
-	"ask":               true,
 	"phone":             true,
 	"controls":          true,
 	"batteryAlerts":     true,
+	"audio":             true,
 	"sounds":            true,
+	"gamebar":           true,
 }
 
 const (
 	dockEdgeGapDefault = 0
-	dockEdgeGapMin     = 0
+	dockEdgeGapMin     = -24
 	dockEdgeGapMax     = 64
 )
 
@@ -72,16 +73,23 @@ var (
 	positionValues        = []string{"Left", "Right", "Top", "TopLeft", "TopRight", "Bottom", "BottomLeft", "BottomRight"}
 	notificationPosValues = []string{"Left", "Right", "Center", "BottomRight"}
 	menuExpansionValues   = []string{"AlwaysExpanded", "ExpandBothWays", "ExpandUp", "ExpandDown"}
-	tempUnitValues        = []string{"Metric", "Imperial"}
 	contentFitValues      = []string{"Contain", "Cover", "Fill", "ScaleDown", "Center", "Tile"}
 	videoEngineValues     = []string{"ryogami", "in_shell"}
+	// theme.design: the design language every Ryoku surface draws in (shape, surfaces,
+	// selection), read by the Lithic library and ryoku/ui Tokens
+	designValues         = []string{"lithic", "material", "adwaita", "fluent"}
+	subshellDesignValues = []string{"system", "original"}
+	// theme.colours: whether Ryoku's own surfaces wear Ryoku's signature colours or the
+	// desktop's palette (the wallpaper's, or a named scheme); light or dark is the
+	// desktop's (matugen.json mode), so it is not kept here
+	coloursValues         = []string{"ryoku", "wallpaper"}
+	contrastValues        = []string{"standard", "high"}
+	tintValues            = []string{"off", "low", "medium"}
 	quickSettingsIconVals = []string{"Arch", "Fedora", "Hyprland", "Nix"}
-	matugenPrefValues     = []string{"Darkness", "Lightness", "Saturation", "LessSaturation", "Value"}
-	matugenTypeValues     = []string{"Content", "Expressive", "Fidelity", "FruitSalad", "Monochrome", "Neutral", "Rainbow", "TonalSpot", "Vibrant"}
-	matugenModeValues     = []string{"Light", "Dark"}
 	orientationValues     = []string{"Horizontal", "Vertical"}
+	voiceAlignValues      = []string{"left", "right"}
 	locQueryTypeValues    = []string{"Coordinates", "City"}
-	controlSectionIDs     = []string{"vitals", "connections", "powerProfile", "media", "levels", "bottomControls"}
+	controlSectionIDs     = []string{"connections", "levels", "media", "powerProfile", "vitals", "bottomControls"}
 	controlPositionValues = []string{"top-left", "top-center", "top-right", "center"}
 	controlElementIDs     = []string{
 		"identity", "cpu", "cpuTemperature", "liveGraph", "memory", "gpu", "network", "disk", "battery",
@@ -89,7 +97,7 @@ var (
 		"mediaArtwork", "mediaTrack", "mediaTransport",
 		"volume", "brightness",
 		"lock", "sleep", "logout", "restart", "powerOff",
-		"nightLight", "keepAwake", "doNotDisturb", "micMute", "gamingMode", "panelSettings", "pluginCards",
+		"nightLight", "keepAwake", "doNotDisturb", "micMute", "gamingMode", "voiceControl", "panelSettings", "pluginCards",
 	}
 
 	// 23 bar widgets, all unit variants (no per-item config).
@@ -122,7 +130,7 @@ var (
 
 // settings mirrors the reference configuration schema (contract 14), minus the
 // icon-theme group, custom-CSS file, and app-launcher menu that Ryoku does not
-// consume. Ask and Controls are Ryoku's typed shell state.
+// consume. Controls is Ryoku's typed shell state.
 type settings struct {
 	DeckFrostEnabled  bool                  `json:"deckFrostEnabled"`
 	DeckFrost         float64               `json:"deckFrost"`
@@ -133,17 +141,57 @@ type settings struct {
 	Menus             menusSettings         `json:"menus"`
 	Notifications     notificationsSettings `json:"notifications"`
 	Wallpaper         wallpaperSettings     `json:"wallpaper"`
-	Ask               askSettings           `json:"ask"`
 	Phone             phoneSettings         `json:"phone"`
 	Controls          controlsSettings      `json:"controls"`
 	BatteryAlerts     batteryAlertsSettings `json:"batteryAlerts"`
+	Audio             audioSettings         `json:"audio"`
 	Sounds            soundsSettings        `json:"sounds"`
+	GameBar           gameBarSettings       `json:"gamebar"`
+}
+
+// gameBarSettings is the Game Bar overlay: the master switch, the placement
+// snapping and guide, the settle curve, the look, and the Discord Voice widget.
+type gameBarSettings struct {
+	Enabled   bool    `json:"enabled"`
+	Dim       float64 `json:"dim"`
+	Fade      int     `json:"fade"`
+	Scale     float64 `json:"scale"`
+	Snap      bool    `json:"snap"`
+	SnapReach int     `json:"snapReach"`
+	SnapGrid  int     `json:"snapGrid"`
+	GuideGrid bool    `json:"guideGrid"`
+	GridStep  int     `json:"gridStep"`
+	GridAlpha float64 `json:"gridAlpha"`
+	Spring    float64 `json:"spring"`
+	Damping   float64 `json:"damping"`
+	Mass      float64 `json:"mass"`
+	// Voice controls how the Discord card behaves: avatar limit, the fade for
+	// quiet people, and the compact pinned overlay's avatar, names and panel.
+	VoiceAvatars    int     `json:"voiceAvatars"`
+	VoiceVertical   bool    `json:"voiceVertical"`
+	VoiceAlign      string  `json:"voiceAlign"`
+	VoiceNameChars  int     `json:"voiceNameChars"`
+	VoiceDim        bool    `json:"voiceDim"`
+	VoiceDimOpacity float64 `json:"voiceDimOpacity"`
+	VoiceAvatarSize int     `json:"voiceAvatarSize"`
+	VoiceNames      bool    `json:"voiceNames"`
+	VoiceControls   bool    `json:"voiceControls"`
+	VoiceBgOpacity  float64 `json:"voiceBgOpacity"`
 }
 
 type generalSettings struct {
 	ClockFormat24H       bool          `json:"clock_format_24_h"`
 	WeatherLocationQuery locationQuery `json:"weather_location_query"`
-	TemperatureUnit      string        `json:"temperature_unit"`
+}
+
+// audioSettings are global output controls shared by every shell surface and
+// compositor binding, rather than a preference owned by one bar style.
+type audioSettings struct {
+	VolumeStep int `json:"volumeStep"`
+}
+
+func (a *audioSettings) normalize(v *validator) {
+	v.rangeI("audio.volumeStep", &a.VolumeStep, 1, 20)
 }
 
 // locationQuery is the reference's tagged Coordinates|City union flattened to one
@@ -158,23 +206,30 @@ type locationQuery struct {
 }
 
 type themeSettings struct {
-	Theme      string           `json:"theme"`
-	Matugen    matugenSettings  `json:"matugen"`
-	Attributes attributesConfig `json:"attributes"`
-	Motion     motionConfig     `json:"motion"`
-}
-
-type matugenSettings struct {
-	Preference string  `json:"preference"`
-	SchemeType string  `json:"scheme_type"`
-	Mode       string  `json:"mode"`
-	Contrast   float64 `json:"contrast"`
+	Theme          string           `json:"theme"`
+	Design         string           `json:"design"`
+	SubshellDesign string           `json:"subshellDesign"`
+	Colours        string           `json:"colours"`
+	Contrast       string           `json:"contrast"`
+	Tint           string           `json:"tint"`
+	Attributes     attributesConfig `json:"attributes"`
+	Motion         motionConfig     `json:"motion"`
+	Effects        effectsConfig    `json:"effects"`
 }
 
 // motionConfig is the shell-UI animation timing, read live by ryoku/ui Tokens.
 type motionConfig struct {
 	Scale  float64 `json:"scale"`  // 0.25..3.0 global speed (1 = shipped timing)
 	Reduce bool    `json:"reduce"` // collapse animations to instant (accessibility)
+}
+
+// effectsConfig is the shell's own eye-candy on its panels and the dock, read
+// live by the shell's Perf. It is separate from Window style's blur and shadows
+// in desktop.json, which only the window manager draws. Low power, Power Saver
+// and Game Mode still turn both off whatever these say.
+type effectsConfig struct {
+	Glass   bool `json:"glass"`   // frosted glass behind panels and the dock
+	Shadows bool `json:"shadows"` // a drop shadow under panels and the dock
 }
 
 type attributesConfig struct {
@@ -271,6 +326,7 @@ type notificationsSettings struct {
 	NotificationPosition string `json:"notification_position"`
 	PopupWindowMargins   int    `json:"popup_window_margins"`
 	ShowImages           bool   `json:"show_images"`
+	CriticalBypassDnd    bool   `json:"critical_bypass_dnd"`
 }
 
 type wallpaperSettings struct {
@@ -283,16 +339,6 @@ type wallpaperSettings struct {
 	VideoTranscodeWidth int    `json:"video_transcode_width"`
 }
 
-type askSettings struct {
-	Bubble askBubbleSettings `json:"bubble"`
-}
-
-type askBubbleSettings struct {
-	Enabled bool    `json:"enabled"`
-	X       float64 `json:"x"`
-	Y       float64 `json:"y"`
-	Screen  string  `json:"screen"`
-}
 type phoneSettings struct {
 	Enabled              bool                    `json:"enabled"`
 	DesktopNotifications bool                    `json:"desktopNotifications"`
@@ -351,7 +397,6 @@ type phoneWebcamSettings struct {
 }
 
 type phoneMicrophoneSettings struct {
-	Enabled    bool `json:"enabled"`
 	MicGain    int  `json:"micGain"`
 	Monitor    bool `json:"monitor"`
 	SetDefault bool `json:"setDefault"`
@@ -392,11 +437,11 @@ func defaultSettings() *settings {
 		return menuConfig{Position: pos, MinimumWidth: width, Widgets: widgets}
 	}
 	controls := []controlsSection{
-		{ID: "vitals", Visible: true},
 		{ID: "connections", Visible: true},
-		{ID: "powerProfile", Visible: true},
-		{ID: "media", Visible: false},
 		{ID: "levels", Visible: true},
+		{ID: "media", Visible: false},
+		{ID: "powerProfile", Visible: true},
+		{ID: "vitals", Visible: true},
 		{ID: "bottomControls", Visible: true},
 	}
 	return &settings{
@@ -406,12 +451,16 @@ func defaultSettings() *settings {
 		General: generalSettings{
 			ClockFormat24H:       false,
 			WeatherLocationQuery: locationQuery{Type: "Coordinates", Lat: 0, Lon: 0, Name: "", Country: ""},
-			TemperatureUnit:      "Metric",
 		},
 		Theme: themeSettings{
-			Theme:   "Default",
-			Matugen: matugenSettings{Preference: "Darkness", SchemeType: "TonalSpot", Mode: "Dark", Contrast: 0},
-			Motion:  motionConfig{Scale: 1, Reduce: false},
+			Theme:          "Default",
+			Design:         "lithic",
+			SubshellDesign: "system",
+			Colours:        "ryoku",
+			Contrast:       "standard",
+			Tint:           "off",
+			Motion:         motionConfig{Scale: 1, Reduce: false},
+			Effects:        effectsConfig{Glass: true, Shadows: true},
 			Attributes: attributesConfig{
 				Font:          fontConfig{Primary: "", Secondary: "", Tertiary: ""},
 				Sizing:        sizingConfig{RadiusWidget: 8, RadiusWindow: 8, BorderWidth: 2},
@@ -450,9 +499,8 @@ func defaultSettings() *settings {
 			LeftMenuExpansionType:  "AlwaysExpanded",
 			RightMenuExpansionType: "AlwaysExpanded",
 		},
-		Notifications: notificationsSettings{NotificationPosition: "Right", PopupWindowMargins: 0, ShowImages: false},
+		Notifications: notificationsSettings{NotificationPosition: "Right", PopupWindowMargins: 0, ShowImages: false, CriticalBypassDnd: true},
 		Wallpaper:     wallpaperSettings{ContentFit: "Cover", TransitionPreset: "random", VideoEngine: "ryogami", VideoEnabled: true, VideoTranscodeFps: 24, VideoTranscodeWidth: 1920},
-		Ask:           askSettings{Bubble: askBubbleSettings{Enabled: false, X: 0.94, Y: 0.68, Screen: ""}},
 		Phone: phoneSettings{
 			Enabled: false, DesktopNotifications: true,
 			Contacts: phoneContactsSettings{Enabled: true, HideUnnamed: true},
@@ -468,17 +516,43 @@ func defaultSettings() *settings {
 				Recording: phoneRecordingSettings{Folder: ""},
 			},
 			Webcam:     phoneWebcamSettings{CameraFacing: "back", Width: 1280, Height: 720, FPS: 30, VideoDevice: ""},
-			Microphone: phoneMicrophoneSettings{Enabled: false, MicGain: 100, Monitor: false, SetDefault: false},
+			Microphone: phoneMicrophoneSettings{MicGain: 100, Monitor: false, SetDefault: false},
 			Alarm:      phoneAlarmSettings{Enabled: true, PollMinutes: 10, ClockApps: []string{}, IgnorePackages: []string{}},
 		},
 		Controls: controlsSettings{
-			Position: "top-left",
+			Position: "top-right",
 			EdgeGap:  ip(12),
 			Sections: controls,
 			Hidden:   []string{},
 		},
 		BatteryAlerts: batteryAlertsSettings{Enabled: true, WarningEnabled: true, CriticalEnabled: true, WarningPercent: 25, CriticalPercent: 10},
+		Audio:         audioSettings{VolumeStep: 5},
 		Sounds:        defaultSoundsSettings(),
+		GameBar: gameBarSettings{
+			Enabled:         true,
+			Dim:             0.62,
+			Fade:            200,
+			Scale:           1,
+			Snap:            true,
+			SnapReach:       9,
+			SnapGrid:        24,
+			GuideGrid:       true,
+			GridStep:        48,
+			GridAlpha:       0.28,
+			Spring:          3.2,
+			Damping:         0.58,
+			Mass:            1,
+			VoiceAvatars:    8,
+			VoiceVertical:   false,
+			VoiceAlign:      "left",
+			VoiceNameChars:  12,
+			VoiceDim:        true,
+			VoiceDimOpacity: 0.5,
+			VoiceAvatarSize: 52,
+			VoiceNames:      true,
+			VoiceControls:   true,
+			VoiceBgOpacity:  0.72,
+		},
 	}
 }
 
@@ -509,6 +583,16 @@ func (v *validator) enum(path, val string, set []string) {
 	if !inSet(set, val) {
 		v.err = fmt.Errorf("%s: %q is not one of %s", path, val, strings.Join(set, ", "))
 	}
+}
+
+// known is enum for a choice a newer or older build may have written: a file load
+// (lenient) turns an unknown value into def, a patch (strict) refuses it
+func (v *validator) known(path, val string, set []string, def string) string {
+	if !v.strict && !inSet(set, val) {
+		return def
+	}
+	v.enum(path, val, set)
+	return val
 }
 
 func (v *validator) nonEmpty(path, val string) {
@@ -561,16 +645,35 @@ func (s *settings) normalize(strict bool) error {
 	s.Menus.normalize(v)
 	s.Notifications.normalize(v)
 	s.Wallpaper.normalize(v)
-	s.Ask.normalize(v)
 	s.Phone.normalize(v)
 	s.Controls.normalize(v)
 	s.BatteryAlerts.normalize(v)
+	s.Audio.normalize(v)
 	s.Sounds.normalize(v)
+	s.GameBar.normalize(v)
 	return v.err
 }
 
+func (g *gameBarSettings) normalize(v *validator) {
+	v.clampF(&g.Dim, 0, 1)
+	v.rangeI("gamebar.fade", &g.Fade, 0, 2000)
+	v.clampF(&g.Scale, 0.5, 2)
+	v.rangeI("gamebar.snapReach", &g.SnapReach, 0, 64)
+	v.rangeI("gamebar.snapGrid", &g.SnapGrid, 4, 128)
+	v.rangeI("gamebar.gridStep", &g.GridStep, 8, 256)
+	v.clampF(&g.GridAlpha, 0, 1)
+	v.clampF(&g.Spring, 0.5, 20)
+	v.clampF(&g.Damping, 0.05, 1)
+	v.clampF(&g.Mass, 0.1, 10)
+	v.rangeI("gamebar.voiceAvatars", &g.VoiceAvatars, 1, 8)
+	g.VoiceAlign = v.known("gamebar.voiceAlign", g.VoiceAlign, voiceAlignValues, "left")
+	v.rangeI("gamebar.voiceNameChars", &g.VoiceNameChars, 4, 32)
+	v.clampF(&g.VoiceDimOpacity, 0.2, 1)
+	v.rangeI("gamebar.voiceAvatarSize", &g.VoiceAvatarSize, 32, 72)
+	v.clampF(&g.VoiceBgOpacity, 0, 1)
+}
+
 func (g *generalSettings) normalize(v *validator) {
-	v.enum("general.temperature_unit", g.TemperatureUnit, tempUnitValues)
 	v.enum("general.weather_location_query.type", g.WeatherLocationQuery.Type, locQueryTypeValues)
 }
 
@@ -591,10 +694,13 @@ func (t *themeSettings) normalize(v *validator) {
 			}
 		}
 	}
-	v.enum("theme.matugen.preference", t.Matugen.Preference, matugenPrefValues)
-	v.enum("theme.matugen.scheme_type", t.Matugen.SchemeType, matugenTypeValues)
-	v.enum("theme.matugen.mode", t.Matugen.Mode, matugenModeValues)
-	v.clampF(&t.Matugen.Contrast, -1, 1)
+	// a value this build does not know (written by a newer or an older one) loads as the
+	// shipped one rather than resetting the schema; a patch naming one is refused
+	t.Design = v.known("theme.design", t.Design, designValues, "lithic")
+	t.SubshellDesign = v.known("theme.subshellDesign", t.SubshellDesign, subshellDesignValues, "system")
+	t.Colours = v.known("theme.colours", t.Colours, coloursValues, "ryoku")
+	t.Contrast = v.known("theme.contrast", t.Contrast, contrastValues, "standard")
+	t.Tint = v.known("theme.tint", t.Tint, tintValues, "off")
 	v.rangeI("theme.attributes.sizing.radius_widget", &t.Attributes.Sizing.RadiusWidget, 0, 1000)
 	v.rangeI("theme.attributes.sizing.radius_window", &t.Attributes.Sizing.RadiusWindow, 0, 1000)
 	v.rangeI("theme.attributes.sizing.border_width", &t.Attributes.Sizing.BorderWidth, 0, 20)
@@ -710,10 +816,6 @@ func (w *wallpaperSettings) normalize(v *validator) {
 	// ryoku-shell keeps the key but no longer duplicates the preset name list.
 }
 
-func (a *askSettings) normalize(v *validator) {
-	v.clampF(&a.Bubble.X, 0, 1)
-	v.clampF(&a.Bubble.Y, 0, 1)
-}
 func (p *phoneSettings) normalize(v *validator) {
 	v.rangeI("phone.scrcpy.wirelessPort", &p.Scrcpy.WirelessPort, 1, 65535)
 	v.rangeI("phone.scrcpy.maxSize", &p.Scrcpy.MaxSize, 0, 7680)
@@ -737,7 +839,7 @@ func (c *controlsSettings) normalize(v *validator) {
 		if v.strict {
 			v.enum("controls.position", c.Position, controlPositionValues)
 		} else {
-			c.Position = "top-left"
+			c.Position = "top-right"
 		}
 	}
 	if c.EdgeGap == nil {
@@ -922,6 +1024,41 @@ func (s *settingsStore) boolAt(path string) bool {
 	return b
 }
 
+// audioStep is audio.volumeStep for the headset quantiser: the same value
+// ryoku-volume reads, so a headset tap lands on the grid the keys walk.
+// A store that has not loaded, or a value outside the schema range, falls
+// back to the shipped step.
+func (s *settingsStore) audioStep() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cur == nil {
+		return 5
+	}
+	step := s.cur.Audio.VolumeStep
+	if step < 1 || step > 20 {
+		return 5
+	}
+	return step
+}
+
+// a hand-edited list may hold anything, only its strings count
+func (s *settingsStore) stringsAt(path string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, err := getByPath(s.raw, strings.Split(path, "."))
+	list, ok := v.([]any)
+	if err != nil || !ok {
+		return nil
+	}
+	out := make([]string, 0, len(list))
+	for _, item := range list {
+		if str, ok := item.(string); ok && str != "" {
+			out = append(out, str)
+		}
+	}
+	return out
+}
+
 // deepCopyMap clones a decoded JSON object so a patch can be validated on a copy
 // and only committed if it holds together.
 func deepCopyMap(m map[string]any) map[string]any {
@@ -941,10 +1078,31 @@ func settingsToMap(s *settings) map[string]any {
 	return m
 }
 
+// openContractKeys are schema namespaces other writers share: their typed
+// fields are validated, and any other key in them is kept as written (the
+// audio object also holds audio.boost, which no schema here models).
+var openContractKeys = map[string]bool{
+	"audio": true,
+}
+
 // writeContract overlays the typed schema namespaces of ns onto full, so a
 // clamped or normalized value is what gets persisted.
 func writeContract(full map[string]any, ns *settings) {
 	for k, v := range settingsToMap(ns) {
+		if openContractKeys[k] {
+			cur, okCur := full[k].(map[string]any)
+			typed, okTyped := v.(map[string]any)
+			if okCur && okTyped {
+				merged := make(map[string]any, len(cur)+len(typed))
+				for kk, vv := range cur {
+					merged[kk] = vv
+				}
+				for kk, vv := range typed {
+					merged[kk] = vv
+				}
+				v = merged
+			}
+		}
 		full[k] = v
 	}
 }
@@ -987,11 +1145,12 @@ func buildSettings(raw map[string]any, strict bool) (*settings, error) {
 		"menus":             &s.Menus,
 		"notifications":     &s.Notifications,
 		"wallpaper":         &s.Wallpaper,
-		"ask":               &s.Ask,
 		"phone":             &s.Phone,
 		"controls":          &s.Controls,
 		"batteryAlerts":     &s.BatteryAlerts,
+		"audio":             &s.Audio,
 		"sounds":            &s.Sounds,
+		"gamebar":           &s.GameBar,
 	}
 	for k, ptr := range dst {
 		raw, ok := raw[k]
@@ -1032,11 +1191,12 @@ type settingsStore struct {
 	onChange func([]byte)
 	caps     map[string]bool
 	deadKeys []string
-	// windowRuleActions is the active provider's window-rule action list, ridden
-	// in the frame beside caps/deadKeys so the Hub's window-rules editor offers
-	// only ids this compositor can apply. Empty when no provider answers.
+	// windowRuleActions and appOverrideFields are the active provider's
+	// window-rule actions and per-app look fields, ridden in the frame beside
+	// caps/deadKeys so App rules offers only what this compositor can apply.
+	// Empty when no provider answers.
 	windowRuleActions []string
-	nomarchyLifecycle func(bool) error
+	appOverrideFields []string
 }
 
 func settingsInode(fi os.FileInfo) uint64 {
@@ -1054,22 +1214,6 @@ func newSettingsStore(path string) *settingsStore {
 		s.inode = settingsInode(fi)
 	}
 	return s
-}
-
-func nomarchySelectedIn(raw map[string]any) bool {
-	style, _ := raw["barStyle"].(string)
-	return style == "nomarchy"
-}
-
-func (s *settingsStore) reconcileNomarchyStartup() error {
-	s.mu.Lock()
-	active := nomarchySelectedIn(s.raw)
-	lifecycle := s.nomarchyLifecycle
-	s.mu.Unlock()
-	if lifecycle == nil {
-		return nil
-	}
-	return lifecycle(active)
 }
 
 // loadSettingsFile reads the file into the in-memory pair. A missing file yields
@@ -1091,7 +1235,7 @@ func loadSettingsFile(path string) (map[string]any, *settings, time.Time) {
 	var raw map[string]any
 	parsed := json.Unmarshal(b, &raw) == nil && raw != nil
 	// never reduce an existing file to defaults over a transient/corrupt read:
-	// that drops qsbar and the other passthrough knobs on the next patch.
+	// that drops passthrough item settings on the next patch.
 	for i := 0; !parsed && i < 3; i++ {
 		time.Sleep(50 * time.Millisecond)
 		if b2, e := os.ReadFile(path); e == nil {
@@ -1174,6 +1318,11 @@ func (s *settingsStore) frameLocked() []byte {
 		wra = []string{}
 	}
 	out["windowRuleActions"] = wra
+	aof := s.appOverrideFields
+	if aof == nil {
+		aof = []string{}
+	}
+	out["appOverrideFields"] = aof
 	b, _ := json.Marshal(out)
 	return b
 }
@@ -1240,6 +1389,9 @@ func (s *settingsStore) patch(path string, value json.RawMessage) error {
 	if segs[0] == "sidebars" {
 		return fmt.Errorf("sidebars settings are retired")
 	}
+	if segs[0] == "sight" {
+		return fmt.Errorf("screen gesture settings are retired")
+	}
 	if len(value) == 0 {
 		return fmt.Errorf("missing value")
 	}
@@ -1258,35 +1410,13 @@ func (s *settingsStore) patch(path string, value json.RawMessage) error {
 	}
 	full := deepCopyMap(diskRaw)
 	contract := contractKeys[segs[0]]
-	if err := setByPath(full, segs, value, !contract); err != nil {
+	if err := setByPath(full, segs, value, !contract || openContractKeys[segs[0]]); err != nil {
 		return err
 	}
 	if err := normalizeDockSettings(full, true); err != nil {
 		return err
 	}
-	if len(segs) == 1 && segs[0] == "barStyle" {
-		delete(full, barStyleTransactionKey)
-	}
-	// Any dock edit is the user driving the dock now, so the removal's
-	// fallback no longer owns its design.
-	if segs[0] == "dock" {
-		delete(full, dockTransactionKey)
-	}
-	if segs[0] == "designs" {
-		for design, marker := range designTransactionKeys {
-			if len(segs) == 1 || segs[1] == design {
-				delete(full, marker)
-			}
-		}
-	}
-	wasNomarchy := nomarchySelectedIn(diskRaw)
-	isNomarchy := nomarchySelectedIn(full)
-	barStyleChanged := len(segs) == 1 && segs[0] == "barStyle" && wasNomarchy != isNomarchy
-	if barStyleChanged && isNomarchy && s.nomarchyLifecycle != nil {
-		if err := s.nomarchyLifecycle(true); err != nil {
-			return err
-		}
-	}
+	clearTransactionMarkers(full, segs)
 	newCur := diskCur
 	if contract {
 		ns, err := buildSettings(full, true)
@@ -1298,34 +1428,24 @@ func (s *settingsStore) patch(path string, value json.RawMessage) error {
 		newCur = ns
 	}
 	if err := s.persistLocked(full); err != nil {
-		if barStyleChanged && isNomarchy && s.nomarchyLifecycle != nil {
-			if rollbackErr := s.nomarchyLifecycle(wasNomarchy); rollbackErr != nil {
-				log.Printf("ryoku-shell: roll back Nomarchy activation: %v", rollbackErr)
-			}
-		}
 		return err
 	}
 	s.raw = full
 	s.cur = newCur
 	s.notify(s.frameLocked())
-	if barStyleChanged && !isNomarchy && s.nomarchyLifecycle != nil {
-		if err := s.nomarchyLifecycle(false); err != nil {
-			log.Printf("ryoku-shell: Nomarchy deactivation after bar-style change: %v", err)
-		}
-	}
 	return nil
 }
 
-// reset restores a schema key to its shipped default. Passthrough keys have no
-// shipped default here, so resetting one is an error; a caller resets a native
-// key by patching its known default value.
+// reset restores a key to its default. A schema key gets its shipped default;
+// a passthrough key has none here, so it is removed and the shell's own default
+// applies again, as on an install that never wrote it.
 func (s *settingsStore) reset(path string) error {
 	segs, err := splitPath(path)
 	if err != nil {
 		return err
 	}
 	if !contractKeys[segs[0]] {
-		return fmt.Errorf("reset %q: passthrough key has no shipped default; patch its value instead", path)
+		return s.unset(segs)
 	}
 	val, err := getByPath(settingsToMap(defaultSettings()), segs)
 	if err != nil {
@@ -1336,6 +1456,72 @@ func (s *settingsStore) reset(path string) error {
 		return err
 	}
 	return s.patch(path, vb)
+}
+
+// unset removes a passthrough key; removing one that is not stored changes nothing.
+func (s *settingsStore) unset(segs []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	unlock, err := lockSettingsFile(s.path)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	diskRaw, diskCur, err := loadSettingsPatchBase(s.path, s.raw)
+	if err != nil {
+		return err
+	}
+	full := deepCopyMap(diskRaw)
+	if !deleteByPath(full, segs) {
+		return nil
+	}
+	if err := normalizeDockSettings(full, true); err != nil {
+		return err
+	}
+	clearTransactionMarkers(full, segs)
+	if err := s.persistLocked(full); err != nil {
+		return err
+	}
+	s.raw = full
+	s.cur = diskCur
+	s.notify(s.frameLocked())
+	return nil
+}
+
+// clearTransactionMarkers drops a Store removal's recovery marker once the user
+// edits or resets the setting it moved: the user drives that setting now.
+func clearTransactionMarkers(full map[string]any, segs []string) {
+	if len(segs) == 1 && segs[0] == "barStyle" {
+		delete(full, barStyleTransactionKey)
+	}
+	if segs[0] == "dock" {
+		delete(full, dockTransactionKey)
+	}
+	if segs[0] == "designs" {
+		for design, marker := range designTransactionKeys {
+			if len(segs) == 1 || segs[1] == design {
+				delete(full, marker)
+			}
+		}
+	}
+}
+
+// deleteByPath removes the value at segs and reports whether one was stored.
+func deleteByPath(m map[string]any, segs []string) bool {
+	for _, seg := range segs[:len(segs)-1] {
+		next, ok := m[seg].(map[string]any)
+		if !ok {
+			return false
+		}
+		m = next
+	}
+	last := segs[len(segs)-1]
+	if _, ok := m[last]; !ok {
+		return false
+	}
+	delete(m, last)
+	return true
 }
 
 // persistLocked writes the whole file atomically: a temp file in the same
@@ -1398,16 +1584,6 @@ func (s *settingsStore) reload() {
 		s.mu.Unlock()
 		return
 	}
-	wasNomarchy := nomarchySelectedIn(s.raw)
-	isNomarchy := nomarchySelectedIn(raw)
-	barStyleChanged := wasNomarchy != isNomarchy
-	if barStyleChanged && isNomarchy && s.nomarchyLifecycle != nil {
-		if err := s.nomarchyLifecycle(true); err != nil {
-			s.mu.Unlock()
-			log.Printf("ryoku-shell: activate Nomarchy after settings reload: %v", err)
-			return
-		}
-	}
 	if fi, e := os.Stat(s.path); e == nil {
 		s.mtime = fi.ModTime()
 		s.inode = settingsInode(fi)
@@ -1416,11 +1592,6 @@ func (s *settingsStore) reload() {
 	frame := s.frameLocked()
 	s.mu.Unlock()
 	s.notify(frame)
-	if barStyleChanged && !isNomarchy && s.nomarchyLifecycle != nil {
-		if err := s.nomarchyLifecycle(false); err != nil {
-			log.Printf("ryoku-shell: deactivate Nomarchy after settings reload: %v", err)
-		}
-	}
 }
 
 const settingsFallbackInterval = 5 * time.Minute
@@ -1617,36 +1788,42 @@ func (s *settingsStore) watch(quit <-chan struct{}, ready chan struct{}) {
 // every patch, reset, or external edit.
 func (d *daemon) startSettings() {
 	store := newSettingsStore(filepath.Join(ryokuConfigDir(), "shell.json"))
-	store.nomarchyLifecycle = setNomarchyActive
-	if err := store.reconcileNomarchyStartup(); err != nil {
-		log.Printf("ryoku-shell: reconcile Nomarchy at startup: %v", err)
-	}
 	d.settings = store
-	t := d.registerTopic("settings")
+	t := d.registerDeltaTopic("settings")
 
 	// The Hub gates its settings surface off this frame, so the gating state
 	// rides with it. Both are fixed for the daemon's life, so the providers are
 	// probed once here, not on every emission.
 	caps := d.capsMap()
 	dead := d.deadSettingKeys()
-	wra := d.windowRuleActions()
+	wra, aof := d.ruleLists()
 
 	store.mu.Lock()
 	store.caps = caps
 	store.deadKeys = dead
 	store.windowRuleActions = wra
+	store.appOverrideFields = aof
 	frame := store.frameLocked()
-	// Nudge the paint worker whenever the theme keys the matugen pipeline reads
-	// (the active theme and the scheme knobs) change, so a knob patch retunes the
-	// desktop the same way a wallpaper change does. The publish is unchanged; this
-	// only layers the re-theme trigger on top of it.
+	// Nudge the paint worker whenever the active theme changes, so picking one
+	// retunes the desktop the same way a wallpaper change does. The publish is
+	// unchanged; this only layers the re-theme trigger on top of it.
 	lastThemeSig := matugenThemeSig(frame)
+	lastColoursSig := matugenColoursSig(frame)
 	lastFontSig := fontSig(frame)
+	lastShellSelectionSig := shellSelectionSig(frame)
 	store.onChange = func(f []byte) {
 		t.publish(f)
+		if sig := shellSelectionSig(f); sig != lastShellSelectionSig {
+			lastShellSelectionSig = sig
+			d.scheduleShellsSync()
+		}
 		if sig := matugenThemeSig(f); sig != lastThemeSig {
 			lastThemeSig = sig
 			d.scheduleTheme()
+		}
+		if cs := matugenColoursSig(f); cs != lastColoursSig {
+			lastColoursSig = cs
+			go d.applyBorderColors()
 		}
 		if fs := fontSig(f); fs != lastFontSig {
 			lastFontSig = fs
@@ -1655,13 +1832,17 @@ func (d *daemon) startSettings() {
 	}
 	store.mu.Unlock()
 	t.publish(frame)
-	// Apply the configured system font on startup so a fresh login matches the
-	// saved choice without waiting for a change (this replaces the old autostart
-	// hardcode). Off the hot path, best-effort.
+	// Apply the configured system font and border colours on startup so a fresh
+	// login matches the saved choice without waiting for a change (this replaces
+	// the old autostart hardcode). Off the hot path, best-effort.
 	go applyFont(frame)
+	go d.applyBorderColors()
 
 	d.registerBatteryAlertsCalls()
 	d.registerSoundCalls()
+	d.registerCall("theme.catalog", func(json.RawMessage) (any, error) {
+		return themeCatalog(), nil
+	})
 	d.registerCall("settings.patch", func(raw json.RawMessage) (any, error) {
 		var a struct {
 			Path  string          `json:"path"`
@@ -1699,17 +1880,17 @@ func (d *daemon) capsMap() map[string]bool {
 	return m
 }
 
-// windowRuleActions is the active provider's window-rule action list, ridden in
-// the settings frame beside caps/deadKeys so the Hub's window-rules editor
-// offers only ids this compositor's config writer can apply. It reuses the
-// cached probe; a failed or absent probe yields an empty list, the safe default
-// that offers no action.
-func (d *daemon) windowRuleActions() []string {
+// ruleLists are the active provider's window-rule actions and per-app look
+// fields, ridden in the settings frame beside caps/deadKeys so App rules offers
+// only what this compositor's config writer can apply. It reuses the cached
+// probe; a failed or absent probe yields empty lists, which the frame sends as
+// [] and the Hub reads as not known yet.
+func (d *daemon) ruleLists() ([]string, []string) {
 	caps, err := d.wmc.Caps()
-	if err != nil || caps.WindowRuleActions == nil {
-		return []string{}
+	if err != nil {
+		return nil, nil
 	}
-	return caps.WindowRuleActions
+	return caps.WindowRuleActions, caps.AppOverrideFields
 }
 
 // deadSettingKeys are the provider store leaves that some installed provider
@@ -1725,7 +1906,10 @@ func (d *daemon) deadSettingKeys() []string {
 	}
 	owned := map[string]bool{}
 	active := map[string]bool{}
-	for _, name := range wm.Providers() {
+	// Canvass every provider the seam knows, offered or not: the active one
+	// may be held back from offers (an experimental port), and leaving it
+	// out would mark every leaf it models dead and hide its Hub rows.
+	for _, name := range wm.AllProviders() {
 		c := wm.OpenNamed(name)
 		if !c.Available() {
 			continue

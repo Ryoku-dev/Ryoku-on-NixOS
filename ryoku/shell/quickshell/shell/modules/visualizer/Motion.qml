@@ -18,6 +18,9 @@ Item {
     // the look being drawn: only the scope reads a waveform instead of bands.
     property string style: "bars"
     property bool active: true
+    // While the Stage Editor frames the desktop, silence plays a made-up beat
+    // instead of resting, so every look visibly moves while it is placed.
+    property bool demo: false
     // the instance being eased; every per-viz knob is read from here, the budget
     // (fps/adaptive) and master switch stay global on Config.
     required property VizItem cfg
@@ -37,6 +40,7 @@ Item {
     readonly property real fade: motion.wantIdleWave ? 1
         : Math.max(0, Math.min(1, (motion.activity - 0.02) / 0.25))
     property real spinDeg: 0
+    property real phase: 0
 
     property real activity: 0
     property real idlePhase: 0
@@ -57,28 +61,47 @@ Item {
         || (motion.scope && !Waveform.silent)
     readonly property bool sounding: motion.sourceSounding || motion.activity > 0.02
     readonly property bool hardFrozen: Performance.visualizerHardFrozen
+    readonly property bool demoing: motion.demo && !motion.sourceSounding && !motion.hardFrozen
+    property real demoTime: 0
     readonly property bool wantIdleWave: motion.cfg.idleWave && !motion.hardFrozen
-    readonly property bool wantSpin: motion.cfg.spin > 0 && !motion.hardFrozen
-    readonly property bool wantPeaks: motion.cfg.peaks
-        && (motion.style === "bars" || motion.style === "segments")
+    readonly property bool wantSpin: motion.cfg.spin !== 0 && !motion.hardFrozen
+    readonly property bool wantPeaks: motion.style === "sparks"
+        || (motion.cfg.peaks && (motion.style === "bars" || motion.style === "segments"
+                                 || motion.style === "frame"))
     property bool idleSettled: false
-    readonly property bool animating: motion.sourceSounding || motion.activity > 0.02
+    readonly property bool animating: motion.sourceSounding || motion.demoing || motion.activity > 0.02
         || (motion.wantIdleWave ? !motion.idleSettled : motion.maxLevel > 0.004)
+    readonly property bool foldBands: motion.cfg.mirror && !motion.cfg.isPolar
 
-    function rawLevel(i) {
-        var l = Spectrum.levels;
-        var s = SpectrumMath.srcIndex(i, motion.bands, motion.cfg.mirror);
+    function rawLevel(i, levels) {
+        if (motion.demoing)
+            return motion.demoLevel(i);
+        var l = levels !== undefined ? levels : Spectrum.levels;
+        var s = SpectrumMath.srcIndex(i, motion.bands, motion.foldBands);
         var v = (l && s < l.length) ? l[s] : 0;
         return Math.min(1, Math.pow(v, 0.72) * motion.cfg.gain);
     }
     function idleLevel(i) {
         return 0.012 + 0.02 * (0.5 + 0.5 * Math.sin(
-            SpectrumMath.srcIndex(i, motion.bands, motion.cfg.mirror) * 0.4 + motion.idlePhase));
+            SpectrumMath.srcIndex(i, motion.bands, motion.foldBands) * 0.4 + motion.idlePhase));
+    }
+    // The preview beat: a slow swell, a kick every 0.6 s that lands in the
+    // bass, and treble shimmer.
+    function demoKick() {
+        return Math.pow(Math.max(0, Math.cos(motion.demoTime * Math.PI / 0.6)), 6);
+    }
+    function demoLevel(i) {
+        var x = SpectrumMath.srcIndex(i, motion.bands, motion.foldBands) / Math.max(1, motion.bands - 1);
+        var t = motion.demoTime;
+        var body = 0.3 + 0.28 * Math.sin(t * 1.3 + x * 5.2) * Math.sin(t * 0.7 + x * 2.1);
+        var bass = motion.demoKick() * Math.max(0, 1 - x * 2.2) * 0.45;
+        var shimmer = 0.1 * Math.abs(Math.sin(t * 6.1 + i * 1.7));
+        return Math.max(0.03, Math.min(1, body + bass + shimmer));
     }
 
     Timer {
         id: ticker
-        interval: Math.round(1000 / (motion.sourceSounding ? motion.fps : Math.max(20, motion.fps / 2)))
+        interval: Math.round(1000 / (motion.sourceSounding || motion.demoing ? motion.fps : Math.max(20, motion.fps / 2)))
         running: motion.active && Config.enabled && motion.animating
         repeat: true
         property real last: 0
@@ -118,14 +141,18 @@ Item {
     }
 
     function tick(dt) {
-        var goal = motion.sourceSounding ? 1 : 0;
+        var goal = motion.sourceSounding || motion.demoing ? 1 : 0;
         if (goal > 0)
             motion.idleSettled = false;
+        if (motion.demoing)
+            motion.demoTime += dt;
         motion.activity += (goal - motion.activity)
             * (1 - Math.exp(-dt / (goal > motion.activity ? 0.05 : 1.1)));
         if (motion.wantIdleWave && motion.sourceSounding)
             motion.idlePhase += dt * (Math.PI * 2 / 6);
-        if (motion.wantSpin && motion.sourceSounding)
+        if (motion.sourceSounding || motion.demoing || motion.activity > 0.02)
+            motion.phase += dt;
+        if (motion.wantSpin && (motion.sourceSounding || motion.demoing))
             motion.spinDeg = (motion.spinDeg + dt * motion.cfg.spin) % 360;
 
         if (motion.scope) {
@@ -139,11 +166,13 @@ Item {
         // smoothing stretches the decay, and a touch of the attack.
         var decay = 0.06 + 0.20 * motion.cfg.smoothing;
         var attack = 0.035 + 0.02 * motion.cfg.smoothing;
+        // Reading the C++ list converts all bands to JS. Do it once per frame.
+        var levels = motion.demoing ? null : Spectrum.levels;
         var out = new Array(n);
         var mx = 0;
         var maxDelta = 0;
         for (var i = 0; i < n; i++) {
-            var target = motion.activity * motion.rawLevel(i) + idleAmt * motion.idleLevel(i);
+            var target = motion.activity * motion.rawLevel(i, levels) + idleAmt * motion.idleLevel(i);
             var cur = (prev && i < prev.length) ? prev[i] : 0;
             out[i] = SpectrumMath.ease(cur, target, dt, attack, decay);
             maxDelta = Math.max(maxDelta, Math.abs(out[i] - target));
@@ -165,7 +194,7 @@ Item {
             motion.peaks = [];
         }
 
-        if (!motion.sourceSounding && motion.activity < 0.003
+        if (!motion.sourceSounding && !motion.demoing && motion.activity < 0.003
                 && motion.wantIdleWave && maxDelta < 0.0005) {
             var rest = new Array(n);
             for (var r = 0; r < n; r++)
@@ -196,8 +225,22 @@ Item {
     }
 
     function stepScope(dt) {
-        var wav = Waveform.samples;
         var n = motion.bands;
+        if (motion.demoing) {
+            var t = motion.demoTime;
+            var amp = 0.35 + 0.45 * motion.demoKick();
+            var trace = new Array(n);
+            for (var d = 0; d < n; d++) {
+                var x = d / Math.max(1, n - 1);
+                var window = Math.sin(Math.PI * x);
+                trace[d] = SpectrumMath.scopeMap(window * amp
+                    * (0.7 * Math.sin(t * 5 + x * 13) + 0.3 * Math.sin(t * 9.4 + x * 31)));
+            }
+            motion.levels = trace;
+            motion.maxLevel = amp;
+            return;
+        }
+        var wav = Waveform.samples;
         if (!wav || wav.length < 2 || Waveform.silent) {
             motion.restScope();
             if (!motion.sourceSounding && motion.activity < 0.003)

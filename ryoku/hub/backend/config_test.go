@@ -71,19 +71,24 @@ func TestUpdateSystem(t *testing.T) {
 	}
 }
 
-func TestAdvanced(t *testing.T) {
+func TestUpdateNotifications(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-
-	// the Advanced reveal is off until set, so an unset value reads empty.
-	if v, ok := configGet("advanced"); !ok || v != "" {
-		t.Fatalf("default advanced = %q ok=%v, want empty", v, ok)
+	if v, ok := configGet("update_notifications"); !ok || v != "ryoku" {
+		t.Fatalf("default notification choice = %q ok=%v, want ryoku", v, ok)
 	}
-
-	if err := configSet("advanced", "1"); err != nil {
-		t.Fatal(err)
+	for _, choice := range []string{"system", "both", "ryoku"} {
+		if err := configSet("update_notifications", choice); err != nil {
+			t.Fatal(err)
+		}
+		if v, ok := configGet("update_notifications"); !ok || v != choice {
+			t.Fatalf("notification choice = %q ok=%v, want %q", v, ok, choice)
+		}
 	}
-	if v, ok := configGet("advanced"); !ok || v != "1" {
-		t.Fatalf("after set: got %q ok=%v, want 1", v, ok)
+	if err := configSet("update_notifications", "all"); err == nil {
+		t.Fatal("invalid notification choice accepted")
+	}
+	if v, _ := configGet("update_notifications"); v != "ryoku" {
+		t.Fatalf("invalid choice changed saved preference to %q", v)
 	}
 }
 

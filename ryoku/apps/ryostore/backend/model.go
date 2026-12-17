@@ -16,6 +16,8 @@ type Catalog struct {
 	Offline       bool       `json:"offline"`
 	Categories    []Category `json:"categories"`
 	Items         []Item     `json:"items"`
+	// the machine the tier advice on Items was worked out for
+	Machine Machine `json:"machine"`
 }
 
 // Category is one product kind. Count and InstalledCount are derived by
@@ -43,8 +45,24 @@ type Category struct {
 // Metadata carries category-specific facts and stays nil for a provider that has
 // none.
 type Item struct {
-	ID                  string `json:"id"`
-	Category            string `json:"category"`
+	ID       string `json:"id"`
+	Category string `json:"category"`
+	// Source names the store the item comes from (an id from `ryostore sources
+	// list`) and SourceName its display name; UserSource marks a store the user
+	// added. Official says Ryoku-dev org members made the item's Ryoku-side
+	// content (the registry entry's `official`, or a built-in that ships with
+	// Ryoku); otherwise it is community-made. UpstreamTracked says the store's
+	// upstream bot keeps the item in sync with its upstream. A store the user
+	// added never earns either flag, whatever its registry entry says.
+	Source          string `json:"source"`
+	SourceName      string `json:"sourceName"`
+	UserSource      bool   `json:"userSource"`
+	Official        bool   `json:"official"`
+	UpstreamTracked bool   `json:"upstreamTracked"`
+	// InstalledFrom names the source whose copy of this category/id is
+	// installed when that is not this item's source: one copy runs at a time,
+	// so installing this one is refused until the other is removed.
+	InstalledFrom       string `json:"installedFrom,omitempty"`
 	Name                string `json:"name"`
 	Summary             string `json:"summary,omitempty"`
 	Description         string `json:"description,omitempty"`
@@ -63,22 +81,23 @@ type Item struct {
 	// Upstream and Discord carry the product's provenance links from the
 	// registry entry: the project's home (always present) and an optional
 	// community invite. The app renders them as icon actions on the detail page.
-	Upstream           string   `json:"upstream,omitempty"`
-	Discord            string   `json:"discord,omitempty"`
-	Screenshots        []string `json:"screenshots,omitempty"`
-	Tags               []string `json:"tags,omitempty"`
-	Kind               string   `json:"kind,omitempty"`
-	License            string   `json:"license,omitempty"`
-	Stars              int      `json:"stars,omitempty"`
-	VerificationStatus string   `json:"verificationStatus,omitempty"`
-	ListedAt           string   `json:"listedAt,omitempty"`
-	Installed          bool     `json:"installed"`
-	Active             bool     `json:"active"`
-	Enabled            bool     `json:"enabled"`
-	InstalledCount     int      `json:"installedCount"`
-	TotalCount         int      `json:"totalCount"`
-	UpdateAvailable    bool     `json:"updateAvailable"`
-	DownloadPaused     bool     `json:"downloadPaused"`
+	Upstream           string             `json:"upstream,omitempty"`
+	Discord            string             `json:"discord,omitempty"`
+	Screenshots        []string           `json:"screenshots,omitempty"`
+	Previews           []ComponentPreview `json:"previews,omitempty"`
+	Tags               []string           `json:"tags,omitempty"`
+	Kind               string             `json:"kind,omitempty"`
+	License            string             `json:"license,omitempty"`
+	Stars              int                `json:"stars,omitempty"`
+	VerificationStatus string             `json:"verificationStatus,omitempty"`
+	ListedAt           string             `json:"listedAt,omitempty"`
+	Installed          bool               `json:"installed"`
+	Active             bool               `json:"active"`
+	Enabled            bool               `json:"enabled"`
+	InstalledCount     int                `json:"installedCount"`
+	TotalCount         int                `json:"totalCount"`
+	UpdateAvailable    bool               `json:"updateAvailable"`
+	DownloadPaused     bool               `json:"downloadPaused"`
 	// RequiredWindowManager is the window manager the product was authored for,
 	// empty when it runs on any; RequiredPackageManagers the package managers
 	// (editions) it runs on, empty for all. Unavailable says this host cannot run
@@ -86,13 +105,38 @@ type Item struct {
 	// one. UnavailableEdition names the cause: set when it is this edition (its
 	// package manager, or a bundle with no part to offer here), clear when it is
 	// the window manager.
-	RequiredWindowManager   string         `json:"requiredWindowManager,omitempty"`
-	RequiredPackageManagers []string       `json:"requiredPackageManagers,omitempty"`
-	Unavailable             bool           `json:"unavailable"`
-	UnavailableEdition      bool           `json:"unavailableEdition,omitempty"`
-	UnavailableReason       string         `json:"unavailableReason,omitempty"`
-	HasSettings             bool           `json:"hasSettings,omitempty"`
-	Metadata                map[string]any `json:"metadata,omitempty"`
+	RequiredWindowManager   string           `json:"requiredWindowManager,omitempty"`
+	RequiredPackageManagers []string         `json:"requiredPackageManagers,omitempty"`
+	Unavailable             bool             `json:"unavailable"`
+	UnavailableEdition      bool             `json:"unavailableEdition,omitempty"`
+	UnavailableReason       string           `json:"unavailableReason,omitempty"`
+	HasSettings             bool             `json:"hasSettings,omitempty"`
+	Metadata                map[string]any   `json:"metadata,omitempty"`
+	Provides                *ProductProvides `json:"provides,omitempty"`
+	Settings                *ShellSettings   `json:"settings,omitempty"`
+	// PartGates lists each part written for one window manager: a contribution
+	// by its kind and id, or the bar and full desktop as kind "bar" under the
+	// item's own id, as its previews name it. The item stays installable; a part
+	// marked unavailable cannot be selected here.
+	PartGates []PartGate `json:"partGates,omitempty"`
+	// Parts is the registry's summary of each part a subshell installs on its
+	// own, Widgets each desktop widget set's roster labels by row id, and
+	// InstalledParts the installed part keys of an item installed in parts
+	// (absent while installed means the whole item).
+	Parts          map[string]ProductPartSummary   `json:"parts,omitempty"`
+	Widgets        map[string][]ProductWidgetLabel `json:"widgets,omitempty"`
+	InstalledParts []string                        `json:"installedParts,omitempty"`
+	// advice only, install and apply still work
+	NotRecommended bool `json:"notRecommended,omitempty"`
+}
+
+// PartGate is one gated part's availability, read like the item's own.
+type PartGate struct {
+	Kind                  string `json:"kind"`
+	ID                    string `json:"id"`
+	RequiredWindowManager string `json:"requiredWindowManager"`
+	Unavailable           bool   `json:"unavailable"`
+	UnavailableReason     string `json:"unavailableReason,omitempty"`
 }
 
 // SourceState is a provider's fetch outcome: whether it fell back to cached data

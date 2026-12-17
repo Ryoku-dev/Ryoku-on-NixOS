@@ -1,13 +1,14 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import Ryoku.Ui
+import Ryoku.Ui.Singletons
 import "../utils/menupoll.js" as MenuPoll
 
 // QML view of the daemon `network` topic. NetworkManager lives in ryoku-shell
 // (network.go), so QML never shells out to nmcli nor speaks D-Bus itself.
-// `subscribe network` streams a full frame; Wi-Fi, WireGuard, VPN, and DNS changes use
-// `call network.*` intents on a second connection. The status derivations the
+// The bus streams a full frame; Wi-Fi, WireGuard, VPN, and DNS changes use
+// `network.*` bus calls. The status derivations the
 // rail and collapsed row read (kind/level/wifiRadio), the active WireGuard
 // indicator, and DNS provider state are computed from that typed frame.
 Singleton {
@@ -16,6 +17,7 @@ Singleton {
     // --- raw topic state (defaults are the pre-daemon "empty" frame) ---
     property var wifi: ({ present: false, enabled: false, connectivity: "Disconnected", ssid: "", strength: 0 })
     property var wired: ({ present: false, connectivity: "Disconnected" })
+    property var connection: ({ kind: "", connectivity: "unknown", online: false })
     property var accessPoints: []
     property var wgTunnels: []
     // Saved NetworkManager VPN profiles (OpenVPN, OpenConnect, ...), service
@@ -24,8 +26,14 @@ Singleton {
     property var dns: ({ provider: "dhcp", servers: [] })
 
     // --- derived status the rail + collapsed row bind to (preserved interface) ---
-    readonly property string kind: root.wired.connectivity === "Connected" ? "ethernet"
+    readonly property string kind: root.connection.online === true && root.connection.kind
+        ? root.connection.kind
+        : root.wired.connectivity === "Connected" ? "ethernet"
         : root.wifi.connectivity === "Connected" ? "wifi" : ""
+    readonly property string connectivity: root.connection.connectivity || "unknown"
+    // The network is joined but its own web page must be filled in first (an
+    // office, school or hotel sign-in). The daemon opens that page once by itself.
+    readonly property bool signInWanted: root.connectivity === "portal"
     readonly property real level: Math.max(0, Math.min(1, (root.wifi.strength || 0) / 100))
     readonly property bool wifiRadio: root.wifi.enabled === true
     readonly property string activeSsid: root.wifi.ssid || ""
@@ -34,22 +42,49 @@ Singleton {
     readonly property string dnsProvider: root.dns.provider || "dhcp"
     readonly property var dnsServers: Array.isArray(root.dns.servers) ? root.dns.servers : []
 
+    // Wi-Fi scan frames carry the full topic. Keep the VPN views stable unless
+    // their own arrays changed.
+    property string _wireguardSignature: "[]"
+    property string _vpnSignature: "[]"
+    property var _activeWg: []
+    property var _vpnTunnels: []
+
     // The VPN indicator is an active WireGuard tunnel (contract 06 sec 3
     // appends " (+WG)"; RailVpn shows only while a tunnel is up).
-    readonly property var activeWg: root.wgTunnels.filter(t => t && t.active)
+    readonly property var activeWg: root._activeWg
     readonly property bool vpnActive: root.activeWg.length > 0
     readonly property string vpnName: root.activeWg.length > 0 ? (root.activeWg[0].name || "") : ""
 
     // Every saved tunnel a VPN switch drives, VPN profiles then WireGuard, in
     // one shape: { uuid, name, service, active, connecting, ip4 }.
-    readonly property var vpnTunnels: root.vpnProfiles.concat(root.wgTunnels.map(tunnel => ({
-        uuid: tunnel.uuid,
-        name: tunnel.name || "",
-        service: "wireguard",
-        active: tunnel.active === true,
-        connecting: false,
-        ip4: ""
-    })))
+    readonly property var vpnTunnels: root._vpnTunnels
+
+    function updateVpnState(wireguard, vpn) {
+        const wireguardSignature = JSON.stringify(wireguard);
+        const vpnSignature = JSON.stringify(vpn);
+        const wireguardChanged = wireguardSignature !== root._wireguardSignature;
+        const vpnChanged = vpnSignature !== root._vpnSignature;
+
+        if (wireguardChanged) {
+            root._wireguardSignature = wireguardSignature;
+            root.wgTunnels = wireguard;
+            root._activeWg = wireguard.filter(tunnel => tunnel && tunnel.active);
+        }
+        if (vpnChanged) {
+            root._vpnSignature = vpnSignature;
+            root.vpnProfiles = vpn;
+        }
+        if (wireguardChanged || vpnChanged) {
+            root._vpnTunnels = root.vpnProfiles.concat(root.wgTunnels.map(tunnel => ({
+                uuid: tunnel.uuid,
+                name: tunnel.name || "",
+                service: "wireguard",
+                active: tunnel.active === true,
+                connecting: false,
+                ip4: ""
+            })));
+        }
+    }
 
     // vpnPolling ownership is retained for the rail/menu lifecycle (RailVpn and
     // MenuNetwork claim it on reveal); the topic streams regardless of who
@@ -73,10 +108,20 @@ Singleton {
     function refresh() { root.call("network.wifiScan", {}); }
     function setWifiEnabled(on) { root.call("network.wifiSetEnabled", { enabled: on === true }); }
     function connectWifi(ssid, password, bssid, hidden) { return root.call("network.wifiConnect", { ssid: ssid, password: password || "", bssid: bssid || "", hidden: hidden === true }); }
+    function openPortal() { return root.call("network.openPortal", {}); }
+    // An organisation's network asks for a username as well, which only
+    // Settings can take. True when the join was handed over to it.
+    function joinInSettings(ap) {
+        if (!ap || ap.saved || ap.security !== "Enterprise")
+            return false;
+        Bus.run("hub open wifi");
+        return true;
+    }
     function disconnectWifi() { root.call("network.wifiDisconnect", {}); }
     function forgetWifi(ssid) { root.call("network.wifiForget", { ssid: ssid }); }
     function wgActivate(uuid) { root.call("network.wgActivate", { uuid: uuid }); }
     function wgDeactivate(uuid) { root.call("network.wgDeactivate", { uuid: uuid }); }
+    function wgDelete(uuid) { root.call("network.wgDelete", { uuid: uuid }); }
     function wgImport(path) { root.call("network.wgImport", { path: path }); }
     function vpnActivate(uuid) { return root.call("network.vpnActivate", { uuid: uuid }); }
     function vpnDeactivate(uuid) { return root.call("network.vpnDeactivate", { uuid: uuid }); }
@@ -98,80 +143,29 @@ Singleton {
     signal replied(int id, bool ok, string error)
     property int nextCallId: 1
 
-    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
-
-    function apply(line) {
-        try {
-            const f = JSON.parse(line);
-            if (f.wifi) root.wifi = f.wifi;
-            if (f.wired) root.wired = f.wired;
-            root.accessPoints = Array.isArray(f.accessPoints) ? f.accessPoints : [];
-            root.wgTunnels = Array.isArray(f.wireguard) ? f.wireguard : [];
-            root.vpnProfiles = Array.isArray(f.vpn) ? f.vpn : [];
-            if (f.dns) root.dns = f.dns;
-        } catch (e) {
-            // A malformed frame keeps the last good state.
-        }
+    function apply(f) {
+        if (!f || typeof f !== "object")
+            return;
+        if (f.wifi) root.wifi = f.wifi;
+        if (f.wired) root.wired = f.wired;
+        if (f.connection) root.connection = f.connection;
+        root.accessPoints = Array.isArray(f.accessPoints) ? f.accessPoints : [];
+        root.updateVpnState(
+            Array.isArray(f.wireguard) ? f.wireguard : [],
+            Array.isArray(f.vpn) ? f.vpn : []);
+        if (f.dns) root.dns = f.dns;
     }
 
     function call(method, args) {
         const id = root.nextCallId++;
         const payload = Object.assign({}, args, { id: id });
-        ctl.queued += "call " + method + " " + JSON.stringify(payload) + "\n";
-        if (ctl.connected)
-            ctl.flushQueued();
-        else
-            ctl.connected = true;
+        Bus.call(method, payload, (ok, result, error) => root.replied(id, ok === true, error || ""));
         return id;
     }
 
-    // Subscription: connect, ask once, then stream. A second write to this
-    // connection would half-close the stream (daemon rule), so calls use ctl.
-    Socket {
-        id: sub
-        path: root.sockPath
-        parser: SplitParser { onRead: line => root.apply(line) }
-        Component.onCompleted: connected = true
-        onConnectionStateChanged: {
-            if (connected) {
-                write("subscribe network\n");
-                flush();
-            } else {
-                retry.restart();
-            }
-        }
-    }
-
-    // The daemon may be down when the shell loads (or restart under it); retry
-    // quietly so the view repopulates once it returns.
-    Timer {
-        id: retry
-        interval: 2000
-        onTriggered: if (!sub.connected) sub.connected = true
-    }
-
-    Socket {
-        id: ctl
-        path: root.sockPath
-        property string queued: ""
-        parser: SplitParser {
-            onRead: line => {
-                try {
-                    const r = JSON.parse(line);
-                    root.replied(r.id !== undefined ? r.id : 0, r.ok === true, r.error || "");
-                } catch (e) {
-                }
-            }
-        }
-
-        function flushQueued() {
-            if (queued.length === 0)
-                return;
-            write(queued);
-            flush();
-            queued = "";
-        }
-
-        onConnectionStateChanged: if (connected) flushQueued()
+    BusTopic {
+        id: topicFeed
+        topic: "network"
+        onUpdated: root.apply(topicFeed.data)
     }
 }

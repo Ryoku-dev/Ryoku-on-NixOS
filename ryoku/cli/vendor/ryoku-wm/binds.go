@@ -41,6 +41,9 @@ type BindRow struct {
 	// Default is the shipped chord in Hub form ("SUPER + Q"), the key a rebind is
 	// recorded over. A family keeps its {n} so the Hub knows it stands for ten.
 	Default string `json:"default"`
+	// LayoutChord is where the keyboard layout moves the shipped default, set only
+	// when it does. A rebind still wins and is still recorded over Default.
+	LayoutChord string `json:"layoutChord,omitempty"`
 	// Chord is the effective chord after the user's rebind, what the session emits.
 	Chord      string   `json:"chord"`
 	Kind       BindKind `json:"kind"`
@@ -55,18 +58,39 @@ type BindRow struct {
 	// absent rebind, which means the shipped chord stands. The row stays listed so
 	// the action remains findable and can be given a chord again.
 	Disabled bool `json:"disabled,omitempty"`
+	// NoDisable mirrors the catalogue flag: the bind can move but never be
+	// switched off, so the Hub offers no Turn off for it.
+	NoDisable bool `json:"noDisable,omitempty"`
 }
 
-// DisabledSet turns the stored list of switched-off chords into a lookup. The
+// DisabledChords is the stored list of switched-off chords a provider honours:
+// trimmed, blanks dropped, and every entry for a NoDisable bind ignored, so a
+// hand-edited store or an old Hub cannot take that bind's chord away. The
 // stored key is always the shipped default, the stable id a rebind is recorded
 // over, so a bind that is both moved and switched off is found by the same key
 // either way.
-func DisabledSet(list []string) map[string]bool {
-	out := make(map[string]bool, len(list))
-	for _, c := range list {
-		if c = strings.TrimSpace(c); c != "" {
-			out[c] = true
+func DisabledChords(list []string) []string {
+	fixed := map[string]bool{}
+	for _, b := range catalogue {
+		if b.NoDisable {
+			fixed[NormChord(b.Chord)] = true
 		}
+	}
+	var out []string
+	for _, c := range list {
+		if c = strings.TrimSpace(c); c != "" && !fixed[NormChord(c)] {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// DisabledSet is DisabledChords as a lookup.
+func DisabledSet(list []string) map[string]bool {
+	chords := DisabledChords(list)
+	out := make(map[string]bool, len(chords))
+	for _, c := range chords {
+		out[c] = true
 	}
 	return out
 }
@@ -86,12 +110,16 @@ type CatalogBind struct {
 	// pad instead, KP_1..KP_9 then KP_0.
 	Family bool
 	Numpad bool
+	// NoDisable means the bind can be moved to another chord but never switched
+	// off: Settings stays one shortcut away whatever else the user changed.
+	NoDisable bool
 	// Needs is the program the bind launches when that program is an optional
 	// app the user may remove. A provider registers no chord for a bind whose
 	// program is absent, so a key never opens a surface that can only say the
-	// app is missing, and the legend row names the program instead of listing
-	// a dead key.
-	Needs string
+	// app is missing, and the legend row says so instead of listing a dead key.
+	// NeedsName is what the user knows and installs that program as.
+	Needs     string
+	NeedsName string
 }
 
 // HasProgram reports whether name resolves on PATH. It is the lookup Missing
@@ -102,21 +130,50 @@ func HasProgram(name string) bool {
 }
 
 // Missing is the legend line for a bind whose program is not installed, or ""
-// when the bind needs nothing or has what it needs.
+// when the bind needs nothing or has what it needs. It names the app the user
+// installs, not the program inside it.
 func (c CatalogBind) Missing(has func(string) bool) string {
 	if c.Needs == "" || has(c.Needs) {
 		return ""
 	}
-	return fmt.Sprintf("%s is not installed.", c.Needs)
+	return fmt.Sprintf("%s is not installed.", c.NeedsName)
 }
 
-// IrisCloseCheck succeeds when the iRiS frame is the bar style and its close
-// confirmation is switched on, so a close bind can ask the shell first and fall
-// through to the compositor. QmlEnv is the module path a bind-spawned qs
-// surface needs: it never passes through ryoku-shell's daemon, which is what
-// injects the path into the configs it supervises. Both are shell strings the
-// emitting providers concatenate into a spawn command.
-const IrisCloseCheck = `jq -e '(.barStyle // "qsbar") == "iris" and .inir.closeConfirm.enabled == true' "${XDG_CONFIG_HOME:-$HOME/.config}/ryoku/shell.json" >/dev/null 2>&1`
+// CustomBindLabel is the legend text for one of the user's own shortcuts,
+// worded the way the catalogue words the same behaviour, so every provider's
+// Keyboard shortcuts page names a custom row alike whatever it can honour.
+func CustomBindLabel(action, value string) string {
+	v := strings.TrimSpace(value)
+	switch action {
+	case "exec", "":
+		if v == "" {
+			return "Run a command"
+		}
+		return "Run: " + v
+	case "close":
+		return "Close window"
+	case "fullscreen":
+		return "Full screen"
+	case "togglefloating":
+		return "Float or tile"
+	case "workspace":
+		return "Focus workspace " + v
+	case "movetoworkspace":
+		return "Send to workspace " + v
+	case "movetoworkspacesilent":
+		return "Send to workspace " + v + " quietly"
+	}
+	return strings.ToUpper(action[:1]) + action[1:]
+}
+
+// ShellCloseCheck succeeds when the active subshell or bar style handles the
+// close keybind itself (it owns "windowClose" in the shells index), so a close
+// bind can hand the close to the shell and fall through to the compositor.
+// QmlEnv is the module path a bind-spawned qs surface needs: it never passes
+// through ryoku-shell's daemon, which is what injects the path into the configs
+// it supervises. Both are shell strings the emitting providers concatenate into
+// a spawn command.
+const ShellCloseCheck = `jq -e '.activeOwns | index("windowClose")' "${XDG_STATE_HOME:-$HOME/.local/state}/ryoku/store/shells.json" >/dev/null 2>&1`
 
 const QmlEnv = `env QML_IMPORT_PATH="$HOME/.local/lib/qt6/qml" QML2_IMPORT_PATH="$HOME/.local/lib/qt6/qml"`
 
@@ -128,12 +185,12 @@ const QmlEnv = `env QML_IMPORT_PATH="$HOME/.local/lib/qt6/qml" QML2_IMPORT_PATH=
 var catalogue = []CatalogBind{
 	// Windows
 	{ID: "window.close", Category: "Windows", Label: "Close window", Hint: "Close the focused window", Chord: "SUPER + Q", Kind: BindWM},
-	{ID: "window.fullscreen", Category: "Windows", Label: "Fullscreen", Hint: "Toggle fullscreen on the focused window", Chord: "SUPER + F", Kind: BindWM},
+	{ID: "window.fullscreen", Category: "Windows", Label: "Full screen", Hint: "Make the focused window full screen, or bring it back", Chord: "SUPER + F", Kind: BindWM},
 	{ID: "window.float", Category: "Windows", Label: "Float or tile", Hint: "Float the window, or tile it back", Chord: "SUPER + A", Kind: BindWM},
 	{ID: "window.pin", Category: "Windows", Label: "Pin window", Hint: "Keep a floating window on every workspace", Chord: "SUPER + SHIFT + P", Kind: BindWM},
-	{ID: "window.resize", Category: "Windows", Label: "Resize mode", Hint: "Resize from the keyboard: arrows or hjkl, Esc exits", Chord: "SUPER + R", Kind: BindWM},
+	{ID: "window.resize", Category: "Windows", Label: "Resize mode", Hint: "Resize the window with the arrow keys; Escape stops", Chord: "SUPER + R", Kind: BindWM},
 	{ID: "window.presetHeight", Category: "Windows", Label: "Step window height", Hint: "Cycle the window through its preset heights", Chord: "SUPER + SHIFT + R", Kind: BindWM},
-	{ID: "column.tabbed", Category: "Windows", Label: "Group windows (tabbed)", Hint: "Stack the column into tabs, one window showing at a time", Chord: "SUPER + T", Kind: BindWM},
+	{ID: "column.tabbed", Category: "Windows", Label: "Stack windows as tabs", Hint: "Stack the column into tabs, one window showing at a time", Chord: "SUPER + T", Kind: BindWM},
 	{ID: "column.maximize", Category: "Windows", Label: "Maximise", Hint: "Fill the screen width, keeping gaps and bar", Chord: "SUPER + D", Kind: BindWM},
 	{ID: "column.center", Category: "Windows", Label: "Centre", Hint: "Centre the focused window on screen", Chord: "SUPER + C", Kind: BindWM},
 	{ID: "window.focusPrevious", Category: "Windows", Label: "Last window", Hint: "Switch to the previously focused window", Chord: "ALT + Tab", Kind: BindWM},
@@ -160,6 +217,8 @@ var catalogue = []CatalogBind{
 	{ID: "resize.shorter", Category: "Resize", Label: "Shorter", Chord: "SUPER + CTRL + Up", Kind: BindWM},
 	{ID: "resize.taller", Category: "Resize", Label: "Taller", Chord: "SUPER + CTRL + Down", Kind: BindWM},
 	{ID: "resize.resetHeight", Category: "Resize", Label: "Reset height", Hint: "Give the window its automatic height back", Chord: "SUPER + CTRL + R", Kind: BindWM},
+	{ID: "resize.grow", Category: "Resize", Label: "Grow window", Hint: "Step a scrolling column to its next preset width, or widen the window", Chord: "SUPER + equal", Kind: BindWM},
+	{ID: "resize.shrink", Category: "Resize", Label: "Shrink window", Hint: "Step a scrolling column to its previous preset width, or narrow the window", Chord: "SUPER + minus", Kind: BindWM},
 
 	// Workspaces
 	{ID: "workspace.focus", Category: "Workspaces", Label: "Workspace 1 to 10", Hint: "Focus that workspace on this screen", Chord: "SUPER + {n}", Kind: BindWM, Family: true},
@@ -207,20 +266,22 @@ var catalogue = []CatalogBind{
 
 	// Shell
 	{ID: "shell.launcher", Category: "Shell", Label: "App launcher", Chord: "SUPER + Space", Kind: BindShell},
-	{ID: "shell.ask", Category: "Shell", Label: "Ask Rashin", Hint: "AI chat bar", Chord: "ALT + Space", Kind: BindShell, Needs: "ryoku-rashin"},
-	{ID: "shell.rashin", Category: "Shell", Label: "Rashin", Hint: "The AI companion app; a second press focuses it", Chord: "SUPER + ALT + Space", Kind: BindShell, Needs: "rashin-app"},
+	{ID: "shell.ask", Category: "Shell", Label: "Search", Hint: "Search the web and start downloads", Chord: "ALT + Space", Kind: BindShell},
 	{ID: "shell.cheatsheet", Category: "Shell", Label: "Kit", Hint: "Press again to close", Chord: "SUPER + K", Kind: BindShell},
+	{ID: "shell.gamebar", Category: "Shell", Label: "Game Bar", Hint: "Capture, performance and tasks over a full screen game", Chord: "SUPER + SHIFT + G", Kind: BindShell},
 	{ID: "shell.lock", Category: "Shell", Label: "Lock the screen", Chord: "SUPER + L", Kind: BindShell},
-	{ID: "shell.quicksettings", Category: "Shell", Label: "Quick settings", Hint: "Power, logout, restart, shutdown, wifi", Chord: "SUPER + Escape", Kind: BindShell},
+	{ID: "shell.quicksettings", Category: "Shell", Label: "Quick settings", Hint: "Power, sign out, restart, shut down and Wi-Fi", Chord: "SUPER + Escape", Kind: BindShell},
 	{ID: "shell.wallpaper", Category: "Shell", Label: "Wallpaper picker", Chord: "SUPER + W", Kind: BindShell},
 	{ID: "shell.wallpaperRandom", Category: "Shell", Label: "Random wallpaper", Hint: "Random wallpaper with a random transition", Chord: "SUPER + SHIFT + W", Kind: BindShell},
-	{ID: "shell.ryovm", Category: "Shell", Label: "Ryovm", Hint: "Summon the VM window to this workspace", Chord: "SUPER + SHIFT + V", Kind: BindShell},
+	{ID: "shell.ryoport", Category: "Shell", Label: "Ryoport", Hint: "Summon the fleet dashboard to this workspace", Chord: "SUPER + SHIFT + V", Kind: BindShell},
 	{ID: "shell.clipboard", Category: "Shell", Label: "Clipboard", Chord: "SUPER + V", Kind: BindShell},
-	{ID: "shell.visualizer", Category: "Shell", Label: "Audio visualiser", Hint: "Toggle the desktop visualiser", Chord: "SUPER + M", Kind: BindShell},
+	{ID: "shell.visualizer", Category: "Shell", Label: "Audio visualiser", Hint: "Show or hide the desktop visualiser", Chord: "SUPER + M", Kind: BindShell},
 	{ID: "shell.visualizerOverlay", Category: "Shell", Label: "Visualiser over windows", Hint: "Raise it above windows; again to flip back", Chord: "SUPER + SHIFT + M", Kind: BindShell},
 	{ID: "shell.visualizerPlace", Category: "Shell", Label: "Place the visualiser", Hint: "Drag the ring or orb into place", Chord: "SUPER + ALT + M", Kind: BindShell},
-	{ID: "shell.voice", Category: "Shell", Label: "Voice typing", Hint: "Speech to text; tap again to stop", Chord: "SUPER + grave", Kind: BindShell},
-	{ID: "shell.settings", Category: "Shell", Label: "Ryoku settings", Chord: "SUPER + comma", Kind: BindShell},
+	{ID: "shell.voice", Category: "Shell", Label: "Voice", Hint: "Types what you say, or runs it as a command; tap again to stop", Chord: "SUPER + grave", Kind: BindShell},
+	{ID: "shell.agentStop", Category: "Shell", Label: "Stop AI agents", Hint: "Take the mouse and keyboard back from computer use", Chord: "SUPER + CTRL + Escape", Kind: BindShell},
+	{ID: "shell.settings", Category: "Shell", Label: "Settings", Chord: "SUPER + comma", Kind: BindShell, NoDisable: true},
+	{ID: "shell.subshellSettings", Category: "Shell", Label: "Subshell settings", Hint: "The settings of the subshell in use; press again to close", Chord: "SUPER + period", Kind: BindShell, NoDisable: true},
 	{ID: "shell.stageEditor", Category: "Shell", Label: "Stage Editor", Hint: "Edit the desktop on the focused screen", Chord: "SUPER + SHIFT + D", Kind: BindShell},
 	{ID: "shell.screenshot", Category: "Shell", Label: "Capture", Hint: "Screenshot and recording", Chord: "SUPER + SHIFT + S", Kind: BindShell},
 	{ID: "shell.screenshotPrint", Category: "Shell", Label: "Screenshot", Chord: "Print", Kind: BindShell},
@@ -236,13 +297,14 @@ var catalogue = []CatalogBind{
 	{ID: "media.mute", Category: "Media", Label: "Mute", Chord: "XF86AudioMute", Kind: BindShell, Locked: true},
 	{ID: "media.micMute", Category: "Media", Label: "Mute microphone", Chord: "XF86AudioMicMute", Kind: BindShell, Locked: true},
 	{ID: "media.play", Category: "Media", Label: "Play or pause", Chord: "XF86AudioPlay", Kind: BindShell, Locked: true},
+	{ID: "media.pause", Category: "Media", Label: "Pause", Chord: "XF86AudioPause", Kind: BindShell, Locked: true},
 	{ID: "media.next", Category: "Media", Label: "Next track", Chord: "XF86AudioNext", Kind: BindShell, Locked: true},
 	{ID: "media.prev", Category: "Media", Label: "Previous track", Chord: "XF86AudioPrev", Kind: BindShell, Locked: true},
 
 	// Hardware. Locked for the same reason as media: the laptop's function keys.
 	{ID: "hardware.brightnessUp", Category: "Hardware", Label: "Brightness up", Chord: "XF86MonBrightnessUp", Kind: BindShell, Locked: true},
 	{ID: "hardware.brightnessDown", Category: "Hardware", Label: "Brightness down", Chord: "XF86MonBrightnessDown", Kind: BindShell, Locked: true},
-	{ID: "hardware.touchpadToggle", Category: "Hardware", Label: "Toggle touchpad", Chord: "XF86TouchpadToggle", Kind: BindShell, Locked: true},
+	{ID: "hardware.touchpadToggle", Category: "Hardware", Label: "Turn the touchpad on or off", Chord: "XF86TouchpadToggle", Kind: BindShell, Locked: true},
 	{ID: "hardware.touchpadOn", Category: "Hardware", Label: "Touchpad on", Chord: "XF86TouchpadOn", Kind: BindShell, Locked: true},
 	{ID: "hardware.touchpadOff", Category: "Hardware", Label: "Touchpad off", Chord: "XF86TouchpadOff", Kind: BindShell, Locked: true},
 
@@ -369,8 +431,12 @@ var displayNames = map[string]string{
 	"Next":                  "Page Down",
 	"grave":                 "`",
 	"comma":                 ",",
+	"period":                ".",
+	"minus":                 "-",
+	"equal":                 "=",
 	"bracketleft":           "[",
 	"bracketright":          "]",
+	"parenright":            ")",
 	"mouse:272":             "LMB",
 	"mouse:273":             "RMB",
 	"mouse_up":              "Scroll Up",
@@ -380,6 +446,7 @@ var displayNames = map[string]string{
 	"XF86AudioMute":         "Mute",
 	"XF86AudioMicMute":      "Mic mute",
 	"XF86AudioPlay":         "Play",
+	"XF86AudioPause":        "Pause",
 	"XF86AudioNext":         "Next",
 	"XF86AudioPrev":         "Prev",
 	"XF86MonBrightnessUp":   "Brightness +",

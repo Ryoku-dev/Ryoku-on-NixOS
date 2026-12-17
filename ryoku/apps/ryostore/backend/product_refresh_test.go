@@ -30,9 +30,10 @@ func TestBarUpdateUsesRefreshedRegistry(t *testing.T) {
 	}
 	publish := func(version string) {
 		entry, _ := productManifestContract()
-		entry.ID, entry.Path, entry.Version = "nacre", "barstyles/nacre", version
+		entry.ID, entry.Path, entry.Version = "refreshbar", "barstyles/refreshbar", version
 		scene := []byte("import QtQuick\nItem { property string version: \"" + version + "\" }\n")
-		manifest := ProductManifest{Schema: 1, ID: entry.ID, Category: "barstyles", Version: version, Destination: "ryoku/barstyles/nacre",
+		manifest := ProductManifest{Schema: 1, ID: entry.ID, Category: "barstyles", Version: version, Destination: "ryoku/barstyles/refreshbar",
+			Shell: &ShellManifest{Entry: "Scene.qml", FrameHost: "each", StandaloneBar: true},
 			Files: []ProductFile{{Source: "Scene.qml", Destination: "Scene.qml", Mode: "0644", Size: int64(len(scene)), SHA256: fmt.Sprintf("%x", sha256.Sum256(scene)), Install: true}}}
 		raw, _ := json.Marshal(manifest)
 		entry.ManifestSHA256 = fmt.Sprintf("%x", sha256.Sum256(raw))
@@ -44,14 +45,14 @@ func TestBarUpdateUsesRefreshedRegistry(t *testing.T) {
 	cache := &Cache{base: "file://" + root, dir: t.TempDir(), memo: map[string]memoEntry{}, client: http.DefaultClient}
 	provider := newBarProvider(cache)
 	publish("1.0.1")
-	if err := provider.Install(context.Background(), "nacre"); err != nil {
+	if err := provider.Install(context.Background(), "refreshbar"); err != nil {
 		t.Fatal(err)
 	}
 	publish("1.0.2")
-	if err := provider.Install(context.Background(), "nacre"); err != nil {
+	if err := provider.Install(context.Background(), "refreshbar"); err != nil {
 		t.Fatal(err)
 	}
-	receipt, err := readReceipt("barstyles", "nacre")
+	receipt, err := readReceipt("barstyles", "refreshbar")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +63,7 @@ func TestBarUpdateUsesRefreshedRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if item := barStyleByID(items, "nacre"); item == nil || item.UpdateAvailable {
+	if item := barStyleByID(items, "refreshbar"); item == nil || item.UpdateAvailable {
 		t.Fatalf("update remains available: %+v", item)
 	}
 }

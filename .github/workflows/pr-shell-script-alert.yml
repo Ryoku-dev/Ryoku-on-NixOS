@@ -42,7 +42,7 @@ jobs:
             [[ $path == .githooks/* ]] && return 0
             [[ $path == bin/* ]] && return 0
             [[ $path == tests/* ]] && return 0
-            [[ $path == installation/* ]] && return 0
+            [[ $path == nix/* || $path == installation/* ]] && return 0
             [[ $path == system/* ]] && return 0
             [[ $path == ryoku/shell/ipc/* ]] && return 0
             [[ $path == ryoku/shell/deploy.sh ]] && return 0
@@ -127,7 +127,7 @@ jobs:
             while IFS=$'\t' read -r file reason_text; do
               file="${file//|/\\|}"
               reason_text="${reason_text//|/\\|}"
-              printf '| `%s` | %s |\n' "$file" "$reason_text"
+              printf "| \`%s\` | %s |\n" "$file" "$reason_text"
             done <"$flagged_files"
             echo
             echo "Review focus:"

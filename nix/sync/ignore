@@ -6,3 +6,7 @@
 !ryoku/rashin/wiki/
 !ryoku/cli/plugin_template/
 !ryoku/hub/backend/assets/
+!ryoku/cli/internal/agentdesktop/guide.md
+!ryoku/hub/backend/studioguide/
+# First-party apps live upstream under apps/; the port builds them from their own repos.
+apps/

@@ -1,16 +1,23 @@
 name: Delivery check
 
-# Guards that what a dev box runs actually reaches an installed box: every
-# ryoku/apps config is shipped by a package/installer/deploy path (a hard fail),
-# and how far main (what the [ryoku] repo publishes) lags unstable-dev (a
-# warning, since main advances by a deliberate fast-forward). See docs/updates.md.
-
 on:
   push:
-    branches:
-      - unstable-dev
-      - main
+    branches: [main]
+    paths:
+      - 'ryoku/apps/**'
+      - 'ryoku/i18n/**'
+      - 'nix/packages/ryoku-desktop-data.nix'
+      - 'flake.nix'
+      - 'flake.lock'
+      - '.github/workflows/delivery-check.yml'
   pull_request:
+    paths:
+      - 'ryoku/apps/**'
+      - 'ryoku/i18n/**'
+      - 'nix/packages/ryoku-desktop-data.nix'
+      - 'flake.nix'
+      - 'flake.lock'
+      - '.github/workflows/delivery-check.yml'
   workflow_dispatch:
 
 permissions:
@@ -18,25 +25,23 @@ permissions:
 
 jobs:
   delivery:
-    runs-on: ubuntu-latest
+    name: NixOS desktop data and translations
+    runs-on: ubuntu-24.04
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
           persist-credentials: false
-
-      - name: Verify update delivery
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+        with:
+          determinate: false
+      - name: Check the packaged desktop and language catalogs
+        shell: bash
         run: |
           set -euo pipefail
-          git fetch -q origin main unstable-dev 2>/dev/null || true
-          bin/ryoku-dev-verify-delivery
-
-      - name: Annotate publish lag
-        if: always()
-        run: |
-          set -euo pipefail
-          behind="$(git rev-list --count origin/main..origin/unstable-dev 2>/dev/null || echo 0)"
-          if [[ ${behind:-0} -gt 0 ]]; then
-            echo "::warning::origin/main is $behind commit(s) behind origin/unstable-dev; users get them only after main fast-forwards and publish-repo runs."
-          fi
+          desktop=$(nix build --no-link --print-out-paths .#checks.x86_64-linux.ryoku-desktop-data)
+          translations="$desktop/share/ryoku/i18n"
+          cmp ryoku/i18n/langs.json "$translations/langs.json"
+          codes=$(jq -er '.languages[].code | select(. != "en")' "$translations/langs.json")
+          while IFS= read -r code; do
+            cmp "ryoku/i18n/catalog/$code.json" "$translations/$code.json"
+          done <<< "$codes"

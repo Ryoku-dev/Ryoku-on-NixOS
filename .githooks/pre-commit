@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Ryoku pre-commit, on staged additions:
 #   1. no em-dash in text files (prose stays plain, not machine-styled)
 #   2. bash syntax on staged shell scripts
@@ -53,17 +53,20 @@ for f in "${staged[@]}"; do
 done
 
 # 3. filler phrases in ADDED comment lines, via the shared scanner (vendored
-#    tree excluded). same check runs in CI (.github/workflows/ai-slop.yml).
-bin/ryoku-dev-scan-slop --staged >/dev/null \
+#    tree excluded). same check runs in CI (.github/workflows/comment-quality.yml).
+bin/ryoku-dev-check-comments --staged >/dev/null \
 	|| fail "low-value filler comments found (see above); reword or drop them."
 
-# 4. update-delivery: every user config in the repo reaches an installed box.
-bin/ryoku-dev-verify-delivery --quiet \
-	|| fail "a config in ryoku/apps reaches no user (see above); ship it from a PKGBUILD or a deploy path. See docs/updates.md."
-
-# 5. wm-isolation: compositor specifics stay inside the ryoku/wm seam.
+# 4. wm-isolation: compositor specifics stay inside the ryoku/wm seam.
 bin/ryoku-dev-verify-wm-isolation --quiet \
 	|| fail "compositor specifics leak outside ryoku/wm (see above); gate on a capability or route through wm.Client."
+
+# 5. a QML object that sets a property twice never loads, and qmllint misses it.
+mapfile -t staged_qml < <(printf '%s\n' "${staged[@]}" | grep -E '\.qml$' | grep -vE '^ryoku/lockscreen/qylock/' || true)
+if ((${#staged_qml[@]})); then
+	bin/ryoku-dev-verify-qml-bindings --quiet "${staged_qml[@]}" \
+		|| fail "a QML object sets the same property or handler twice (see above); merge them into one."
+fi
 
 # 6. review gate (rashin-reviewer, settings in .rashin-reviewer.yaml): no
 #    secrets or conflict markers, no JSON, YAML, TOML, Python, Lua or QML file

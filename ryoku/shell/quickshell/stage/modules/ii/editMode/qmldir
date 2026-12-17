@@ -4,9 +4,9 @@ EditAlignBar 1.0 EditAlignBar.qml
 EditBarAppearancePage 1.0 EditBarAppearancePage.qml
 EditBarComponentPage 1.0 EditBarComponentPage.qml
 EditBarMenu 1.0 EditBarMenu.qml
-EditColourPage 1.0 EditColourPage.qml
 EditDesktopIconsPage 1.0 EditDesktopIconsPage.qml
 EditDockAppearancePage 1.0 EditDockAppearancePage.qml
+EditDockStrip 1.0 EditDockStrip.qml
 EditDockWidgetsPage 1.0 EditDockWidgetsPage.qml
 EditMenuPageHeader 1.0 EditMenuPageHeader.qml
 EditMenuRow 1.0 EditMenuRow.qml
@@ -24,12 +24,11 @@ EditRemoveBadge 1.0 EditRemoveBadge.qml
 EditStylePage 1.0 EditStylePage.qml
 EditStylePresets 1.0 EditStylePresets.qml
 EditTabletDockAppearancePage 1.0 EditTabletDockAppearancePage.qml
+EditToolButton 1.0 EditToolButton.qml
+EditPlacedWidgets 1.0 EditPlacedWidgets.qml
 EditWallpaperFramingOverlay 1.0 EditWallpaperFramingOverlay.qml
 EditWallpaperPage 1.0 EditWallpaperPage.qml
 EditWallpaperRootPage 1.0 EditWallpaperRootPage.qml
 EditWallpaperScreenMap 1.0 EditWallpaperScreenMap.qml
-EditWidgetConfigPanel 1.0 EditWidgetConfigPanel.qml
-EditWidgetMenu 1.0 EditWidgetMenu.qml
 EditDockDesignPicker 1.0 EditDockDesignPicker.qml
-EditIiDockStylePicker 1.0 EditIiDockStylePicker.qml
-EditIiDockWidgetsPage 1.0 EditIiDockWidgetsPage.qml
+EditStoreWidgetSets 1.0 EditStoreWidgetSets.qml

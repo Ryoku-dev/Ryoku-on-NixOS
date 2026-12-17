@@ -17,9 +17,33 @@ The live image provides:
 Closing the installer returns to the live shell. Run `ryoku-install --iso` to
 open it again.
 
+## Booting
+
+The image boots from a DVD or from a USB stick written with `dd`, in UEFI
+mode (GRUB) or in legacy BIOS mode (isolinux).
+
+- **Disable Secure Boot.** The image's boot loader is unsigned. Firmware that
+  enforces Secure Boot refuses to start it, often with an "Access Denied" boot
+  error and no Ryoku output at all.
+- **Black screen or garbled display:** open **Options** in the boot menu and
+  pick **No modesetting**. The live system and installer are text-only and then
+  run on the firmware framebuffer, or on the 80x25 VGA text console in BIOS
+  mode.
+- **Serial console:** **Options → Serial console=ttyS0,115200n8** adds an
+  auto-logged-in shell on the serial port. The installer starts by itself only
+  on the first local console (tty1); run `ryoku-install --iso` from the serial
+  shell to use it there.
+- **Copy ISO Files to RAM** loads the whole image into memory so the boot
+  medium can be removed. It costs as much RAM as the ISO file is large, on top
+  of what the installation itself needs.
+
+Networking uses NetworkManager with the redistributable firmware set. Wi-Fi
+adapters that need an unfree driver, such as Broadcom `wl`, have no driver in
+the live image; use Ethernet or USB tethering for them.
+
 ## Guided installation
 
-The ISO uses one continuous Bubble Tea wizard for the complete whole-disk flow.
+The ISO uses one continuous Bubble Tea wizard for installation.
 The backend receives a fully validated non-interactive install plan; it does not
 fall back to shell prompts halfway through the installation. The wizard covers:
 
@@ -28,20 +52,44 @@ fall back to shell prompts halfway through the installation. The wizard covers:
 - hostname, username and a masked/confirmed password;
 - timezone, locale and keyboard layout;
 - kernel policy: NixOS default, latest, or Zen from the pinned nixpkgs;
-- Ryoku compositor: Hyprland, niri, or MangoWM;
+- Ryoku compositor: Hyprland or niri;
 - browser, shell and optional Ryoku apps/tools;
 - generated Ryoku configuration, or advanced input-only import of an existing
   NixOS flake;
-- final review and exact target-disk confirmation.
+- final review and exact disk or root partition confirmation.
 
 GPU vendors and UEFI/BIOS mode are still detected by the backend. Password
 plaintext never enters backend argv, a temporary file, or installer logs: the
 TUI sends only its yescrypt hash through the backend environment.
 
-Before partitioning, the user must type the exact target disk path. The backend
-validates the same path again before `wipefs`. Unattended installs require both
-`--disk` and a matching `--confirm-disk`. The installer refuses the disk backing
-the live medium and writable targets smaller than 16 GiB. The live image also
+### Partitioning
+
+Select an unmounted writable disk of at least 40 GiB. The live medium is
+excluded. Back up important files first.
+
+- **Wipe entire disk** creates a new GPT layout and erases all partitions.
+  Confirm the full disk path. Unattended wipes require matching `--disk` and
+  `--confirm-disk` arguments.
+- **Manual partitioning** lets you select existing GPT partitions or press
+  **E** to open `cfdisk`. On an empty disk choose GPT. Use **New** on free
+  space and **Type** to assign the types below. **Write** saves immediately,
+  even if you cancel the wizard later. **Quit** returns to partition selection.
+  Changing partition boundaries does not resize the filesystem inside them.
+
+Select a Linux filesystem partition of at least 38 GiB for `/`. The installer
+formats it as ext4 or Btrfs after you confirm its full partition path. Choose
+a boot partition on the same disk according to the live system's boot mode.
+
+- UEFI requires an EFI System partition of at least 512 MiB (1 GiB recommended).
+  The installer adds boot files to an existing FAT filesystem or formats a
+  blank EFI partition as FAT32. Leave space for kernels and future updates.
+- BIOS requires an unformatted BIOS boot partition of at least 1 MiB. GRUB
+  writes to this partition and the disk boot sector.
+
+The installer rechecks the layout before formatting. It leaves other partitions
+alone. It does not configure other operating systems in the boot menu.
+
+The live image also
 enables compressed zram and automatically limits Nix build parallelism on
 lower-memory machines; 8 GiB RAM is the tested minimum for the default full
 desktop installation.
@@ -59,10 +107,6 @@ configuration generated for the new machine. Filesystem/disk declarations
 outside that file are rejected instead of guessing whether old UUIDs are safe.
 If the flake exposes more than one `nixosConfiguration`, the host must be chosen
 explicitly.
-
-**Guided dual boot / preserve-existing-partitions is not implemented yet.** The
-selected installation disk is erased. Advanced users can leave the installer
-and use the normal NixOS live shell for manual partitioning.
 
 ## Installed `/etc/nixos`
 
@@ -88,11 +132,9 @@ The canonical installed config comes from [`../iso-configs`](../iso-configs):
 
 Only `install-values.nix` and `hardware-configuration.nix` are machine-specific.
 The other files stay clean and user-editable. The installed `flake.nix` keeps
-moving branch URLs: `nixos-unstable` for Nixpkgs and the branch the ISO was
-built from for Ryoku (`unstable-dev` for `ryoku-iso`, `main` for
-`ryoku-iso-stable`). The generated `flake.lock` pins both to the exact revisions
-in the image, so a later `nix flake update` advances along that branch.
-`ryoku track stable|unstable` switches the branch afterwards.
+moving branch URLs for Nixpkgs (`nixos-unstable`) and Ryoku (`main`).
+The generated `flake.lock` pins the revisions tested in the release image.
+Use `ryoku update` after installation.
 
 Rebuild an installed system with:
 
@@ -108,13 +150,15 @@ From the repository root:
 nix build .#ryoku-iso
 ```
 
-The resulting ISO is under `result/iso/`. Its name carries the channel and the
-source revision, for example
-`ryoku-nixos-0.103.5-beta.20-unstable-dev-586140e-x86_64-linux.iso`.
-`.#ryoku-iso-stable` builds the same image for installs that follow `main`.
+A manual run of the **NixOS ISO** workflow also uploads the image as a GitHub Actions artifact.
 
-To build the newest `unstable-dev` without a checkout:
+The resulting local ISO is under `result/iso/`. Its name carries the channel and the
+source revision, for example
+`ryoku-nixos-0.103.5-beta.20-main-586140e-x86_64-linux.iso`.
+`.#ryoku-iso-stable` is a compatibility alias for the same image.
+
+To build the newest `main` without a checkout:
 
 ```bash
-nix build github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev#ryoku-iso
+nix build github:Ryoku-dev/Ryoku-on-NixOS/main#ryoku-iso
 ```

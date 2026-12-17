@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"time"
 )
 
 func stopTargets(outputs []string) []string {
@@ -91,10 +92,10 @@ func (d *daemon) applyWEReason(reason, weID string, outputs []string, mute map[s
 
 	d.previewMu.Lock()
 	defer d.previewMu.Unlock()
-	d.preview = nil
+	d.supersedePreviewLocked(outputs)
 
 	if !pickOnly {
-		if err := d.driveWE(weID, itemDir, outputs, mute, volume); err != nil {
+		if err := d.driveWE(weID, itemDir, outputs, mute, volume, d.transitionFor(reason, outputs...)); err != nil {
 			return err
 		}
 	}
@@ -115,7 +116,7 @@ func (d *daemon) applyWEReason(reason, weID string, outputs []string, mute map[s
 }
 
 // No guards, persistence or hooks: restore and live property edits repaint through it.
-func (d *daemon) driveWE(weID, itemDir string, outputs []string, mute map[string]bool, volume map[string]int) error {
+func (d *daemon) driveWE(weID, itemDir string, outputs []string, mute map[string]bool, volume map[string]int, tr *pickedTransition) error {
 	fit := contentFit()
 	// skwd-paper owns the screen from here on: drop any ryogami-live player on
 	// these outputs, or its background surface keeps committing underneath the
@@ -131,19 +132,72 @@ func (d *daemon) driveWE(weID, itemDir string, outputs []string, mute map[string
 		policy.Scene.Fps = &fps
 	}
 	fill := weFillMode(d.weSceneFillMode())
+	still := d.weStill(weID, itemDir)
+	scene := weIsScene(itemDir)
+	// Keep timing and monitor selection in the shell, as for a video switch.
+	revealUntil := time.Now()
+	if ms := revealMs(tr); ms > 0 && still != "" {
+		d.revealWEStill(outputs, still, fit, tr)
+		revealUntil = revealUntil.Add(time.Duration(ms+150) * time.Millisecond)
+	}
 	if err := d.paper.apply(d.buildWeApply(itemDir, fill, outputs, mute, volume, props, policy)); err != nil {
 		return err
 	}
-	d.beginPaint(outputs, "we:"+weID)
-	still := d.weStill(weID, itemDir)
+	token := d.beginPaint(outputs, "we:"+weID)
+	if wait := time.Until(revealUntil); wait > 0 {
+		go func() {
+			time.Sleep(wait)
+			if d.paintIsCurrent(token) {
+				d.showWEFrame(outputs, still, fit, scene)
+			}
+		}()
+		return nil
+	}
+	d.showWEFrame(outputs, still, fit, scene)
+	return nil
+}
+
+func revealMs(tr *pickedTransition) int {
+	if tr == nil || tr.Kind == "cut" {
+		return 0
+	}
+	if tr.DurationMs > 0 {
+		return tr.DurationMs
+	}
+	return transitionDurationMs
+}
+
+func (d *daemon) revealWEStill(outputs []string, still, fit string, tr *pickedTransition) {
 	if len(outputs) == 0 || contains(outputs, "*") {
-		d.surface.show(still, fit, nil, true, false, videoClip{})
+		d.surface.show(still, fit, tr, false, false, videoClip{})
+		return
+	}
+	for _, out := range outputs {
+		d.surface.showOutput(out, still, fit, tr, false, false, videoClip{})
+	}
+}
+
+func (d *daemon) showWEFrame(outputs []string, still, fit string, scene bool) {
+	if len(outputs) == 0 || contains(outputs, "*") {
+		if scene {
+			d.surface.showScene(still, fit)
+		} else {
+			d.surface.show(still, fit, nil, true, false, videoClip{})
+		}
 	} else {
 		for _, out := range outputs {
-			d.surface.showOutput(out, still, fit, nil, true, false, videoClip{})
+			if scene {
+				d.surface.showOutputScene(out, still, fit)
+			} else {
+				d.surface.showOutput(out, still, fit, nil, true, false, videoClip{})
+			}
 		}
 	}
-	return nil
+}
+
+func weIsScene(itemDir string) bool {
+	project, err := resolveProject(itemDir)
+	return err == nil && projectType(project.document) == "scene"
 }
 
 func (d *daemon) weStill(weID, itemDir string) string {

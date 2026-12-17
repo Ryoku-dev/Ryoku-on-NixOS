@@ -132,6 +132,8 @@ type Config struct {
 	Getenv               func(string) string
 	HTTPClient           *http.Client
 	FedoraReleasesURL    string
+	OSReleasePath        string
+	TerraKeyBaseURL      string
 	SystemdRuntimeDir    string
 	UserServiceDir       string
 	SystemServiceDir     string
@@ -147,15 +149,18 @@ type Config struct {
 	ZoneinfoDir          string
 	LocaltimePath        string
 	RCConfPath           string
+	X11KeymapPath        string
 	InitLibDir           string
 	PacmanConf           string
 	PacmanSyncDir        string
 	PacmanLog            string
 	XBPSConfigDir        string
 	XBPSShippedConfig    string
+	XBPSKeyDir           string
 	SnapperRootConfig    string
 	ProcCmdline          string
 	PAMDir               string
+	VendorPAMDir         string
 	PAMModulePaths       []string
 	UIDSet               bool
 	UID                  int
@@ -199,6 +204,9 @@ func New(cfg Config) *App {
 	if cfg.FedoraReleasesURL == "" {
 		cfg.FedoraReleasesURL = FedoraReleasesURL
 	}
+	if cfg.TerraKeyBaseURL == "" {
+		cfg.TerraKeyBaseURL = TerraKeyBaseURL
+	}
 	if cfg.SystemdRuntimeDir == "" {
 		cfg.SystemdRuntimeDir = "/run/systemd/system"
 	}
@@ -235,6 +243,9 @@ func New(cfg Config) *App {
 	if cfg.RCConfPath == "" {
 		cfg.RCConfPath = "/etc/rc.conf"
 	}
+	if cfg.X11KeymapPath == "" {
+		cfg.X11KeymapPath = "/etc/X11/xorg.conf.d/00-keyboard.conf"
+	}
 	if cfg.InitLibDir == "" {
 		cfg.InitLibDir = "/usr/lib/ryoku/runit"
 	}
@@ -250,6 +261,9 @@ func New(cfg Config) *App {
 	if cfg.XBPSConfigDir == "" {
 		cfg.XBPSConfigDir = "/etc/xbps.d"
 	}
+	if cfg.XBPSKeyDir == "" {
+		cfg.XBPSKeyDir = "/var/db/xbps/keys"
+	}
 	if cfg.XBPSShippedConfig == "" {
 		cfg.XBPSShippedConfig = "/usr/share/xbps.d/20-ryoku.conf"
 	}
@@ -261,6 +275,9 @@ func New(cfg Config) *App {
 	}
 	if cfg.PAMDir == "" {
 		cfg.PAMDir = "/etc/pam.d"
+	}
+	if cfg.VendorPAMDir == "" {
+		cfg.VendorPAMDir = "/usr/lib/pam.d"
 	}
 	if len(cfg.PAMModulePaths) == 0 {
 		cfg.PAMModulePaths = []string{

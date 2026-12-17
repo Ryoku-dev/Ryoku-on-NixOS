@@ -1,4 +1,4 @@
-// Ryoku Theme background: bridges the desktop palette into the browser.
+// Ryoku background: bridges the desktop palette into the browser.
 // MV3 service worker (Chromium) and MV2 background script (Firefox) both run this.
 const api = globalThis.browser || globalThis.chrome;
 const HOST = "ryoku_theme";
@@ -77,14 +77,20 @@ function broadcast(pal) {
   });
 }
 
+// --- Native host ------------------------------------------------------------
+
 function handleMessage(msg) {
-  if (!msg || !msg.colors) return; // ignore hello/unknown frames
-  applyFirefoxTheme(msg);
-  persist(msg);
-  broadcast(msg);
+  if (!msg || typeof msg !== "object") return;
+  if (msg.colors) {
+    applyFirefoxTheme(msg);
+    persist(msg);
+    broadcast(msg);
+    return;
+  }
 }
 
 let port = null;
+let retry = 0;
 function connect() {
   try {
     port = api.runtime.connectNative(HOST);
@@ -92,13 +98,18 @@ function connect() {
     port = null;
     return;
   }
-  port.onMessage.addListener(handleMessage);
+  port.onMessage.addListener((m) => {
+    retry = 0;
+    handleMessage(m);
+  });
   port.onDisconnect.addListener(() => {
     port = null;
-    setTimeout(connect, 5000); // host or daemon restarted; retry
+    // Back off: 5 s, then up to 5 minutes, so a missing host costs nothing.
+    retry = Math.min(retry + 1, 7);
+    setTimeout(connect, Math.min(5000 * 2 ** (retry - 1), 300000));
   });
   try {
-    port.postMessage({ type: "hello" });
+    port.postMessage({ type: "hello", ext: api.runtime.getManifest().version, features: ["palette"] });
   } catch (e) {
     // host may not expect input; harmless
   }
@@ -107,9 +118,13 @@ function ensureConnected() {
   if (!port) connect();
 }
 
-// Popup toggled the recolor: rebroadcast the stored palette to refresh tabs.
-api.runtime.onMessage.addListener((m) => {
-  if (m && m.type === "ryoku-rebroadcast") {
+api.runtime.onMessage.addListener((m, sender) => {
+  if (!m || typeof m !== "object") return;
+  // The popup is an extension page: no tab, and its url is ours.
+  const fromPopup = sender && sender.id === api.runtime.id && !sender.tab;
+  if (!fromPopup) return;
+  if (m.type === "ryoku-rebroadcast") {
+    // Popup toggled the recolor: rebroadcast the stored palette to refresh tabs.
     api.storage.local.get("ryokuPalette", (d) => {
       if (d && d.ryokuPalette) broadcast(d.ryokuPalette);
     });

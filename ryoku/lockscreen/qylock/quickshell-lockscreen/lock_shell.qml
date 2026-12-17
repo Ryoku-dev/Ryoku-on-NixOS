@@ -2,7 +2,8 @@
 //
 // This is the entry point for the lock screen launched by `ryoku-shell lock`.
 // It creates a secure Wayland session lock and loads the selected qylock theme
-// (default: clockwork/orbital).
+// (default: clockwork/orbital), or the store lockscreen contribution that
+// lock.sh resolved from shell.json designs.lockscreen.
 //
 // Authentication integration:
 //   - The SddmShim provides password and fingerprint PAM conversations
@@ -56,6 +57,83 @@ ShellRoot {
     readonly property string proofToken: Quickshell.env("QYLOCK_PROOF_TOKEN") || ""
     readonly property string sessionId: Quickshell.env("XDG_SESSION_ID") || ""
 
+    // ── store lockscreen contribution ───────────────────────────────────────
+    // lock.sh resolves the selected contribution to an entry file. It draws in
+    // each lock surface in place of the skin and signs in only through
+    // `lockApi`; a load error or an entry that is not ready for input brings
+    // the skin back on every surface at once.
+    readonly property string componentId: Quickshell.env("RYOKU_LOCK_COMPONENT_ID") || ""
+    readonly property string componentEntry: Quickshell.env("RYOKU_LOCK_COMPONENT_ENTRY") || ""
+    property bool componentBroken: false
+    readonly property bool componentActive: componentEntry !== "" && !componentBroken
+
+    function componentFailed(reason) {
+        if (componentBroken)
+            return
+        console.warn("lockscreen", componentId + ":", reason + "; using the skin")
+        componentBroken = true
+    }
+
+    // An entry is ready when it says so (`lockReady`, for entries that read
+    // keys themselves) or when it holds a password field.
+    function entryReady(item) {
+        if (!item)
+            return false
+        return item.lockReady === true || hasPasswordField(item)
+    }
+
+    function hasPasswordField(item) {
+        if (!item)
+            return false
+        if (item.echoMode === TextInput.Password || item.echoMode === TextInput.NoEcho ||
+                item.echoMode === TextInput.PasswordEchoOnEdit)
+            return true
+        const childItems = item.children || []
+        for (let i = 0; i < childItems.length; ++i) {
+            if (hasPasswordField(childItems[i]))
+                return true
+        }
+        return false
+    }
+
+    // The `lock` object a contribution receives. It feeds the shim's password
+    // conversation and reads its fingerprint state; PAM stays behind it.
+    QtObject {
+        id: lockApi
+        property string state: "idle" // idle | busy | failed | ok
+        property string message: ""
+        readonly property string user: Quickshell.env("USER") || ""
+        readonly property bool fingerprintAvailable: sddmShim.fingerprintReady &&
+            sddmShim.fingerprintState !== "unavailable"
+
+        function authenticate(password) {
+            if (lockApi.state === "busy" || lockApi.state === "ok")
+                return
+            const typed = String(password || "")
+            lockApi.message = ""
+            if (typed !== "")
+                lockApi.state = "busy"
+            sddmShim.sddm.login(lockApi.user, typed, 0)
+        }
+
+        function cancelFingerprint() {
+            sddmShim.cancelFingerprint()
+        }
+    }
+
+    Connections {
+        target: sddmShim.sddm
+        function onLoginFailed() {
+            // a failure after "ok" is the unlock helper giving up, not the password
+            lockApi.message = lockApi.state === "ok" ? I18n.tr("Try again") : I18n.tr("Wrong password")
+            lockApi.state = "failed"
+        }
+        function onLoginSucceeded() {
+            lockApi.message = ""
+            lockApi.state = "ok"
+        }
+    }
+
     function startProofOperation() {
         if (proofProcess.running || unlockProcess.running || relockProcess.running ||
                 proofPendingAction === "")
@@ -87,13 +165,23 @@ ShellRoot {
         }
     }
 
+    // a surface created after the reveal (an output that came back) would stay hidden
+    function revealLateSurface() {
+        if (surfaceAnnounced && lockSecure)
+            sddmShim.sddm.surfaceRevealed()
+    }
+
     function recoverUnlock(showFailure) {
         quitTimer.stop()
         authenticated = false
         sddmShim.armWhenReady = false
         sddmShim.resetAuth()
-        if (showFailure)
+        if (showFailure) {
             sddmShim.sddm.loginFailed()
+        } else {
+            lockApi.state = "idle"
+            lockApi.message = ""
+        }
         proofPublished = false
         relockPending = lockSecure
         requestProof(lockSecure ? "publish" : "clear")
@@ -102,6 +190,14 @@ ShellRoot {
     SddmShim {
         id: sddmShim
         themePath: shellRoot.themePath
+    }
+
+    // fixed on purpose: it has to work with the desktop keybinds and the xkb
+    // switch option both off
+    readonly property string layoutShortcut: "Ctrl+Alt+Space"
+
+    LayoutFeed {
+        id: layoutFeed
     }
 
     // Publish and clear are serialized. Authentication is armed only after the
@@ -174,7 +270,8 @@ ShellRoot {
                 return
             }
             let delay = 100
-            if (activeTheme.includes("clockwork") && sddmShim.config.enableWindup === "true") {
+            if (!shellRoot.componentActive && activeTheme.includes("clockwork") &&
+                    sddmShim.config.enableWindup === "true") {
                 // A password win answers after the wind-up already played, so
                 // only the 560 ms reveal remains; a sensor win starts the full
                 // wind-up at this instant (1600 ms + blast + reveal).
@@ -206,6 +303,11 @@ ShellRoot {
 
     Connections {
         target: sddmShim
+        // a conversation torn down mid-answer never reports back
+        function onArmWhenReadyChanged() {
+            if (!sddmShim.armWhenReady && lockApi.state === "busy")
+                lockApi.state = "idle"
+        }
         function onLoginSessionActiveChanged() {
             if (sddmShim.loginSessionActive) {
                 shellRoot.armAuthenticationIfSafe()
@@ -250,6 +352,8 @@ ShellRoot {
                 if (item.clockLocale !== undefined)
                     item.clockLocale = Qt.binding(() => TimeFormat.locale);
                 Qt.callLater(() => forceActiveFocus(Qt.OtherFocusReason));
+                if (shellRoot.surfaceAnnounced)
+                    Qt.callLater(shellRoot.revealLateSurface);
             }
             onStatusChanged: {
                 if (status === Loader.Error) {
@@ -354,6 +458,93 @@ ShellRoot {
                     WlSessionLockSurface {
                         id: lockSurface
                         color: "black"
+                        // The lock surface remains opaque black and owns all input.
+                        // Wallpaper data supplies pixels only; it never receives keys or pointer events.
+                        readonly property string shellConfigRoot: {
+                            const override = Quickshell.env("RYOKU_SHELL_DIR")
+                            const config = Quickshell.env("XDG_CONFIG_HOME") || ((Quickshell.env("HOME") || "") + "/.config")
+                            return override ? override + "/quickshell" : config + "/quickshell"
+                        }
+                        readonly property var skin: themeSurface.item && themeSurface.item.item ? themeSurface.item.item : null
+                        readonly property bool skinSupportsWallpaper: !shellRoot.componentActive && skin && skin.wallpaperBackground !== undefined
+                        readonly property bool wallpaperReady: skinSupportsWallpaper && lockWallpaper.status === Loader.Ready
+                        property string wallpaperLayoutStamp: ""
+                        function syncWallpaper() {
+                            const feed = lockWallpaperFeed.item
+                            const layout = feed ? feed.layout : null
+                            const usable = skinSupportsWallpaper && layout && layout.mode === "centered" && layout.onlyWhenLocked === true
+                            const stamp = usable ? JSON.stringify(layout) : ""
+                            if (stamp === wallpaperLayoutStamp) return
+                            wallpaperLayoutStamp = stamp
+                            if (!usable) {
+                                lockWallpaper.source = ""
+                                return
+                            }
+                            lockWallpaper.setSource("file://" + shellConfigRoot + "/shell/modules/wallpaper/WallpaperLayoutPlane.qml",
+                                { layout: layout, wallpaperUrl: feed.wallpaperUrl, locked: true,
+                                  dpr: lockSurface.screen ? lockSurface.screen.devicePixelRatio : 1 })
+                        }
+                        onSkinSupportsWallpaperChanged: syncWallpaper()
+                        onScreenChanged: {
+                            lockWallpaperFeed.setSource("file://" + shellConfigRoot + "/shell/modules/wallpaper/Wallpaper.qml",
+                                { screen: lockSurface.screen })
+                            focusTheme()
+                        }
+                        Loader {
+                            id: lockWallpaperFeed
+                            Component.onCompleted: setSource("file://" + lockSurface.shellConfigRoot + "/shell/modules/wallpaper/Wallpaper.qml",
+                                { screen: lockSurface.screen })
+                        }
+                        Connections {
+                            target: lockWallpaperFeed.item
+                            function onLayoutChanged() { lockSurface.syncWallpaper() }
+                            function onWallpaperUrlChanged() {
+                                if (lockWallpaper.item) lockWallpaper.item.wallpaperUrl = lockWallpaperFeed.item.wallpaperUrl
+                            }
+                        }
+                        Loader {
+                            id: lockWallpaper
+                            anchors.fill: parent
+                        }
+                        Binding {
+                            target: lockSurface.skin
+                            property: "wallpaperBackground"
+                            value: lockSurface.wallpaperReady
+                            when: lockSurface.skinSupportsWallpaper
+                        }
+
+                        // The selected store lockscreen, given this screen and
+                        // lockApi. Once loaded it must set `lockReady` or hold
+                        // a password field (a TextInput with a password echo
+                        // mode) within 1.5s.
+                        Component {
+                            id: contributionComponent
+                            Loader {
+                                id: contribution
+                                anchors.fill: parent
+                                focus: true
+                                Component.onCompleted: setSource("file://" + shellRoot.componentEntry,
+                                    { screen: lockSurface.screen, lock: lockApi })
+                                onLoaded: {
+                                    if (item.screen !== undefined)
+                                        item.screen = Qt.binding(() => lockSurface.screen);
+                                    promptCheck.restart();
+                                    Qt.callLater(() => forceActiveFocus(Qt.OtherFocusReason));
+                                }
+                                onStatusChanged: {
+                                    if (status === Loader.Error)
+                                        shellRoot.componentFailed("failed to load " + shellRoot.componentEntry);
+                                }
+                                Timer {
+                                    id: promptCheck
+                                    interval: 1500
+                                    onTriggered: {
+                                        if (!shellRoot.entryReady(contribution.item))
+                                            shellRoot.componentFailed("not ready for input (no lockReady, no password field)");
+                                    }
+                                }
+                            }
+                        }
 
                         function focusTheme() {
                             Qt.callLater(function() {
@@ -367,30 +558,45 @@ ShellRoot {
                                 focusTheme();
                         }
 
-                        onScreenChanged: focusTheme()
                         Component.onCompleted: focusTheme()
 
                         // Absorb unhandled gestures (scroll, pinch) so they
                         // don't leak through to the desktop underneath.
                         PinchHandler { target: null }
                         WheelHandler { target: null }
-                        MouseArea {
+                        AuthRetryInput {
+                            id: authRetryInput
                             anchors.fill: parent
-                            acceptedButtons: Qt.AllButtons
-                            hoverEnabled: true
-                            onWheel: (wheel) => { wheel.accepted = true }
-                        }
+                            retryTarget: sddmShim
+                            passwordScope: themeSurface.item
+                            retryAllowed: sddmShim.authRetryInputAllowed
 
-                        Loader {
-                            id: themeSurface
-                            anchors.fill: parent
-                            focus: true
-                            sourceComponent: themeComponent
-                            onLoaded: lockSurface.focusTheme()
+                            Loader {
+                                id: themeSurface
+                                anchors.fill: parent
+                                focus: true
+                                sourceComponent: shellRoot.componentActive ? contributionComponent : themeComponent
+                                onLoaded: lockSurface.focusTheme()
+                                // keyboards that return after a paused session never reactivate the window
+                                onActiveFocusChanged: {
+                                    if (!activeFocus)
+                                        lockSurface.focusTheme();
+                                }
+                            }
+                            Loader {
+                                anchors.fill: parent
+                                sourceComponent: fpOverlayComponent
+                            }
                         }
-                        Loader {
-                            anchors.fill: parent
-                            sourceComponent: fpOverlayComponent
+                        LayoutBadge {
+                            feed: layoutFeed
+                            accent: shellRoot.fpAccent
+                            shortcut: shellRoot.layoutShortcut
+                        }
+                        Shortcut {
+                            sequences: [shellRoot.layoutShortcut]
+                            context: Qt.WindowShortcut
+                            onActivated: layoutFeed.cycle()
                         }
                     }
                 }

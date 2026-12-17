@@ -1,34 +1,21 @@
 name: GPU tooling
 
-# The render pin changes which GPU the whole desktop runs on, and the mode
-# stamp is the only thing that keeps the login-time `ryoku-gpu persist` from
-# overwriting an explicit choice, so the policy is a gate, not a comment.
-# gpu-pin-policy.sh drives the real tool against a fake DRM tree, a fake
-# /dev/dri and the RYOKU_ASSUME_LAPTOP seam: pin-on-laptop default, the
-# hybrid/passthrough opt-outs surviving persist, the check-pin verdicts the
-# doctor acts on (missing-pin / stale-pin / forced), and the MUX hint on
-# `mode performance`. gpu-mux.sh and gpu-lib32.sh cover the sibling tools that
-# share the same detector.
+# Both GPU helpers ship in the NixOS desktop bundle.
 
 on:
   pull_request:
     paths:
       - 'system/hardware/gpu/**'
-      - 'installation/backend/lib/drivers.sh'
       - 'tests/gpu-pin-policy.sh'
       - 'tests/gpu-mux.sh'
-      - 'tests/gpu-lib32.sh'
       - '.github/workflows/gpu-tooling.yml'
   push:
     branches:
       - main
-      - unstable-dev
     paths:
       - 'system/hardware/gpu/**'
-      - 'installation/backend/lib/drivers.sh'
       - 'tests/gpu-pin-policy.sh'
       - 'tests/gpu-mux.sh'
-      - 'tests/gpu-lib32.sh'
       - '.github/workflows/gpu-tooling.yml'
   workflow_dispatch:
 
@@ -51,7 +38,3 @@ jobs:
       - name: The hardware MUX reporter/switcher
         shell: bash
         run: bash tests/gpu-mux.sh
-
-      - name: 32-bit driver packages per GPU
-        shell: bash
-        run: bash tests/gpu-lib32.sh

@@ -25,7 +25,7 @@ Item {
 
     readonly property var player: Media.player
     readonly property bool playing: Media.playing
-    readonly property string artUrl: Music.artUrl.length > 0 ? Music.artUrl : (media.player ? (media.player.trackArtUrl || "") : "")
+    readonly property string artUrl: Music.coverFor(media.player)
     readonly property real art: media.depth - 10
 
     // Album-art accent (MusicPopout's approach): quantise the sleeve and lift its
@@ -206,12 +206,13 @@ Item {
     function syncMusicPreview() {
         if (chipHover.hovered) {
             const c = media.mapToGlobal(media.width / 2, media.height / 2);
+            MusicPreview.monitorName = media.band.screenName;
             MusicPreview.gx = c.x;
             MusicPreview.gy = c.y;
             MusicPreview.edge = media.band.edge;
             MusicPreview.margin = media.band.reservedDepth + 14;
             MusicPreview.hovered = true;
-        } else if (MusicPreview.hovered) {
+        } else if (MusicPreview.hovered && MusicPreview.monitorName === media.band.screenName) {
             MusicPreview.hovered = false;
         }
     }

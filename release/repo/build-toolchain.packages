@@ -16,6 +16,7 @@
 # makepkg + fakeroot + a C++20 gcc.
 base-devel
 git
+curl
 
 # Language toolchains. go and cmake/ninja build the monorepo components; rust
 # (cargo) builds hyprland-preview-share-picker and asusctl; asusctl also
@@ -32,17 +33,23 @@ meson
 gradle
 libusb
 
-# Qt: Blobs plays video, so qt6-multimedia joins the QML plugin's own modules,
-# and Ryoku.Spatial3D builds the Stage depth mesh against Qt Quick 3D.
-# The Ryogami picker also compiles against the Vulkan headers to list GPUs.
+# Qt plugins need the Vulkan headers, and Gio needs mesa's EGL headers.
+# wayland and libxkbcommon below provide the rest of the Gio build headers.
 qt6-base
 qt6-declarative
 qt6-shadertools
 qt6-multimedia
 qt6-quick3d
 vulkan-headers
+mesa
 
-# rashin-app: pkg-config discovers the GTK3 and WebKit2GTK 4.1 host libraries.
+# dictation's Vulkan backend needs glslc, the Vulkan loader and the SPIRV-Headers
+# CMake package (ggml-vulkan runs find_package(SPIRV-Headers CONFIG REQUIRED))
+shaderc
+vulkan-icd-loader
+spirv-headers
+
+# ryoku-desktop still builds its GTK3/WebKit hosts.
 gtk3
 webkit2gtk-4.1
 pkgconf
@@ -51,10 +58,6 @@ pkgconf
 # hyprglass, hyprgrass, imgborders, ryoku-keysounds) plus their makedepends:
 # keysounds links libcanberra. hyprland-preview-share-picker needs gtk4 +
 # gtk4-layer-shell. hyprgrass's wf-touch subproject includes glm headers.
-# ryoku-desktop-wayfire builds the depthdeck plugin against wayfire.pc, so the
-# wayfire package (which ships that .pc and its public headers) is a build host
-# dependency of the [ryoku] repo, not only of the installed desktop.
-wayfire
 hyprland
 hyprcursor
 libcanberra
@@ -64,12 +67,35 @@ pixman
 libdrm
 libinput
 libxkbcommon
+libxkbcommon-x11
+libx11
+libxcb
+libxcursor
+libxfixes
+libffi
+python
 wayland
 wayland-protocols
 ffmpeg
 gtk4
 gtk4-layer-shell
 glm
+
+# Umbriel and its portal compile against wlroots 0.20 and the headers below.
+# build-repo.sh builds with makepkg --nodeps, so every header must be on the
+# host; the recipes' makedepends do not install themselves.
+wlroots0.20
+libdisplay-info
+libei
+libglvnd
+libxcb
+xcb-util-wm
+jemalloc
+lcms2
+systemd-libs
+tomlplusplus
+nlohmann-json
+stb
 
 # xdg-desktop-portal-hyprland builds its portal and HyprToolkit picker against
 # the stable Hyprland libraries. The protocol source is pinned by the recipe,

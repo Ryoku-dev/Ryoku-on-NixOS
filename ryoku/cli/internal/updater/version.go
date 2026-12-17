@@ -4,34 +4,42 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"ryoku-cli/internal/sys"
 	"strings"
+
+	"ryoku-cli/internal/sys"
 )
 
 // Version prints the running Ryoku version. Plain form feeds fastfetch's OS
 // line ("Ryoku v0.1.0-beta.14"); `--branch` feeds its BRANCH line as
 // "<channel> · <sha>" (e.g. "main · dcd7b80"). Deliberately fast: it runs on
-// every shell launch, so it never touches the network or `pacman -Sl`. A
-// checkout reads git, a packaged box parses the local pacman version. Any
-// unknown piece degrades gracefully rather than erroring.
+// every shell launch, so it never touches the network.
 func Version(args []string) error {
-	branch, pretty := false, false
+	branch, pretty, raw := false, false, false
 	for _, a := range args {
 		switch a {
 		case "--branch":
 			branch = true
 		case "--pretty":
 			pretty = true
+		case "--raw":
+			raw = true
 		}
 	}
-	base, sha := versionParts()
+	version, sha := versionParts()
+	if nixBackend() && sys.LithicTerminal() && !branch && !raw {
+		printLithicVersion(os.Stdout, sys.Lithic(), ReleaseName(), version, localNixChannel())
+		return nil
+	}
+	if raw {
+		pretty = false
+	}
 	// --pretty: the line's name in front ("Onogoro v0.56.0-beta.19"); on a
 	// terminal the line's art above it. fastfetch and scripts read a pipe, so
 	// they get the one line.
 	if pretty {
 		name := ReleaseName()
 		if name != "" {
-			if sys.StdoutIsTTY() {
+			if sys.StdoutIsTTY() && (!nixBackend() || sys.LithicTerminal()) {
 				fmt.Print(sys.Brand(releaseArt(name)))
 				fmt.Println()
 			}
@@ -52,19 +60,7 @@ func Version(args []string) error {
 		return nil
 	}
 
-	if base == "" {
-		base = "dev"
-		fmt.Println(base)
-		return nil
-	}
-	// a packaged box names the release it runs (/etc/ryoku-release, written
-	// by the ryoku-desktop package at publish); the bare core version is the
-	// fallback for a box installed before releases were named.
-	if rel := sys.ReadRelease(); rel.Release != "" && sys.ResolveRepo() == "" {
-		fmt.Println(rel.Release)
-		return nil
-	}
-	fmt.Printf("v%s\n", base)
+	fmt.Println(version)
 	return nil
 }
 
@@ -81,13 +77,14 @@ func ReleaseName() string {
 	return strings.TrimSpace(string(b))
 }
 
-// versionParts returns (base semver, short sha) for the running Ryoku. On a
-// checkout: the VERSION file + git HEAD. On a packaged install: parsed from the
-// pacman version "<core>.r<count>.g<sha>-<rel>" the repo build embeds (the
-// r<count> token is skipped). Any field comes back "" when undeterminable.
+// versionParts returns the display version and short revision.
 func versionParts() (base, sha string) {
 	if nixBackend() {
-		return nixVersion(), ""
+		version := nixVersion()
+		if version == "" || version == "dev" {
+			return "dev", ""
+		}
+		return "v" + strings.TrimPrefix(version, "v"), ""
 	}
 
 	if repo := sys.ResolveRepo(); repo != "" {
@@ -97,12 +94,34 @@ func versionParts() (base, sha string) {
 		if out, err := sys.RunOut("git", "-C", repo, "rev-parse", "--short=7", "HEAD"); err == nil {
 			sha = strings.TrimSpace(out)
 		}
-		return base, sha
+	} else {
+		rel := sys.ReadRelease()
+		if rel.Release == "" && rel.Version == "" {
+			// Older Arch installs predate the release marker.
+			rel.Version = sys.InstalledVersion()
+		}
+		base, sha = packagedVersionParts(rel.Version)
+		if sha == "" && len(rel.Commit) >= 7 && isHex(rel.Commit) {
+			sha = rel.Commit[:7]
+		}
+		if rel.Release != "" {
+			return rel.Release, sha
+		}
 	}
+	if base == "" {
+		return "dev", sha
+	}
+	return "v" + base, sha
+}
 
-	// packaged: split off the pkgrel, then read the g<sha> token the PKGBUILD
-	// pkgver appends; the leading dot-parts before r<count>/g<sha> are the core.
-	ver := strings.SplitN(sys.InstalledVersion(), "-", 2)[0]
+// packagedVersionParts splits the pacman version the repo build embeds,
+// "[<epoch>:]<core>.r<count>.g<sha>-<rel>", into the core and the sha; the
+// epoch, the r<count> token and the pkgrel are dropped.
+func packagedVersionParts(installed string) (base, sha string) {
+	ver := strings.SplitN(installed, "-", 2)[0]
+	if _, rest, ok := strings.Cut(ver, ":"); ok {
+		ver = rest
+	}
 	var core []string
 	seen := false
 	for _, tok := range strings.Split(ver, ".") {

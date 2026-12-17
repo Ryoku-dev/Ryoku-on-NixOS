@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -57,7 +58,9 @@ var scanProviderImports = readProviderImports
 func providerImportMetadataList() []providerImportMetadata {
 	detected := wm.Detect().Name
 	var out []providerImportMetadata
-	for _, id := range wm.Providers() {
+	// Canvass installed providers, offered or not: importing reads what is
+	// on the box, regardless of what the switcher may offer.
+	for _, id := range wm.AllProviders() {
 		client := wm.OpenNamed(id)
 		if !client.Available() {
 			continue
@@ -132,7 +135,7 @@ func detectImportSource() providerImportMetadata {
 
 func readProviderImports(source string) []providerImportScan {
 	var out []providerImportScan
-	for _, id := range wm.Providers() {
+	for _, id := range wm.AllProviders() {
 		client := wm.OpenNamed(id)
 		if !client.Available() {
 			continue
@@ -348,11 +351,29 @@ func mergeImportPatch(dst, patch map[string]any) {
 		}
 		if incoming, ok := value.([]any); ok {
 			current, _ := dst[key].([]any)
-			dst[key] = append(current, incoming...)
+			dst[key] = appendNewImportItems(current, incoming)
 			continue
 		}
 		dst[key] = value
 	}
+}
+
+// appendNewImportItems adds only items not already present, so importing the
+// same configuration again adds nothing a second time
+func appendNewImportItems(current, incoming []any) []any {
+	for _, item := range incoming {
+		present := false
+		for _, have := range current {
+			if reflect.DeepEqual(have, item) {
+				present = true
+				break
+			}
+		}
+		if !present {
+			current = append(current, item)
+		}
+	}
+	return current
 }
 
 func importPatchNonEmpty(value any) bool {

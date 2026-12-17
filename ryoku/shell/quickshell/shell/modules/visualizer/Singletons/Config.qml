@@ -228,6 +228,9 @@ Singleton {
         if (root.knownStyles.indexOf(k) < 0)
             return;
         root.poke("style", k);
+        // The petals look may sit on a band count no other look wants.
+        if (k !== "petals" && root.bars < 16)
+            root.poke("bars", 16);
     }
     // The aura look's vocabularies, canonical so the desktop editor and the Hub
     // cycle the same set rather than each hand-listing it.
@@ -245,7 +248,10 @@ Singleton {
         var n = root.knownStyles.length;
         root.setStyle(root.knownStyles[(i + by + n) % n]);
     }
-    function setBars(n) { root.poke("bars", Math.max(16, Math.min(128, Math.round(n)))); }
+    function setBars(n) {
+        var low = root.styleId === "petals" ? 4 : 16;
+        root.poke("bars", Math.max(low, Math.min(128, Math.round(n))));
+    }
     function toggleMirror() { root.poke("mirror", !root.mirror); }
     function togglePeaks() { root.poke("peaks", !root.peaks); }
     function setGain(v) { root.poke("gain", Math.max(0.5, Math.min(2, v))); }
@@ -266,6 +272,8 @@ Singleton {
         var t = ("" + hex).trim();
         if (t.length > 0 && t[0] !== "#")
             t = "#" + t;
+        if (/^#[0-9a-fA-F]{3}$/.test(t))
+            t = "#" + t[1] + t[1] + t[2] + t[2] + t[3] + t[3];
         return /^#[0-9a-fA-F]{6}$/.test(t) ? t.toLowerCase() : "";
     }
     function setColor(hex) {
@@ -413,7 +421,7 @@ Singleton {
         if (root.isAura)
             root.poke("auraFlow", act.auraFlow === "clockwise" ? "counterclockwise" : "clockwise");
         else if (root.isPolar)
-            root.poke("spin", -root.spin);
+            root.poke("mirror", !root.mirror);
         else if (root.grow === "up")
             root.poke("grow", "down");
         else if (root.grow === "down")
@@ -444,12 +452,38 @@ Singleton {
         if (root.count >= root.maxVisualizers)
             return "";
         var arr = root.cloneData(adapter.extras);
-        // Seed from the active instance, nudged so the new one is not hidden
-        // exactly under it, and given a fresh box so it is easy to grab.
+        // Seed the look's knobs from the active instance. A whole-screen look
+        // (the edge field, the frame) would land exactly on top of itself, so a
+        // new one starts as bars instead. Either way it gets a fresh, upright box
+        // in the first free spot, so it shows apart from the others.
         var seed = root.cloneData(root.activeData);
         seed.id = root.allocateId();
-        seed.x = Math.max(-0.2, Math.min(0.8, (seed.x || 0) + 0.06));
-        seed.y = Math.max(-0.2, Math.min(0.8, (seed.y || 0.58) - 0.12));
+        if (seed.style === "aura" || seed.style === "frame")
+            seed.style = "bars";
+        var spots = [[0.3, 0.62], [0.04, 0.36], [0.56, 0.36], [0.3, 0.1]];
+        var taken = function (cx, cy) {
+            for (var i = 0; i < root.list.length; i++) {
+                var o = root.list[i];
+                if (o.style === "aura" || o.style === "frame")
+                    continue;
+                if (cx >= o.x && cx <= o.x + o.w && cy >= o.y && cy <= o.y + o.h)
+                    return true;
+            }
+            return false;
+        };
+        var spot = spots[root.count % spots.length];
+        for (var s = 0; s < spots.length; s++)
+            if (!taken(spots[s][0] + 0.2, spots[s][1] + 0.1)) {
+                spot = spots[s];
+                break;
+            }
+        seed.x = spot[0];
+        seed.y = spot[1];
+        seed.w = 0.4;
+        seed.h = 0.2;
+        seed.angle = 0;
+        seed.tiltX = 0;
+        seed.tiltY = 0;
         arr.push(seed);
         adapter.extras = arr;
         adapter.activeId = seed.id;
@@ -655,7 +689,7 @@ Singleton {
         var depth = typeof o.height === "number" ? o.height : 0.42;
         var span = typeof o.span === "number" ? o.span : 1;
         var align = o.align || "center";
-        var polar = ["radial", "orb", "spiral", "circle"].indexOf(o.style) >= 0;
+        var polar = ["radial", "orb", "spiral", "petals", "circle"].indexOf(o.style) >= 0;
         if (polar) {
             var r = (typeof o.size === "number" ? o.size : 0.3);
             var ox = typeof o.originX === "number" ? o.originX : 0.5;

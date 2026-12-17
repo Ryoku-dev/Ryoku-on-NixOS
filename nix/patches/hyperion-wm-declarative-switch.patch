@@ -1,0 +1,15 @@
+--- a/wm.go
++++ b/wm.go
+@@ -360,0 +361,4 @@
++	nixos := os.Getenv("RYOKU_NIX_SYSTEM_BRIDGE") == "1"
++	if nixos && !deployed {
++		die("cannot switch to %s: its provider, configuration and NixOS session must be installed together", name)
++	}
+@@ -377 +381,3 @@
+-	printWmPreviousChoice(active, name, keepPrevious)
++	if !nixos {
++		printWmPreviousChoice(active, name, keepPrevious)
++	}
+@@ -433 +439 @@
+-	if !keepPrevious && active != "" && active != name {
++	if !nixos && !keepPrevious && active != "" && active != name {

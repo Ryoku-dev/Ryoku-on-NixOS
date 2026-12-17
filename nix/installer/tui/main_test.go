@@ -276,40 +276,40 @@ func TestISOTextFieldsAcceptQ(t *testing.T) {
 }
 
 func TestISOTimezonePickerAcceptsQAsSearch(t *testing.T) {
-    o := defaultOptions()
-    o.iso = true
+	o := defaultOptions()
+	o.iso = true
 
-    m := newISOModel(o)
-    m.timezones = []string{
-        "America/Sao_Paulo",
-        "UTC",
-    }
+	m := newISOModel(o)
+	m.timezones = []string{
+		"America/Sao_Paulo",
+		"UTC",
+	}
 
-    m.gotoKey("timezone")
+	m.gotoKey("timezone")
 
-    before := m.text["timezone"]
+	before := m.text["timezone"]
 
-    model, cmd := m.onKey("q")
-    got := model.(isoModel)
+	model, cmd := m.onKey("q")
+	got := model.(isoModel)
 
-    if cmd != nil {
-        t.Fatal("typing q unexpectedly returned a command")
-    }
+	if cmd != nil {
+		t.Fatal("typing q unexpectedly returned a command")
+	}
 
-    if got.timezoneQuery != "q" {
-        t.Fatalf(
-            "q was not entered into timezone search: got %q",
-            got.timezoneQuery,
-        )
-    }
+	if got.timezoneQuery != "q" {
+		t.Fatalf(
+			"q was not entered into timezone search: got %q",
+			got.timezoneQuery,
+		)
+	}
 
-    if got.text["timezone"] != before {
-        t.Fatalf(
-            "search modified selected timezone: before=%q after=%q",
-            before,
-            got.text["timezone"],
-        )
-    }
+	if got.text["timezone"] != before {
+		t.Fatalf(
+			"search modified selected timezone: before=%q after=%q",
+			before,
+			got.text["timezone"],
+		)
+	}
 }
 
 func TestISOInstallStepContractIncludesPreflightValidation(t *testing.T) {
@@ -462,5 +462,72 @@ func TestISOProgressFitsConsole(t *testing.T) {
 		if preview := m.render(); strings.Contains(preview, "Partition disk") || !strings.Contains(preview, "Preview configuration") {
 			t.Errorf("%v preview shows incorrect stage", size)
 		}
+	}
+}
+
+func TestInstallerCompositors(t *testing.T) {
+	for _, choices := range [][]choice{flow[0].choices, isoChoices("compositor")} {
+		var keys []string
+		for _, item := range choices {
+			keys = append(keys, item.key)
+		}
+		if !reflect.DeepEqual(keys, []string{"niri", "hyprland", "umbriel"}) {
+			t.Fatalf("unexpected compositor choices: %v", keys)
+		}
+	}
+}
+
+func TestISOPartitioning(t *testing.T) {
+	m := newISOModel(options{iso: true})
+	m.disks = []isoDisk{{Path: "/dev/vda", Size: minISODiskBytes}}
+	m.gotoKey("disk")
+	key := func(k string) {
+		next, _ := m.onKey(k)
+		m = next.(isoModel)
+	}
+	key("enter")
+	if m.current().key != "partitioning" || len(isoChoices("partitioning")) != 2 {
+		t.Fatal("missing partitioning choices")
+	}
+	key("enter")
+	if m.current().key != "filesystem" {
+		t.Fatal("wipe must skip individual partitions")
+	}
+	key("esc")
+	key("down")
+	key("enter")
+	if !m.busy || m.current().key != "root" {
+		t.Fatal("manual choice must scan disk")
+	}
+	next, _ := m.Update(partitionsMsg{inventory: partitionInventory{Firmware: "uefi", Snapshot: "layout", Partitions: []isoPartition{
+		{Role: "root", Path: "/dev/vda3"}, {Role: "boot", Path: "/dev/vda1", FS: "vfat"},
+	}}})
+	m = next.(isoModel)
+	key("enter")
+	key("enter")
+	args := strings.Join(m.backendArgs(), " ")
+	if m.current().key != "filesystem" || strings.Contains(args, "--confirm-disk") {
+		t.Fatal(args)
+	}
+	for _, want := range []string{"--partitioning manual", "--root-partition /dev/vda3", "--boot-partition /dev/vda1", "--boot-action reuse", "--partition-snapshot layout", "--confirm-root /dev/vda3"} {
+		if !strings.Contains(args, want) {
+			t.Fatal(args)
+		}
+	}
+	m.gotoKey("confirm")
+	m.text["disk-confirm"] = "/dev/vda"
+	key("enter")
+	if m.err == nil || m.installing {
+		t.Fatal("whole disk confirmation accepted for manual install")
+	}
+	m.gotoKey("boot")
+	key("e")
+	if !m.busy {
+		t.Fatal("editor did not launch")
+	}
+	next, _ = m.Update(editorDoneMsg{})
+	m = next.(isoModel)
+	if m.current().key != "root" || m.inventory.Snapshot != "" || m.picks["root"] != "" || m.picks["boot"] != "" {
+		t.Fatal("stale selection after editing")
 	}
 }

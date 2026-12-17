@@ -1,0 +1,22 @@
+#!@bash@
+case "${1:-}" in
+    ""|help|-h|--help)
+        if [[ -t 1 && ${TERM:-} != dumb && ${RYOKU_CLI_PLAIN:-} != 1 ]]; then
+            exec @native@ "$@"
+        fi
+        exec @hyperion@ "$@"
+        ;;
+    channel)
+        case "${2:-}" in
+            "") printf '%s\n' 'NixOS' ;;
+            --json) printf '%s\n' '{"channel":"main","display":"NixOS","stable":false}' ;;
+            *) exec @hyperion@ "$@" ;;
+        esac
+        ;;
+    update|status|track|rollback|recovery|snapshots|boot-guard|boot-menu|version|--version|-v)
+        exec @native@ "$@"
+        ;;
+    *)
+        exec @hyperion@ "$@"
+        ;;
+esac

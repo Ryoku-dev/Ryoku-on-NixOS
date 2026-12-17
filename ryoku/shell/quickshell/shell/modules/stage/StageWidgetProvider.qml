@@ -6,9 +6,10 @@ import Quickshell.Io
 import stage
 import stage.modules.common as StageIsland
 import "Singletons" as StageCfg
-import "../desktop/Singletons" as WidgetStore
+import shell.modules.desktop.Singletons as WidgetStore
 import "../visualizer/Singletons" as VizCfg
 import Ryoku.Ui.Singletons
+import shell.services as Services
 
 // The Stage Editor's store bridge: Ryoku's real desktop widgets, seen through
 // the ported chrome's own widget API. The chrome (stage.modules.common.Config)
@@ -24,6 +25,7 @@ Scope {
 
     // The output whose widget fork this provider reads and writes.
     property string monitor: ""
+    required property var slotFor
     // The roster rows, in the chrome's row shape: {id, label, icon, enabled,
     // group}. Fed from Desktop.addItems, so the catalogue is exactly what the
     // desktop can place, and stays reactive with it.
@@ -34,6 +36,212 @@ Scope {
     // folder browser and the colour previews start from what the desktop
     // actually shows (the picks themselves flow back through the shim).
     property string wallpaperPath: ""
+    // The widget sets the desktop already has (Shells.contributions of
+    // desktopWidgets, fed by Desktop): the same list its faces render from, so
+    // a set leaves the store group the moment its widgets join the catalogue.
+    property var installedSets: []
+
+    // ── RyoStore widget sets not installed ───────────────────────────────────
+
+    // The catalogue's subshells, cut down to what the store group needs. Read
+    // on demand by the drawer's store group (never by the provider itself), so
+    // editing the desktop without opening the widget catalogue spawns nothing.
+    property var storeItems: []
+    property bool storeRead: false
+
+    // An install runs detached, so closing the drawer or leaving the editor
+    // never cuts a store transaction short. ryostore reports nothing on its
+    // own while it works, so a small wrapper keeps one status file per set
+    // under the runtime dir: "running" while it works, "failed" plus the
+    // refusal when it stops short, and no file once it is done (the install
+    // rebuilds the shells index itself, which is how the set's widgets reach
+    // the catalogue). A drawer opened later reads the same files, so an
+    // install started before still shows.
+    readonly property string installStatusDir: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku/widget-set-installs"
+    // key -> { state: "running" | "failed", message }
+    property var installStatus: ({})
+    // Keys this provider started whose status file has not been read yet, and
+    // keys whose install finished but whose set has not left the list: both
+    // keep the card on Installing.
+    property var installStarting: ({})
+    property var installSettling: ({})
+    readonly property bool installBusy: Object.keys(root.installStarting).length > 0
+        || Object.keys(root.installStatus).some(key => root.installStatus[key].state === "running")
+
+    function installState(key) {
+        if (root.installStarting[key] || root.installSettling[key])
+            return "running";
+        const status = root.installStatus[key];
+        return status ? status.state : "";
+    }
+    function installMessage(key) {
+        const status = root.installStatus[key];
+        return status && status.state === "failed" ? status.message : "";
+    }
+
+    // One entry per desktopWidgets row this host can run and does not have:
+    // { key, owner, rowId, name, widgets: [labels], bytes, paused, pauseReason }.
+    readonly property var storeSets: {
+        const have = {};
+        for (const set of root.installedSets || [])
+            have[set.itemId + "/" + set.id] = true;
+        const out = [];
+        for (const item of root.storeItems) {
+            for (const rowId of item.rowIds) {
+                const key = item.id + "/" + rowId;
+                const part = "desktopWidgets/" + rowId;
+                if (have[key] || item.installedParts.indexOf(part) >= 0)
+                    continue;
+                // A whole-item install holds every part; the index catches up
+                // on the next sync, and until then the set is not for sale.
+                if (item.installed && !item.partial)
+                    continue;
+                if (item.gated.indexOf(rowId) >= 0)
+                    continue;
+                const summary = item.parts[part] || {};
+                out.push({
+                    key: key,
+                    owner: item.id,
+                    rowId: rowId,
+                    name: String(summary.name || item.name),
+                    widgets: (item.widgets[rowId] || []).map(w => String(w.label || w.id || "")).filter(l => l !== ""),
+                    bytes: Number(summary.bytes || 0),
+                    paused: item.paused,
+                    pauseReason: item.pauseReason
+                });
+            }
+        }
+        return out;
+    }
+
+    function refreshStoreSets(force) {
+        if (storeCatalog.running || (root.storeRead && force !== true))
+            return;
+        storeCatalog.running = true;
+    }
+    readonly property var _idPattern: /^[a-z0-9]+(-[a-z0-9]+)*$/
+    function installStoreSet(set) {
+        if (!set || set.paused || root.installBusy
+                || !root._idPattern.test(set.owner) || !root._idPattern.test(set.rowId))
+            return;
+        root.installStarting = Object.assign({}, root.installStarting, { [set.key]: true });
+        // Arguments travel positionally, never spliced into the script.
+        Spawn.run(["sh", "-c",
+            'd=$1; f=$1/$2; mkdir -p "$d" || exit 1\n'
+            + 'printf "running\\n" > "$f.part" && mv -f "$f.part" "$f"\n'
+            + 'if out=$(ryostore install subshells "$3" --part "desktopWidgets/$4" 2>&1); then rm -f "$f"\n'
+            + 'else printf "failed\\n%s\\n" "$out" > "$f.part" && mv -f "$f.part" "$f"; fi',
+            "sh", root.installStatusDir, set.owner + "." + set.rowId, set.owner, set.rowId]);
+    }
+    function browseStore() {
+        Spawn.runApp(["ryostore", "open", "subshells"], { label: "ryostore" });
+    }
+
+    // One status read per listed set. `text` is "" when the file is absent.
+    function _readStatus(key, present, text) {
+        const before = root.installState(key);
+        const next = Object.assign({}, root.installStatus);
+        const lines = String(text || "").split("\n").map(l => l.trim()).filter(l => l !== "");
+        if (present && lines[0] === "running") {
+            next[key] = { state: "running", message: "" };
+        } else if (present && lines[0] === "failed") {
+            next[key] = { state: "failed", message: lines.length > 1 ? lines[lines.length - 1] : I18n.tr("Install failed") };
+        } else {
+            delete next[key];
+        }
+        const starting = Object.assign({}, root.installStarting);
+        const wasStarting = starting[key] === true;
+        // A start is answered once the wrapper's file shows up; a start that
+        // finished before the first read is answered by its absence after a
+        // poll, which the poll's first tick already gave it time for.
+        if (present || (wasStarting && installPoll.ticks > 1))
+            delete starting[key];
+        root.installStarting = starting;
+        root.installStatus = next;
+        if (before === "running" && !present && !starting[key]) {
+            // Done: keep Installing until the set leaves the list, and ask
+            // the shell to reread the index now.
+            root.installSettling = Object.assign({}, root.installSettling, { [key]: true });
+            Services.Shells.requestSync();
+            root.refreshStoreSets(true);
+        }
+    }
+
+    Variants {
+        id: statusFiles
+        model: root.storeSets.map(set => set.key)
+        delegate: FileView {
+            required property var modelData
+            path: root.installStatusDir + "/" + String(modelData).replace("/", ".")
+            printErrors: false
+            watchChanges: true
+            onFileChanged: reload()
+            onLoaded: root._readStatus(modelData, true, text())
+            onLoadFailed: root._readStatus(modelData, false, "")
+        }
+    }
+    // A missing file cannot be watched into existence, so while an install is
+    // in flight its file is re-read on a slow tick; nothing ticks otherwise.
+    Timer {
+        id: installPoll
+        property int ticks: 0
+        interval: 1000
+        repeat: true
+        running: root.installBusy
+        onRunningChanged: ticks = 0
+        onTriggered: {
+            ticks++;
+            for (const view of statusFiles.instances)
+                if (root.installState(view.modelData) === "running")
+                    view.reload();
+        }
+    }
+
+    Process {
+        id: storeCatalog
+        command: ["ryostore", "catalog", "--category", "subshells"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let items = [];
+                try {
+                    items = JSON.parse(this.text || "{}").items || [];
+                } catch (e) {
+                    items = [];
+                }
+                root.storeRead = true;
+                // The catalogue is the authority on what is installed: a
+                // finished install whose set is still offered stops settling.
+                root.installSettling = ({});
+                // An item written for another window manager that is not
+                // installed can neither run nor be fetched here.
+                root.storeItems = items
+                    .filter(item => item && item.category === "subshells"
+                        && !(item.unavailable === true && item.installed !== true))
+                    .map(item => {
+                        const widgets = item.widgets && typeof item.widgets === "object" ? item.widgets : {};
+                        const provided = item.provides && Array.isArray(item.provides.desktopWidgets)
+                            ? item.provides.desktopWidgets : Object.keys(widgets);
+                        const parts = Array.isArray(item.installedParts) ? item.installedParts : [];
+                        return {
+                            id: String(item.id || ""),
+                            name: String(item.name || item.id || ""),
+                            rowIds: provided.map(String),
+                            widgets: widgets,
+                            parts: item.parts && typeof item.parts === "object" ? item.parts : {},
+                            installed: item.installed === true,
+                            partial: Array.isArray(item.installedParts),
+                            installedParts: parts,
+                            gated: (item.partGates || [])
+                                .filter(gate => gate.kind === "desktopWidgets" && gate.unavailable === true)
+                                .map(gate => String(gate.id)),
+                            paused: item.downloadPaused === true,
+                            pauseReason: String(item.downloadPauseReason || "")
+                        };
+                    })
+                    .filter(item => item.id !== "" && item.rowIds.length > 0);
+            }
+        }
+    }
 
     // ── The chrome's view ────────────────────────────────────────────────────
 
@@ -81,8 +289,9 @@ Scope {
     readonly property string inspectingIcon: root.inspectingRow && root.inspectingRow.icon
         ? root.inspectingRow.icon : "widgets"
 
-    // Visualizer and Depth are toolbar catalogues. Widget settings uses the
-    // same provider path but stays hidden until a selected frame hands off to it.
+    // Scene leads the toolbar and carries the wallpaper's state as its badge;
+    // Visualizer follows the built-ins. Widget settings uses the same provider
+    // path but stays hidden until a selected frame hands off to it.
     readonly property var extraSections: [
         {
             "section": "widget",
@@ -95,22 +304,49 @@ Scope {
             "page": widgetPage
         },
         {
+            "section": "depth",
+            "label": I18n.tr("Scene"),
+            "icon": "deployed_code",
+            "lead": true,
+            "signature": true,
+            "badge": root.scene.mode === "off" || root.scene.video ? null : root.scene.status,
+            "tooltip": I18n.tr("Bring the wallpaper to life: Depth, Parallax or Spatial"),
+            "intro": "",
+            "page": depthPage
+        },
+        {
             "section": "visualizer",
             "label": I18n.tr("Visualizer"),
             "icon": "graphic_eq",
             "tooltip": I18n.tr("The audio visualizer: look, place, colour and motion"),
-            "intro": I18n.tr("Drag the look on the desktop to move it, its corner to size it and the dot to turn it, or set it by number below."),
+            "intro": I18n.tr("Pick a look, then drag it on the desktop: its corner sizes it and the dot turns it."),
             "page": visualizerPage
-        },
-        {
-            "section": "depth",
-            "label": I18n.tr("Depth"),
-            "icon": "layers",
-            "tooltip": I18n.tr("Cut the wallpaper into layers and lift widgets between them"),
-            "intro": I18n.tr("Give the wallpaper depth: cut its subject out so widgets sit behind it, let layers drift, or turn it into a 3D scene."),
-            "page": depthPage
         }
     ]
+
+    // X-ray opens the scene into its planes over the card. A video wallpaper
+    // has no pictures to open.
+    readonly property bool xrayAvailable: root.wallpaperPath !== "" && !root.scene.video
+    readonly property bool xray: StageCfg.StageSession.xray && root.xrayAvailable
+    function setXray(on) {
+        StageCfg.StageSession.xray = on === true;
+    }
+
+    // The chrome builds these over and under the card it frames.
+    readonly property Component stripComponent: Component {
+        StageStrip {
+            provider: root
+        }
+    }
+    readonly property Component xrayComponent: Component {
+        StageXray {
+            provider: root
+        }
+    }
+    readonly property size screenSize: {
+        const scr = root._screen();
+        return scr ? Qt.size(scr.width, scr.height) : Qt.size(1920, 1080);
+    }
     Component {
         id: widgetPage
         StageWidgetPage {}
@@ -124,6 +360,223 @@ Scope {
         StageDepthPage {}
     }
 
+    // ── The scene, and each widget's place in it ─────────────────────────────
+
+    // The wallpaper's scene: one object the toolbar, the Scene page, the stage
+    // strip and X-ray all read.
+    readonly property StageScene scene: StageScene {
+        wall: root.wallpaperPath
+    }
+
+    // Screen rectangles of the placed widgets, published by the desktop's
+    // frames while composing: X-ray draws widgets it does not host from these.
+    property var rects: ({})
+    // A batch of { id: box } in one copy of the map, so a group drag costs
+    // one change per event rather than one per widget.
+    function publishRects(boxes) {
+        let next = null;
+        for (const key in boxes) {
+            const box = boxes[key];
+            const old = (next || root.rects)[key];
+            if (old && old.x === box.x && old.y === box.y && old.width === box.width && old.height === box.height)
+                continue;
+            if (!next)
+                next = Object.assign({}, root.rects);
+            next[key] = { x: box.x, y: box.y, width: box.width, height: box.height };
+        }
+        if (next)
+            root.rects = next;
+    }
+    function forgetRect(id) {
+        const key = "" + id;
+        if (!root.rects[key])
+            return;
+        const next = Object.assign({}, root.rects);
+        delete next[key];
+        root.rects = next;
+    }
+
+    readonly property var placedRows: root.rows.filter(row => row.enabled && row.id !== "visualizer")
+    // Every placed stage id, visualizer instances last.
+    readonly property var placedIds: {
+        const ids = root.placedRows.map(row => row.id);
+        if (VizCfg.Config.enabled)
+            for (let i = 0; i < VizCfg.Config.count; ++i)
+                ids.push("visualizer:" + VizCfg.Config.idAt(i));
+        return ids;
+    }
+
+    function rowFor(id) {
+        for (const row of root.rows)
+            if (row.id === id)
+                return row;
+        return null;
+    }
+
+    // One name, glyph and settings route per stage id, for every surface that
+    // shows placed widgets: the strip, X-ray, the context bar and the drawer.
+    function labelFor(id) {
+        const text = "" + id;
+        if (text.indexOf("visualizer:") === 0) {
+            const index = VizCfg.Config.indexOfId(text.slice(11));
+            return VizCfg.Config.count > 1
+                ? I18n.tr("Visualizer %1").arg(VizCfg.Config.labelAt(index)) : I18n.tr("Visualizer");
+        }
+        const row = root.rowFor(text);
+        return row ? I18n.tr(String(row.label)) : text;
+    }
+    function glyphFor(id) {
+        if (("" + id).indexOf("visualizer") === 0)
+            return "graphic_eq";
+        const row = root.rowFor("" + id);
+        return row && row.icon ? String(row.icon) : "widgets";
+    }
+    readonly property string selectedId: StageCfg.StageSession.selected
+    function select(id) {
+        StageCfg.StageSession.select("" + id);
+    }
+    // A widget's settings take the drawer; a visualizer opens its own
+    // catalogue on that instance.
+    function openSettings(id) {
+        const text = "" + id;
+        StageCfg.StageSession.select(text);
+        if (text.indexOf("visualizer:") === 0) {
+            VizCfg.Config.setActive(text.slice(11));
+            StageCfg.StageSession.openSection("visualizer");
+            return;
+        }
+        const current = GlobalStates.editDrawerSection;
+        if (current !== "widget")
+            StageCfg.StageSession.inspectingBack = current || "widgets";
+        StageCfg.StageSession.inspecting = text;
+        StageCfg.StageSession.openSection("widget");
+    }
+    // Where a placed widget sits in the scene, in a word or two.
+    function placeNoteFor(id) {
+        if (root.scene.cutMode)
+            return root.isFront(id) ? I18n.tr("In front") : I18n.tr("Behind");
+        if (root.scene.mode === "spatial" && ("" + id).indexOf("visualizer") !== 0)
+            return I18n.tr("Depth %1%").arg(Math.round(root.wallDepth(id) * 100));
+        return "";
+    }
+
+    // The front list keys plugins by their bare id.
+    function liftId(id) {
+        const text = "" + id;
+        return text.indexOf("plugin:") === 0 ? text.slice(7) : text;
+    }
+    function canLift(id) {
+        return root.scene.cutMode && id !== "visualizer";
+    }
+    function isFront(id) {
+        return root.scene.cutMode && StageCfg.Config.isFront(root.scene.mode, root.liftId(id));
+    }
+    function setFront(ids, front) {
+        const mode = root.scene.mode;
+        const changed = (Array.isArray(ids) ? ids : [ids])
+            .filter(id => root.canLift(id))
+            .map(id => root.liftId(id))
+            .filter(key => StageCfg.Config.isFront(mode, key) !== front);
+        if (changed.length === 0)
+            return;
+        const apply = on => {
+            for (const key of changed)
+                StageCfg.Config.setFront(mode, key, on);
+        };
+        apply(front);
+        GlobalStates.editHistoryPush({
+            "undo": () => apply(!front),
+            "redo": () => apply(front)
+        });
+    }
+
+    // Spatial depth, 0 far to 1 near: a slider previews live and one release
+    // records one undo step.
+    function pluginPlacementFor(id) {
+        if (("" + id).indexOf("plugin:") !== 0)
+            return null;
+        const pluginId = ("" + id).slice(7);
+        const entry = (WidgetStore.Registry.allPlugins || []).find(candidate => candidate.id === pluginId);
+        return entry && entry.placement ? entry.placement : null;
+    }
+    function applyPluginPlacement(id, placement, key, value) {
+        if (!placement)
+            return;
+        const desktop = placement.desktopWidget || ({});
+        const x = desktop.x !== undefined ? desktop.x : 80;
+        const y = desktop.y !== undefined ? desktop.y : 80;
+        const scale = key === "scale" ? value : (desktop.scale !== undefined ? desktop.scale : 0.85);
+        const locked = key === "locked" ? value : desktop.locked === true;
+        const opacity = desktop.opacity !== undefined ? desktop.opacity : 1;
+        const depth = key === "depth" ? value
+            : (desktop.depth !== undefined ? desktop.depth : "");
+        root.enqueue([root.placeTool, ("" + id).slice(7), "desktopWidget",
+            "" + x, "" + y, "" + scale, "" + locked, "" + opacity,
+            depth === "" ? "" : "" + depth]);
+    }
+    property string _depthTarget: ""
+    property real _depthBefore: 0.5
+    property real _depthAfter: 0.5
+    property var _depthPlacement: null
+    function wallDepth(id) {
+        const key = "" + id;
+        if (root._depthTarget === key)
+            return root._depthAfter;
+        const placement = root.pluginPlacementFor(key);
+        if (placement) {
+            const desktop = placement.desktopWidget || ({});
+            return Number(desktop.depth !== undefined ? desktop.depth : 0.5);
+        }
+        return WidgetStore.Config.widgetDepth(key, root.monitor);
+    }
+    function setWallDepth(id, value) {
+        const key = "" + id;
+        const clamped = Math.max(0, Math.min(1, value));
+        if (root._depthTarget !== key) {
+            root.finishWallDepth();
+            root._depthBefore = root.wallDepth(key);
+            root._depthTarget = key;
+            root._depthAfter = root._depthBefore;
+            const placement = root.pluginPlacementFor(key);
+            root._depthPlacement = placement ? JSON.parse(JSON.stringify(placement)) : null;
+        }
+        root._depthAfter = clamped;
+        if (root._depthPlacement)
+            root.applyPluginPlacement(key, root._depthPlacement, "depth", clamped);
+        else
+            WidgetStore.Config.setWidgetDepth(root.monitor, key, clamped);
+        depthCommit.restart();
+    }
+    function finishWallDepth() {
+        if (root._depthTarget === "")
+            return;
+        depthCommit.stop();
+        const id = root._depthTarget;
+        const before = root._depthBefore;
+        const after = root._depthAfter;
+        const snap = root._depthPlacement;
+        const monitor = root.monitor;
+        root._depthTarget = "";
+        root._depthPlacement = null;
+        if (Math.abs(after - before) < 0.001)
+            return;
+        const write = value => {
+            if (snap)
+                root.applyPluginPlacement(id, snap, "depth", value);
+            else
+                WidgetStore.Config.setWidgetDepth(monitor, id, value);
+        };
+        GlobalStates.editHistoryPush({
+            "undo": () => write(before),
+            "redo": () => write(after)
+        });
+    }
+    Timer {
+        id: depthCommit
+        interval: 180
+        onTriggered: root.finishWallDepth()
+    }
+
     // ── Writers ──────────────────────────────────────────────────────────────
 
     // Enable a widget, optionally at a drop point, and record the walk-back:
@@ -131,7 +584,8 @@ Scope {
     // placement a re-add moved), the redo is the same write again. Ryoku's
     // built-ins and hosted faces place through widgets.json (anchor "free" +
     // x/y); plugin tiles through the place tool; the visualizer owns its own
-    // placement and is only switched on here.
+    // placement and is only switched on here. The new widget comes selected,
+    // so its context bar is already there to move, size or lift it.
     function addWidget(widgetId, x, y, monitorName) {
         const before = root.snapshot(widgetId);
         root._applyAdd(widgetId, x, y);
@@ -139,6 +593,8 @@ Scope {
             "undo": () => root.restore(widgetId, before),
             "redo": () => root._applyAdd(widgetId, x, y)
         });
+        if (widgetId !== "visualizer")
+            root.select(widgetId);
         return widgetId;
     }
 
@@ -196,6 +652,7 @@ Scope {
             },
             "redo": () => root.restore(id, after)
         });
+        root.select(id);
         return stableId;
     }
 
@@ -220,6 +677,17 @@ Scope {
 
     function removeWidget(instanceId) {
         root.restore(instanceId, null);
+    }
+    // Take a placed widget off the desktop as one undo step.
+    function takeOff(instanceId) {
+        const id = "" + instanceId;
+        const before = root.snapshot(id);
+        root.removeWidget(id);
+        StageCfg.StageSession.remove(id);
+        GlobalStates.editHistoryPush({
+            "undo": () => root.restore(id, before),
+            "redo": () => root.restore(id, null)
+        });
     }
 
     function visualizerId(instanceId) {

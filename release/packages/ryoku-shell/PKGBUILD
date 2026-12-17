@@ -9,16 +9,22 @@
 pkgname=ryoku-shell
 pkgver=${RYOKU_PKGVER:-0.1.0}
 pkgrel=1
+epoch=1
 pkgdesc="Ryoku shell IPC daemon: supervises the Quickshell desktop"
 arch=('x86_64')
 url="https://ryoku.dev"
-license=('GPL-3.0-or-later')
+# ryoget adapts download code from Prism, so Prism's MIT license ships too.
+license=('GPL-3.0-or-later' 'MIT' 'BSD-3-Clause')
 # uv provisions the ryostage engine's Python 3.13 venv (ryostage install); the
 # system python rolls ahead of onnxruntime's wheels, so the engine can't use it.
 # Python's built-in equalizer needs the processor and its LV2 effects at runtime.
-depends=('quickshell' 'ffmpeg' 'wayland' 'jq' 'python' 'uv' 'socat' 'gum' 'qrencode' 'upower' 'brightnessctl' 'ddcutil' 'wtype' 'wl-clipboard' 'zenity' 'power-profiles-daemon' 'networkmanager' 'curl' 'libnotify' 'inotify-tools' 'easyeffects' 'lsp-plugins-lv2' 'calf')
-makedepends=('go' 'wayland' 'wayland-protocols' 'ffmpeg')
-optdepends=('kdeconnect: send ryoshot captures to paired devices')
+# The Hub uses bubblewrap for media inspection and libsecret for its keyring.
+depends=('quickshell' 'ffmpeg' 'wayland' 'libxkbcommon' 'jq' 'python' 'python-gobject' 'uv' 'socat' 'gum' 'qrencode' 'upower' 'brightnessctl' 'ddcutil' 'wtype' 'grim' 'wl-clipboard' 'zenity' 'power-profiles-daemon' 'networkmanager' 'curl' 'libnotify' 'inotify-tools' 'easyeffects' 'lsp-plugins-lv2' 'calf' 'bubblewrap' 'libsecret')
+makedepends=('go' 'pkgconf' 'wayland' 'wayland-protocols' 'ffmpeg')
+optdepends=(
+  'kdeconnect: send ryoshot captures to paired devices'
+  'yt-dlp: download media from sites the native resolvers do not cover'
+)
 source=()
 
 _repo="$startdir/../../.."

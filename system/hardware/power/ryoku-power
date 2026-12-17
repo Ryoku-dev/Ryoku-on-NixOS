@@ -9,8 +9,8 @@
 # writes are accepted but the package still pins the same wattage and 95 C). So
 # this helper deliberately owns only two knobs that DO move on a live write:
 #
-#   charge-limit  /sys/class/power_supply/*/charge_control_end_threshold
-#                 caps charging so the pack is not held at 100% (battery wear).
+#   charge-limit  the kernel battery threshold or supported vendor battery-care
+#                 control, so the pack is not held at 100% (battery wear).
 #   aspm          /sys/module/pcie_aspm/parameters/policy
 #                 lets PCIe links enter deeper low-power states at idle.
 #
@@ -33,11 +33,14 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # exact command under pkexec.
 ORIG_ARGV=("$@")
 
-PS_DIR="${RYOKU_POWER_SUPPLY_DIR:-/sys/class/power_supply}"
-ASPM_FILE="${RYOKU_ASPM_POLICY_FILE:-/sys/module/pcie_aspm/parameters/policy}"
+SYSFS_ROOT="${RYOKU_SYSFS_ROOT:-/sys}"
+PS_DIR="${RYOKU_POWER_SUPPLY_DIR:-$SYSFS_ROOT/class/power_supply}"
+ASPM_FILE="${RYOKU_ASPM_POLICY_FILE:-$SYSFS_ROOT/module/pcie_aspm/parameters/policy}"
 CONFIG="${RYOKU_POWER_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/ryoku/power.json}"
-CPU_DIR="${RYOKU_CPU_DIR:-/sys/devices/system/cpu}"
-PLATFORM_PROFILE_FILE="${RYOKU_PLATFORM_PROFILE_FILE:-/sys/firmware/acpi/platform_profile}"
+ASPM_LOCK="${RYOKU_ASPM_LOCK_FILE:-${XDG_STATE_HOME:-$HOME/.local/state}/ryoku/aspm-firmware-locked}"
+ASPM_REFUSED=3
+CPU_DIR="${RYOKU_CPU_DIR:-$SYSFS_ROOT/devices/system/cpu}"
+PLATFORM_PROFILE_FILE="${RYOKU_PLATFORM_PROFILE_FILE:-$SYSFS_ROOT/firmware/acpi/platform_profile}"
 SHELL_HELPER="${RYOKU_SHELL_BIN-$(command -v ryoku-shell || true)}"
 PRIVILEGED_HELPER="/usr/bin/ryoku-power"
 
@@ -98,14 +101,48 @@ priv_write() {
   # this a settled machine would pkexec on each one for nothing.
   [[ "$(cat "$path" 2>/dev/null || true)" == "$value" ]] && return
   if [[ -w $path || $EUID -eq 0 ]]; then
-    printf '%s\n' "$value" >"$path"
-    return
+    printf '%s\n' "$value" 2>/dev/null >"$path" && return
+    cfg_rollback
+    if [[ $path == "$ASPM_FILE" ]]; then
+      log "this computer's firmware keeps PCIe power saving under its own control, so Linux cannot change it"
+      aspm_refused
+    fi
+    log "cannot write $value to $path"
+    exit 1
   fi
   if ! command -v pkexec >/dev/null 2>&1; then
     log "cannot write $path: not writable and pkexec is unavailable"
+    cfg_rollback
     exit 1
   fi
-  exec pkexec "$PRIVILEGED_HELPER" "${ORIG_ARGV[@]}"
+  # Not exec'd: a dismissed prompt or a failed escalated write must put the
+  # caller's power.json back. The apply lock is let go first, or the escalated
+  # run would wait out its flock behind us.
+  exec 9>&-
+  local rc=0
+  pkexec "$PRIVILEGED_HELPER" "${ORIG_ARGV[@]}" || rc=$?
+  (( rc == 0 )) || cfg_rollback
+  (( rc != ASPM_REFUSED )) || aspm_refused
+  exit "$rc"
+}
+
+# power.json as it was before this command changed it. `apply` re-applies the
+# file at every login, so it must never keep a value the hardware refused.
+CFG_BACKUP=""
+cfg_remember() {
+  [[ -z $CFG_BACKUP ]] || return 0
+  CFG_BACKUP=absent
+  [[ -f $CONFIG ]] || return 0
+  CFG_BACKUP="$(mktemp "${CONFIG}.before.XXXXXX")"
+  trap 'rm -f -- "$CFG_BACKUP"' EXIT
+  cp -p -- "$CONFIG" "$CFG_BACKUP"
+}
+cfg_rollback() {
+  case $CFG_BACKUP in
+    "") ;;
+    absent) rm -f -- "$CONFIG" ;;
+    *) mv -f -- "$CFG_BACKUP" "$CONFIG" ;;
+  esac
 }
 
 # ── config (~/.config/ryoku/power.json, parsed with jq, a desktop dependency) ──
@@ -119,6 +156,7 @@ cfg_get() { # key -> value, empty when file/key absent or null
 
 cfg_set_num() { # key number -- merge, preserving other keys
   escalated && return 0
+  cfg_remember
   local key="$1" val="$2" tmp
   mkdir -p "$(dirname "$CONFIG")"
   tmp="$(mktemp "${CONFIG}.XXXXXX")"
@@ -132,6 +170,7 @@ cfg_set_num() { # key number -- merge, preserving other keys
 
 cfg_set_str() { # key string -- merge, preserving other keys
   escalated && return 0
+  cfg_remember
   local key="$1" val="$2" tmp
   mkdir -p "$(dirname "$CONFIG")"
   tmp="$(mktemp "${CONFIG}.XXXXXX")"
@@ -145,6 +184,7 @@ cfg_set_str() { # key string -- merge, preserving other keys
 
 cfg_del() { # key -- drop it, leaving the hardware to its firmware default
   escalated && return 0
+  cfg_remember
   local key="$1" tmp
   [[ -f $CONFIG ]] || return 0
   tmp="$(mktemp "${CONFIG}.XXXXXX")"
@@ -154,24 +194,100 @@ cfg_del() { # key -- drop it, leaving the hardware to its firmware default
 
 # ── battery charge limit ──────────────────────────────────────────────────────
 
-charge_file() { # first battery that exposes the attribute, or non-zero
-  local f
-  for f in "$PS_DIR"/*/charge_control_end_threshold; do
-    [[ -e $f ]] && { printf '%s\n' "$f"; return 0; }
+charge_probe() { # backend|path for the first supported battery control
+  local dir f attr
+  for dir in "$PS_DIR"/*; do
+    [[ -d $dir ]] || continue
+    if [[ -r $dir/type ]] && [[ "$(cat "$dir/type" 2>/dev/null || true)" != Battery ]]; then
+      continue
+    fi
+    [[ ! -r $dir/present || "$(cat "$dir/present" 2>/dev/null || true)" != 0 ]] || continue
+    for attr in charge_control_end_threshold charge_stop_threshold; do
+      f="$dir/$attr"
+      [[ -e $f ]] && { printf 'threshold|%s\n' "$f"; return 0; }
+    done
   done
+  for f in "$SYSFS_ROOT"/devices/platform/smapi/BAT*/stop_charge_thresh; do
+    [[ -e $f ]] && { printf 'smapi|%s\n' "$f"; return 0; }
+  done
+  for f in "$SYSFS_ROOT"/bus/platform/drivers/ideapad_acpi/*/conservation_mode; do
+    [[ -e $f ]] && { printf 'ideapad|%s\n' "$f"; return 0; }
+  done
+  f="$SYSFS_ROOT/devices/platform/lg-laptop/battery_care_limit"
+  [[ -e $f ]] && { printf 'lg-legacy|%s\n' "$f"; return 0; }
+  f="$SYSFS_ROOT/devices/platform/samsung/battery_life_extender"
+  [[ -e $f ]] && { printf 'samsung|%s\n' "$f"; return 0; }
+  f="$SYSFS_ROOT/devices/platform/sony-laptop/battery_care_limiter"
+  [[ -e $f ]] && { printf 'sony|%s\n' "$f"; return 0; }
+  f="$SYSFS_ROOT/devices/platform/huawei-wmi/charge_control_thresholds"
+  [[ -e $f ]] && { printf 'huawei|%s\n' "$f"; return 0; }
   return 1
 }
 
-charge_supported() { charge_file >/dev/null 2>&1; }
+charge_backend() {
+  local probe
+  probe="$(charge_probe)" || return 1
+  printf '%s\n' "${probe%%|*}"
+}
 
-# The kernel returns ENODATA ("No data available") on this attribute until the
-# first write, so a read error / empty value is genuinely "unset", not a fault.
-charge_read() { # echoes the number, or nothing when unset
-  local f v
-  f="$(charge_file)" || return 0
-  v="$(cat "$f" 2>/dev/null || true)"
-  [[ -n $v ]] && printf '%s\n' "$v"
-  return 0
+charge_file() {
+  local probe
+  probe="$(charge_probe)" || return 1
+  printf '%s\n' "${probe#*|}"
+}
+
+charge_supported() { charge_probe >/dev/null 2>&1; }
+
+charge_read() { # normalized percentage, or nothing when the driver is unset
+  local probe backend f raw value
+  probe="$(charge_probe)" || return 0
+  backend="${probe%%|*}"; f="${probe#*|}"
+  raw="$(cat "$f" 2>/dev/null || true)"
+  [[ -n $raw ]] || return 0
+  case "$backend" in
+    huawei) value="${raw##* }" ;;
+    ideapad) [[ $raw == 1 ]] && value=60 || value=100 ;;
+    samsung) [[ $raw == 1 ]] && value=80 || value=100 ;;
+    *) value="${raw%%[[:space:]]*}" ;;
+  esac
+  [[ $value =~ ^[0-9]+$ ]] || return 0
+  (( value > 0 && value <= 100 )) || value=100
+  printf '%s\n' "$value"
+}
+
+charge_normalize() { # requested percentage -> value this firmware can represent
+  local n="$1" backend
+  backend="$(charge_backend)" || return 1
+  (( n == 100 )) && { printf '100\n'; return; }
+  case "$backend" in
+    ideapad) printf '60\n' ;;
+    lg-legacy|samsung) printf '80\n' ;;
+    sony)
+      if (( n <= 65 )); then printf '50\n'
+      elif (( n <= 90 )); then printf '80\n'
+      else printf '100\n'
+      fi
+      ;;
+    *) printf '%s\n' "$n" ;;
+  esac
+}
+
+charge_write_value() { # normalized percentage -> raw driver value
+  local n="$1" backend
+  backend="$(charge_backend)" || return 1
+  case "$backend" in
+    ideapad|samsung) (( n < 100 )) && printf '1\n' || printf '0\n' ;;
+    huawei) printf '0 %s\n' "$n" ;;
+    *) printf '%s\n' "$n" ;;
+  esac
+}
+
+charge_options() {
+  case "$(charge_backend 2>/dev/null || true)" in
+    ideapad) printf '60 100\n' ;;
+    lg-legacy|samsung) printf '80 100\n' ;;
+    sony) printf '50 80 100\n' ;;
+  esac
 }
 
 cmd_charge_limit() {
@@ -184,19 +300,19 @@ cmd_charge_limit() {
       [[ -n $v ]] && printf '%s\n' "$v" || printf 'unset\n'
       ;;
     set)
-      local n="${2:-}"
+      local n="${2:-}" normalized
       charge_supported || { log "battery charge limit not supported on this machine"; exit 1; }
       if ! [[ $n =~ ^[0-9]+$ ]] || (( n < 50 || n > 100 )); then
         log "charge limit must be an integer 50-100"; exit 2
       fi
-      # persist as the user first; a pkexec re-run does only the sysfs write.
-      cfg_set_num chargeLimit "$n"
-      priv_write "$(charge_file)" "$n"
+      normalized="$(charge_normalize "$n")"
+      cfg_set_num chargeLimit "$normalized"
+      priv_write "$(charge_file)" "$(charge_write_value "$normalized")"
       ;;
     clear)
       charge_supported || { log "battery charge limit not supported on this machine"; exit 1; }
       cfg_del chargeLimit
-      priv_write "$(charge_file)" 100
+      priv_write "$(charge_file)" "$(charge_write_value 100)"
       ;;
     *)
       log "charge-limit needs get|set <50-100>|clear"; exit 2 ;;
@@ -205,7 +321,40 @@ cmd_charge_limit() {
 
 # ── PCIe ASPM policy ──────────────────────────────────────────────────────────
 
-aspm_supported() { [[ -r $ASPM_FILE ]]; }
+aspm_supported() { [[ -r $ASPM_FILE ]] && ! aspm_locked && ! aspm_sysfs_disabled; }
+
+# Linux can leave the policy readable while hiding every PCI link control.
+# A kernel that exposes no link groups at all gives us no such signal.
+aspm_sysfs_disabled() {
+  local has_link=0 d f
+  for d in "$SYSFS_ROOT"/bus/pci/devices/*/link; do
+    [[ -d $d ]] || continue
+    has_link=1
+    for f in "$d"/*_aspm "$d"/*_pcipm "$d"/clkpm; do
+      [[ -e $f ]] && return 1
+    done
+  done
+  (( has_link ))
+}
+
+# If a write still fails, remember it for this kernel, command line and BIOS.
+aspm_firmware_id() {
+  printf '%s|%s|%s\n' "$(uname -r)" "$(cat /proc/cmdline 2>/dev/null || true)" \
+    "$(cat "$SYSFS_ROOT/class/dmi/id/bios_version" 2>/dev/null || true)"
+}
+aspm_locked() { [[ -f $ASPM_LOCK && "$(cat "$ASPM_LOCK" 2>/dev/null)" == "$(aspm_firmware_id)" ]]; }
+aspm_lock() {
+  mkdir -p "$(dirname "$ASPM_LOCK")" && aspm_firmware_id >"$ASPM_LOCK"
+}
+aspm_refused() {
+  # Only the caller owns the lock. Replaying settings at login can skip a
+  # firmware-held policy, but an interactive change must report the refusal.
+  if ! escalated; then
+    aspm_lock
+    [[ ${ORIG_ARGV[0]} == apply ]] && exit 0
+  fi
+  exit "$ASPM_REFUSED"
+}
 
 # the file lists every policy and wraps the active one in [brackets]:
 #   [default] performance powersave powersupersave
@@ -341,6 +490,7 @@ cfg_profile_set_str() { # profile key strval -- merge, preserving every sibling
   # The user's session owns power.json; a pkexec re-run must not rewrite it as
   # root. The parent already persisted before escalating.
   escalated && return 0
+  cfg_remember
   mkdir -p "$(dirname "$CONFIG")"
   tmp="$(mktemp "${CONFIG}.XXXXXX")"
   if [[ -f $CONFIG ]]; then
@@ -353,6 +503,7 @@ cfg_profile_set_str() { # profile key strval -- merge, preserving every sibling
 cfg_profile_set_num() { # profile key number -- merge, preserving every sibling
   local p="$1" key="$2" val="$3" tmp
   escalated && return 0
+  cfg_remember
   mkdir -p "$(dirname "$CONFIG")"
   tmp="$(mktemp "${CONFIG}.XXXXXX")"
   if [[ -f $CONFIG ]]; then
@@ -538,11 +689,82 @@ cmd_idle() {
   esac
 }
 
+# ── closed-lid policy ────────────────────────────────────────────────────────
+#
+# The one opt-in that lets a laptop run with its lid shut: on AC, ryoku-clamshell
+# locks the session and blanks the internal panel instead of asking the shell for
+# the secure suspend. It stays off by default and never applies on battery, so a
+# laptop closed in a bag still sleeps unless someone chose otherwise.
+lid_defaults() { jq -n '{keepRunningOnAc: false}'; }
+
+# the stored lid object overlaid on the defaults. Booleans merge by presence:
+# jq `//` treats false as empty and would flip a stored false back on.
+lid_merged() {
+  local stored="{}"
+  [[ -f $CONFIG ]] && stored="$(jq -c '.lid // {}' "$CONFIG" 2>/dev/null || printf '{}')"
+  lid_defaults | jq -c --argjson s "$stored" '
+    .keepRunningOnAc =
+      (if ($s | has("keepRunningOnAc")) then $s.keepRunningOnAc else .keepRunningOnAc end)
+  '
+}
+
+lid_cfg_set() {
+  escalated && return 0
+  local key="$1" val="$2" tmp
+  mkdir -p "$(dirname "$CONFIG")"
+  tmp="$(mktemp "${CONFIG}.XXXXXX")"
+  if [[ -f $CONFIG ]]; then
+    if ! jq --argjson v "$val" --arg k "$key" 'setpath(["lid", $k]; $v)' "$CONFIG" >"$tmp"; then
+      rm -f "$tmp"
+      return 1
+    fi
+  else
+    if ! jq -n --argjson v "$val" --arg k "$key" '{lid: {($k): $v}}' >"$tmp"; then
+      rm -f "$tmp"
+      return 1
+    fi
+  fi
+  mv -f "$tmp" "$CONFIG"
+}
+
+cmd_lid() {
+  local action="${1:-get}"
+  case "$action" in
+    get)
+      local key="${2:-}"
+      if [[ -z $key ]]; then
+        lid_merged
+      else
+        lid_merged | jq -r --arg k "$key" '
+          if has($k) then .[$k] else error("unknown lid key: \($k)") end
+        '
+      fi
+      ;;
+    set)
+      local key="${2:-}" val="${3:-}"
+      [[ -n $key ]] || { log "lid set needs <key> <value>"; exit 2; }
+      case "$key" in
+        keepRunningOnAc)
+          case "$val" in
+            true|false) ;;
+            *) log "lid $key must be true or false"; exit 2 ;;
+          esac
+          lid_cfg_set "$key" "$val" ;;
+        *)
+          log "unknown lid key: $key (keepRunningOnAc)"; exit 2 ;;
+      esac
+      ;;
+    *)
+      log "lid needs get [<key>] | set <key> <value>"; exit 2 ;;
+  esac
+}
+
 cmd_capabilities() {
   [[ -z ${1:-} || ${1:-} == --json ]] || { log "capabilities takes only --json"; exit 2; }
 
   local gov_opts gov_cur epp_opts epp_cur pp_opts pp_cur
-  local maxpct="" charge_cur="" aspm_opts="" aspm_cur="" active="" idle_cur=""
+  local maxpct="" charge_cur="" charge_opts="" aspm_opts="" aspm_cur="" active="" idle_cur=""
+  local lid_cur=""
   local power_state="" profiles='["power-saver","balanced","performance"]'
 
   gov_opts="$(governor_options)"; gov_cur=""
@@ -579,22 +801,26 @@ cmd_capabilities() {
 
   if charge_supported; then
     charge_cur="$(charge_read)"; [[ -z $charge_cur ]] && charge_cur=100
+    charge_opts="$(charge_options)"
   fi
   if aspm_supported; then
     aspm_opts="$(aspm_options)"; aspm_cur="$(aspm_read || true)"
   fi
   idle_cur="$(idle_merged)"
+  # A desktop has no lid, so the page never grows a closed-lid control there.
+  hw_laptop && lid_cur="$(lid_merged)"
 
   jq -n \
     --arg gov_opts "$gov_opts" --arg gov_cur "$gov_cur" \
     --arg epp_opts "$epp_opts" --arg epp_cur "$epp_cur" \
     --arg pp_opts "$pp_opts" --arg pp_cur "$pp_cur" \
     --arg maxpct "$maxpct" \
-    --arg charge "$charge_cur" \
+    --arg charge "$charge_cur" --arg charge_opts "$charge_opts" \
     --arg aspm_opts "$aspm_opts" --arg aspm_cur "$aspm_cur" \
     --arg active "$active" \
     --argjson profiles "$profiles" \
-    --argjson idle "$idle_cur" '
+    --argjson idle "$idle_cur" \
+    --arg lid "$lid_cur" '
     def words($s): ($s | split(" ") | map(select(length > 0)));
     def seg($o; $c): {options: words($o), current: $c};
     {}
@@ -605,9 +831,13 @@ cmd_capabilities() {
         | (if $epp_opts != "" then .epp             = seg($epp_opts; $epp_cur) else . end)
         | (if $maxpct   != "" then .maxFreqPct      = {min: 20, max: 100, current: ($maxpct | tonumber)} else . end)
         | (if $pp_opts  != "" then .platformProfile = seg($pp_opts; $pp_cur) else . end) )
-    | (if $charge    != "" then .battery = {chargeLimit: {min: 50, max: 100, current: ($charge | tonumber)}} else . end)
+    | (if $charge != "" then .battery = {chargeLimit:
+        ({min: 50, max: 100, current: ($charge | tonumber)}
+         + (if $charge_opts != "" then {options: words($charge_opts)} else {} end))}
+       else . end)
     | (if $aspm_opts != "" then .aspm = seg($aspm_opts; $aspm_cur) else . end)
     | .idle = $idle
+    | (if $lid != "" then .lid = ($lid | fromjson) else . end)
   '
 }
 
@@ -755,7 +985,8 @@ cmd_apply() {
 
   if [[ -n $cl ]] && charge_supported; then
     if [[ $cl =~ ^[0-9]+$ ]] && (( cl >= 50 && cl <= 100 )); then
-      priv_write "$(charge_file)" "$cl"
+      cl="$(charge_normalize "$cl")"
+      priv_write "$(charge_file)" "$(charge_write_value "$cl")"
     else
       log "ignoring invalid chargeLimit in $CONFIG: $cl"
     fi
@@ -787,10 +1018,15 @@ idle get [<path>]            print the idle policy, or one dotted key (seconds)
 idle set <path> <value>      set an idle key: enabled|onDesktops (true|false) or
                              {battery,ac}.{dimSec,lockSec,screenOffSec,suspendSec}
                              in seconds; ryoku-idle renders hypridle from these
+lid get [<key>]              print the closed-lid policy, or one key
+lid set <key> <value>        keepRunningOnAc (true|false): on AC, a lid close
+                             locks and blanks the panel instead of suspending;
+                             ryoku-clamshell applies it
 apply                        converge the hardware to ~/.config/ryoku/power.json
                              (globals are laptop-only; CPU profile applies anywhere)
 
 Env:
+  RYOKU_SYSFS_ROOT=/path/to/fake/sys
   RYOKU_POWER_CONFIG=/path/to/power.json
   RYOKU_POWER_SUPPLY_DIR=/path/to/power_supply
   RYOKU_ASPM_POLICY_FILE=/path/to/pcie_aspm/parameters/policy
@@ -808,6 +1044,7 @@ case "$cmd" in
   profile)      shift; cmd_profile "$@" ;;
   apply-profile) shift; cmd_apply_profile "$@" ;;
   idle)         shift; cmd_idle "$@" ;;
+  lid)          shift; cmd_lid "$@" ;;
   apply)        cmd_apply ;;
   -h|--help|help) usage ;;
   *)

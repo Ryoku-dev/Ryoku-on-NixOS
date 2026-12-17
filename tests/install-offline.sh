@@ -37,7 +37,10 @@ trap 'rm -rf "$tmp"' EXIT
 
 # a baked repo is a directory with a repo db; an incomplete bake is the directory
 # alone. these are the exact two states ryoku_offline_active distinguishes.
-baked="$tmp/baked"; mkdir -p "$baked"; : >"$baked/offline.db"
+baked="$tmp/baked"; mkdir -p "$baked"
+echo index >"$baked/offline.db.tar.zst"
+ln -s offline.db.tar.zst "$baked/offline.db"
+echo archive >"$baked/example.pkg.tar.zst"
 nodb="$tmp/nodb"; mkdir -p "$nodb"
 
 # tripwires: every command the install path could reach the network with. Each one
@@ -53,12 +56,12 @@ EOF
   chmod +x "$trip/$cmd"
 done
 
-# run_offline <repo> <online> [variant] [login-shell]: the backend in dry-run.
+# run_offline <repo> <online> [variant] [login-shell] [payload]: backend dry-run.
 # Leaves output in $out and the exit code in $rc. PATH is prefixed with the
 # tripwires.
 run_offline() {
   rc=0
-  out="$(PATH="$trip:$PATH" RYOKU_DRYRUN=1 RYOKU_REPO="$root" \
+  out="$(PATH="$trip:$PATH" RYOKU_DRYRUN=1 RYOKU_REPO="${5:-$root}" \
     RYOKU_VARIANT="${3:-plain}" RYOKU_LOGIN_SHELL="${4:-}" \
     RYOKU_ONLINE="$2" RYOKU_OFFLINE_REPO="$1" \
     RYOKU_DISK=/dev/vda RYOKU_PASSWORD_HASH='$6$fake$hash' \
@@ -111,6 +114,39 @@ run_offline "$nodb" 0
 [[ "$(steps_of)" == "" ]] || fail "refused too late: reached steps '$(steps_of)' (the disk is written in 'partition')"
 grep -qi "no offline.db" <<<"$out" || fail "the refusal must name the missing db: $out"
 
+echo signature >"$nodb/offline.db.sig"
+echo db >"$nodb/offline.db.tar.zst"
+run_offline "$nodb" 0
+[[ $rc != 0 && -z $(steps_of) ]] || fail "accepted a database without the offline.db link"
+: >"$nodb/offline.db"
+echo archive >"$nodb/sample.pkg.tar.zst"
+run_offline "$nodb" 0
+[[ $rc != 0 && -z $(steps_of) ]] || fail "accepted an empty package index"
+echo index >"$nodb/offline.db"
+: >"$nodb/sample.pkg.tar.zst"
+run_offline "$nodb" 0
+[[ $rc != 0 && -z $(steps_of) ]] || fail "accepted an empty package archive"
+
+# Exercise the read-only live media check with actual repo-add index fields.
+if command -v bsdtar >/dev/null; then
+  (
+    # shellcheck source=/dev/null
+    source "$root/installation/backend/lib/offline.sh"
+    RYOKU_OFFLINE_REPO="$tmp/indexed"
+    mkdir -p "$RYOKU_OFFLINE_REPO"/{one,two}
+    for package in one two; do
+      printf '%%FILENAME%%\n%s.pkg.tar.zst\n\n%%CSIZE%%\n7\n\n' "$package" >"$RYOKU_OFFLINE_REPO/$package/desc"
+      printf archive >"$RYOKU_OFFLINE_REPO/$package.pkg.tar.zst"
+    done
+    bsdtar -cf "$RYOKU_OFFLINE_REPO/offline.db" -C "$RYOKU_OFFLINE_REPO" one two
+    ryoku_offline_sizes || fail "rejected complete archives"
+    echo x >"$RYOKU_OFFLINE_REPO/one.pkg.tar.zst"
+    if ryoku_offline_sizes; then fail "accepted a truncated package"; fi
+    rm "$RYOKU_OFFLINE_REPO/one.pkg.tar.zst"
+    if ryoku_offline_sizes; then fail "accepted a missing package"; fi
+  )
+fi
+
 run_offline "$tmp/absent" 0
 [[ $rc -ne 0 ]] || fail "a missing offline repo must be refused"
 [[ "$(steps_of)" == "" ]] || fail "missing-repo refusal reached steps '$(steps_of)'"
@@ -123,6 +159,36 @@ run_offline "" 1
 [[ $rc -eq 0 ]] || fail "online install regressed: exit $rc: $out"
 [[ "$(steps_of)" == "partition filesystems mount pacstrap configure bootloader " ]] \
   || fail "online install step order changed: '$(steps_of)'"
+
+# A testing USB must still get testing updates after its first offline boot.
+payload="$tmp/payload"
+mkdir -p "$payload"
+ln -s "$root"/{installation,release,ryoku,system} "$payload/"
+echo mode=offline >"$payload/.payload"
+run_offline "$tmp/absent" "" plain "" "$payload"
+[[ $rc != 0 && -z $(steps_of) ]] || fail "damaged offline media silently used the network"
+echo mode=online >"$payload/.payload"
+run_offline "$tmp/absent" "" plain "" "$payload"
+[[ $rc == 0 ]] || fail "intentional network ISO could not install"
+for channel in stable testing; do
+  printf 'channel=%s\n' "$channel" >"$payload/.payload"
+  server=https://repo.ryoku.dev/stable
+  [[ $channel != testing ]] || server+=/channels/testing
+  for variant in plain cachyos; do
+    for online in 0 1; do
+      run_offline "$baked" "$online" "$variant" "" "$payload"
+      [[ $rc == 0 ]] || fail "$variant $channel online=$online failed: $out"
+      grep -Fq "Server = $server/\$arch" <<<"$out" || fail "$variant lost the $channel server"
+      grep -FA1 'write /mnt/var/lib/ryoku/channel-intent:' <<<"$out" | grep -Fq "| $channel" \
+        || fail "$variant lost the $channel update intent"
+    done
+  done
+done
+[[ ! -f $tmp/touched ]] || fail "channel selection touched the network: $(cat "$tmp/touched")"
+printf 'channel=broken\n' >"$payload/.payload"
+run_offline "$baked" 0 plain "" "$payload"
+[[ $rc != 0 && -z $(steps_of) && $out == *'Unknown package channel'* ]] \
+  || fail "invalid payload channel was not refused before the disk write"
 
 # ---- 5. in-chroot transactions resolve against the baked repo ALONE -----------
 # pacman refuses a transaction outright -- "failed to prepare transaction (could
@@ -260,44 +326,13 @@ run_offline "$baked" 0 plain
 ! grep -qF 'cachyos-hello.desktop' <<<"$out" \
   || fail "plain install suppressed a CachyOS-only autostart: $out"
 
-# ---- 10. zsh installs seed the packaged startup file on every ISO flavour -----
+# ---- 10. zsh installs delegate the packaged startup-file seed ----------------
 for variant in plain cachyos; do
   run_offline "$baked" 0 "$variant" zsh
   [[ $rc -eq 0 ]] || fail "$variant zsh dry run exited $rc: $out"
-  grep -qF 'seed /mnt/home/ryoku/.zshrc from /mnt/usr/share/ryoku/zsh/zshrc when missing' <<<"$out" \
-    || fail "$variant zsh install did not plan the startup config seed: $out"
-
-  target="$tmp/zsh-$variant"
-  mkdir -p "$target/usr/share/ryoku/zsh" "$target/home/ryoku"
-  cp "$root/ryoku/hub/backend/zshrc" "$target/usr/share/ryoku/zsh/zshrc"
-  ROOT="$root" TARGET="$target" bash -c '
-    # shellcheck source=/dev/null
-    source "$ROOT/installation/backend/lib/common.sh"
-    # shellcheck source=/dev/null
-    source "$ROOT/installation/backend/lib/deploy.sh"
-    RYOKU_TARGET_ROOT=$TARGET
-    RYOKU_LOGIN_SHELL=zsh
-    RYOKU_DRYRUN=
-    RYOKU_ACCOUNT_NAMES=(ryoku)
-    ryoku_seed_login_shell_config
-  ' || fail "$variant zsh seed failed against the fake target"
-  cmp "$root/ryoku/hub/backend/zshrc" "$target/home/ryoku/.zshrc" \
-    || fail "$variant zsh seed did not copy the packaged template"
-
-  printf 'custom zsh config\n' >"$target/home/ryoku/.zshrc"
-  ROOT="$root" TARGET="$target" bash -c '
-    # shellcheck source=/dev/null
-    source "$ROOT/installation/backend/lib/common.sh"
-    # shellcheck source=/dev/null
-    source "$ROOT/installation/backend/lib/deploy.sh"
-    RYOKU_TARGET_ROOT=$TARGET
-    RYOKU_LOGIN_SHELL=zsh
-    RYOKU_DRYRUN=
-    RYOKU_ACCOUNT_NAMES=(ryoku)
-    ryoku_seed_login_shell_config
-  ' || fail "$variant existing zsh config check failed"
-  [[ $(<"$target/home/ryoku/.zshrc") == 'custom zsh config' ]] \
-    || fail "$variant zsh seed overwrote an existing config"
+  seed_intent="$(grep -F 'DRYRUN: users seed-self account=ryoku ' <<<"$out" | tail -n1)"
+  [[ $seed_intent == *" shell=/usr/bin/zsh "* ]] \
+    || fail "$variant zsh install did not delegate the zsh startup-file seed: $seed_intent"
 done
 
 echo "install-offline: OK"

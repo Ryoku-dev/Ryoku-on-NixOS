@@ -42,6 +42,14 @@ When upstream Ryoku moves:
 The goal is not zero divergence. The goal is deliberate divergence with a clear
 reason.
 
+To run the sync manually, open **Actions → Sync Ryoku → Run workflow** on a
+branch containing the workflow, then set **Branch to sync into** to the target
+branch. The workflow opens or updates a `sync/unstable` pull request for `main`;
+other targets get a separate `sync/unstable-<branch>` pull request, with `/`
+replaced by `-` in the sync branch name. The scheduled run continues to target
+`main`. The sync selects the newest upstream `unstable-dev` commit whose Testing
+gate has passed.
+
 ## NixOS-specific seams
 
 Examples of work that belongs to the port include:
@@ -74,7 +82,10 @@ python3 nix/tests/test-ryoku-install-edit.py
 ```
 
 The repository also carries focused CI for shell, QML, Go, installer and
-integration behavior.
+integration behavior. The NixOS port owns `.github/` and `.githooks/`.
+Keep shared desktop tests that cover shipped code. Use Nix checks for package
+delivery, installer and boot behavior. Upstream image builders, package
+publishers and release-branch gates belong in the upstream repository.
 
 ### 2. Nix evaluation and package builds
 

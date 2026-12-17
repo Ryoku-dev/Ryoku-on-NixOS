@@ -4,7 +4,9 @@ hl.on("hyprland.start", function()
     -- might ask for a stored secret. Idempotent: if PAM already started it at
     -- login (unlock-on-login mode), this just re-prints its env and exits.
     hl.exec_cmd("gnome-keyring-daemon --start --components=secrets,pkcs11")
-    hl.exec_cmd("ryoku-wm-hyprland act cursor.set Bibata-Modern-Ice 24")
+    -- The saved pointer, not a fixed theme: start commands run side by side, so a
+    -- second one naming the user's pick would race this and could lose.
+    hl.exec_cmd("ryoku-wm-hyprland act cursor.reassert")
     hl.exec_cmd("gsettings set org.gnome.desktop.interface color-scheme prefer-dark")
     -- adw-gtk3-dark, not Adwaita-dark: stock Adwaita GTK3 hardcodes its colours,
     -- so the palette Ryoku generates barely reaches GTK3 apps, while adw-gtk3
@@ -25,6 +27,8 @@ hl.on("hyprland.start", function()
     -- harmless when it was never started.
     hl.exec_cmd("systemctl --user stop hyprpolkitagent 2>/dev/null || true")
     hl.exec_cmd("command -v ryoku-monitor >/dev/null 2>&1 && ryoku-monitor autoscale")
+    -- per-output tiling kept while the display link is off; does nothing when linked
+    hl.exec_cmd("command -v ryoku-output-tiling >/dev/null 2>&1 && ryoku-output-tiling restore")
     -- Per-device Bluetooth codec memory. WirePlumber restores a device's PROFILE
     -- across reconnects but not its A2DP codec, so a user who picked one has to
     -- pick it again every single time the buds come back. `watch` reconciles on

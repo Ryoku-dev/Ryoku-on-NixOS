@@ -61,6 +61,7 @@ public:
         BadgesRole,
         FillRole,
         AppliedRole,
+        FileSizeRole,
     };
     Q_ENUM(Role)
 
@@ -107,6 +108,7 @@ public:
 
     Q_INVOKABLE QVariantMap get(int row) const;
     Q_INVOKABLE int indexOfKey(const QString &key) const { return m_keyToView.value(key, -1); }
+    Q_INVOKABLE int newestIndex() const;
 
     int cardCount() const override { return m_view.size(); }
     QString cardKey(int row) const override;
@@ -155,6 +157,7 @@ private:
         int sat = 0;
         int richness = 0;
         qint64 mtime = 0;
+        qint64 filesize = 0;
         int applyCount = 0;
         int favourite = 0;
         int width = 0;

@@ -15,6 +15,18 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 
 [[ -f $repo ]] || fail "offline-repo.sh not found"
 
+# Fail before downloading the closure if the live installer and desktop are
+# from different major releases. Pacman includes an epoch in package versions.
+# shellcheck disable=SC1090
+source <(sed -n '/^check_desktop_version() {/,/^}/p' "$repo")
+die() { exit 1; }
+export RYOKU_REPO_URL=https://example.invalid
+check_desktop_version 2.0.0 1:2.0.0.r7335.g99d0405-5
+check_desktop_version 2.0.0 2.0.1-1
+if (check_desktop_version 2.0.0 1:1.1.0.r6233.g0bf1174-5); then
+  fail "a v1 desktop was accepted on a v2 image"
+fi
+
 # 1. the bake verifies package integrity with bsdtar, and does it BEFORE it builds
 #    the db -- otherwise a truncated package would already be indexed and shipped.
 grep -qE 'bsdtar -tf' "$repo" || fail "offline-repo.sh no longer verifies package integrity with bsdtar -tf"
@@ -57,15 +69,17 @@ done < <(
 )
 (( ${#missing[@]} == 0 )) \
   || fail "driver packages missing from the offline bake (installation/iso/offline-repo.sh): ${missing[*]}"
-# 5. both compositor variants must be in the bake. The TUI offers every
-#    compositor it knows, and the offline desktop-set install (deploy.sh) names
-#    ryoku-desktop-$RYOKU_COMPOSITOR against the baked repo only: a variant that
-#    was never baked dies at "configure" with "target not found" and no network
-#    to recover with (issue #260: the ISO shipped hyprland only).
-for variant in ryoku-desktop-hyprland ryoku-desktop-niri ryoku-desktop-wayfire; do
-  grep -qF -- "$variant" <<<"$bake" \
-    || fail "compositor variant '$variant' is not baked into the offline repo"
+# 5. Every selectable compositor must be available offline (issue #260).
+# shellcheck disable=SC1090
+source <(sed -n '/^choice_packages() {/,/^}/p' "$repo")
+variants=$(REPO_ROOT=$root choice_packages compositor)
+for variant in ryoku-desktop-hyprland ryoku-desktop-niri ryoku-desktop-umbriel; do
+  grep -qxF -- "$variant" <<<"$variants" \
+    || fail "compositor variant '$variant' is missing from the offline package list"
 done
+# shellcheck disable=SC2016
+[[ $(grep -cF '"${compositors[@]}"' "$repo") == 3 ]] \
+  || fail "the compositor choices must be fetched, checked and resolved offline"
 # 6. every package the offline desktop-set install can name must be in the bake's
 #    completeness check, not only in its download list: the download staged
 #    ryotunes out of the repo unnoticed and the ISO died at "configure". The

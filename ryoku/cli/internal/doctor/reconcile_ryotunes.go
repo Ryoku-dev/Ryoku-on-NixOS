@@ -1,162 +1,274 @@
 package doctor
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"ryoku-cli/internal/apprelease"
 	"ryoku-cli/internal/host"
-	"ryoku-cli/internal/ryotunesrelease"
 	"ryoku-cli/internal/sys"
 
 	i18n "ryoku-i18n"
 )
 
-// ryotunesSocketUnit provides native daemon socket activation. The launcher can
-// start it on demand; enabling it also makes cold session activation available.
-const ryotunesSocketUnit = "ryotunesd.socket"
-
-var (
-	ryotunesEnsure = ryotunesrelease.Ensure
-	ryotunesOwner  = func(path string) (string, error) {
-		return host.Default().PackageOwner(path)
-	}
+const (
+	ryotunesSocketUnit       = "ryotunesd.socket"
+	legacyRyoportDesktopFile = apprelease.LegacyDesktopID
 )
 
-// Ryotunes is part of the Ryoku desktop and ships as a native repository package
-// on every supported edition. Arch also follows the app's independently
-// published package between repository imports. The reconcile removes stale
-// user-local launchers, delivers the package once on managed desktops, and keeps
-// socket activation ready where systemd user services are available.
-func reconcileRyotunes(checkOnly bool) recResult {
-	manager, err := doctorPackageManager()
-	if err != nil || manager != host.Pacman && manager != host.XBPS && manager != host.DNF {
-		return noteRes(i18n.T("Ryotunes package checks are not available on this host"))
+var (
+	ryotunesEnsure = func(ctx context.Context) (apprelease.Status, error) {
+		return apprelease.Ryotunes.OnLine(apprelease.CurrentLine()).Ensure(ctx)
 	}
-	var problems, fixes []string
-	installed := doctorPackageInstalled("ryotunes")
-	if !checkOnly && installed {
-		recordProvisioned("ryotunes")
+	ryoportEnsure = func(ctx context.Context) (apprelease.Status, error) {
+		return apprelease.Ryoport.OnLine(apprelease.CurrentLine()).Ensure(ctx)
+	}
+	appPackageOwner = func(path string) (string, error) {
+		return host.Default().PackageOwner(path)
+	}
+	ryoportCheckout = func() bool {
+		return apprelease.RyoportCheckout()
+	}
+	ryoportCheckoutVersion = apprelease.CheckoutRyoportVersion
+	reconcileAccount       = apprelease.App.Reconcile
+)
+
+type appReconcileSpec struct {
+	app        apprelease.App
+	ensure     func(context.Context) (apprelease.Status, error)
+	socketUnit string
+}
+
+func reconcileRyotunes(checkOnly bool) recResult {
+	if sys.NixBackend() {
+		bin := filepath.Join(sys.Xdg("XDG_BIN_HOME", ".local/bin"), "ryotunes")
+		if !sys.Has("ryotunes") {
+			return okRes(i18n.T("ryotunes not installed"))
+		}
+		return reconcileRyotunesNixOS(checkOnly, bin, staleUserRyotunes(bin), nil, nil)
 	}
 
-	bin := filepath.Join(sys.Home(), ".local", "bin", "ryotunes")
-	stale := staleUserRyotunes(bin)
-	if stale != "" {
-		problems = append(problems, i18n.Tf("%s in ~/.local/bin shadows the packaged app", stale))
-		fixes = append(fixes, "rm -f ~/.local/bin/ryotunes ~/.local/share/applications/ryotunes.desktop")
+	return reconcileIndependentApp(appReconcileSpec{
+		app: apprelease.Ryotunes.OnLine(apprelease.CurrentLine()), ensure: ryotunesEnsure, socketUnit: ryotunesSocketUnit,
+	}, checkOnly)
+}
+
+func reconcileRyoport(checkOnly bool) recResult {
+	return reconcileIndependentApp(appReconcileSpec{
+		app: apprelease.Ryoport.OnLine(apprelease.CurrentLine()), ensure: ryoportEnsure,
+	}, checkOnly)
+}
+
+func hidLegacyRyoport() bool {
+	path := filepath.Join(sys.Xdg("XDG_DATA_HOME", ".local/share"), "applications", legacyRyoportDesktopFile)
+	data, err := os.ReadFile(path)
+	return err == nil && ryoportDesktopOptedOut(data)
+}
+
+func ryoportDesktopOptedOut(data []byte) bool {
+	scanner := bufio.NewScanner(bytes.NewReader(data))
+	inDesktopEntry := false
+	hidden, noDisplay := false, false
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			inDesktopEntry = line == "[Desktop Entry]"
+			continue
+		}
+		if !inDesktopEntry || line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		switch strings.TrimSpace(key) {
+		case "Hidden":
+			hidden = strings.TrimSpace(value) == "true"
+		case "NoDisplay":
+			noDisplay = strings.TrimSpace(value) == "true"
+		}
 	}
-	// A box that runs the Ryoku desktop is expected to have Ryotunes: a dev
-	// checkout (all Ryoku managed by `ryoku deploy`, so ryoku-desktop is not a
-	// pacman package) or a packaged install (ryoku-desktop present). Either way,
-	// if the app is absent the reconcile installs the current official build --
-	// unless the user deleted it: ryotunes is a deliver-once app like the rest
-	// of the shipped set, so the provisioned ledger is honoured here too.
-	installFix := doctorInstallAdvice("ryotunes")
+	if scanner.Err() != nil {
+		return false
+	}
+	return hidden || noDisplay
+}
+
+func reconcileIndependentApp(spec appReconcileSpec, checkOnly bool) recResult {
+	manager, err := doctorPackageManager()
+	if err != nil || manager != host.Pacman && manager != host.XBPS && manager != host.DNF {
+		return noteRes(i18n.T("%s package checks are not available on this host"), spec.app.DisplayName)
+	}
+
+	var problems, fixes []string
+
+	packaged := doctorPackageInstalled(spec.app.Name)
+	installed := packaged
+	checkout := spec.app.Name == apprelease.Ryoport.Name && manager == host.Pacman && ryoportCheckout()
+	local := !packaged && checkout && ryoportCheckoutVersion() != ""
+	installed = installed || local
+	if !checkOnly && installed {
+		recordProvisioned(spec.app.Name)
+	}
+	// An existing hidden entry is a user choice. Record it once, leaving the
+	// override in place even when its contents differ from the installer template.
+	port := spec.app.Name == apprelease.Ryoport.Name
+	optedOut := port && !installed && hidLegacyRyoport()
+	recorded := provisioned()[spec.app.Name]
+	legacyRemoved := optedOut && !recorded
+	maskMissing := port && !installed && checkout && recorded && !optedOut && heldByLegacyOwner(spec.app)
+	if legacyRemoved || maskMissing {
+		problems = append(problems, i18n.T("the old Ryoport launcher opt-out needs recording"))
+		fixes = append(fixes, "ryoku doctor")
+	}
+	stale := false
+	if packaged {
+		stale, err = reconcileAccount(spec.app, true)
+		if err != nil {
+			return failRes(i18n.T("could not check %s launchers: %v"), spec.app.Name, err)
+		}
+		if stale {
+			problems = append(problems, i18n.Tf("an older %s launcher still shadows the package", spec.app.Name))
+			fixes = append(fixes, "ryoku doctor")
+		}
+	}
+
+	installFix := doctorInstallAdvice(spec.app.Name)
 	if manager == host.Pacman {
 		installFix = "ryoku update"
 	}
-	if sys.NixBackend() {
-		return reconcileRyotunesNixOS(
-			checkOnly, bin, stale, problems, fixes,
-		)
-	}
-
 	managedDesktop := sys.ResolveRepo() != "" || doctorPackageInstalled("ryoku-desktop")
-	desktopMissingRyotunes := managedDesktop && !installed && !removedByUser("ryotunes")
-	if desktopMissingRyotunes {
-		problems = append(problems, i18n.T("the ryotunes package is not installed"))
+	removed := recorded && !installed || optedOut
+	held := !installed && heldByLegacyOwner(spec.app) && !checkout
+	missing := managedDesktop && !installed && !removed && !held
+	if missing {
+		problems = append(problems, i18n.Tf("the %s package is not installed", spec.app.Name))
 		fixes = append(fixes, installFix)
 	}
-	socketMissing := installed && manager != host.XBPS && !ryotunesSocketEnabled()
+	socketMissing := installed && spec.socketUnit != "" && manager != host.XBPS && !userSocketEnabled(spec.socketUnit)
 	if socketMissing {
-		problems = append(problems, i18n.T("the ryotunesd socket is not enabled for session activation"))
-		fixes = append(fixes, "systemctl --user enable --now ryotunesd.socket")
+		problems = append(problems, i18n.Tf("the %s socket is not enabled for session activation", spec.socketUnit))
+		fixes = append(fixes, "systemctl --user enable --now "+spec.socketUnit)
 	}
+
 	if len(problems) == 0 {
-		if sys.Exists("/usr/bin/ryotunes") {
-			if owner, err := ryotunesOwner("/usr/bin/ryotunes"); err != nil || owner != "ryotunes" {
-				fix := doctorInstallAdvice("ryotunes")
-				switch manager {
-				case host.Pacman:
-					fix = "sudo pacman -S --overwrite /usr/bin/ryotunes ryotunes"
-				case host.DNF:
-					fix = "sudo dnf reinstall -y ryotunes"
-				case host.XBPS:
-					fix = "sudo xbps-install -fy ryotunes"
-				}
-				return warnRes(i18n.T("/usr/bin/ryotunes is not owned by the ryotunes package")).withFix(fix)
+		if held {
+			return heldNote(spec.app)
+		}
+		if checkout && removed {
+			return okRes(i18n.T("Ryoport was removed by the user"))
+		}
+		if local {
+			return okRes(i18n.T("Ryoport is the verified checkout release"))
+		}
+		if sys.Exists(spec.app.Binary) {
+			if owner, err := appPackageOwner(spec.app.Binary); err != nil || owner != spec.app.Name {
+				return warnRes(i18n.T("%s is not owned by the %s package"), spec.app.Binary, spec.app.Name).
+					withFix(reinstallAppAdvice(manager, spec.app))
 			}
 		}
 		if manager == host.Pacman {
-			if note, ok := ryotunesUpdateNote(); ok {
+			if note, ok := appUpdateNote(spec.app); ok {
 				return note
 			}
 		}
-		return okRes(i18n.T("ryotunes is the packaged app"))
+		return okRes(i18n.T("%s is the packaged app"), spec.app.Name)
 	}
 	if checkOnly {
 		return wouldRes("%s", strings.Join(problems, "; ")).withFix(strings.Join(fixes, " && "))
 	}
-	if stale != "" {
-		appshare := sys.Xdg("XDG_DATA_HOME", ".local/share")
-		for _, p := range []string{
-			bin,
-			filepath.Join(appshare, "applications", "ryotunes.desktop"),
-			filepath.Join(appshare, "ryoku", "ryotunes.commit"),
-			filepath.Join(appshare, "icons", "hicolor", "scalable", "apps", "ryotunes.svg"),
-		} {
-			_ = os.Remove(p)
-		}
-		icons, _ := filepath.Glob(filepath.Join(appshare, "icons", "hicolor", "*", "apps", "ryotunes.png"))
-		for _, p := range icons {
-			_ = os.Remove(p)
+	if legacyRemoved {
+		recordProvisioned(spec.app.Name)
+	}
+	if maskMissing {
+		if err := apprelease.HideLegacyRyoport(); err != nil {
+			return failRes(i18n.T("could not hide the old Ryoport launcher: %v"), err)
 		}
 	}
-	if desktopMissingRyotunes {
+	if missing {
 		if manager == host.Pacman {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-			_, err = ryotunesEnsure(ctx)
+			_, err = spec.ensure(ctx)
 			cancel()
 		} else {
-			err = sys.Sudo("ryoku-host", "pkg", "install", "ryotunes")
+			err = sys.Sudo("ryoku-host", "pkg", "install", spec.app.Name)
+		}
+		var heldErr *apprelease.HeldError
+		if errors.As(err, &heldErr) {
+			return heldNote(spec.app)
 		}
 		if err != nil {
-			return failRes(i18n.T("could not install ryotunes: %v"), err).withFix(installFix)
+			return failRes(i18n.T("could not install %s: %v"), spec.app.Name, err).withFix(installFix)
+		}
+		recordProvisioned(spec.app.Name)
+	}
+	if stale || missing && doctorPackageInstalled(spec.app.Name) {
+		if _, err := reconcileAccount(spec.app, false); err != nil {
+			return failRes(i18n.T("could not retire the old %s launcher: %v"), spec.app.Name, err)
 		}
 	}
 	if socketMissing {
-		// daemon-reload so a unit the package just delivered is known, then
-		// enable --now: the socket binds in this session without a relogin.
 		_ = exec.Command("systemctl", "--user", "daemon-reload").Run()
-		if err := exec.Command("systemctl", "--user", "enable", "--now", ryotunesSocketUnit).Run(); err != nil {
-			return failRes(i18n.T("could not enable %s: %v"), ryotunesSocketUnit, err).
-				withFix("systemctl --user enable --now ryotunesd.socket")
+		if err := exec.Command("systemctl", "--user", "enable", "--now", spec.socketUnit).Run(); err != nil {
+			return failRes(i18n.T("could not enable %s: %v"), spec.socketUnit, err).
+				withFix("systemctl --user enable --now " + spec.socketUnit)
 		}
 	}
-	return fixedRes(i18n.T("ryotunes opens the packaged app (%s)"), strings.Join(problems, "; "))
+	return fixedRes(i18n.T("%s opens the packaged app (%s)"), spec.app.Name, strings.Join(problems, "; "))
 }
 
-// Release availability is advisory: doctor checks but never installs. A lookup
-// failure remains visible in check/report modes without failing desktop health.
-func ryotunesUpdateNote() (recResult, bool) {
+// heldByLegacyOwner reports an app whose binary still belongs to the older
+// package that shipped it, the v1 ryoku-desktop on a box running a newer checkout.
+func heldByLegacyOwner(app apprelease.App) bool {
+	if app.LegacyOwner == "" {
+		return false
+	}
+	owner, err := appPackageOwner(app.Binary)
+	return err == nil && owner == app.LegacyOwner
+}
+
+func heldNote(app apprelease.App) recResult {
+	return noteRes(i18n.T("%s still comes from the %s package here; the %s package installs once %s stops shipping %s"),
+		app.DisplayName, app.LegacyOwner, app.Name, app.LegacyOwner, app.Binary)
+}
+
+func reinstallAppAdvice(manager host.PackageManager, app apprelease.App) string {
+	switch manager {
+	case host.Pacman:
+		return "sudo pacman -S --overwrite " + app.Binary + " " + app.Name
+	case host.DNF:
+		return "sudo dnf reinstall -y " + app.Name
+	case host.XBPS:
+		return "sudo xbps-install -fy " + app.Name
+	default:
+		return doctorInstallAdvice(app.Name)
+	}
+}
+
+func appUpdateNote(app apprelease.App) (recResult, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	st, err := ryotunesrelease.Check(ctx)
+	st, err := app.Check(ctx)
 	if err != nil {
-		return noteRes(i18n.T("could not check Ryotunes releases: %v"), err), true
+		return noteRes(i18n.T("could not check %s releases: %v"), app.DisplayName, err), true
 	}
 	if !st.Available {
 		return recResult{}, false
 	}
-	return noteRes(i18n.T("a newer Ryotunes (%s) is available; `ryoku update` installs it"), st.Latest).
+	return noteRes(i18n.T("a newer %s (%s) is available; `ryoku update` installs it"), app.DisplayName, st.Latest).
 		withFix("ryoku update"), true
 }
 
-func ryotunesSocketEnabled() bool {
-	out, _ := exec.Command("systemctl", "--user", "is-enabled", ryotunesSocketUnit).Output()
+func userSocketEnabled(unit string) bool {
+	out, _ := exec.Command("systemctl", "--user", "is-enabled", unit).Output()
 	return strings.TrimSpace(string(out)) == "enabled"
 }
 
@@ -181,6 +293,11 @@ func staleUserRyotunes(bin string) string {
 		return "a locally built ryotunes"
 	}
 	return ""
+}
+
+func ryotunesSocketEnabled() bool {
+	out, _ := exec.Command("systemctl", "--user", "is-enabled", ryotunesSocketUnit).Output()
+	return strings.TrimSpace(string(out)) == "enabled"
 }
 
 func reconcileRyotunesNixOS(

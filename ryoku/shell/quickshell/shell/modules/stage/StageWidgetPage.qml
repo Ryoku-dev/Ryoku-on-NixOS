@@ -7,7 +7,7 @@ import Ryoku.Ui.Singletons
 import stage
 import stage.modules.common as StageIsland
 import "../desktop"
-import "../desktop/Singletons" as WidgetStore
+import shell.modules.desktop.Singletons as WidgetStore
 import "../visualizer/Singletons" as VizCfg
 import "Singletons" as StageCfg
 
@@ -23,44 +23,15 @@ Item {
     readonly property bool lockedValue: page.plugin
         ? page.pluginValue("locked", false) === true
         : WidgetStore.Config.get(page.target + "Locked", StageCfg.StageSession.monitor) === true
-    readonly property string wall: page.provider
-        ? page.provider.wallpaperPath : ""
-    readonly property string stageMode: wall === "" ? "off"
-        : StageCfg.StageBackend.effectFor(wall)
-    readonly property bool frontAvailable: page.stageMode === "depth"
-        || page.stageMode === "parallax"
-    readonly property string frontId: page.plugin ? page.target.slice(7) : page.target
-    readonly property bool inFront: StageCfg.Config.isFront(
-        page.stageMode, page.frontId)
+    readonly property bool frontAvailable: !!page.provider && page.provider.canLift(page.target)
+    readonly property bool inFront: !!page.provider && page.provider.isFront(page.target)
 
-    property string scaleTarget: ""
-    property real scaleBefore: 1
-    property real scaleAfter: 1
-    property var scalePluginPlacement: null
-
-    property string depthTarget: ""
-    property real depthBefore: 0.5
-    property real depthAfter: 0.5
-    property var depthPluginPlacement: null
-
-    readonly property real depthValue: page.depthTarget === page.target
-        ? page.depthAfter
-        : (page.plugin ? Number(page.pluginValue("depth", 0.5))
-        : WidgetStore.Config.widgetDepth(page.target, StageCfg.StageSession.monitor))
+    readonly property real depthValue: page.provider ? page.provider.wallDepth(page.target) : 0.5
     readonly property bool depthPickable: page.provider
         && StageCfg.StageBackend.spatialFor(page.provider.wallpaperPath)
 
-
-    function pluginPlacementFor(id) {
-        if (String(id).indexOf("plugin:") !== 0)
-            return null;
-        const pluginId = String(id).slice(7);
-        const entry = (WidgetStore.Registry.allPlugins || []).find(candidate => candidate.id === pluginId);
-        return entry && entry.placement ? entry.placement : null;
-    }
-
     function pluginPlacement() {
-        return page.pluginPlacementFor(page.target);
+        return page.provider ? page.provider.pluginPlacementFor(page.target) : null;
     }
 
     function pluginValue(key, fallback) {
@@ -70,19 +41,8 @@ Item {
     }
 
     function applyPluginPlacement(id, placement, key, value) {
-        if (!page.provider || !placement)
-            return;
-        const desktop = placement.desktopWidget || ({});
-        const x = desktop.x !== undefined ? desktop.x : 80;
-        const y = desktop.y !== undefined ? desktop.y : 80;
-        const scale = key === "scale" ? value : (desktop.scale !== undefined ? desktop.scale : 0.85);
-        const locked = key === "locked" ? value : desktop.locked === true;
-        const opacity = desktop.opacity !== undefined ? desktop.opacity : 1;
-        const depth = key === "depth" ? value
-            : (desktop.depth !== undefined ? desktop.depth : "");
-        page.provider.enqueue([page.provider.placeTool, id.slice(7), "desktopWidget",
-            "" + x, "" + y, "" + scale, "" + locked, "" + opacity,
-            depth === "" ? "" : "" + depth]);
+        if (page.provider)
+            page.provider.applyPluginPlacement(id, placement, key, value);
     }
 
     function setQuick(key, value) {
@@ -116,126 +76,22 @@ Item {
         });
     }
 
-    function setScale(value) {
-        const clamped = Math.max(0.5, Math.min(2.5, value));
-        if (page.scaleTarget !== page.target) {
-            page.finishScale();
-            page.scaleTarget = page.target;
-            page.scaleBefore = page.scaleValue;
-            page.scaleAfter = page.scaleValue;
-            page.scalePluginPlacement = page.plugin
-                ? JSON.parse(JSON.stringify(page.pluginPlacement())) : null;
-        }
-        page.scaleAfter = clamped;
-        if (page.plugin) {
-            if (page.scalePluginPlacement)
-                page.applyPluginPlacement(page.target, page.scalePluginPlacement, "scale", clamped);
-        } else {
-            WidgetStore.Config.setLiveFor(StageCfg.StageSession.monitor,
-                page.target + "Scale", clamped);
-        }
-        scaleCommit.restart();
-    }
-
-    function finishScale() {
-        if (page.scaleTarget === "")
-            return;
-        scaleCommit.stop();
-        const id = page.scaleTarget;
-        const before = page.scaleBefore;
-        const after = page.scaleAfter;
-        const pluginSnap = page.scalePluginPlacement;
-        const monitor = StageCfg.StageSession.monitor;
-        page.scaleTarget = "";
-        page.scalePluginPlacement = null;
-        if (Math.abs(after - before) < 0.001)
-            return;
-        if (id.indexOf("plugin:") !== 0)
-            WidgetStore.Config.setFor(monitor, id + "Scale", after);
-        GlobalStates.editHistoryPush({
-            undo: () => {
-                if (id.indexOf("plugin:") === 0)
-                    page.applyPluginPlacement(id, pluginSnap, "scale", before);
-                else
-                    WidgetStore.Config.setFor(monitor, id + "Scale", before);
-            },
-            redo: () => {
-                if (id.indexOf("plugin:") === 0)
-                    page.applyPluginPlacement(id, pluginSnap, "scale", after);
-                else
-                    WidgetStore.Config.setFor(monitor, id + "Scale", after);
-            }
-        });
-    }
-
     function setDepth(front) {
-        const id = page.frontId;
-        const mode = page.stageMode;
-        const before = StageCfg.Config.isFront(mode, id);
-        if (before === front)
-            return;
-        StageCfg.Config.setFront(mode, id, front);
-        GlobalStates.editHistoryPush({
-            undo: () => StageCfg.Config.setFront(mode, id, before),
-            redo: () => StageCfg.Config.setFront(mode, id, front)
-        });
+        if (page.provider)
+            page.provider.setFront(page.target, front);
     }
 
     function setWallDepth(value) {
-        const clamped = Math.max(0, Math.min(1, value));
-        if (page.depthTarget !== page.target) {
-            page.finishDepth();
-            page.depthTarget = page.target;
-            page.depthBefore = page.depthValue;
-            page.depthAfter = page.depthValue;
-            page.depthPluginPlacement = page.plugin
-                ? JSON.parse(JSON.stringify(page.pluginPlacement())) : null;
-        }
-        page.depthAfter = clamped;
-        if (page.plugin) {
-            if (page.depthPluginPlacement)
-                page.applyPluginPlacement(page.target, page.depthPluginPlacement,
-                    "depth", clamped);
-        } else {
-            WidgetStore.Config.setWidgetDepth(
-                StageCfg.StageSession.monitor, page.target, clamped);
-        }
-        depthCommit.restart();
+        if (page.provider)
+            page.provider.setWallDepth(page.target, value);
     }
 
     function finishDepth() {
-        if (page.depthTarget === "")
-            return;
-        depthCommit.stop();
-        const id = page.depthTarget;
-        const before = page.depthBefore;
-        const after = page.depthAfter;
-        const pluginSnap = page.depthPluginPlacement;
-        const monitor = StageCfg.StageSession.monitor;
-        page.depthTarget = "";
-        page.depthPluginPlacement = null;
-        if (Math.abs(after - before) < 0.001)
-            return;
-        if (id.indexOf("plugin:") !== 0)
-            WidgetStore.Config.setWidgetDepth(monitor, id, after);
-        GlobalStates.editHistoryPush({
-            undo: () => {
-                if (id.indexOf("plugin:") === 0)
-                    page.applyPluginPlacement(id, pluginSnap, "depth", before);
-                else
-                    WidgetStore.Config.setWidgetDepth(monitor, id, before);
-            },
-            redo: () => {
-                if (id.indexOf("plugin:") === 0)
-                    page.applyPluginPlacement(id, pluginSnap, "depth", after);
-                else
-                    WidgetStore.Config.setWidgetDepth(monitor, id, after);
-            }
-        });
+        if (page.provider)
+            page.provider.finishWallDepth();
     }
 
     function removeTarget() {
-        page.finishScale();
         const id = page.target;
         const provider = page.provider;
         if (!provider || id === "")
@@ -264,31 +120,18 @@ Item {
     }
 
     onTargetChanged: {
-        page.finishScale();
         page.finishDepth();
         WidgetStore.Config.selectMonitor(StageCfg.StageSession.monitor, true);
         page.routeVisualizer();
     }
+    // The drawer builds this page inside its own section update, so routing
+    // a visualizer target (which rewrites the section) waits for that update
+    // to finish instead of feeding back into it. Nothing is written on the way
+    // out: the drawer's Loader clears the page's context before destruction,
+    // so leaving the section is the session's to settle.
     Component.onCompleted: {
         WidgetStore.Config.selectMonitor(StageCfg.StageSession.monitor, true);
-        page.routeVisualizer();
-    }
-    Component.onDestruction: {
-        page.finishScale();
-        page.finishDepth();
-        if (GlobalStates.editDrawerSection !== "widget")
-            StageCfg.StageSession.inspecting = "";
-    }
-
-    Timer {
-        id: scaleCommit
-        interval: 180
-        onTriggered: page.finishScale()
-    }
-    Timer {
-        id: depthCommit
-        interval: 180
-        onTriggered: page.finishDepth()
+        Qt.callLater(page.routeVisualizer);
     }
 
     Flickable {
@@ -317,44 +160,35 @@ Item {
                 title: I18n.tr("QUICK CONTROLS")
                 kana: "調整"
                 collapsible: true
-                summary: Math.round(page.scaleValue * 100) + "%"
+                summary: sizeSlider.valueText
 
                 SettingRow {
                     width: parent.width
                     label: I18n.tr("Size")
                     desc: I18n.tr("Scale this widget without changing its anchor")
                     block: true
-                    value: Math.round(page.scaleValue * 100) + "%"
+                    value: sizeSlider.valueText
                     Row {
                         width: parent.width
                         height: Tokens.ctlH
                         spacing: Tokens.s2
-                        Slid {
-                            width: Math.max(40, parent.width - percent.implicitWidth - reset.implicitWidth - parent.spacing * 2)
+                        WidgetScaleSlider {
+                            id: sizeSlider
+                            width: Math.max(40, parent.width - reset.implicitWidth - parent.spacing)
                             anchors.verticalCenter: parent.verticalCenter
-                            from: 0.5
-                            to: 2.5
+                            slot: page.provider && page.target && !page.target.startsWith("visualizer:")
+                                ? page.provider.slotFor(page.target) : null
+                            step: 0.01
                             value: page.scaleValue
-                            onModified: value => page.setScale(value)
-                        }
-                        Text {
-                            id: percent
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: Math.round(page.scaleValue * 100) + "%"
-                            color: Tokens.ink
-                            font.family: Tokens.ui
-                            font.pixelSize: Tokens.fBody
+                            onReleased: v => page.setQuick("scale", v)
                         }
                         Btn {
                             id: reset
                             anchors.verticalCenter: parent.verticalCenter
                             compact: true
-                            text: I18n.tr("RESET")
+                            text: I18n.tr("Reset")
                             armed: Math.abs(page.scaleValue - 1) > 0.001
-                            onAct: {
-                                page.finishScale();
-                                page.setQuick("scale", 1);
-                            }
+                            onAct: page.setQuick("scale", 1)
                         }
                     }
                 }
@@ -412,10 +246,10 @@ Item {
                             id: pickBtn
                             anchors.verticalCenter: parent.verticalCenter
                             compact: true
-                            text: I18n.tr("PICK")
-                            armed: StageSession.depthPick === page.target
-                            onAct: StageSession.depthPick =
-                                (StageSession.depthPick === page.target ? "" : page.target)
+                            text: I18n.tr("Choose")
+                            armed: StageCfg.StageSession.depthPick === page.target
+                            onAct: StageCfg.StageSession.depthPick =
+                                (StageCfg.StageSession.depthPick === page.target ? "" : page.target)
                         }
                     }
                 }
@@ -429,7 +263,7 @@ Item {
                     Btn {
                         width: parent.width
                         compact: true
-                        text: I18n.tr("REMOVE")
+                        text: I18n.tr("Remove")
                         onAct: page.removeTarget()
                     }
                 }
@@ -446,6 +280,7 @@ Item {
                     width: parent.width
                     height: parent.height
                     embedded: true
+                    pickerHost: page
                     scope: page.target
                     slot: null
                 }

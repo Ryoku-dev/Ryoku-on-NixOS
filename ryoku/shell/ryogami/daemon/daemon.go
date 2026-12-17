@@ -72,11 +72,20 @@ type daemon struct {
 	scanMu   sync.Mutex // one rescan at a time; rescans are idempotent
 	scanning bool
 
+	themeMu            sync.Mutex // serializes and coalesces shell theme/colour policy writes
+	themePending       bool
+	themeMirrorPending bool
+	themeRunning       bool
+	themeIdle          chan struct{}
+	themeErr           error // the worker's last apply failure, read after waitThemePolicy
+
 	sources *sources
 	tasks   *taskRegistry
 
 	workshop *workshopLib
 	paper    *paperClient
+
+	scenePointer *scenePointerFeed
 }
 
 func (d *daemon) config() config {
@@ -109,7 +118,7 @@ func (d *daemon) broadcast(name string, data interface{}) {
 	if err != nil {
 		return
 	}
-	if name == "ryogami.wall.toggle" || name == "ryogami.wall.settings" {
+	if name == "ryogami.wall.toggle" || name == "ryogami.wall.settings" || name == "ryogami.wall.collection" {
 		d.events.publishControl(string(b))
 		return
 	}
@@ -157,15 +166,25 @@ func runDaemon() error {
 		lastTransition: -1,
 		video:          newVideoPlayer(),
 	}
+	d.surface.layouts = loadLayouts()
 	d.workspaces = newWorkspaceManager(d)
 	d.ui = newPickerProcess(d.pickerGpuEnv, d.pickerIdleGrace)
 	d.tasks = newTaskRegistry(d)
 	d.playlists = newPlaylistManager(cfg.cacheDir(), d)
 	d.sources = newSources(d)
 	d.paper = newPaperClient(d)
+	d.scenePointer = newScenePointerFeed(d.paper.workers)
 	d.workshop = newWorkshopLib(d)
 	d.migrateLegacyConfig()
+	d.migratePickerState()
+	d.migrateUIScale()
+	d.migrateColourPolicy()
 	cfg = d.config()
+	// Temps from transcodes a previous daemon lost mid-run would leak forever.
+	// Sweep synchronously, before any watcher, restore or rescan can start a
+	// generator: doing it inside the restore goroutine races those generators
+	// and can delete a live job's temp out from under it.
+	sweepTmpFiles(cfg.cacheDir())
 	// A finished pipeline replaced sources on disk, so the catalog rescans;
 	// every pipeline event also reaches subscribed clients untouched.
 	d.optimizer = NewOptimizer(cfg.wallpaperDir(), cfg.videoDir(), func(ev string, data map[string]interface{}) {
@@ -512,7 +531,8 @@ func asyncRPCMethod(method string) bool {
 		"effects.preview",
 		"grade.preview",
 		"theme.previews",
-		"palette.preview":
+		"palette.preview",
+		"palette.previewColors":
 		return true
 	}
 	return false
@@ -520,7 +540,7 @@ func asyncRPCMethod(method string) bool {
 
 func serialAsyncRPCMethod(method string) bool {
 	switch method {
-	case "semantic.query", "effects.preview", "grade.preview", "theme.previews", "palette.preview":
+	case "semantic.query", "effects.preview", "grade.preview", "theme.previews", "palette.preview", "palette.previewColors":
 		return true
 	}
 	return false
@@ -528,7 +548,7 @@ func serialAsyncRPCMethod(method string) bool {
 
 func (d *daemon) dispatchAsyncJSON(cmd, method string, connectionID uint64) string {
 	switch method {
-	case "effects.preview", "grade.preview", "theme.previews", "palette.preview":
+	case "effects.preview", "grade.preview", "theme.previews", "palette.preview", "palette.previewColors":
 		d.previewRPCMu.Lock()
 		defer d.previewRPCMu.Unlock()
 	}

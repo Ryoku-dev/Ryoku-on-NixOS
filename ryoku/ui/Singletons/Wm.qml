@@ -2,9 +2,9 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Quickshell.WindowManager
 import Quickshell.Wayland
+import Ryoku.Bus
 
 // Capability-shaped view of the window manager. The daemon provider owns the
 // workspace and window state; Wayland protocols enrich it with handles and
@@ -12,7 +12,7 @@ import Quickshell.Wayland
 Singleton {
     id: root
 
-    readonly property string sockPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
+    readonly property string sockPath: Bus.sockPath
 
     // Provider state is versioned by section. The ordinary topic carries
     // coalesced snapshots; focused-output changes use a compact topic because
@@ -49,18 +49,27 @@ Singleton {
         keyboardLayoutSwitch: false,
         monitorConfig: false,
         outputMirror: false,
+        outputVrr: false,
         outputHdr: false,
         windowFloat: false,
+        titleBar: false,
+        windowPlace: false,
+        targetedWindowControl: false,
         tiledLayout: false,
+        stackingLayout: false,
         columnFill: false,
-        deckLayout: false,
         sessionExit: false,
         nightLight: false,
         touchpadToggle: false,
         paletteBorder: false,
         persistentScreenCapture: false,
         keyboardGrabSharesPointer: false,
-        systemLidEdgeSource: false
+        nestedSession: false,
+        perWorkspaceLayout: false,
+        pointerPosition: false,
+        hyprdrive: false,
+        releaseBinds: false,
+        screenCastPixels: false
     })
     property var _caps: root.emptyCaps
     property string _workspaceModel: "fixed"
@@ -98,7 +107,8 @@ Singleton {
 
     // Bound at declaration so the Wayland registry binds early; the lists fill in
     // asynchronously after connect.
-    readonly property var _windowsets: WindowManager.windowsets
+    // Quickshell 0.3.2 aborts when this is read with no Wayland to ask.
+    readonly property var _windowsets: Qt.platform.pluginName.startsWith("wayland") ? WindowManager.windowsets : []
     property var _toplevelModel: ToplevelManager.toplevels
     readonly property var toplevels: root._toplevelModel ? root._toplevelModel.values : []
 
@@ -228,8 +238,11 @@ Singleton {
         const buckets = ({});
         for (let i = 0; i < tls.length; i++) {
             const t = tls[i];
+            // During output removal a toplevel's screens list can still hold an
+            // entry for the destroyed screen, which reads as null.
+            const scr = t.screens && t.screens.length ? t.screens[0] : null;
             const k = (t.appId || "") + "\u0000" + (t.title || "") + "\u0000"
-                + (t.screens && t.screens.length ? t.screens[0].name : "");
+                + (scr ? scr.name : "");
             (buckets[k] || (buckets[k] = [])).push(t);
         }
         const cursor = ({});
@@ -257,6 +270,14 @@ Singleton {
             });
         }
         return out;
+    }
+
+    // no toplevel handle and no defaults here, views that need those key their model off windows
+    readonly property BusListModel windowRows: BusListModel {
+        topic: "wm"
+        path: "windows"
+        key: "id"
+        roles: ["id", "appId", "title", "workspace", "output"]
     }
 
     // The foreign-toplevel activated flag marks the focused window on every
@@ -311,7 +332,6 @@ Singleton {
     }
 
     on_FocusedCandidateChanged: root._adoptFocused()
-    Component.onCompleted: root._adoptFocused()
 
     function windowsOnWorkspace(key) {
         const workspace = root._wsId(key);
@@ -334,30 +354,44 @@ Singleton {
 
     // Request/response variant: cb receives the wm.act result string, "" on a
     // gated-out call or failure. Used where an action reports state to restore.
-    property var _pending: ({})
-    property int _nextId: 0
     function _actResult(action, cap, args, cb) {
         if (cap !== "" && root.caps[cap] !== true) {
             if (cb) cb("");
             return;
         }
-        const id = ++root._nextId;
-        root._pending[id] = cb;
-        root._call("wm.act", { action: action, args: args, id: id });
+        Bus.call("wm.act", { action: action, args: args }, (ok, result) => {
+            if (cb) cb(ok && typeof result === "string" ? result : "");
+        });
     }
 
     // Acknowledged action variant for mutations that must not be persisted
     // until the compositor confirms them. cb(success, error) runs exactly once
     // for a reply; capability rejection is an immediate failure.
+    property var _pending: ({})
+    property int _nextId: 0
     function _actStatus(action, cap, args, cb) {
         if (cap !== "" && root.caps[cap] !== true) {
             if (cb) cb(false, "unsupported capability: " + cap);
             return;
         }
         const id = ++root._nextId;
-        root._pending[id] = { status: true, callback: cb, deadline: Date.now() + 8000 };
+        const pending = { status: true, callback: cb, deadline: Date.now() + 8000, request: 0 };
+        root._pending[id] = pending;
         statusExpiry.running = true;
-        root._call("wm.act", { action: action, args: args, id: id });
+        pending.request = Bus.call("wm.act", { action: action, args: args }, (ok, result, error) => {
+            if (root._pending[id] !== pending)
+                return;
+            delete root._pending[id];
+            statusExpiry.running = root._hasStatusPending();
+            if (!pending.callback)
+                return;
+            if (ok)
+                pending.callback(true, "");
+            else
+                pending.callback(false, error === "disconnected"
+                    ? "window-manager control connection closed"
+                    : String(error || "window-manager action failed"));
+        });
     }
 
     function focusWindow(id) { root._act("window.focus", "", [String(id)]); }
@@ -368,7 +402,7 @@ Singleton {
     // provider validates the opaque id and output rather than silently falling
     // back to the focused window or output. cb(success, error) is optional.
     function placeWindow(id, x, y, width, height, output, cb) {
-        root._actStatus("window.place", "windowFloat", [
+        root._actStatus("window.place", "windowPlace", [
             String(id), String(Math.round(x)), String(Math.round(y)),
             String(Math.round(width)), String(Math.round(height)), String(output)
         ], cb);
@@ -410,11 +444,26 @@ Singleton {
     function setFocusFollowsMouse(mode, cb) { root._actResult("input.focusFollowsMouse", "liveConfigEval", [String(mode)], cb); }
     function setWorkspaceLayout(ws, layout) { root._act("workspace.layout", "tiledLayout", [String(ws), String(layout)]); }
 
+    // Where the pointer is, for a surface that opens under a pointer that is
+    // not moving: cb receives { output, x, y } in output-local logical pixels,
+    // or null where the compositor cannot say.
+    function locatePointer(cb) {
+        root._actResult("pointer.locate", "pointerPosition", [], result => {
+            let position = null;
+            try {
+                position = result ? JSON.parse(result) : null;
+            } catch (e) {
+                position = null;
+            }
+            cb(position && typeof position.output === "string" && isFinite(position.x) && isFinite(position.y) ? position : null);
+        });
+    }
+
     // ---- transport ----
     // The full topic moves only the sections that changed. Focus arrives on a
     // compact topic so crossing an output never makes the GUI thread parse the
-    // output, workspace and window lists again. Versions make the two sockets
-    // safe to apply in either order during reconnect.
+    // output, workspace and window lists again. Versions make the two topics
+    // safe to apply in either order, they reset when the daemon restarts
     function _version(frameVersions, key) {
         const n = frameVersions ? frameVersions[key] : undefined;
         return typeof n === "number" ? n : 0;
@@ -431,9 +480,8 @@ Singleton {
         root._v[key] = root._version(frameVersions, key);
     }
 
-    function _apply(line) {
+    function _apply(frame) {
         try {
-            const frame = JSON.parse(line);
             if (!frame || typeof frame !== "object" || Array.isArray(frame))
                 return;
             const v = frame.versions;
@@ -490,9 +538,8 @@ Singleton {
         }
     }
 
-    function _applyFocus(line) {
+    function _applyFocus(frame) {
         try {
-            const frame = JSON.parse(line);
             if (!frame || typeof frame !== "object" || Array.isArray(frame))
                 return;
             const v = typeof frame.version === "number" ? frame.version : 0;
@@ -508,29 +555,7 @@ Singleton {
     }
 
     function _call(method, args) {
-        ctl.queued += "call " + method + " " + JSON.stringify(args) + "\n";
-        if (ctl.connected)
-            ctl.flushQueued();
-        else
-            ctl.connected = true;
-    }
-
-    function _reply(line) {
-        try {
-            const r = JSON.parse(line);
-            if (r && r.id !== undefined && root._pending[r.id] !== undefined) {
-                const pending = root._pending[r.id];
-                delete root._pending[r.id];
-                if (typeof pending === "function") {
-                    pending((r.ok && typeof r.result === "string") ? r.result : "");
-                } else if (pending && pending.status === true && pending.callback) {
-                    pending.callback(r.ok === true, r.ok === true ? "" : String(r.error || "window-manager action failed"));
-                }
-            }
-            if (!root._hasStatusPending())
-                statusExpiry.running = false;
-        } catch (e) {
-        }
+        Bus.call(method, args);
     }
 
     function _hasStatusPending() {
@@ -543,34 +568,9 @@ Singleton {
         return false;
     }
 
-    function _dropQueuedStatusCalls(failed) {
-        if (!ctl.queued.length)
-            return;
-        const kept = [];
-        const lines = ctl.queued.split("\n");
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i];
-            if (!line.length)
-                continue;
-            const jsonAt = line.indexOf(" ", 5);
-            if (jsonAt < 0) {
-                kept.push(line);
-                continue;
-            }
-            try {
-                const args = JSON.parse(line.slice(jsonAt + 1));
-                if (args && failed[String(args.id)] === true)
-                    continue;
-            } catch (e) {
-            }
-            kept.push(line);
-        }
-        ctl.queued = kept.length ? kept.join("\n") + "\n" : "";
-    }
-
+    // cancel the queued call too or a reconnect applies a mutation the caller saw fail
     function _failStatusPending(error, expiredOnly) {
         const now = Date.now();
-        const failed = ({});
         const ids = Object.keys(root._pending);
         for (let i = 0; i < ids.length; i++) {
             const id = ids[i];
@@ -578,12 +578,11 @@ Singleton {
             if (!pending || pending.status !== true
                     || (expiredOnly === true && pending.deadline > now))
                 continue;
-            failed[String(id)] = true;
             delete root._pending[id];
+            Bus.cancel(pending.request);
             if (pending.callback)
                 pending.callback(false, error);
         }
-        root._dropQueuedStatusCalls(failed);
         statusExpiry.running = root._hasStatusPending();
     }
 
@@ -594,65 +593,17 @@ Singleton {
         onTriggered: root._failStatusPending("window-manager action timed out", true)
     }
 
-    Socket {
-        id: sub
-        path: root.sockPath
-        parser: SplitParser { onRead: line => root._apply(line) }
-        Component.onCompleted: connected = true
-        onConnectionStateChanged: {
-            if (connected) {
-                write("subscribe wm\n");
-                flush();
-            } else {
-                retry.restart();
-            }
+    Connections {
+        target: Bus
+        function onConnectedChanged() {
+            if (!Bus.connected)
+                root._v = null;
         }
     }
 
-    Socket {
-        id: focusSub
-        path: root.sockPath
-        parser: SplitParser { onRead: line => root._applyFocus(line) }
-        Component.onCompleted: connected = true
-        onConnectionStateChanged: {
-            if (connected) {
-                write("subscribe wm.focus\n");
-                flush();
-            } else {
-                retry.restart();
-            }
-        }
-    }
-
-    Timer {
-        id: retry
-        interval: 2000
-        onTriggered: {
-            if (!sub.connected)
-                sub.connected = true;
-            if (!focusSub.connected)
-                focusSub.connected = true;
-        }
-    }
-
-    Socket {
-        id: ctl
-        path: root.sockPath
-        property string queued: ""
-        parser: SplitParser { onRead: line => root._reply(line) }
-        function flushQueued() {
-            if (queued.length === 0)
-                return;
-            write(queued);
-            flush();
-            queued = "";
-        }
-        onConnectionStateChanged: {
-            if (connected) {
-                flushQueued();
-            } else {
-                root._failStatusPending("window-manager control connection closed");
-            }
-        }
+    Component.onCompleted: {
+        root._adoptFocused();
+        Bus.subscribe("wm", root._apply);
+        Bus.subscribe("wm.focus", root._applyFocus);
     }
 }

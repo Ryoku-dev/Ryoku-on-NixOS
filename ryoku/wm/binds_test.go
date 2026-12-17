@@ -185,6 +185,9 @@ func TestDisplayKeys(t *testing.T) {
 		{"SUPER + Next", []string{"Super", "Page Down"}},
 		{"SUPER + grave", []string{"Super", "`"}},
 		{"SUPER + comma", []string{"Super", ","}},
+		{"SUPER + period", []string{"Super", "."}},
+		{"SUPER + minus", []string{"Super", "-"}},
+		{"SUPER + equal", []string{"Super", "="}},
 		{"SUPER + bracketleft", []string{"Super", "["}},
 		{"SUPER + bracketright", []string{"Super", "]"}},
 		{"SUPER + mouse:272", []string{"Super", "LMB"}},
@@ -196,6 +199,7 @@ func TestDisplayKeys(t *testing.T) {
 		{"XF86AudioMute", []string{"Mute"}},
 		{"XF86AudioMicMute", []string{"Mic mute"}},
 		{"XF86AudioPlay", []string{"Play"}},
+		{"XF86AudioPause", []string{"Pause"}},
 		{"XF86AudioNext", []string{"Next"}},
 		{"XF86AudioPrev", []string{"Prev"}},
 		{"XF86MonBrightnessUp", []string{"Brightness +"}},
@@ -285,28 +289,55 @@ func find(t *testing.T, id string) CatalogBind {
 }
 
 // A bind that launches an optional app loses its chord when the app is gone,
-// and the legend names the program; every other bind is untouched by the lookup.
+// and the legend names the program. No shipped bind does that; the rule lives
+// on the bind itself.
 func TestMissingNamesTheAbsentProgram(t *testing.T) {
 	absent := func(string) bool { return false }
 	present := func(string) bool { return true }
-	var needy, plain int
+	if len(ShippedBinds()) == 0 {
+		t.Fatal("catalogue is empty")
+	}
 	for _, b := range ShippedBinds() {
-		if b.Needs == "" {
-			plain++
-			if got := b.Missing(absent); got != "" {
-				t.Errorf("%s needs nothing but reads missing: %q", b.ID, got)
-			}
-			continue
+		if b.Needs != "" {
+			t.Errorf("%s still names an optional program %q", b.ID, b.Needs)
 		}
-		needy++
-		if got := b.Missing(present); got != "" {
-			t.Errorf("%s has its program but reads missing: %q", b.ID, got)
-		}
-		if got := b.Missing(absent); got != b.Needs+" is not installed." {
-			t.Errorf("%s missing reason = %q", b.ID, got)
+		if got := b.Missing(absent); got != "" {
+			t.Errorf("%s needs nothing but reads missing: %q", b.ID, got)
 		}
 	}
-	if needy == 0 || plain == 0 {
-		t.Fatalf("catalogue has %d needy and %d plain binds; the test needs both", needy, plain)
+	optional := CatalogBind{ID: "test.optional", Needs: "some-app", NeedsName: "Some App"}
+	if got := optional.Missing(present); got != "" {
+		t.Errorf("present program reads missing: %q", got)
+	}
+	if got := optional.Missing(absent); got != "Some App is not installed." {
+		t.Errorf("missing reason = %q", got)
+	}
+}
+
+// Settings must stay one shortcut away: shell.settings can move but never be
+// switched off, so every disabled-list entry for it is dropped whatever its
+// spelling, and the other entries pass through trimmed.
+func TestSettingsBindCannotBeDisabled(t *testing.T) {
+	if !find(t, "shell.settings").NoDisable {
+		t.Fatal("shell.settings must carry NoDisable")
+	}
+	got := DisabledChords([]string{" SUPER + comma ", "SUPER+comma", "", " SUPER + Q "})
+	if want := []string{"SUPER + Q"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("DisabledChords = %q, want %q", got, want)
+	}
+	if set := DisabledSet([]string{"SUPER + comma", "SUPER + Q"}); set["SUPER + comma"] || !set["SUPER + Q"] {
+		t.Errorf("DisabledSet = %v", set)
+	}
+}
+
+// Super+. opens the settings of the subshell in use beside Super+, for Ryoku
+// Hub: it can move but is never switched off either.
+func TestSubshellSettingsBindCannotBeDisabled(t *testing.T) {
+	b := find(t, "shell.subshellSettings")
+	if !b.NoDisable || b.Chord != "SUPER + period" || b.Kind != BindShell {
+		t.Fatalf("shell.subshellSettings = %+v", b)
+	}
+	if got := DisabledChords([]string{"SUPER+period", " SUPER + period "}); len(got) != 0 {
+		t.Errorf("DisabledChords = %q, want none", got)
 	}
 }

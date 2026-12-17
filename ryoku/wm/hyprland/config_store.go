@@ -115,14 +115,32 @@ type Input struct {
 	Clickfinger        bool    `json:"clickfinger"`
 	MiddleEmulation    bool    `json:"middleEmulation"`
 	TouchScrollFactor  float64 `json:"touchScrollFactor"`
-	DisableWhileTyping bool    `json:"disableWhileTyping"`
-	RepeatRate         int     `json:"repeatRate"`
-	RepeatDelay        int     `json:"repeatDelay"`
-	WorkspaceSwipe     bool    `json:"workspaceSwipe"`
-	SwipeFingers       int     `json:"swipeFingers"`
-	SwipeInvert        bool    `json:"swipeInvert"`
-	SwipeCreateNew     bool    `json:"swipeCreateNew"`
-	SwipeDistance      int     `json:"swipeDistance"`
+	// TouchSensitivity is the touchpad's own pointer speed; nil follows Sensitivity.
+	TouchSensitivity   *float64 `json:"touchSensitivity"`
+	DisableWhileTyping bool     `json:"disableWhileTyping"`
+	RepeatRate         int      `json:"repeatRate"`
+	RepeatDelay        int      `json:"repeatDelay"`
+	WorkspaceSwipe     bool     `json:"workspaceSwipe"`
+	SwipeFingers       int      `json:"swipeFingers"`
+	SwipeInvert        bool     `json:"swipeInvert"`
+	SwipeCreateNew     bool     `json:"swipeCreateNew"`
+	SwipeDistance      int      `json:"swipeDistance"`
+	// Gestures binds each (fingers, direction) trigger to one hl.gesture action.
+	// An empty list keeps the older workspace-swipe toggle. The key is always
+	// present so another compositor can hide the editor.
+	Gestures []Gesture `json:"gestures"`
+}
+
+// Gesture is one touchpad gesture. Enabled false, or a blank direction or
+// action, keeps the slot in the list and emits nothing.
+type Gesture struct {
+	Enabled       bool   `json:"enabled"`
+	Fingers       int    `json:"fingers"`
+	Direction     string `json:"direction"`
+	Action        string `json:"action"`
+	WorkspaceName string `json:"workspaceName"`
+	ZoomLevel     string `json:"zoomLevel"`
+	Mode          string `json:"mode"`
 }
 
 // Cursor: theme + size + the cursor-section niceties.
@@ -143,31 +161,6 @@ type EnvVar struct {
 // Hyprland does it by refusing the client's maximise request outright.
 type Windows struct {
 	TameMaximizeOnOpen bool `json:"tameMaximizeOnOpen"`
-}
-
-// SettingsWindow is the provider-owned size of the Hub window. Full keeps the
-// shipped work-area fit; custom scales that same area and stays centred.
-type SettingsWindow struct {
-	Mode   string  `json:"mode"`
-	Width  float64 `json:"width"`
-	Height float64 `json:"height"`
-}
-
-func normalizeSettingsWindow(v SettingsWindow) SettingsWindow {
-	if v.Mode != "custom" {
-		v.Mode = "full"
-	}
-	if v.Width < 0.25 {
-		v.Width = 0.25
-	} else if v.Width > 1 {
-		v.Width = 1
-	}
-	if v.Height < 0.25 {
-		v.Height = 0.25
-	} else if v.Height > 1 {
-		v.Height = 1
-	}
-	return v
 }
 
 // WindowRule = one user rule: optional class/title match + one action.
@@ -333,6 +326,7 @@ type Plugins struct {
 	Hyprscrolling   Hyprscrolling          `json:"hyprscrolling"`
 	BordersPlusPlus BordersPlusPlus        `json:"borders-plus-plus"`
 	Hyprgrass       Hyprgrass              `json:"hyprgrass"`
+	Hyprdrive       Hyprdrive              `json:"hyprdrive"`
 	Extra           map[string]ExtraPlugin `json:"extra,omitempty"`
 }
 
@@ -344,7 +338,6 @@ type Overrides struct {
 	Input          Input             `json:"input"`
 	Cursor         Cursor            `json:"cursor"`
 	Windows        Windows           `json:"windows"`
-	SettingsWindow SettingsWindow    `json:"settingsWindow"`
 	Env            []EnvVar          `json:"env"`
 	WindowRules    []WindowRule      `json:"windowRules"`
 	Autostart      []Autostart       `json:"autostart"`
@@ -410,17 +403,17 @@ func defaultOverrides() Overrides {
 			RepeatRate:         25, RepeatDelay: 600,
 			WorkspaceSwipe: false, SwipeFingers: 3,
 			SwipeInvert: true, SwipeCreateNew: true, SwipeDistance: 300,
+			Gestures: []Gesture{},
 		},
-		Cursor:         Cursor{Theme: "Bibata-Modern-Ice", Size: 24, InactiveTimeout: 0, HideOnKeyPress: false},
-		Windows:        Windows{TameMaximizeOnOpen: true},
-		SettingsWindow: SettingsWindow{Mode: "full", Width: 0.5, Height: 0.5},
-		Env:            []EnvVar{},
-		WindowRules:    []WindowRule{},
-		Autostart:      []Autostart{},
-		Keybinds:       []Keybind{},
-		Anim:           Anim{Items: []AnimItem{}, Curves: []AnimCurve{}},
-		LayerRules:     []LayerRule{},
-		AppOverrides:   []AppOverride{},
+		Cursor:       Cursor{Theme: "Bibata-Modern-Ice", Size: 24, InactiveTimeout: 0, HideOnKeyPress: false},
+		Windows:      Windows{TameMaximizeOnOpen: true},
+		Env:          []EnvVar{},
+		WindowRules:  []WindowRule{},
+		Autostart:    []Autostart{},
+		Keybinds:     []Keybind{},
+		Anim:         Anim{Items: []AnimItem{}, Curves: []AnimCurve{}},
+		LayerRules:   []LayerRule{},
+		AppOverrides: []AppOverride{},
 		Plugins: Plugins{
 			DynamicCursors:  DynamicCursors{Enabled: false, Mode: "tilt", Shake: true, Magnify: 4.0},
 			Hyprbars:        Hyprbars{Enabled: false, Height: 26, TextSize: 11, Blur: true, Buttons: true},
@@ -431,6 +424,7 @@ func defaultOverrides() Overrides {
 			Hyprscrolling:   Hyprscrolling{ColumnWidth: 0.5, FollowFocus: true},
 			BordersPlusPlus: BordersPlusPlus{Enabled: false, Count: 1, NaturalRounding: true, Color: "#e0563b", Size: 2},
 			Hyprgrass:       Hyprgrass{Enabled: false, Sensitivity: 1.0, LongPressDelay: 400, EdgeMargin: 10, ResizeOnBorder: false, ThreeFingerTap: false},
+			Hyprdrive:       Hyprdrive{Enabled: false, Config: hyprdriveDefaults()},
 		},
 	}
 }
@@ -440,13 +434,12 @@ func defaultOverrides() Overrides {
 // active. Everything else is desktop.* intent every compositor honours. This is
 // the one split table, driving both the reader and splitStore.
 var wmHyprlandFields = map[string]bool{
-	"dwindle":        true,
-	"render":         true,
-	"master":         true,
-	"anim":           true,
-	"layerRules":     true,
-	"plugins":        true,
-	"settingsWindow": true,
+	"dwindle":    true,
+	"render":     true,
+	"master":     true,
+	"anim":       true,
+	"layerRules": true,
+	"plugins":    true,
 }
 
 // neutralStore is desktop.json on disk: { "desktop": {...}, "wm": { "hyprland":
@@ -463,11 +456,17 @@ type neutralStore struct {
 // merge is namespace-agnostic, so a key under the wrong namespace is still
 // honoured; the split only matters for a compositor that ignores wm.hyprland.
 func loadStore(path string) Overrides {
-	o := defaultOverrides()
 	ns, ok := readNeutralStore(path)
 	if !ok {
-		return normalizeOverrides(o)
+		return normalizeOverrides(defaultOverrides())
 	}
+	return overridesFromNeutral(ns)
+}
+
+// overridesFromNeutral fills defaults from one desktop.json object, whether it
+// was read from disk or from the Hub's previous preview marker.
+func overridesFromNeutral(ns neutralStore) Overrides {
+	o := defaultOverrides()
 	flat := map[string]json.RawMessage{}
 	for k, v := range ns.Desktop {
 		flat[k] = v
@@ -483,6 +482,27 @@ func loadStore(path string) Overrides {
 	}
 	o.Cursor.Theme = wm.ResolveCursorTheme(o.Cursor.Theme)
 	return normalizeOverrides(o)
+}
+
+// overridesFromPreviewMarker reads the draft the Hub last pushed live. The
+// marker is written after that preview, so during the next one it is still the
+// previous draft. False when no preview is in progress.
+func overridesFromPreviewMarker() (Overrides, bool) {
+	b, err := os.ReadFile(filepath.Join(ryokuConfigDir(), ".desktop-preview.json"))
+	if err != nil {
+		return Overrides{}, false
+	}
+	var wrap struct {
+		Draft json.RawMessage `json:"draft"`
+	}
+	if json.Unmarshal(b, &wrap) != nil || len(wrap.Draft) == 0 {
+		return Overrides{}, false
+	}
+	var ns neutralStore
+	if json.Unmarshal(wrap.Draft, &ns) != nil {
+		return Overrides{}, false
+	}
+	return overridesFromNeutral(ns), true
 }
 
 // readNeutralStore reads desktop.json, false when it is absent or unparseable.
@@ -501,7 +521,6 @@ func readNeutralStore(path string) (neutralStore, bool) {
 // normalizeOverrides replaces the nil slices a partial store leaves behind so
 // the generators never range a nil.
 func normalizeOverrides(o Overrides) Overrides {
-	o.SettingsWindow = normalizeSettingsWindow(o.SettingsWindow)
 	if o.Env == nil {
 		o.Env = []EnvVar{}
 	}
@@ -677,9 +696,33 @@ func writeOverlayLua(name string, body []byte) error {
 	return atomicWrite(filepath.Join(hyprConfigDir(), name), body, 0o644)
 }
 
+// luaStr quotes s the way Lua reads it. Go's %q writes \xNN for a control
+// character, and Lua treats that as a different escape or rejects it. A byte
+// below 0x20 other than newline and carriage return is Lua's \ddd form.
 func luaStr(s string) string {
-	r := strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "\\n", "\r", "\\r")
-	return "\"" + r.Replace(s) + "\""
+	var b strings.Builder
+	b.Grow(len(s) + 2)
+	b.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '\\':
+			b.WriteString(`\\`)
+		case '"':
+			b.WriteString(`\"`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		default:
+			if r < 0x20 {
+				fmt.Fprintf(&b, "\\%03d", r)
+			} else {
+				b.WriteRune(r)
+			}
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
 }
 
 func luaNum(f float64) string {

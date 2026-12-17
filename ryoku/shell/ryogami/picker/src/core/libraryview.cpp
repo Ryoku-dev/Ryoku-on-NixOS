@@ -261,6 +261,7 @@ void LibraryView::buildRows()
             r.sat = e.sat;
             r.richness = e.richness;
             r.mtime = e.mtime;
+            r.filesize = e.filesize;
             r.applyCount = e.applyCount;
             r.favourite = e.favourite;
             r.width = e.width;
@@ -410,6 +411,20 @@ QVariantMap LibraryView::get(int row) const
     return out;
 }
 
+int LibraryView::newestIndex() const
+{
+    int newest = -1;
+    qint64 newestMtime = 0;
+    for (int i = 0; i < m_view.size(); ++i) {
+        const qint64 mtime = m_rows[m_view[i]].mtime;
+        if (newest < 0 || mtime > newestMtime) {
+            newest = i;
+            newestMtime = mtime;
+        }
+    }
+    return newest;
+}
+
 int LibraryView::rowCount(const QModelIndex &parent) const
 {
     return parent.isValid() ? 0 : m_view.size();
@@ -444,6 +459,7 @@ QVariant LibraryView::data(const QModelIndex &index, int role) const
     case BadgesRole: return cardBadges(index.row());
     case FillRole: return r.fill;
     case AppliedRole: return appliedOf(r);
+    case FileSizeRole: return static_cast<qlonglong>(r.filesize);
     default: return {};
     }
 }
@@ -471,6 +487,7 @@ QHash<int, QByteArray> LibraryView::roleNames() const
         {BadgesRole, "badges"},
         {FillRole, "fill"},
         {AppliedRole, "applied"},
+        {FileSizeRole, "filesize"},
     };
 }
 

@@ -52,11 +52,6 @@ pkgs.stdenv.mkDerivation {
     mkdir -p "$cfg/niri"
     cp -a ryoku/niri/. "$cfg/niri/"
 
-    # ── Mango ─────────────────────────────────────────────────
-
-    mkdir -p "$cfg/mango"
-    cp -a ryoku/mango/. "$cfg/mango/"
-
     # NixOS owns graphical-session lifecycle through its declarative user
     # units. Route every compositor's upstream session handoff through the
     # Nix-native bootstrap instead of package-manager cutover machinery.
@@ -69,12 +64,6 @@ pkgs.stdenv.mkDerivation {
       --replace-fail \
         'ryoku-host session start xdg-desktop-portal-gnome.service xdg-desktop-portal-gtk.service' \
         'ryoku-nix-session-start'
-
-    substituteInPlace "$cfg/mango/autostart.conf" \
-      --replace-fail \
-        'ryoku-power-cutover session-start-logged' \
-        'ryoku-nix-session-start'
-
 
     # ── Shared translation catalog ─────────────────────────────
     #
@@ -91,6 +80,8 @@ pkgs.stdenv.mkDerivation {
 
     mkdir -p "$cfg/quickshell"
     cp -a ryoku/shell/quickshell/. "$cfg/quickshell/"
+    # the pinned Shima overlay feeds the Arch runtime installer; Nix builds Shima from nix/packages/shima
+    rm -rf "$cfg/quickshell/shima-overlay"
 
     # ── Karuma / Nix default bar ──────────────────────────────
 
@@ -190,6 +181,10 @@ pkgs.stdenv.mkDerivation {
     # as a final packaging step and fail the build if the Nix label disappears.
     # This keeps every Ryoku-on-NixOS generation pinned to the correct identity.
     hub_qml="$cfg/quickshell/hub/Hub.qml"
+    if [ -f "$cfg/quickshell/hub/ShellBody.qml" ]; then
+      hub_qml="$cfg/quickshell/hub/ShellBody.qml"
+      sed -i 's/I18n.tr("Ryoku Settings")/I18n.tr("RYOKU NIX") + " · " + I18n.tr("Settings")/' "$hub_qml"
+    fi
     sed -Ei 's/RYOKU[[:space:]]+(ARCH|NIXOS)/RYOKU NIX/Ig' "$hub_qml"
 
     if ! grep -Fq 'I18n.tr("RYOKU NIX")' "$hub_qml"; then
@@ -212,6 +207,11 @@ pkgs.stdenv.mkDerivation {
       appname="$(basename "$appdir")"
       has_ui=0
 
+      # RyoVM / Ryoport is optional and no longer part of the base closure.
+      if [ "$appname" = ryovm ]; then
+        continue
+      fi
+
       if [ -d "$appdir/quickshell" ]; then
         has_ui=1
         mkdir -p "$cfg/quickshell/$appname"
@@ -226,7 +226,7 @@ pkgs.stdenv.mkDerivation {
           -B "$appbuild" \
           -G Ninja \
           -DCMAKE_BUILD_TYPE=Release
-        cmake --build "$appbuild"
+        cmake --build "$appbuild" --parallel "$NIX_BUILD_CORES"
         install -Dm755 \
           "$appbuild/$appname" \
           "$out/bin/$appname"
@@ -297,6 +297,10 @@ pkgs.stdenv.mkDerivation {
 
     cp ryoku/assets/brand/ryoku-nixos.png \
       "$cfg/fastfetch/ryoku-nixos.png"
+
+    install -Dm644 ryoku/apps/xfce4/helpers.rc "$cfg/xfce4/helpers.rc"
+    install -Dm644 ryoku/apps/xfce4/helpers/ryoku-terminal.desktop \
+      "$out/share/xfce4/helpers/ryoku-terminal.desktop"
 
     mkdir -p "$cfg/kitty"
     cp -a ryoku/apps/kitty/. "$cfg/kitty/"

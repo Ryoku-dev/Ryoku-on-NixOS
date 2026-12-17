@@ -2,24 +2,21 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
-import inir.services as InirServices
 import Ryoku.Ui.Singletons
 import shell.services
 import "lib/dock.js" as DockList
 
 // Shared dock model: canonical desktop-entry pins, running windows and actions
-// for the three universal dock designs and Sumi's in-rail RailDock. The list
-// maths live in the tested lib/dock.js; settings persist in shell.json's one
-// top-level dock object.
+// for Ryoku docks and contribution hosts. The list maths live in the tested
+// lib/dock.js; settings persist in shell.json's one top-level dock object.
 Singleton {
     id: root
 
-    // The running design's stateful actions the Stage Editor's dock pages
-    // need beyond the shared store (the ii design's saved layouts and
-    // folders), published by that design's host while it is up; null
-    // otherwise.
+    // A dock with its own pins publishes this interface while mounted. Check
+    // the id too, since the old surface can outlive a design switch.
     property var designActions: null
+    readonly property var pinOwner: root.designActions?.designId === root.design
+        && typeof root.designActions.setPinnedApps === "function" ? root.designActions : null
     property int configRevision: 0
 
     // Icon resolution is not reactive on its own: iconFor() reads the desktop DB and
@@ -71,13 +68,15 @@ Singleton {
     // more than one identity. Persist desktop-entry ids, then resolve window
     // classes through the desktop database so every dock design groups the same
     // application and aliases do not create duplicate pins.
-    readonly property var quickshellApps: ({ "Ryoku Settings": "ryoku-hub", "Ryostore": "ryostore", "ryovm": "ryovm" })
+    // Quickshell clients that carry no stable app id of their own, by window
+    // title. Ryoku's own apps set `//@ pragma AppId` and resolve by app id.
+    readonly property var quickshellApps: ({ "Ryoku Settings": "ryoku-hub", "Ryostore": "ryostore", "Ryotunes": "ryotunes" })
     function plainId(value) {
         return String(value ?? "").trim().replace(/\.desktop$/i, "");
     }
     function entryFor(value) {
         void root.iconRev
-        return InirServices.AppSearch.lookupDesktopEntry(root.plainId(value), true)
+        return DesktopEntries.heuristicLookup(root.plainId(value))
     }
     function canonicalId(value) {
         const id = root.plainId(value);
@@ -106,10 +105,7 @@ Singleton {
     }
     function classOf(w) {
         if (!w) return "";
-        const cls = w.appId;
-        if (cls === "org.quickshell" && root.quickshellApps[w.title])
-            return root.canonicalId(root.quickshellApps[w.title]);
-        return root.canonicalId(cls);
+        return root.canonicalId(DockList.classOf(w.appId, w.title, root.quickshellApps));
     }
 
     property var _clients: []
@@ -130,8 +126,8 @@ Singleton {
             const w = wins[i];
             const id = String(w?.id ?? "");
             const appId = String(w?.appId ?? "");
-            const specialId = appId === "org.quickshell"
-                ? String(root.quickshellApps[w?.title] ?? "") : "";
+            const resolved = DockList.classOf(appId, w?.title, root.quickshellApps);
+            const specialId = resolved !== appId ? resolved : "";
             records.push({
                 id: id,
                 appId: appId,
@@ -149,8 +145,7 @@ Singleton {
         for (const toplevel of toplevels) {
             if (!toplevel?.appId)
                 continue;
-            const id = root.canonicalId(toplevel.appId === "org.quickshell"
-                ? (root.quickshellApps[toplevel.title] || toplevel.appId) : toplevel.appId);
+            const id = root.canonicalId(DockList.classOf(toplevel.appId, toplevel.title, root.quickshellApps));
             if (!id)
                 continue;
             directCounts.set(id, (directCounts.get(id) || 0) + 1);
@@ -179,10 +174,8 @@ Singleton {
         root._clients = result;
         root._focusedClient = focused || activeToplevel;
         root._activeClass = focused
-            ? root.canonicalId((focused.appId === "org.quickshell"
-                ? root.quickshellApps[focused.title] : "") || focused.appId)
-            : activeToplevel ? root.canonicalId(activeToplevel.appId === "org.quickshell"
-                ? (root.quickshellApps[activeToplevel.title] || activeToplevel.appId) : activeToplevel.appId) : "";
+            ? root.canonicalId(DockList.classOf(focused.appId, focused.title, root.quickshellApps))
+            : activeToplevel ? root.canonicalId(DockList.classOf(activeToplevel.appId, activeToplevel.title, root.quickshellApps)) : "";
     }
 
     Connections {
@@ -246,10 +239,9 @@ Singleton {
     ]
     readonly property string design: String(root.cfg("design", "ryoku"))
     onDesignChanged: root.closeMenu()
-    // The designs the shell ships. Any other design names a dock installed from
-    // RyoStore (DockProducts), which UniversalDockHost runs from its own view and
-    // which shares the Ryoku design's context menu below.
-    readonly property var builtinDesigns: ["ryoku", "python", "shima", "ii", "none"]
+    // Ryoku ships with the platform. Every other design is either a
+    // selected shell contribution or a standalone RyoStore dock.
+    readonly property var builtinDesigns: ["ryoku", "none"]
     readonly property bool storeDesign: !root.builtinDesigns.includes(root.design)
 
     function cfg(key, fallback) {
@@ -257,44 +249,43 @@ Singleton {
         const d = Config.dock;
         if (d && d[key] !== undefined && d[key] !== null)
             return d[key];
-        if (key === "design" && Config.barStyle === "iris")
-            return "shima";
         return fallback;
     }
     function designCfg(designName, key, fallback) {
         const d = root.cfg(designName, {});
         return d && d[key] !== undefined && d[key] !== null ? d[key] : fallback;
     }
-    function writeCfg(next) {
+    // Patch only the leaves that changed: a whole-dock patch would put this
+    // shell's cached copy of every other dock key over a newer one on disk.
+    function writeCfg(leaves) {
+        const next = JSON.parse(JSON.stringify(Config.dock || {}));
+        for (const path in leaves) {
+            const parts = path.split(".");
+            let node = next;
+            for (let i = 0; i < parts.length - 1; i++) {
+                if (node[parts[i]] === null || typeof node[parts[i]] !== "object")
+                    node[parts[i]] = {};
+                node = node[parts[i]];
+            }
+            node[parts[parts.length - 1]] = leaves[path];
+        }
         Config.dock = next;
         root.configRevision++;
-        cfgCtl.queued += "call settings.patch " + JSON.stringify({ path: "dock", value: next }) + "\n";
-        if (cfgCtl.connected)
-            cfgCtl.flushQueued();
-        else
-            cfgCtl.connected = true;
+        for (const path in leaves)
+            ShellSettings.patch("dock." + path, leaves[path]);
     }
     function setCfg(key, value) {
-        const cur = Config.dock || {};
-        const next = {};
-        for (const k in cur) next[k] = cur[k];
-        next[key] = value;
-        root.writeCfg(next);
+        root.writeCfg({ [key]: value });
     }
     function setDesignCfg(designName, key, value) {
-        const cur = root.cfg(designName, {});
-        const next = {};
-        for (const k in cur) next[k] = cur[k];
-        next[key] = value;
-        root.setCfg(designName, next);
+        root.writeCfg({ [designName + "." + key]: value });
     }
     function setPinned(array) {
-        const cur = Config.dock || {};
-        const next = {};
-        for (const k in cur) next[k] = cur[k];
-        next.pinned = root.normalizedPins(array);
-        next.pinnedConfigured = true;
-        root.writeCfg(next);
+        const pins = root.normalizedPins(array);
+        if (root.pinOwner)
+            root.pinOwner.setPinnedApps(pins);
+        else
+            root.writeCfg({ pinned: pins, pinnedConfigured: true });
     }
     function movePinned(from, to) {
         const pins = root.pinnedOrStarter();
@@ -313,28 +304,20 @@ Singleton {
         const edge = String(root.cfg("edge", "auto"));
         if (["top", "bottom", "left", "right"].includes(edge))
             return edge;
-        if (Config.barStyle === "qsbar")
-            return Config.qsbar?.barPosition === "bottom" ? "top" : "bottom";
+        const barEdge = Shells.activeBarEdge;
+        if (barEdge === "bottom")
+            return "top";
+        if (barEdge === "left")
+            return "right";
+        if (barEdge === "right")
+            return "left";
         return "bottom";
     }
-    // The daemon's control socket, connected only when there is something to say.
-    Socket {
-        id: cfgCtl
-        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
-        property string queued: ""
-        function flushQueued() {
-            if (cfgCtl.queued.length === 0)
-                return;
-            cfgCtl.write(cfgCtl.queued);
-            cfgCtl.flush();
-            cfgCtl.queued = "";
-        }
-        onConnectionStateChanged: if (cfgCtl.connected) cfgCtl.flushQueued()
-    }
-
     // Starter pins are only a first-run fallback. Once the user has edited the
     // list, an empty list is deliberate and must survive a shell reload.
     function pinnedOrStarter() {
+        if (root.pinOwner)
+            return root.normalizedPins(root.pinOwner.pinnedApps);
         const p = root.normalizedPins(root.cfg("pinned", []));
         if (p.length || root.cfg("pinnedConfigured", false) === true)
             return p;
@@ -349,19 +332,31 @@ Singleton {
         const desktop = root.entryFor(id);
         const byEntry = (desktop && desktop.icon) ? Icons.path(desktop.icon, true) : "";
         const resolved = byEntry !== "" ? byEntry : Icons.path(id.toLowerCase(), true);
-        const unresolved = new Map(root._unresolvedIcons);
-        if (resolved === "" && id.length > 0) {
-            if (!unresolved.has(id)) {
-                if (unresolved.size === 0)
-                    root._iconTries = 0;
-                unresolved.set(id, true);
-                root._unresolvedIcons = unresolved;
-            }
-        } else if (unresolved.has(id)) {
-            unresolved.delete(id);
-            root._unresolvedIcons = unresolved;
+        if (id.length > 0) {
+            root._iconNotes.queue.push({ id: id, missing: resolved === "" });
+            Qt.callLater(root._noteIcons);
         }
         return resolved;
+    }
+    // written after the binding that asked, writing it from inside the binding looped
+    readonly property var _iconNotes: ({ queue: [] })
+    function _noteIcons() {
+        let next = null;
+        for (const note of root._iconNotes.queue.splice(0)) {
+            if (note.missing === (next || root._unresolvedIcons).has(note.id))
+                continue;
+            if (next === null)
+                next = new Map(root._unresolvedIcons);
+            if (note.missing) {
+                if (next.size === 0)
+                    root._iconTries = 0;
+                next.set(note.id, true);
+            } else {
+                next.delete(note.id);
+            }
+        }
+        if (next !== null)
+            root._unresolvedIcons = next;
     }
 
     function launch(className) {
@@ -380,8 +375,7 @@ Singleton {
                 matches.push(wins[i]);
         if (matches.length === 0) {
             const direct = Array.from(Wm.toplevels ?? []).find(toplevel =>
-                root.sameApp(toplevel?.appId === "org.quickshell"
-                    ? (root.quickshellApps[toplevel.title] || toplevel.appId) : toplevel?.appId, id));
+                root.sameApp(DockList.classOf(toplevel?.appId, toplevel?.title, root.quickshellApps), id));
             if (direct)
                 direct.activate();
             else

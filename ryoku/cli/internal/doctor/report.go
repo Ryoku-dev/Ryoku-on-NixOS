@@ -41,8 +41,8 @@ func writeReport(override string, findings []finding) (string, error) {
 // ryoku-desktop channel commit, so these per-component and third-party versions
 // are otherwise absent from a report a maintainer reads.
 var diagnosticPackages = []string{
-	"ryoku-desktop", "ryoku", "ryoku-shell", "ryoku-hub", "ryoku-blobs", "ryoku-rashin",
-	"quickshell",
+	"ryoku-desktop", "ryoku", "ryoku-shell", "ryoku-hub", "ryoku-blobs",
+	"quickshell", "ryomanager",
 	"qt6-base", "qt6-declarative", "qt6-wayland",
 	"pipewire", "wireplumber", "nvidia-utils", "mesa", "limine", "snapper",
 }
@@ -53,7 +53,6 @@ func compositorDiagnosticPackages() []string {
 	byName := map[string][]string{
 		"hyprland": {"hyprland", "xdg-desktop-portal-hyprland"},
 		"niri":     {"niri", "xwayland-satellite", "xdg-desktop-portal-gnome"},
-		"mango":    {"mangowm", "scenefx0.5", "xdg-desktop-portal-wlr", "wlsunset"},
 	}
 	detected := wm.Detect()
 	if detected.Name == "" || !detected.Live {
@@ -104,7 +103,6 @@ var diagnosticServices = []diagnosticService{
 	{"--user", "ryotunesd.socket"},
 	{"--user", "ryoku-shell.service"},
 	{"--user", "ryogami.service"},
-	{"--user", "ryoku-rashin.service"},
 }
 
 // Whether a service is running, as far as this report is allowed to look.

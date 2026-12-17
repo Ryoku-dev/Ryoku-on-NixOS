@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
 	wm "ryoku-wm"
@@ -27,6 +29,32 @@ func foldEvents(t *testing.T, s *session, wants func(wm.FrameKind) bool, events 
 }
 
 func allKinds(wm.FrameKind) bool { return true }
+
+func TestOutputFrameUsesConfiguredVRR(t *testing.T) {
+	dir := niriHome(t)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := monitorsKdl([]wm.OutputLayout{
+		{Name: "DP-1", Enabled: true, VRR: true},
+		{Name: "DP-2", Enabled: true, VRR: false},
+	})
+	if err := os.WriteFile(filepath.Join(dir, "monitors.kdl"), body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	configured := configuredNiriVRR()
+	active := map[string]string{}
+	if !outputFrame(niriOutput{Name: "DP-1"}, "", active, true, configured).VRR {
+		t.Error("saved on mode read back as off while the link was idle")
+	}
+	if outputFrame(niriOutput{Name: "DP-2", VRREnabled: true}, "", active, true, configured).VRR {
+		t.Error("saved off mode read back as active live state")
+	}
+	if !outputFrame(niriOutput{Name: "DP-3", VRREnabled: true}, "", active, true, configured).VRR {
+		t.Error("output absent from generated config did not fall back to live state")
+	}
+}
 
 func TestWorkspaceFrameCarriesPerOutputIndex(t *testing.T) {
 	s := &session{workspaces: []niriWorkspace{
@@ -161,5 +189,42 @@ func TestFloatingLayoutChangePublishesGlobalGeometry(t *testing.T) {
 	got := frames[0].Windows[0]
 	if got.X != 1704 || got.Y != 145 || got.Width != 694 || got.Height != 514 {
 		t.Errorf("floating client geometry = (%d,%d %dx%d), want (1704,145 694x514)", got.X, got.Y, got.Width, got.Height)
+	}
+}
+
+// A window niri places is placed whether it floats or tiles, with the same
+// output-origin conversion; a tiled window niri gives no place (26.04 reports
+// null for every tiled window) carries its size and no position, and a window
+// placed at the layout origin still reads as placed.
+func TestWindowFramePlacesOnlyWhatNiriPlaces(t *testing.T) {
+	tiled := [2]float64{816, 16}
+	corner := [2]float64{0, 0}
+	s := &session{
+		outputs:    []wm.Output{{Name: "DP-1", X: 0, Y: 0}, {Name: "DP-2", X: 1600, Y: -40}},
+		workspaces: []niriWorkspace{{ID: 1, Output: "DP-1"}, {ID: 3, Output: "DP-2"}},
+		windows: []niriWindow{
+			{ID: 1, WorkspaceID: 3, IsFocused: true, Layout: niriWindowLayout{
+				WindowSize: [2]int{768, 968}, TilePosInWorkspaceView: &tiled, WindowOffsetInTile: [2]float64{4, 4},
+			}},
+			{ID: 2, WorkspaceID: 3, FocusTimestamp: niriTimestamp{Secs: 9}, Layout: niriWindowLayout{
+				WindowSize: [2]int{776, 968},
+			}},
+			{ID: 3, WorkspaceID: 1, IsFloating: true, FocusTimestamp: niriTimestamp{Secs: 8}, Layout: niriWindowLayout{
+				WindowSize: [2]int{480, 360}, TilePosInWorkspaceView: &corner,
+			}},
+		},
+	}
+	got := map[string]wm.Window{}
+	for _, w := range s.windowFrame() {
+		got[w.ID] = w
+	}
+	if w := got["1"]; !w.Placed || w.Floating || w.X != 2420 || w.Y != -20 || w.Width != 768 || w.Height != 968 {
+		t.Errorf("placed tiled window = %+v, want placed at (2420,-20) 768x968", w)
+	}
+	if w := got["2"]; w.Placed || w.X != 0 || w.Y != 0 || w.Width != 776 || w.Height != 968 {
+		t.Errorf("unplaced tiled window = %+v, want its size and no place", w)
+	}
+	if w := got["3"]; !w.Placed || w.X != 0 || w.Y != 0 {
+		t.Errorf("floating window at the origin = %+v, want placed at (0,0)", w)
 	}
 }

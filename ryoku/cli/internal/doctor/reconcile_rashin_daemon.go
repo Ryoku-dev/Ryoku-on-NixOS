@@ -82,13 +82,6 @@ func rashinLingerOn(user string) bool {
 	return err == nil
 }
 
-func doctorUser() string {
-	if u := os.Getenv("USER"); u != "" {
-		return u
-	}
-	return os.Getenv("LOGNAME")
-}
-
 // rashinOptedOut reads the flag `ryoku-rashin disable` writes; a missing file
 // means "never chose", so the default-on path runs.
 func rashinOptedOut() bool {
@@ -442,6 +435,12 @@ func rashinSkillLinksMissing() bool {
 }
 
 func reconcileRashinDaemonNixOS(checkOnly bool) recResult {
+	// The Ryoku NixOS module no longer declares a Rashin service. If the binary
+	// is present anyway (installed by the user), there is no unit for doctor to
+	// reconcile and nothing a rebuild would restore.
+	if rashinService([]string{"--user", "is-enabled", rashinUserUnit}) == host.ExitAbsent {
+		return noteRes("rashin is installed outside the Ryoku NixOS module; its daemon is not managed by doctor")
+	}
 	if !rashinUnitEnabled() {
 		return warnRes("rashin is declared by NixOS but is not enabled in the active generation").
 			withFix("rebuild the NixOS configuration with Ryoku enabled")

@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Shapes
 import Quickshell
 import shell.services
 import "../../components"
@@ -12,12 +13,12 @@ import "../../components"
 // the opt-in image setting adds a token-sized thumbnail row when an image,
 // application icon, or fallback glyph resolves.
 //
-// Popups pass `compact: true`: the body clamps to two lines and the actions
-// hide, so the toast stays a tidy glance; the expand chevron reveals the full
-// body and its action buttons. The open button surfaces the freedesktop
-// "default" action, which is otherwise unreachable from a toast. The history
-// panel leaves `compact` false, so it is unchanged bar the open button appearing
-// when an app sent a default action.
+// Popups pass `compact: true`: the body clamps to two lines and the actions stay
+// visible, because a toast that says it saved a file is useless if the only way
+// to open it is a chevron; expanding reveals the rest of the body. The open
+// button surfaces the freedesktop "default" action, which is otherwise
+// unreachable from a toast. The history panel leaves `compact` false, so it is
+// unchanged bar the open button appearing when an app sent a default action.
 Rectangle {
     id: card
 
@@ -105,27 +106,16 @@ Rectangle {
     }
 
     // Compact clamps the body to two lines; the chevron shows only when expand
-    // actually reveals something (a longer body or any action). `bodyOverflows`
-    // is measured off a hidden unclamped copy so it stays true once expanded.
+    // actually reveals a longer body. `bodyOverflows` is measured off a hidden
+    // unclamped copy so it stays true once expanded. Actions draw at every size.
     readonly property int compactLines: 2
     readonly property bool showFull: !card.compact || card.expanded
     readonly property bool bodyOverflows: bodyMeasure.lineCount > card.compactLines
-    readonly property bool expandable: card.compact && (card.visibleActions.length > 0 || card.bodyOverflows)
+    readonly property bool expandable: card.compact && card.bodyOverflows
 
     readonly property bool imagesEnabled: Config.notifications?.show_images === true
     function imageSource(value, themed) {
-        let raw = String(value || "");
-        if (raw.length === 0)
-            return "";
-        if (raw.indexOf("image://icon/") === 0) {
-            raw = decodeURIComponent(raw.substring(13));
-            themed = true;
-        }
-        if (raw.charAt(0) === "/" || raw.indexOf("file:") === 0)
-            return raw.indexOf("file:") === 0 ? raw : "file://" + raw;
-        if (raw.indexOf(":") > 0)
-            return raw;
-        return themed ? Icons.path(raw, true) : raw;
+        return Notifs.imageUrl(value, themed);
     }
     readonly property string notificationImageSource: card.imagesEnabled
         ? card.imageSource(card.n().image, false) : ""
@@ -284,7 +274,8 @@ Rectangle {
             readonly property bool useIcon: thumbnail.imageUnavailable && thumbnail.iconReady
             readonly property bool useGlyph: thumbnail.imageUnavailable && thumbnail.iconUnavailable
 
-            visible: card.imagesEnabled && (thumbnail.useImage || thumbnail.useIcon || thumbnail.useGlyph)
+            // one of the three always shows in the end, so hold its space while it loads
+            visible: card.imagesEnabled
             width: (Theme.iconLg + Theme.paddingLg) * card.us
             height: width
             radius: Theme.radiusWidget * card.us
@@ -347,15 +338,13 @@ Rectangle {
         }
 
         // Actions: one primary button per action, full width (contract 07 sec
-        // 2.3). Hidden while a popup is compact and collapsed; the expand
-        // chevron brings them in with a short fade.
+        // 2.3). They show at every size, so a toast never hides the way to the
+        // thing it announced.
         Column {
             id: actionCol
             width: parent.width
             spacing: Theme.paddingSm * card.us
-            visible: card.visibleActions.length > 0 && card.showFull
-            opacity: card.showFull ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: Motion.rowFade; easing.type: Motion.easeType; easing.bezierCurve: Motion.easeCurve } }
+            visible: card.visibleActions.length > 0
 
             Repeater {
                 model: card.visibleActions
@@ -405,46 +394,41 @@ Rectangle {
     // The draining countdown, stroked over the card's own border: the accent
     // traces the whole rounded rect at full life and recedes clockwise from the
     // top as the lifespan runs out, uncovering the plain outline underneath.
-    Canvas {
+    Shape {
         id: timerFrame
         anchors.fill: parent
         visible: card.countingDown
-        renderStrategy: Canvas.Cooperative
-        onPaint: {
-            const ctx = getContext("2d");
-            ctx.reset();
-            if (!card.countingDown)
-                return;
-            const sw = Theme.borderWidth * card.us + 1;
-            const o = sw / 2;
-            const w = width - sw;
-            const h = height - sw;
-            const rad = Math.max(0, Math.min(card.radius, w / 2, h / 2));
-            const perim = 2 * (w - 2 * rad) + 2 * (h - 2 * rad) + 2 * Math.PI * rad;
-            const drawn = Math.max(0, Math.min(perim, card.remaining * perim));
-            ctx.beginPath();
-            ctx.moveTo(o + w / 2, o);
-            ctx.lineTo(o + w - rad, o);
-            ctx.arcTo(o + w, o, o + w, o + rad, rad);
-            ctx.lineTo(o + w, o + h - rad);
-            ctx.arcTo(o + w, o + h, o + w - rad, o + h, rad);
-            ctx.lineTo(o + rad, o + h);
-            ctx.arcTo(o, o + h, o, o + h - rad, rad);
-            ctx.lineTo(o, o + rad);
-            ctx.arcTo(o, o, o + rad, o, rad);
-            ctx.lineTo(o + w / 2, o);
-            ctx.lineWidth = sw;
-            ctx.strokeStyle = Theme.flameGlow;
-            ctx.lineCap = "butt";
-            ctx.setLineDash([drawn, perim + 1]);
-            ctx.stroke();
+        asynchronous: true
+
+        readonly property real sw: Theme.borderWidth * card.us + 1
+        readonly property real o: sw / 2
+        readonly property real w: Math.max(0, width - sw)
+        readonly property real h: Math.max(0, height - sw)
+        readonly property real rad: Math.max(0, Math.min(card.radius, w / 2, h / 2))
+        readonly property real perim: 2 * (w - 2 * rad) + 2 * (h - 2 * rad) + 2 * Math.PI * rad
+
+        ShapePath {
+            fillColor: "transparent"
+            strokeColor: Theme.primary
+            strokeWidth: timerFrame.sw
+            strokeStyle: ShapePath.DashLine
+            capStyle: ShapePath.FlatCap
+            joinStyle: ShapePath.MiterJoin
+            // one dash the length of the outline; sliding it along drains the frame
+            dashPattern: [timerFrame.perim / timerFrame.sw, timerFrame.perim / timerFrame.sw + 1]
+            dashOffset: (1 - card.remaining) * timerFrame.perim / timerFrame.sw
+
+            startX: timerFrame.o + timerFrame.w / 2
+            startY: timerFrame.o
+            PathLine { x: timerFrame.o + timerFrame.w - timerFrame.rad; y: timerFrame.o }
+            PathArc { x: timerFrame.o + timerFrame.w; y: timerFrame.o + timerFrame.rad; radiusX: timerFrame.rad; radiusY: timerFrame.rad }
+            PathLine { x: timerFrame.o + timerFrame.w; y: timerFrame.o + timerFrame.h - timerFrame.rad }
+            PathArc { x: timerFrame.o + timerFrame.w - timerFrame.rad; y: timerFrame.o + timerFrame.h; radiusX: timerFrame.rad; radiusY: timerFrame.rad }
+            PathLine { x: timerFrame.o + timerFrame.rad; y: timerFrame.o + timerFrame.h }
+            PathArc { x: timerFrame.o; y: timerFrame.o + timerFrame.h - timerFrame.rad; radiusX: timerFrame.rad; radiusY: timerFrame.rad }
+            PathLine { x: timerFrame.o; y: timerFrame.o + timerFrame.rad }
+            PathArc { x: timerFrame.o + timerFrame.rad; y: timerFrame.o; radiusX: timerFrame.rad; radiusY: timerFrame.rad }
+            PathLine { x: timerFrame.o + timerFrame.w / 2; y: timerFrame.o }
         }
-        Connections {
-            target: card
-            function onRemainingChanged() { timerFrame.requestPaint(); }
-        }
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
-        onVisibleChanged: requestPaint()
     }
 }

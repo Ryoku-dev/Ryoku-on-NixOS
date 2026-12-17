@@ -15,8 +15,7 @@ A complete, polished and expressive "shellstro" built for NixOS<br />
 [![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)](LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/8KjBmUEyKA)
 
-[![Amaterasu](https://img.shields.io/badge/Stable-Amaterasu_1.0-5277C3?style=flat-square)](https://github.com/Ryoku-dev/Ryoku-on-NixOS/tree/main)
-[![Hyperion](https://img.shields.io/badge/Unstable-Hyperion_2.0-A68A63?style=flat-square)](https://github.com/Ryoku-dev/Ryoku-on-NixOS/tree/unstable-dev)
+[![Hyperion](https://img.shields.io/badge/Rolling-Hyperion_2.0-A68A63?style=flat-square)](https://github.com/Ryoku-dev/Ryoku-on-NixOS/tree/main)
 
 [**Install**](#install) · [**The desktop**](#the-desktop) · [**Hyperion**](#hyperion) · [**Showroom**](#showroom) · [**Documentation**](#documentation)
 
@@ -30,11 +29,11 @@ A complete, polished and expressive "shellstro" built for NixOS<br />
 
 ## A desktop with its own identity
 
-Ryoku on NixOS is the maintained NixOS implementation of [Ryoku](https://github.com/Ryoku-dev/ryoku) created by [aethctl](https://github.com/aethctl). It brings the entire desktop, applications and visual language to NixOS declaritively. 
+Ryoku on NixOS is the maintained NixOS implementation of [Ryoku](https://github.com/Ryoku-dev/ryoku) created by [aethctl](https://github.com/aethctl). It brings the entire desktop, applications and visual language to NixOS declaratively.
 
 Ryoku is more than a dotfile installer. The main desktop components are made with Quickshell while Ryoku's first party apps are made with Go + Gio. Ryoku's compositor providers connect the interface to the window manager underneath. Colours, typography, motion and wallpaper integration are part of the same experience. You can change the way the desktop looks and works without replacing the entire system.
 
-Two generations of Ryoku are currently avaliable: **Amaterasu**, the established stable desktop, and **Hyperion**, the next generation currently available on the unstable channel.
+**Hyperion** is the default desktop. Ryoku on NixOS has one rolling branch, `main`. Maintainers review changes from upstream Ryoku’s `unstable-dev` after they pass its Testing gate.
 
 <table>
   <tr>
@@ -53,7 +52,7 @@ Two generations of Ryoku are currently avaliable: **Amaterasu**, the established
 
 ## The desktop
 
-Everything from opening an application to changing the appearance of your desktop is designed around the same shell. 
+Everything from opening an application to changing the appearance of your desktop is designed around the same shell.
 
 <table>
   <tr>
@@ -82,7 +81,7 @@ Everything from opening an application to changing the appearance of your deskto
   </tr>
 </table>
 
-<sub>Examples from Amaterasu and Hyperion. Individual surfaces and available settings differ between release channels and subshells.</sub>
+<sub>Examples from Amaterasu and Hyperion. Individual surfaces and available settings differ between desktop versions and subshells.</sub>
 
 ### Make it your own
 
@@ -111,18 +110,18 @@ Ryoku uses its own provider interface so that desktop components can work across
 
 <img src="docs/readme/assets/showcase/hyperion-desktop.webp" alt="Hyperion desktop with a monochrome landscape, clock, widgets and desktop lyrics" width="100%" />
 
-<sub>Ryoku on NixOS 2.0 · Unstable channel</sub>
+<sub>Ryoku on NixOS 2.0 · Rolling release</sub>
 
 </div>
 
 ## Hyperion
 
-Hyperion is the next generation of Ryoku on NixOS. It is now the default desktop on `unstable-dev`. Its changes are more than just the appearance of the shell, the Hub, application ecosystem, personalization and NixOS integration have all evolved.
+Hyperion brings a redesigned shell, Hub, applications and personalisation tools to NixOS.
 
 ### Lithic
 
 Lithic is the new visual language for Hyperion. Every single Ryoku application was rebuilt from the ground up around the Lithic design language this meand there is more cohesion between applications, cli tools and its ecosystem.
-The Hub is where desktop settings, system information, personalisation, card system and the window behaviour are kept. 
+The Hub is where desktop settings, system information, personalisation, card system and the window behaviour are kept.
 
 ### Card Studio and progression
 
@@ -143,7 +142,7 @@ The Hub is where desktop settings, system information, personalisation, card sys
 
 Hyperion brings collectible achievements, badges and "points" which can be spent on cosmetic items in the "points shop" (all items are purely cosmetic and just change the appearance of your Ryoku profile). Card Studio gives that progression a visual identity, letting you create and customize a card that can be shared with others and traded like pokemon cards.
 
-These are all just features, not a requirement for using Ryoku. 
+These are all just features, not a requirement for using Ryoku.
 
 ### The unified Ryostore
 
@@ -257,7 +256,7 @@ Ryoku extends beyond the shell with a collection of independent applications and
   </tr>
 </table>
 
-Hyperion keeps optional applications separate from its base system packages. Its first login installs selected applications once. Removing them through the marketplace does not require removing the desktop. 
+Hyperion keeps optional applications separate from its base system packages. Its first login installs selected applications once. Removing them through the marketplace does not require removing the desktop.
 
 ---
 
@@ -267,11 +266,7 @@ Hyperion keeps optional applications separate from its base system packages. Its
   <img src="docs/readme/assets/art/hero.png" alt="Ryoku installation artwork" width="38%" />
 </div>
 
-Ryoku installs onto an existing **flake based NixOS system** on `x86_64-linux`. You do not need a dedicated Ryoku ISO if you dont want to install via .iso. Make sure you have a working Wayland apable graphics setup and keep a known good NixOS generation available.
-
-### 1. Amaterasu · Stable
-
-The recommended starting point for a new installation. Run the installer as your normal user:
+On an existing flake-based **x86_64-linux** NixOS system, run the installer as your normal user. For a fresh installation, see the [ISO guide](nix/iso/README.md).
 
 ```bash
 nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install
@@ -287,26 +282,19 @@ nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install -- --flake /path/to/nixos#h
 
 See the [NixOS installation guide](docs/nixos.md) for manual integration and configuration options.
 
-### 2. Hyperion · Unstable
+### Updates and recovery
 
-For an existing Ryoku on NixOS installation, the public bootstrap provides entry to Hyperion:
+Run `ryoku update` to update your system. Keep your previous boot generation until you have tested the new desktop.
 
-```bash
-ryoku track unstable
-```
-
-> [!IMPORTANT]
-> Hyperion is under active development. It is not the stable channel, and some features and catalogue content may change. Keep your previous boot generation until you have tested the new desktop after login.
-
-[**Hyperion installation, migration and recovery guide**](https://github.com/Ryoku-dev/Ryoku-on-NixOS/blob/unstable-dev/docs/hyperion-testers.md)
+If your flake still follows `unstable-dev` or the old Hyperion branch, use the [one-time migration command](docs/hyperion-testers.md#update-an-existing-hyperion-installation) before updating normally.
 
 ## Documentation
 
 | Guide | Description |
 | :--- | :--- |
 | [NixOS integration](docs/nixos.md) | Installer, module options, updates and system ownership. |
-| [Hyperion](https://github.com/Ryoku-dev/Ryoku-on-NixOS/blob/unstable-dev/docs/hyperion-testers.md) | Channel migration, Umbriel, niri only installations and recovery. |
-| [Stable changelog](CHANGELOG.md) · [Hyperion changelog](https://github.com/Ryoku-dev/Ryoku-on-NixOS/blob/unstable-dev/CHANGELOG.md) | Release notes and changes. |
+| [Hyperion](docs/hyperion-testers.md) | Branch migration, Umbriel, niri only installations and recovery. |
+| [Changelog](CHANGELOG.md) | Release notes and changes. |
 | [Compositors](docs/compositors.md) · [Bar styles](docs/barstyles.md) | Shared window manager and bar architecture. |
 | [Launcher](docs/launcher.md) · [Plugins](docs/plugins.md) | Shared desktop extensibility. |
 | [Maintenance](docs/maintenance.md) · [Structure](docs/structure.md) | Upstream synchronization, development and repository ownership. |

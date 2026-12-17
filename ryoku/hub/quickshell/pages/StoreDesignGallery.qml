@@ -58,7 +58,7 @@ Item {
 
     Process {
         id: catalogueProcess
-        command: ["ryostore", "catalog", "--category", gallery.category]
+        command: ["ryostore", "catalog", "--category", gallery.category, "--installed"]
         running: gallery.category !== ""
         stdout: StdioCollector {
             onStreamFinished: {

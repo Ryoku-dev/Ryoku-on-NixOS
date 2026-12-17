@@ -477,10 +477,7 @@ func (d *daemon) assignWorkspace(p map[string]interface{}) (workspaceWall, error
 	}
 	d.previewMu.Lock()
 	defer d.previewMu.Unlock()
-	if d.preview != nil {
-		d.preview = nil
-		writeWallPreviewPalette(nil)
-	}
+	d.clearPreviewLocked()
 	wall, err := d.workspaces.assign(target, workspaceWallParam(p, target.Output))
 	if err != nil {
 		return workspaceWall{}, err
@@ -500,10 +497,7 @@ func (d *daemon) unassignWorkspace(p map[string]interface{}) (bool, error) {
 	}
 	d.previewMu.Lock()
 	defer d.previewMu.Unlock()
-	if d.preview != nil {
-		d.preview = nil
-		writeWallPreviewPalette(nil)
-	}
+	d.clearPreviewLocked()
 	removed := d.workspaces.unassign(target)
 	if removed {
 		if current, err := d.workspaces.current(target.Output); err == nil && sameWorkspace(current, target) {
@@ -547,7 +541,7 @@ func (d *daemon) paintWorkspaceWall(target workspaceTarget, wall workspaceWall, 
 	volume := map[string]int{target.Output: wall.Volume}
 	if wall.Type == "we" {
 		itemDir := filepath.Join(d.workshop.workshopDir(), wall.WeID)
-		return d.driveWE(wall.WeID, itemDir, outputs, mute, volume)
+		return d.driveWE(wall.WeID, itemDir, outputs, mute, volume, d.transitionFor(mode, outputs...))
 	}
 	return d.paintWallpaperReason("workspace", wall.Type, wall.Path, mode, outputs, mute, volume)
 }

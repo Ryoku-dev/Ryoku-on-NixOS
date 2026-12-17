@@ -2,7 +2,7 @@
 
 Ryoku on NixOS is the NixOS implementation of the Ryoku desktop.
 
-The desktop experience is shared with Ryoku on Arch: Hyprland, niri or MangoWM, the
+The desktop experience is shared with Ryoku on Arch: Hyprland or niri, the
 Ryoku shell, Hub, Ryostore, theming, launcher, lockscreen, media surfaces and
 the wider Ryoku UI all remain Ryoku. The difference is how the operating system
 underneath is managed.
@@ -10,13 +10,40 @@ underneath is managed.
 On NixOS, Ryoku uses Nix packages, NixOS modules and normal NixOS generations
 instead of Pacman, the AUR, mkinitcpio or an Arch-specific boot stack.
 
+## Optional applications
+
+The Ryoku module installs RyoMarket by default. Use it to install Ryotunes,
+RyoManager, RyoStore, RyoMotion, Rashin and Ryoport when needed. The marketplace
+is pinned through this flake's lock file, with its own package set. Its optional
+applications are not added to the base system.
+
+To keep the desktop without the marketplace, set
+`programs.ryomarket.enable = false;`.
+
+Outside a Ryoku installation, run the marketplace directly:
+
+```sh
+nix run github:Ryoku-dev/ryomarket
+```
+
+Applications can also be installed directly, for example:
+
+```sh
+nix run github:Ryoku-dev/ryomarket#install-ryotunes
+```
+
+Replace `ryotunes` with `ryomanager`, `ryostore`, `ryomotion`, `rashin` or
+`ryoport`. The managed installer provides desktop entries and commands and keeps
+application data when removed. VM permissions, GPU passthrough and application
+accounts remain explicit configuration choices.
+
 ## Requirements
 
 Ryoku on NixOS currently targets:
 
 - `x86_64-linux`
 - an existing flake-based NixOS installation
-- Hyprland, niri or MangoWM on Wayland
+- Hyprland or niri on Wayland
 - a reasonably recent NixOS package set
 
 The installer integrates Ryoku into the system you already have. It does **not**
@@ -42,6 +69,9 @@ nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install -- \
 
 A dry run prints the proposed `flake.nix` changes and generated `ryoku.nix`
 without modifying the system.
+
+The live ISO offers **Wipe entire disk** and **Manual partitioning**. See the
+[partitioning guide](../nix/iso/README.md#partitioning) for GPT types and sizes.
 
 The ISO and existing-system installers set Nix build parallelism automatically.
 They read the available logical CPUs and available RAM at startup, reserve
@@ -79,7 +109,7 @@ Useful installer options:
 ```text
 --flake PATH[#HOST]   NixOS flake to configure
 --source REF          Ryoku flake reference
---compositor NAME     Initial compositor: hyprland, niri, or mango
+--compositor NAME     Initial compositor: hyprland or niri
 --browser NAME        Browser: chromium or firefox
 --dry-run             Show proposed changes without writing them
 -y, --yes             Skip confirmation
@@ -184,7 +214,7 @@ The NixOS module provides the machine-facing integration needed by the Ryoku
 desktop, including:
 
 - Ryoku packages and runtime dependencies
-- the Ryoku Hyprland, niri and MangoWM provider/session package sets
+- the Ryoku Hyprland and niri provider/session package sets
 - PipeWire and WirePlumber integration
 - NetworkManager and Bluetooth integration
 - polkit and keyring support
@@ -201,7 +231,7 @@ Both compositor sessions and their Ryoku providers come from Ryoku's locked
 package set. ABI-sensitive Hyprland plugins therefore remain compatible with
 the Hyprland build in the same generation.
 
-At the display manager, choose **Hyprland**, **niri** or **MangoWM**. All three
+At the display manager, choose **Hyprland** or **niri**. Both
 sessions use the same Ryoku shell and neutral desktop settings. The installer's
 `defaultCompositor` choice only preselects the initial session; every provider
 remains deployed, so Hub switching never needs a mutable package transaction.
@@ -250,6 +280,56 @@ Do not add a second manual Ryoku shell `exec-once` when the NixOS module already
 manages `ryoku-shell.service`.
 
 ## Updating
+
+Systems following the retired `unstable-dev`, `migration/single-branch` or
+`feature/hyperion-v2-nixos` branches can use the [public migration command](hyperion-testers.md#update-an-existing-hyperion-installation)
+even when their installed updater predates the branch change.
+
+### Binary cache
+
+Ryoku enables `https://ryotunes.cachix.org` alongside the host's existing
+substituters. Despite its name, this cache is also the publication target for
+the Ryoku NixOS default system closure; enabling it does not install Ryotunes.
+The public signing key is
+`ryotunes.cachix.org-1:QNocajCsVm/IAMb8LPOWJi72XwqiexW9ec0UqeXLpGs=`.
+Set `programs.ryoku.binaryCache.enable = false;` to opt out of the module's
+cache settings.
+
+The installer supplies the cache for its first system build, before the new
+generation's `nix.settings` are active. On an existing installation whose
+daemon does not trust this cache yet, preview with temporary command options:
+
+```bash
+sudo nix build /etc/nixos#nixosConfigurations.my-host.config.system.build.toplevel \
+  --dry-run --no-write-lock-file --max-jobs 0 --builders '' \
+  --option extra-substituters https://ryotunes.cachix.org \
+  --option extra-trusted-public-keys 'ryotunes.cachix.org-1:QNocajCsVm/IAMb8LPOWJi72XwqiexW9ec0UqeXLpGs='
+```
+
+Replace `my-host` with the host's flake output name. These flags affect this
+command only. An untrusted user's extra substituters/keys may be ignored by
+the daemon. `--dry-run` can still need source inputs during evaluation;
+`--max-jobs 0 --builders ''` prevents local and remote compilation.
+
+Substitution requires the exact derivation to have been published. The cache
+workflow needs `CACHIX_AUTH_TOKEN` with write access to `ryotunes`, builds the
+default system after checks pass, and uploads it. A pending/failed workflow,
+an unpublished local change, or a different package variant can still require
+a build. Blobs, Ryogami and its Livewall/Palette Bridge dependencies hash their
+own source trees so unrelated checkout changes do not invalidate these native
+packages. Package sources also exclude the root `.git` metadata and the
+installer's `nix/apps/__pycache__` from local `path:` inputs, matching the tree
+layout used by CI. Other packages may still
+depend on the complete checkout and on uncommitted or untracked files in a
+local path input.
+
+Not every entry under “derivations will be built” compiles an application:
+NixOS also generates units, wrappers, symlink trees and Fish completions.
+Some of these explicitly disable substitution. Keep the compositor, plugin and
+Qt package pins together; changing versions or removing runtime patches merely
+to find a cached output can break the desktop.
+
+### Updating the generation
 
 Use the normal Ryoku command:
 
@@ -316,19 +396,36 @@ the conventions of the host platform.
 
 ## Syncing with Ryoku
 
-This port follows upstream Ryoku on the same two lanes as every other edition:
+The NixOS port ships one rolling branch, `main`. Every 20 minutes, **Sync Ryoku**
+checks the latest successful Testing gate on upstream `unstable-dev`. The bot
+opens or refreshes a single `sync/unstable` pull request against NixOS `main`.
+A maintainer reviews and merges it. The cache workflow then builds the system
+closure for users running `ryoku update`.
 
-| Lane | Port branch | Follows | Moves when |
-|---|---|---|---|
-| unstable | `unstable-dev` | Ryoku `unstable-dev` commits that passed the Testing gate (`channels/testing/checked.json`) | Every upstream push that passes |
-| stable | `main` | The newest Ryoku `v*` tag | A maintainer fast-forwards Ryoku `main` and dispatches Stable Release |
+### Single-branch cutover
 
-Every 20 minutes the **Sync Ryoku** workflow (`.github/workflows/sync-ryoku.yml`)
-looks for a newer upstream target on each lane. When there is one, it pushes a
-single commit to `sync/unstable` or `sync/stable` and opens or updates the pull
-request for that lane. Nothing lands on a lane branch until a maintainer merges
-that pull request. After a merge, `nix-cache.yml` pushes the new system closure
-to the binary cache, and users get the change on their next `ryoku update`.
+Before promoting the migration, preserve the original branch tips as
+`main-old` and `unstable-old`. Keep those archives unchanged.
+
+Review the migration against both old branches and require the NixOS checks and
+a real upgrade from both channels before promoting it to `main`. Keep the old
+main history reachable in the promotion merge, even though the migration tree
+is the release content. Do not force-push either archive.
+
+Once `main` publishes the release, fast-forward `unstable-dev` to the same
+reviewed release commit. It is a frozen compatibility ref, not a development
+branch. Older installed updaters still fetch that exact ref to receive the
+migration-capable updater. Keep the migration tester ref available until its
+users have moved as well. New installs and future releases use only `main`.
+
+NixOS uses the testing RyoStore catalogue because the rolling release tracks
+upstream unstable. This does not change any other distribution's store track.
+
+The shared source tree and the packaged Hyperion desktop have separate pins.
+Review the `ryokuHyperion` input in `flake.nix` when syncing. To advance it,
+set its revision to the reviewed upstream commit, run `nix flake lock`, rebase
+the port patches and test the resulting desktop. A source sync alone does
+not advance that input.
 
 How the merge works:
 
@@ -336,13 +433,33 @@ How the merge works:
   The bot runs a three-way merge from there, so only upstream's new changes come in.
 - `nix/`, `flake.nix`, `flake.lock`, `.github/`, `website/`, `README.md` and
   this file belong to the port. Upstream edits to them never come in.
-- Paths listed in `nix/sync/upstream-wins` take upstream's version: the Arch
-  installer, PKGBUILDs, changelogs, upstream docs and tests. Edit that file when
-  the port starts or stops carrying a change somewhere.
+- The port also owns `VERSION`, `CODENAME` and the root
+  `CHANGELOG.md`. Upstream syncs never replace the NixOS release identity.
+- Paths listed in `nix/sync/upstream-wins` take upstream's copy. Paths in
+  `nix/sync/ignore` retain the port's copy, including most Markdown docs.
 - A file that is still byte-identical to an older upstream version takes
   upstream's newest version. Folders the port deleted stay deleted.
 - Anything else that both sides changed is committed with conflict markers and
   listed in the pull request.
+
+CLI output:
+
+- Interactive NixOS status, version and help use the active desktop palette.
+- Updates resolve the branch via Git and lock the exact commit with Nix.
+  A failed revision check stops the update before building or activating.
+- `ryoku status --verbose` shows the full source and configuration path.
+- `ryoku version --raw` returns the machine-readable version in a terminal.
+- `NO_COLOR=1` disables colour, and `RYOKU_CLI_PLAIN=1` restores the
+  traditional layout. Pipes and JSON retain the original output format.
+
+Maintaining release notes:
+
+- Add user-facing changes to the root changelog's Unreleased section as they
+  land. Keep component-specific implementation details in their own changelogs.
+- Include `Note: New:`, `Note: Fixed:` or `Note: Removed:` commit trailers
+  for notable changes so the rolling GitHub release can publish them.
+- When cutting a release, move Unreleased notes into a dated version section
+  and update VERSION in the same change. Keep previous release entries.
 
 Merging a sync:
 
@@ -351,21 +468,21 @@ Merging a sync:
 - Conflicts appear under **Needs a decision**, one file at a time, with the
   marked line ranges and recent changes from Ryoku and the port. The same
   ranges have red marks in **Files changed**.
-- For a conflict, check out `sync/<lane>`, fix every marked range, commit and
+- For a conflict, check out `sync/unstable`, fix every marked range, commit and
   push. The bot then leaves that branch alone.
 - Merge only when no markers remain and the Nix checks are green. Clean bot
   syncs report `ryoku-sync/checks`; maintainer pushes report
   **Sync PR: no conflict markers left** and **Sync PR: Nix checks**.
 
-Run it by hand from **Actions > Sync Ryoku > Run workflow** (choose a lane), or
+Run it by hand from **Actions > Sync Ryoku > Run workflow**, or
 from a checkout:
 
 ```bash
-nix/sync/ryoku-sync --lane unstable --dry-run
+nix/sync/ryoku-sync --dry-run
 ```
 
 `--dry-run` prints the target, the conflicts and the pull request body without
-pushing or calling GitHub.
+pushing. It still queries GitHub for the gate result.
 
 ## Development
 

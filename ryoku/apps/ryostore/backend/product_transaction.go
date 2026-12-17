@@ -26,6 +26,7 @@ var (
 
 type productTransactionJournal struct {
 	Schema           int      `json:"schema"`
+	Source           string   `json:"source,omitempty"`
 	Category         string   `json:"category"`
 	ID               string   `json:"id"`
 	Version          string   `json:"version"`
@@ -46,19 +47,64 @@ type productTransactionJournal struct {
 	PluginPlacementCaptured bool            `json:"pluginPlacementCaptured,omitempty"`
 }
 
+// productPartRequest names the parts of a subshell an install changes: add
+// installs parts beside what is already there, remove drops parts and keeps
+// every file another installed part still needs. Both empty is a plain install.
+type productPartRequest struct {
+	add    []string
+	remove []string
+}
+
 // installProduct runs the install transaction fetching the manifest and file
 // bytes from the cache.
 func installProduct(ctx context.Context, cache *Cache, category string, entry ProductEntry) error {
-	return installProductFrom(ctx, cache, category, entry, nil)
+	return installProductTransaction(ctx, cache, category, entry, nil, false, productPartRequest{})
 }
 
-// installProductFrom is the install transaction. With local nil it fetches the
+// installProductParts installs parts of a subshell, adding them to an install
+// that already holds other parts.
+func installProductParts(ctx context.Context, cache *Cache, category string, entry ProductEntry, parts []string) error {
+	return installProductTransaction(ctx, cache, category, entry, nil, false, productPartRequest{add: parts})
+}
+
+// removeProductParts drops parts from one source's install of a subshell. The
+// bundle is rebuilt from the installed one, so it needs no network and works
+// for a store the user removed or turned off.
+func removeProductParts(ctx context.Context, source, category, id string, parts []string) error {
+	return installProductTransaction(ctx, &Cache{source: source}, category, ProductEntry{ID: id}, nil, true, productPartRequest{remove: parts})
+}
+
+// migrateProduct is installProduct for a migration that replaces something the
+// user already has: a paused download does not stop it.
+func migrateProduct(ctx context.Context, cache *Cache, category string, entry ProductEntry) error {
+	return installProductTransaction(ctx, cache, category, entry, nil, true, productPartRequest{})
+}
+
+func installProductFrom(ctx context.Context, cache *Cache, category string, entry ProductEntry, local *localProductSource) error {
+	return installProductTransaction(ctx, cache, category, entry, local, false, productPartRequest{})
+}
+
+// installProductTransaction is the install transaction. With local nil it fetches the
 // manifest and every file from the cache; with local set it takes the manifest
 // and reads the file bytes from a local directory instead. Every other check is
 // identical either way: destination allowlist, symlink rejection, per-file hash
 // verification, receipt, journal, setPluginPlacementEnabled, and syncProductDerivedState.
-func installProductFrom(ctx context.Context, cache *Cache, category string, entry ProductEntry, local *localProductSource) error {
-	dst, expectedDestination, err := productDestination(category, entry.ID)
+// The cache's source decides where the product lands: a store the user added
+// installs under its own namespaced folder and receipt. Removing parts takes
+// the manifest from the installed receipt instead, so it reads no registry.
+func installProductTransaction(ctx context.Context, cache *Cache, category string, entry ProductEntry, local *localProductSource, allowPaused bool, parts productPartRequest) error {
+	removingParts := len(parts.remove) > 0
+	if (removingParts || len(parts.add) > 0) && !shellCategory(category) {
+		return fmt.Errorf("%s/%s has no parts", category, entry.ID)
+	}
+	if shellCategory(category) && retiredOffering(category, entry.ID) && !removingParts {
+		return fmt.Errorf("%s/%s has been retired from RyoStore", category, entry.ID)
+	}
+	source := ""
+	if local == nil && cache != nil {
+		source = cache.source
+	}
+	dst, expectedDestination, err := sourceProductDestination(source, category, entry.ID)
 	if err != nil {
 		return err
 	}
@@ -69,9 +115,10 @@ func installProductFrom(ctx context.Context, cache *Cache, category string, entr
 	// written for another window manager, without delisting it. Re-read the
 	// authoritative registry (never the provider's cached listing, never a
 	// client-supplied field) and refuse before any manifest or payload byte is
-	// fetched. A local install carries no registry and skips it.
-	if local == nil {
-		if err := assertProductInstallable(ctx, cache, category, entry.ID); err != nil {
+	// fetched. A local install carries no registry and skips it, and removing
+	// parts downloads nothing.
+	if local == nil && !removingParts {
+		if err := assertProductInstallable(ctx, cache, category, entry.ID, allowPaused); err != nil {
 			return err
 		}
 		// The installability check refreshed the registry. Use that same
@@ -86,18 +133,21 @@ func installProductFrom(ctx context.Context, cache *Cache, category string, entr
 		}
 	}
 	var manifest ProductManifest
-	if local != nil {
+	switch {
+	case removingParts:
+		// read from the receipt once the item is locked
+	case local != nil:
 		manifest = local.manifest
 		if err := validateProductManifest(category, entry, manifest); err != nil {
 			return err
 		}
-	} else {
+	default:
 		manifest, err = loadProductManifest(ctx, cache, category, entry)
 		if err != nil {
 			return err
 		}
 	}
-	if manifest.Destination != expectedDestination {
+	if !removingParts && manifest.Destination != canonicalProductDestination(category, entry.ID) {
 		return fmt.Errorf("%s/%s: destination %q is outside the category allowlist", category, entry.ID, manifest.Destination)
 	}
 	vesktopThemeFile, vesktopThemeSHA256 := "", ""
@@ -117,6 +167,12 @@ func installProductFrom(ctx context.Context, cache *Cache, category string, entr
 	if err := recoverStoreTransactions(); err != nil {
 		return err
 	}
+	// One copy of a category/id runs at a time: the shell, its indexes and the
+	// user's selections know a product by id alone. Another store's install is
+	// never replaced or adopted; the user removes it first.
+	if owner, taken := otherProductOwner(source, category, entry.ID); taken {
+		return fmt.Errorf("%s/%s is already installed from %s; remove it first", category, entry.ID, sourceDisplayName(owner))
+	}
 	if err := rejectSymlinkPath(productDestinationRoot(category), filepath.FromSlash(expectedDestination)); err != nil {
 		return err
 	}
@@ -129,7 +185,7 @@ func installProductFrom(ctx context.Context, cache *Cache, category string, entr
 		return err
 	}
 
-	prior, receiptErr := readReceipt(category, entry.ID)
+	prior, receiptErr := readSourceReceipt(source, category, entry.ID)
 	hadReceipt := receiptErr == nil
 	if receiptErr != nil && !os.IsNotExist(receiptErr) {
 		return receiptErr
@@ -169,6 +225,46 @@ func installProductFrom(ctx context.Context, cache *Cache, category string, entr
 		return err
 	}
 
+	// A subshell split into parts installs core plus the resolved part set.
+	// Its files already in the installed bundle are taken from there, so adding
+	// a part fetches only what is new and removing one fetches nothing.
+	label := category + "/" + entry.ID
+	var partKeys []string
+	if removingParts {
+		if !hadReceipt || prior.Shell == nil {
+			return fmt.Errorf("%s is not installed", label)
+		}
+		manifest = receiptManifest(prior)
+		entry.Version, entry.Name, entry.Summary = prior.Version, prior.Name, prior.Summary
+		if partKeys, err = resolveRemainingParts(label, prior, parts.remove); err != nil {
+			return err
+		}
+		if len(partKeys) == 0 {
+			return fmt.Errorf("%s: removing every part removes the item; remove it whole", label)
+		}
+	} else if shellCategory(category) {
+		var installed *Receipt
+		if hadReceipt {
+			installed = &prior
+		}
+		if partKeys, err = resolveInstallParts(label, manifest, installed, parts.add); err != nil {
+			return err
+		}
+	}
+	installManifest := manifestForParts(manifest, partKeys)
+	var reuse map[string]string
+	if shellCategory(category) && len(manifest.Parts) > 0 && hadReceipt && hadDestination && prior.Shell != nil {
+		priorDir, err := os.MkdirTemp(filepath.Dir(dst), ".ryostore-stage-"+entry.ID+"-prior-*")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(priorDir)
+		reuse, err = installedShellFiles(dst, prior, priorDir)
+		if err != nil && removingParts {
+			return fmt.Errorf("%s: installed files: %w", label, err)
+		}
+	}
+
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
@@ -180,12 +276,14 @@ func installProductFrom(ctx context.Context, cache *Cache, category string, entr
 
 	installFileCount := 0
 	downloadTotal := int64(0)
-	for _, file := range manifest.Files {
+	for _, file := range installManifest.Files {
 		if !file.Install {
 			continue
 		}
 		installFileCount++
-		downloadTotal += file.Size
+		if _, reused := reuse[shellReuseKey(file)]; !reused {
+			downloadTotal += file.Size
+		}
 	}
 	if installFileCount == 0 {
 		return fmt.Errorf("%s/%s: manifest has no installable files", category, entry.ID)
@@ -194,84 +292,38 @@ func installProductFrom(ctx context.Context, cache *Cache, category string, entr
 		reportProgressNow(ctx, "download", 0, downloadTotal)
 	}
 
-	type stagedProductFile struct {
-		temporary string
-		target    string
+	var receiptFiles []ReceiptFile
+	if shellCategory(category) {
+		receiptFiles, err = stageShellBundle(ctx, stage, cache, entry, installManifest, local, downloadTotal, reuse, removingParts)
+	} else {
+		receiptFiles, err = stageProductFiles(ctx, stage, cache, category, entry, manifest, local, installFileCount, downloadTotal)
 	}
-	payloadDir, err := os.MkdirTemp(stage, ".payload-*")
 	if err != nil {
 		return err
 	}
-	receiptFiles := make([]ReceiptFile, 0, installFileCount)
-	stagedFiles := make([]stagedProductFile, 0, installFileCount)
-	downloadDone := int64(0)
-	for index, file := range manifest.Files {
-		if !file.Install {
-			continue
-		}
-		var data []byte
-		if local != nil {
-			data, err = readLocalProductFile(local.root, file.Source, file.Size, file.SHA256)
-		} else {
-			rel := path.Join(entry.Path, file.Source)
-			data, err = fetchProductFileProgress(ctx, cache, rel, file.Size, file.SHA256, downloadDone, downloadTotal)
-		}
-		if err != nil {
-			return fmt.Errorf("%s/%s: files[%d] %s: %w", category, entry.ID, index, file.Source, err)
-		}
-		if local == nil {
-			downloadDone += int64(len(data))
-			reportProgress(ctx, "download", downloadDone, downloadTotal)
-		}
-		mode := os.FileMode(0o644)
-		if file.Mode == "0755" {
-			mode = 0o755
-		}
-		temporary := filepath.Join(payloadDir, fmt.Sprintf("%d", index))
-		if err := os.WriteFile(temporary, data, mode); err != nil {
-			return err
-		}
-		if err := os.Chmod(temporary, mode); err != nil {
-			return err
-		}
-		stagedFiles = append(stagedFiles, stagedProductFile{
-			temporary: temporary,
-			target:    filepath.Join(stage, filepath.FromSlash(file.Destination)),
-		})
-		receiptFiles = append(receiptFiles, ReceiptFile{
-			Source:      file.Source,
-			Destination: file.Destination,
-			SHA256:      file.SHA256,
-			Mode:        file.Mode,
-			Size:        file.Size,
-		})
-	}
-	if local == nil {
-		reportProgressNow(ctx, "download", downloadDone, downloadTotal)
-	}
-	reportProgress(ctx, "extract", 0, int64(installFileCount))
-	for index, file := range stagedFiles {
-		if err := os.MkdirAll(filepath.Dir(file.target), 0o755); err != nil {
-			return err
-		}
-		if err := os.Rename(file.temporary, file.target); err != nil {
-			return err
-		}
-		reportProgress(ctx, "extract", int64(index+1), int64(installFileCount))
-	}
-	if err := os.Remove(payloadDir); err != nil {
-		return err
-	}
-	reportProgressNow(ctx, "extract", int64(installFileCount), int64(installFileCount))
 
 	receipt := Receipt{
+		Source:      source,
 		Category:    category,
 		ID:          entry.ID,
 		Version:     entry.Version,
 		Destination: expectedDestination,
 		Files:       receiptFiles,
 	}
-	if err := verifyProductStage(ctx, stage, receiptFiles); err != nil {
+	if shellCategory(category) {
+		receipt.Name = entry.Name
+		receipt.Summary = entry.Summary
+		receipt.Shell = manifest.Shell
+		if len(manifest.Parts) > 0 {
+			receipt.PartFiles, receipt.Parts = manifest.Parts, partKeys
+		}
+		// fonts the user's themes installed stay installed across an update
+		// and take the new version's files once it has committed
+		if hadReceipt {
+			receipt.Fonts = prior.Fonts
+		}
+	}
+	if err := verifyProductStage(ctx, stage, receipt); err != nil {
 		return err
 	}
 	operation := "install"
@@ -284,6 +336,7 @@ func installProductFrom(ctx context.Context, cache *Cache, category string, entr
 	}
 	journal := productTransactionJournal{
 		Schema:             1,
+		Source:             source,
 		Category:           category,
 		ID:                 entry.ID,
 		Version:            entry.Version,
@@ -338,6 +391,9 @@ func installProductFrom(ctx context.Context, cache *Cache, category string, entr
 	if err := productTransactionCheckpoint(journal.Phase); err != nil {
 		return rollback(err)
 	}
+	if err := recordUserSource(source); err != nil {
+		return rollback(err)
+	}
 	if err := writeReceipt(receipt); err != nil {
 		return rollback(err)
 	}
@@ -383,11 +439,102 @@ func installProductFrom(ctx context.Context, cache *Cache, category string, entr
 		return beginProductRollback(journal, err)
 	}
 	_ = cleanupCommittedProductJournal(journal)
+	if fresh, ok := ctx.Value(installCountKey{category, entry.ID}).(*bool); ok && !hadReceipt && !hadDestination &&
+		!allowPaused && local == nil && source == "" && cache != nil && officialCountSource(category, cache.base) &&
+		(len(parts.add) == 0 || (len(parts.add) == 1 && parts.add[0] == partDesktop)) &&
+		(category != "subshells" || !receiptExists("", "barstyles", entry.ID)) {
+		*fresh = true
+	}
+	if err := refreshInstalledFonts(receipt); err != nil {
+		fmt.Fprintf(os.Stderr, "ryostore: %s: its fonts were not updated: %v\n", label, err)
+	}
 	return nil
 }
 
-func removeProduct(_ context.Context, category, id string) error {
-	dst, expectedDestination, err := productDestination(category, id)
+// stageProductFiles writes every installable manifest file into stage at its
+// destination and returns the receipt rows for them.
+func stageProductFiles(ctx context.Context, stage string, cache *Cache, category string, entry ProductEntry, manifest ProductManifest, local *localProductSource, installFileCount int, downloadTotal int64) ([]ReceiptFile, error) {
+	type stagedProductFile struct {
+		temporary string
+		target    string
+	}
+	payloadDir, err := os.MkdirTemp(stage, ".payload-*")
+	if err != nil {
+		return nil, err
+	}
+	receiptFiles := make([]ReceiptFile, 0, installFileCount)
+	stagedFiles := make([]stagedProductFile, 0, installFileCount)
+	downloadDone := int64(0)
+	for index, file := range manifest.Files {
+		if !file.Install {
+			continue
+		}
+		var data []byte
+		if local != nil {
+			data, err = readLocalProductFile(local.root, file.Source, file.Size, file.SHA256)
+		} else {
+			rel := path.Join(entry.Path, file.Source)
+			data, err = fetchProductFileProgress(ctx, cache, rel, file.Size, file.SHA256, downloadDone, downloadTotal)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s/%s: files[%d] %s: %w", category, entry.ID, index, file.Source, err)
+		}
+		if local == nil {
+			downloadDone += int64(len(data))
+			reportProgress(ctx, "download", downloadDone, downloadTotal)
+		}
+		mode := os.FileMode(0o644)
+		if file.Mode == "0755" {
+			mode = 0o755
+		}
+		temporary := filepath.Join(payloadDir, fmt.Sprintf("%d", index))
+		if err := os.WriteFile(temporary, data, mode); err != nil {
+			return nil, err
+		}
+		if err := os.Chmod(temporary, mode); err != nil {
+			return nil, err
+		}
+		stagedFiles = append(stagedFiles, stagedProductFile{
+			temporary: temporary,
+			target:    filepath.Join(stage, filepath.FromSlash(file.Destination)),
+		})
+		receiptFiles = append(receiptFiles, ReceiptFile{
+			Source:      file.Source,
+			Destination: file.Destination,
+			SHA256:      file.SHA256,
+			Mode:        file.Mode,
+			Size:        file.Size,
+		})
+	}
+	if local == nil {
+		reportProgressNow(ctx, "download", downloadDone, downloadTotal)
+	}
+	reportProgress(ctx, "extract", 0, int64(installFileCount))
+	for index, file := range stagedFiles {
+		if err := os.MkdirAll(filepath.Dir(file.target), 0o755); err != nil {
+			return nil, err
+		}
+		if err := os.Rename(file.temporary, file.target); err != nil {
+			return nil, err
+		}
+		reportProgress(ctx, "extract", int64(index+1), int64(installFileCount))
+	}
+	if err := os.Remove(payloadDir); err != nil {
+		return nil, err
+	}
+	reportProgressNow(ctx, "extract", int64(installFileCount), int64(installFileCount))
+	return receiptFiles, nil
+}
+
+func removeProduct(ctx context.Context, category, id string) error {
+	return removeSourceProduct(ctx, "", category, id)
+}
+
+// removeSourceProduct removes one source's install of category/id. It needs
+// only the receipt, so a store the user removed or turned off still lets its
+// installs go.
+func removeSourceProduct(_ context.Context, source, category, id string) error {
+	dst, expectedDestination, err := sourceProductDestination(source, category, id)
 	if err != nil {
 		return err
 	}
@@ -411,14 +558,14 @@ func removeProduct(_ context.Context, category, id string) error {
 	}
 	defer unlock()
 
-	receipt, err := readReceipt(category, id)
+	receipt, err := readSourceReceipt(source, category, id)
 	if err != nil {
 		return err
 	}
 	if receipt.Destination != expectedDestination {
 		return fmt.Errorf("receipt destination %q is outside the category allowlist", receipt.Destination)
 	}
-	for _, file := range receipt.Files {
+	for _, file := range receiptPhysicalFiles(receipt) {
 		source := filepath.Join(dst, filepath.FromSlash(file.Destination))
 		if err := rejectSymlinkPath(dst, filepath.FromSlash(file.Destination)); err != nil {
 			return err
@@ -454,6 +601,7 @@ func removeProduct(_ context.Context, category, id string) error {
 	}
 	journal := productTransactionJournal{
 		Schema:         1,
+		Source:         source,
 		Category:       category,
 		ID:             id,
 		Version:        receipt.Version,
@@ -475,7 +623,7 @@ func removeProduct(_ context.Context, category, id string) error {
 	if err := os.MkdirAll(hold, 0o700); err != nil {
 		return rollback(err)
 	}
-	for _, file := range receipt.Files {
+	for _, file := range receiptPhysicalFiles(receipt) {
 		source := filepath.Join(dst, filepath.FromSlash(file.Destination))
 		if _, err := os.Lstat(source); os.IsNotExist(err) {
 			continue
@@ -490,7 +638,7 @@ func removeProduct(_ context.Context, category, id string) error {
 			return rollback(err)
 		}
 	}
-	pruneEmptyProductDirs(dst, receipt.Files)
+	pruneEmptyProductDirs(dst, receiptPhysicalFiles(receipt))
 	journal.Phase = "remove-files-moved"
 	if err := writeProductJournal(journal); err != nil {
 		return rollback(err)
@@ -498,7 +646,7 @@ func removeProduct(_ context.Context, category, id string) error {
 	if err := productTransactionCheckpoint(journal.Phase); err != nil {
 		return rollback(err)
 	}
-	if err := os.Remove(receiptPath(category, id)); err != nil {
+	if err := os.Remove(sourceReceiptPath(source, category, id)); err != nil {
 		return rollback(err)
 	}
 	journal.Phase = "remove-receipt"
@@ -528,50 +676,34 @@ func removeProduct(_ context.Context, category, id string) error {
 		return beginProductRollback(journal, err)
 	}
 	_ = cleanupCommittedProductJournal(journal)
+	if _, err := os.Lstat(itemFontsDir(id)); len(receipt.Fonts) > 0 || err == nil {
+		if err := removeItemFonts(id); errors.Is(err, errFontCacheMissing) {
+			fmt.Fprintf(os.Stderr, "ryostore: %s/%s: fonts removed; fc-cache is not installed, so fontconfig's cache was not refreshed\n", category, id)
+		} else if err != nil {
+			fmt.Fprintf(os.Stderr, "ryostore: %s/%s: its fonts were not removed: %v\n", category, id, err)
+		}
+	}
 	return nil
 }
 
 func recoverStoreTransactions() error {
 	root := storeTransactionsDir()
-	for _, category := range []string{"rices", "lockscreens", "barstyles", "launchers", "docks", "osds", "notifications", "sidebars", "fastfetch", "plugins", "bundles", vesktopThemesCategory} {
-		directory := filepath.Join(root, category)
-		entries, err := os.ReadDir(directory)
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
+	for _, category := range []string{"rices", "lockscreens", "subshells", "barstyles", "launchers", "docks", "osds", "notifications", "sidebars", "fastfetch", "plugins", "bundles", "profiles", vesktopThemesCategory} {
+		if err := recoverJournalDirectory("", category, filepath.Join(root, category)); err != nil {
 			return err
 		}
-		for _, entry := range entries {
-			journalPath := filepath.Join(directory, entry.Name())
-			info, err := os.Lstat(journalPath)
-			if err != nil {
-				return err
-			}
-			if strings.HasPrefix(entry.Name(), ".tmp-") && info.Mode().IsRegular() {
-				if err := os.Remove(journalPath); err != nil {
-					return err
-				}
-				continue
-			}
-			if !info.Mode().IsRegular() || filepath.Ext(entry.Name()) != ".json" {
-				return fmt.Errorf("invalid Store transaction journal %s", journalPath)
-			}
-			raw, err := os.ReadFile(journalPath)
-			if err != nil {
-				return err
-			}
-			var journal productTransactionJournal
-			if err := decodeOneJSON(raw, &journal); err != nil {
-				return fmt.Errorf("Store transaction journal: %w", err)
-			}
-			if err := validateProductJournal(journal); err != nil {
-				return err
-			}
-			if entry.Name() != journal.ID+".json" || journal.Category != category {
-				return fmt.Errorf("Store transaction journal path does not match %s/%s", journal.Category, journal.ID)
-			}
-			if err := recoverProductJournal(journal); err != nil {
+	}
+	// Journals of stores the user added sit under transactions/sources/<id>/.
+	sources, err := os.ReadDir(filepath.Join(root, "sources"))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	for _, source := range sources {
+		if !source.IsDir() || !validUserSourceID(source.Name()) {
+			return fmt.Errorf("invalid Store transaction source %s", source.Name())
+		}
+		for _, category := range userSourceCategories {
+			if err := recoverJournalDirectory(source.Name(), category, filepath.Join(root, "sources", source.Name(), category)); err != nil {
 				return err
 			}
 		}
@@ -579,8 +711,52 @@ func recoverStoreTransactions() error {
 	return nil
 }
 
+func recoverJournalDirectory(source, category, directory string) error {
+	entries, err := os.ReadDir(directory)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		journalPath := filepath.Join(directory, entry.Name())
+		info, err := os.Lstat(journalPath)
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(entry.Name(), ".tmp-") && info.Mode().IsRegular() {
+			if err := os.Remove(journalPath); err != nil {
+				return err
+			}
+			continue
+		}
+		if !info.Mode().IsRegular() || filepath.Ext(entry.Name()) != ".json" {
+			return fmt.Errorf("invalid Store transaction journal %s", journalPath)
+		}
+		raw, err := os.ReadFile(journalPath)
+		if err != nil {
+			return err
+		}
+		var journal productTransactionJournal
+		if err := decodeOneJSON(raw, &journal); err != nil {
+			return fmt.Errorf("Store transaction journal: %w", err)
+		}
+		if err := validateProductJournal(journal); err != nil {
+			return err
+		}
+		if entry.Name() != journal.ID+".json" || journal.Category != category || journal.Source != source {
+			return fmt.Errorf("Store transaction journal path does not match %s/%s", journal.Category, journal.ID)
+		}
+		if err := recoverProductJournal(journal); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func recoverProductJournal(journal productTransactionJournal) error {
-	dst, expected, err := productDestination(journal.Category, journal.ID)
+	dst, expected, err := sourceProductDestination(journal.Source, journal.Category, journal.ID)
 	if err != nil {
 		return err
 	}
@@ -647,7 +823,7 @@ func rollbackProductJournalWithCause(journal productTransactionJournal, cause er
 }
 
 func rollbackProductJournal(journal productTransactionJournal) error {
-	dst, _, err := productDestination(journal.Category, journal.ID)
+	dst, _, err := sourceProductDestination(journal.Source, journal.Category, journal.ID)
 	if err != nil {
 		return err
 	}
@@ -673,7 +849,7 @@ func rollbackProductJournal(journal productTransactionJournal) error {
 			if err := writeReceipt(*journal.PriorReceipt); err != nil {
 				return err
 			}
-		} else if err := os.Remove(receiptPath(journal.Category, journal.ID)); err != nil && !os.IsNotExist(err) {
+		} else if err := os.Remove(sourceReceiptPath(journal.Source, journal.Category, journal.ID)); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 	case "remove":
@@ -689,7 +865,7 @@ func rollbackProductJournal(journal productTransactionJournal) error {
 		if holdExists && (!holdInfo.IsDir() || holdInfo.Mode()&os.ModeSymlink != 0) {
 			return fmt.Errorf("removal hold %s is not a directory", hold)
 		}
-		for _, file := range journal.PriorReceipt.Files {
+		for _, file := range receiptPhysicalFiles(*journal.PriorReceipt) {
 			relative := filepath.FromSlash(file.Destination)
 			if err := rejectSymlinkPath(hold, relative); err != nil {
 				return err
@@ -710,7 +886,7 @@ func rollbackProductJournal(journal productTransactionJournal) error {
 				return err
 			}
 		}
-		for _, file := range journal.PriorReceipt.Files {
+		for _, file := range receiptPhysicalFiles(*journal.PriorReceipt) {
 			relative := filepath.FromSlash(file.Destination)
 			source := filepath.Join(hold, relative)
 			if _, err := os.Lstat(source); os.IsNotExist(err) {
@@ -748,19 +924,21 @@ func rollbackProductJournal(journal productTransactionJournal) error {
 	if err := cleanupProductStages(filepath.Dir(dst), journal.ID); err != nil {
 		return err
 	}
-	if err := os.Remove(productJournalPath(journal.Category, journal.ID)); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(productJournalPath(journal.Source, journal.Category, journal.ID)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	return nil
 }
 
 func cleanupCommittedProductJournal(journal productTransactionJournal) error {
-	if selection, selects := selectionFor(journal.Category); selects && journal.Operation == "remove" {
-		if err := selection.finishFallback(journal.ID, journal.SelectionToken, true); err != nil {
-			return err
+	if journal.Operation == "remove" {
+		for _, selection := range transactionSelections(journal) {
+			if err := selection.setting.finishFallback(selection.id, journal.SelectionToken, true); err != nil {
+				return err
+			}
 		}
 	}
-	dst, _, err := productDestination(journal.Category, journal.ID)
+	dst, _, err := sourceProductDestination(journal.Source, journal.Category, journal.ID)
 	if err != nil {
 		return err
 	}
@@ -774,7 +952,7 @@ func cleanupCommittedProductJournal(journal productTransactionJournal) error {
 	if err := cleanupProductStages(filepath.Dir(dst), journal.ID); err != nil {
 		return err
 	}
-	return os.Remove(productJournalPath(journal.Category, journal.ID))
+	return os.Remove(productJournalPath(journal.Source, journal.Category, journal.ID))
 }
 
 func writeProductJournal(journal productTransactionJournal) error {
@@ -785,14 +963,17 @@ func writeProductJournal(journal productTransactionJournal) error {
 	if err != nil {
 		return err
 	}
-	return atomicWrite(productJournalPath(journal.Category, journal.ID), append(raw, '\n'), 0o600)
+	return atomicWrite(productJournalPath(journal.Source, journal.Category, journal.ID), append(raw, '\n'), 0o600)
 }
 
 func validateProductJournal(journal productTransactionJournal) error {
-	if journal.Schema != 1 || !validProductCategory(journal.Category) || !productIDPattern.MatchString(journal.ID) || journal.Version == "" {
+	if journal.Schema != 1 || validateProductIdentity(journal.Source, journal.Category, journal.ID) != nil || journal.Version == "" {
 		return fmt.Errorf("invalid product transaction journal identity")
 	}
 	if journal.PriorReceipt != nil {
+		if journal.PriorReceipt.Source != journal.Source {
+			return fmt.Errorf("invalid prior receipt: source %q, not %q", journal.PriorReceipt.Source, journal.Source)
+		}
 		if err := validateReceipt(journal.Category, journal.ID, *journal.PriorReceipt); err != nil {
 			return fmt.Errorf("invalid prior receipt: %w", err)
 		}
@@ -858,8 +1039,16 @@ func syncProductDerivedState(journal productTransactionJournal, committed bool) 
 		return syncVesktopTheme(journal, committed)
 	case "plugins":
 		return writePluginIndexLocked()
-	case "barstyles":
-		if err := writeBarStyleIndexLocked(); err != nil {
+	case "subshells", "barstyles":
+		// Keep the legacy bar view consistent during removal and recovery.
+		if journal.Category == "barstyles" && journal.Source == "" {
+			if err := writeBarStyleIndexLocked(); err != nil {
+				return err
+			}
+		}
+		// The shells index is rebuilt once the transaction has committed; the
+		// item's colour schemes and selection fallbacks belong to it.
+		if err := syncShellColorschemes(journal); err != nil {
 			return err
 		}
 	default:
@@ -874,15 +1063,22 @@ func syncProductDerivedState(journal productTransactionJournal, committed bool) 
 	if journal.Operation != "remove" {
 		return nil
 	}
-	selection, _ := selectionFor(journal.Category)
-	if committed {
-		return selection.applyFallback(journal.ID, journal.SelectionToken)
+	for _, selection := range transactionSelections(journal) {
+		var err error
+		if committed {
+			err = selection.setting.applyFallback(selection.id, journal.SelectionToken)
+		} else {
+			err = selection.setting.finishFallback(selection.id, journal.SelectionToken, false)
+		}
+		if err != nil {
+			return err
+		}
 	}
-	return selection.finishFallback(journal.ID, journal.SelectionToken, false)
+	return nil
 }
 
 func journalRevision(journal productTransactionJournal) StoreRevision {
-	return StoreRevision{Category: journal.Category, ID: journal.ID, Version: journal.Version, Operation: journal.Operation}
+	return StoreRevision{Source: journal.Source, Category: journal.Category, ID: journal.ID, Version: journal.Version, Operation: journal.Operation}
 }
 
 func currentStoreRevisionNumber() (uint64, error) {
@@ -897,7 +1093,8 @@ func currentStoreRevisionNumber() (uint64, error) {
 }
 
 func storeRevisionChangeMatches(current, change StoreRevision) bool {
-	return current.Category == change.Category &&
+	return current.Source == change.Source &&
+		current.Category == change.Category &&
 		current.ID == change.ID &&
 		current.Version == change.Version &&
 		current.Operation == change.Operation
@@ -911,8 +1108,11 @@ func storeTransactionLockPath() string {
 	return filepath.Join(storeStateDir(), "transactions.lock")
 }
 
-func productJournalPath(category, id string) string {
-	return filepath.Join(storeTransactionsDir(), category, id+".json")
+func productJournalPath(source, category, id string) string {
+	if source == "" {
+		return filepath.Join(storeTransactionsDir(), category, id+".json")
+	}
+	return filepath.Join(storeTransactionsDir(), "sources", source, category, id+".json")
 }
 
 func productInstallBackupPath(dst string) string {
@@ -924,17 +1124,33 @@ func productRemovalHoldPath(dst string) string {
 }
 
 func productDestination(category, id string) (string, string, error) {
-	if !validProductCategory(category) || !productIDPattern.MatchString(id) {
-		return "", "", fmt.Errorf("invalid product identity %s/%s", category, id)
-	}
-	var relative string
+	return sourceProductDestination("", category, id)
+}
+
+// canonicalProductDestination is the destination a product manifest declares,
+// whichever store serves it.
+func canonicalProductDestination(category, id string) string {
 	switch category {
 	case "rices":
-		relative = path.Join("ryoku", "rices", id)
+		return path.Join("ryoku", "rices", id)
 	case "lockscreens":
-		relative = path.Join("qylock", "themes", id)
+		return path.Join("qylock", "themes", id)
 	default:
-		relative = path.Join("ryoku", category, id)
+		return path.Join("ryoku", category, id)
+	}
+}
+
+// sourceProductDestination is where one source installs category/id: the
+// canonical destination for the official stores, and ryoku/sources/<source>/
+// <category>/<id> for a store the user added, so two stores never write the
+// same folder.
+func sourceProductDestination(source, category, id string) (string, string, error) {
+	if err := validateProductIdentity(source, category, id); err != nil {
+		return "", "", err
+	}
+	relative := canonicalProductDestination(category, id)
+	if source != "" {
+		relative = path.Join("ryoku", "sources", source, category, id)
 	}
 	root := productDestinationRoot(category)
 	return filepath.Join(root, filepath.FromSlash(relative)), relative, nil
@@ -984,7 +1200,16 @@ func fetchProductFileLive(ctx context.Context, cache *Cache, rel string, limit i
 }
 
 func fetchProductFileLiveProgress(ctx context.Context, cache *Cache, rel string, limit, base, total int64) ([]byte, error) {
-	if root, ok := localBase(cache.base); ok {
+	data, err := fetchProductFileFrom(ctx, cache, cache.base, rel, limit, base, total)
+	// the registry may have come from the fallback too; the manifest's hash decides either way
+	if err != nil && cache.fallback != "" {
+		return fetchProductFileFrom(ctx, cache, cache.fallback, rel, limit, base, total)
+	}
+	return data, err
+}
+
+func fetchProductFileFrom(ctx context.Context, cache *Cache, origin, rel string, limit, base, total int64) ([]byte, error) {
+	if root, ok := localBase(origin); ok {
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 		if err != nil {
 			return nil, err
@@ -995,7 +1220,7 @@ func fetchProductFileLiveProgress(ctx context.Context, cache *Cache, rel string,
 		reportProgress(ctx, "download", base+int64(len(data)), total)
 		return data, nil
 	}
-	url := cache.base + "/" + rel
+	url := origin + "/" + rel
 	separator := "?"
 	if strings.Contains(url, "?") {
 		separator = "&"
@@ -1038,33 +1263,21 @@ func validateProductPayload(data []byte, size int64, expectedHash string) error 
 	return nil
 }
 
-func verifyProductStage(ctx context.Context, root string, files []ReceiptFile) error {
-	total := int64(len(files))
+func verifyProductStage(ctx context.Context, root string, receipt Receipt) error {
+	if shellCategory(receipt.Category) {
+		reportProgress(ctx, "verify", 0, int64(len(receipt.Files)))
+		err := verifyShellBundle(filepath.Join(root, shellBundleName), receipt, "")
+		if err == nil {
+			reportProgressNow(ctx, "verify", int64(len(receipt.Files)), int64(len(receipt.Files)))
+		}
+		return err
+	}
+	total := int64(len(receipt.Files))
 	reportProgress(ctx, "verify", 0, total)
-	for index, file := range files {
+	for index, file := range receipt.Files {
 		target := filepath.Join(root, filepath.FromSlash(file.Destination))
-		info, err := os.Lstat(target)
-		if err != nil {
+		if err := verifyReceiptFile(target, file); err != nil {
 			return err
-		}
-		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() != file.Size {
-			return fmt.Errorf("staged file %s does not match manifest", target)
-		}
-		handle, err := os.Open(target)
-		if err != nil {
-			return err
-		}
-		hash := sha256.New()
-		_, copyErr := io.Copy(hash, handle)
-		closeErr := handle.Close()
-		if copyErr != nil {
-			return copyErr
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-		if fmt.Sprintf("%x", hash.Sum(nil)) != file.SHA256 {
-			return fmt.Errorf("staged file %s failed verification", target)
 		}
 		reportProgress(ctx, "verify", int64(index+1), total)
 	}
@@ -1073,21 +1286,19 @@ func verifyProductStage(ctx context.Context, root string, files []ReceiptFile) e
 }
 
 func verifyInstalledReceipt(dst string, receipt Receipt) error {
-	stored, err := readReceipt(receipt.Category, receipt.ID)
+	stored, err := readSourceReceipt(receipt.Source, receipt.Category, receipt.ID)
 	if err != nil {
 		return err
 	}
 	if stored.Version != receipt.Version || stored.Destination != receipt.Destination || len(stored.Files) != len(receipt.Files) {
 		return fmt.Errorf("installed receipt did not persist")
 	}
+	if shellCategory(receipt.Category) {
+		return verifyShellBundle(filepath.Join(dst, shellBundleName), receipt, "")
+	}
 	for _, file := range receipt.Files {
-		path := filepath.Join(dst, filepath.FromSlash(file.Destination))
-		info, err := os.Lstat(path)
-		if err != nil {
+		if err := verifyReceiptFile(filepath.Join(dst, filepath.FromSlash(file.Destination)), file); err != nil {
 			return err
-		}
-		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() != file.Size {
-			return fmt.Errorf("installed file %s does not match receipt", path)
 		}
 	}
 	return nil
@@ -1156,4 +1367,8 @@ func (pluginProvider) Remove(ctx context.Context, id string) error {
 
 func (bundleProvider) Remove(ctx context.Context, id string) error {
 	return removeProduct(ctx, "bundles", id)
+}
+
+func (profilesProvider) Remove(ctx context.Context, id string) error {
+	return removeProduct(ctx, profilesCategory, id)
 }

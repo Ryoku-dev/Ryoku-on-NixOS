@@ -32,6 +32,19 @@ func hexToRGB(hex string) (int, int, int) {
 	return 0, 0, 0
 }
 
+// light or dark from the surface luma, for templates that pick a default look
+func paletteMode(pal map[string]string) string {
+	bg := pal["surface"]
+	if bg == "" {
+		bg = pal["background"]
+	}
+	r, g, b := hexToRGB(bg)
+	if 0.299*float64(r)+0.587*float64(g)+0.114*float64(b) >= 127.5 {
+		return "light"
+	}
+	return "dark"
+}
+
 func paletteCarrier(pal map[string]string) map[string]any {
 	c := map[string]any{}
 	put := func(name, hex string) {
@@ -192,8 +205,36 @@ func loadMatugenConfig() matugenConfig {
 	return cfg
 }
 
-func saveMatugenConfig(cfg matugenConfig) error {
-	return atomicWrite(matugenConfigPath(), mustJSON(cfg), 0o644)
+// the ryogami setting behind each matugen.json field; the daemon is the file's one writer
+var matugenSettingKeys = map[string]string{
+	"mode":             "theme.mode",
+	"contrast":         "matugen.contrast",
+	"lightnessDark":    "matugen.lightnessDark",
+	"lightnessLight":   "matugen.lightnessLight",
+	"prefer":           "matugen.prefer",
+	"schemeType":       "matugen.schemeType",
+	"sourceColorIndex": "matugen.colorIndex",
+	"themeRyokuApps":   "matugen.themeRyokuApps",
+	"templates":        "matugen.templates",
+}
+
+// setMatugenFields sends fields as one batch so the shell repaints once; strict refuses an unknown field, a rice drops it
+func setMatugenFields(fields map[string]any, strict bool) error {
+	values := map[string]any{}
+	for field, v := range fields {
+		key, ok := matugenSettingKeys[field]
+		if !ok {
+			if strict {
+				return fmt.Errorf("matugen.json has no field %q", field)
+			}
+			continue
+		}
+		values[key] = v
+	}
+	if len(values) == 0 {
+		return nil
+	}
+	return riceRun("ryogami", "settings", "set", string(mustJSON(values)))
 }
 
 func runMatugenCmd(args []string) error {
@@ -207,18 +248,22 @@ func runMatugenCmd(args []string) error {
 		if len(args) < 2 {
 			return fmt.Errorf("matugen set requires JSON argument")
 		}
-		// Merge onto what is stored, never onto a zero struct: the caller sends the
-		// knobs its page owns, and a key it omits (themeRyokuApps, the roster) would
-		// otherwise be written as Go's zero value and silently turn app theming off.
-		cfg := loadMatugenConfig()
-		if err := json.Unmarshal([]byte(args[1]), &cfg); err != nil {
+		var fields map[string]any
+		if err := json.Unmarshal([]byte(args[1]), &fields); err != nil {
 			return err
 		}
-		// Persist knobs only. The shell daemon watches matugen.json and is the
-		// sole renderer of the palette, so it retints on this
-		// write; rendering here would fight it and, for matugen, author a
-		// divergent colors.json.
-		return saveMatugenConfig(cfg)
+		// a page sends only the apps it shows, so the roster merges onto the stored one
+		if apps, ok := fields["templates"].(map[string]any); ok {
+			roster, _ := readJSONMap(matugenConfigPath())["templates"].(map[string]any)
+			if roster == nil {
+				roster = map[string]any{}
+			}
+			for id, on := range apps {
+				roster[id] = on
+			}
+			fields["templates"] = roster
+		}
+		return setMatugenFields(fields, true)
 	case "render-apps":
 		pal := readPalette(filepath.Join(ryokuCacheDir(), "colors.json"))
 		if pal != nil {
@@ -229,6 +274,17 @@ func runMatugenCmd(args []string) error {
 	default:
 		return fmt.Errorf("unknown matugen subcommand %q", args[0])
 	}
+}
+
+// expandMatugenHome resolves the shipped ~/.config, ~/.cache and ~/.local/share
+// paths against the XDG dirs: matugen expands ~ to $HOME only, so a session that
+// points XDG_CONFIG_HOME elsewhere would otherwise look in the wrong place.
+func expandMatugenHome(toml string) string {
+	return strings.NewReplacer(
+		"~/.config/", configHome()+"/",
+		"~/.cache/", cacheHome()+"/",
+		"~/.local/share/", dataHome()+"/",
+	).Replace(toml)
 }
 
 // renderActiveTemplates generates matugen configs for enabled templates
@@ -270,12 +326,16 @@ func renderActiveTemplates(cfg matugenConfig, pal map[string]string) {
 	}
 
 	carrierPath := filepath.Join(cacheDir, "matugen-carrier.json")
-	carrier := map[string]any{"colors": paletteCarrier(pal)}
+	carrier := map[string]any{"colors": paletteCarrier(pal), "mode": paletteMode(pal)}
 	if err := atomicWrite(carrierPath, mustJSON(carrier), 0o644); err != nil {
 		return
 	}
 	// Always render core surface
-	runMatugen(filepath.Join(matugenDir, "config.toml"), carrierPath)
+	if core, err := os.ReadFile(filepath.Join(matugenDir, "config.toml")); err == nil {
+		activeCore := filepath.Join(cacheDir, "active-config.toml")
+		_ = os.WriteFile(activeCore, []byte(expandMatugenHome(string(core))), 0o644)
+		runMatugen(activeCore, carrierPath)
+	}
 
 	// Filter apps.toml entries based on cfg.Templates
 	appsTomlPath := filepath.Join(matugenDir, "apps.toml")
@@ -321,7 +381,7 @@ func renderActiveTemplates(cfg matugenConfig, pal map[string]string) {
 	}
 
 	activeAppsToml := filepath.Join(cacheDir, "active-apps.toml")
-	_ = os.WriteFile(activeAppsToml, []byte(strings.Join(activeSections, "\n")), 0o644)
+	_ = os.WriteFile(activeAppsToml, []byte(expandMatugenHome(strings.Join(activeSections, "\n"))), 0o644)
 
 	runMatugen(activeAppsToml, carrierPath)
 }

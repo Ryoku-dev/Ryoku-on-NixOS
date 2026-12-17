@@ -1,9 +1,10 @@
 import QtQuick
+import Lithic as Lc
 import Quickshell
 import Quickshell.Io
 import Ryoku.Ui.Singletons
 
-// Save, export and import for rices. Every command runs through one tracked Process:
+// Save, export, import and submit for rices. Every command runs through one tracked Process:
 // the backend prints JSON on success and an error on failure, so the toast reports what
 // actually happened and a refused folder keeps the dialog open to pick another.
 Item {
@@ -28,8 +29,8 @@ Item {
         root._prepare()
     }
 
-    property real reveal: 0
-    states: State { name: "open"; when: root.mode !== ""; PropertyChanges { target: root; reveal: 1 } }
+    // a binding, not a State: stepping aside interrupts the fade, and a State would then keep 1
+    property real reveal: root.mode !== "" && !(root.mode === "submit" && submitForm.starting) ? 1 : 0
     Behavior on reveal { NumberAnimation { duration: Theme.standard; easing.type: Theme.revealEasing } }
     visible: reveal > 0.01
 
@@ -51,6 +52,8 @@ Item {
         if (root.mode === "save") {
             nameField.text = ""
             root._loadPreflight()
+        } else if (root.mode === "submit") {
+            submitForm.begin(root.slug)
         } else {
             browser.mode = root.mode
             browser.open(root._startFolder())
@@ -87,6 +90,9 @@ Item {
             carryModel.clear()
             if (!d) return
             function add(label) { carryModel.append({ carry: label }) }
+            var styles = { lithic: I18n.tr("Lithic style"), material: I18n.tr("Material style"),
+                           adwaita: I18n.tr("Adwaita style"), fluent: I18n.tr("Fluent style") }
+            add(styles[d.style] || styles.lithic)
             if (d.wallpaper) add(d.live ? I18n.tr("Live wallpaper") : I18n.tr("Wallpaper"))
             add(d.fixed ? I18n.tr("Locked colours") : I18n.tr("Colours"))
             if (d.themeApps) add(I18n.tr("App colours"))
@@ -101,6 +107,7 @@ Item {
             if (d.decors > 0) add(I18n.tr("%1 decors").arg(d.decors))
             if (d.lock) add(I18n.tr("Lock screen"))
             if (d.fastfetch) add(I18n.tr("Fastfetch"))
+            if (d.prompt) add(I18n.tr("Terminal prompt"))
             var layers = d.layers || []
             if (layers.indexOf("input") >= 0) add(I18n.tr("Input"))
             if (layers.indexOf("brand") >= 0) add(I18n.tr("Brand mark"))
@@ -109,7 +116,7 @@ Item {
 
     property string job: ""
     property string jobBuf: ""
-    readonly property bool busy: preProc.running || jobProc.running
+    readonly property bool busy: preProc.running || jobProc.running || submitForm.busy
     Process {
         id: jobProc
         stdout: SplitParser { splitMarker: ""; onRead: data => root.jobBuf += data }
@@ -174,16 +181,19 @@ Item {
         if (root.shownMode === "save") return root.typedSlug !== ""
         if (root.shownMode === "export") return root.slug !== "" && browser.path !== ""
         if (root.shownMode === "import") return browser.riceFolder !== ""
+        if (root.shownMode === "submit") return submitForm.ready
         return false
     }
     function commit() {
         if (!root.ready) return
         if (root.shownMode === "save")
-            root._run("capture", ["ryoku-hub", "rice", "capture", nameField.text.trim(), "all"])
+            root._run("capture", ["ryoku-hub", "rice", "capture", "--force", nameField.text.trim(), "all"])
         else if (root.shownMode === "export")
             root._run("export", ["ryoku-hub", "rice", "export", root.slug, browser.path])
         else if (root.shownMode === "import")
             root._run("import", ["ryoku-hub", "rice", "import", browser.riceFolder])
+        else if (root.shownMode === "submit")
+            submitForm.commit()
     }
     function importNow(path) {
         browser.selected = path
@@ -195,7 +205,7 @@ Item {
             root.close()
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
             root.commit()
-        } else if (event.key === Qt.Key_Backspace && root.shownMode !== "save") {
+        } else if (event.key === Qt.Key_Backspace && browser.visible) {
             browser.up()
         }
         event.accepted = true
@@ -203,14 +213,18 @@ Item {
 
     readonly property string kicker: root.shownMode === "save" ? I18n.tr("Save look")
         : root.shownMode === "export" ? I18n.tr("Export")
+        : root.shownMode === "submit" ? I18n.tr("Submit to the Store")
         : I18n.tr("Import")
     readonly property string title: root.shownMode === "save" ? I18n.tr("Save this desktop as a rice")
-        : root.shownMode === "export" ? root.riceName
+        : root.shownMode === "export" || root.shownMode === "submit" ? root.riceName
         : I18n.tr("Import a rice")
     readonly property string lede: root.shownMode === "save"
         ? I18n.tr("Name it, and everything below is kept together so you can come back to it or pass it on.")
         : root.shownMode === "export"
         ? I18n.tr("Choose a folder to export into. The rice goes in a folder of its own, with a README and readable copies of its settings.")
+        : root.shownMode === "submit"
+        ? (submitForm.step === "form" ? I18n.tr("Fill this in, and GitHub opens with the form ready. Read it there and press Create pull request.")
+           : I18n.tr("Once it is accepted, everyone on Ryoku can install it."))
         : I18n.tr("Open the folder someone shared with you. Folders that hold a rice show its preview; pick one and import it.")
     readonly property string footnote: {
         if (root.shownMode === "save") {
@@ -219,6 +233,9 @@ Item {
                 ? I18n.tr("Replaces your saved rice “%1”.").arg(root.clashName)
                 : I18n.tr("Saved to your rices as “%1”.").arg(nameField.text.trim())
         }
+        if (root.shownMode === "submit")
+            return submitForm.sending ? I18n.tr("Checking it and sending it to GitHub. This can take a minute.")
+                : submitForm.problem || submitForm.missing
         if (root.shownMode === "export")
             return I18n.tr("Writes %1").arg(root.tidy(browser.path.replace(/\/+$/, "") + "/" + root.slug))
         if (browser.riceFolder !== "")
@@ -226,11 +243,13 @@ Item {
         return I18n.tr("Pick a folder marked Rice.")
     }
     readonly property string actionLabel: root.busy
-        ? (root.shownMode === "save" ? I18n.tr("Saving") : root.shownMode === "export" ? I18n.tr("Exporting") : I18n.tr("Importing"))
+        ? (root.shownMode === "save" ? I18n.tr("Saving") : root.shownMode === "export" ? I18n.tr("Exporting") : root.shownMode === "submit" ? I18n.tr("Sending") : I18n.tr("Importing"))
         : (root.shownMode === "save" ? (root.clashName !== "" ? I18n.tr("Replace") : I18n.tr("Save"))
-           : root.shownMode === "export" ? I18n.tr("Export here") : I18n.tr("Import"))
+           : root.shownMode === "export" ? I18n.tr("Export here")
+           : root.shownMode === "submit" ? (submitForm.step === "signin" ? I18n.tr("Sign in") : I18n.tr("Submit"))
+           : I18n.tr("Import"))
     readonly property string actionGlyph: root.shownMode === "save" ? "\u{f0193}"
-        : root.shownMode === "export" ? "\u{f0207}" : "\u{f02fa}"
+        : root.shownMode === "export" ? "\u{f0207}" : root.shownMode === "submit" ? "\u{f0552}" : "\u{f02fa}"
 
     Scrim {
         anchors.fill: parent
@@ -239,20 +258,24 @@ Item {
         onDismissed: root.close()
     }
 
-    Rectangle {
+    Lc.CutRect {
         id: card
         anchors.centerIn: parent
-        readonly property bool compact: root.shownMode === "save"
+        readonly property bool account: root.shownMode === "submit" && submitForm.step !== "form"
+        readonly property bool compact: root.shownMode === "save" || card.account
         width: Math.min(parent.width - 100 * Theme.scale, (compact ? 640 : 900) * Theme.scale)
-        height: compact
+        height: card.account
+            ? header.implicitHeight + foot.height + 150 * Theme.scale
+            : compact
             ? Math.min(parent.height - 100 * Theme.scale, saveBody.implicitHeight + header.implicitHeight + foot.height + 76 * Theme.scale)
             : Math.min(parent.height - 100 * Theme.scale, 620 * Theme.scale)
         opacity: root.reveal
         transform: Translate { y: (1 - root.reveal) * 12 * Theme.scale }
 
-        color: Theme.withAlpha(Theme.surface, 0.99)
-        border.width: 1
-        border.color: Theme.withAlpha(Theme.outline, 0.58)
+        cut: Lc.LithicTokens.cut.large * Theme.scale
+        fill: Lc.Lithic.stone4
+        strokeWidth: 1
+        strokeColor: Lc.Lithic.vein
 
         MouseArea { anchors.fill: parent }
 
@@ -370,6 +393,16 @@ Item {
                 anchors.fill: parent
                 onRiceActivated: (path) => root.importNow(path)
             }
+            RiceSubmit {
+                id: submitForm
+                visible: root.shownMode === "submit"
+                anchors.fill: parent
+                state: root.state
+                onSent: {
+                    root.close()
+                    root.state.hideRequested()
+                }
+            }
         }
 
         Item {
@@ -392,10 +425,13 @@ Item {
                 anchors.rightMargin: 16 * Theme.scale
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.footnote
-                elide: Text.ElideMiddle
+                elide: root.shownMode === "submit" ? Text.ElideRight : Text.ElideMiddle
+                wrapMode: root.shownMode === "submit" ? Text.WordWrap : Text.NoWrap
+                maximumLineCount: root.shownMode === "submit" ? 3 : 1
                 font.family: Theme.sans; font.weight: Font.Medium
                 font.pixelSize: Theme.fontBody
-                color: root.clashName !== "" && root.shownMode === "save"
+                color: root.shownMode === "submit" && submitForm.problem !== "" ? Lc.Lithic.jasper
+                    : root.clashName !== "" && root.shownMode === "save"
                     ? Theme.tertiary
                     : Theme.withAlpha(Theme.surfaceText, 0.68)
                 renderType: Text.NativeRendering

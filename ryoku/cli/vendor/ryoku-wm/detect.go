@@ -18,7 +18,7 @@ import (
 const (
 	ProviderHyprland = "hyprland"
 	ProviderNiri     = "niri"
-	ProviderMango    = "mango"
+	ProviderUmbriel  = "umbriel"
 )
 
 // RetiredCompositorArtifacts names the state a removed provider left on
@@ -32,19 +32,31 @@ type RetiredCompositorArtifacts struct {
 	SessionHandle  string
 }
 
-func RetiredCompositor() RetiredCompositorArtifacts {
-	// NixOS keeps MangoWM as a supported third provider. Upstream Arch retired
-	// it, but there is no retired compositor to migrate on this port. Keep the
-	// API so shared doctor/updater code stays in sync with upstream.
-	return RetiredCompositorArtifacts{}
+// RetiredCompositors preserves enough package and session identity to move
+// older installations to an installed, supported provider.
+func RetiredCompositors() []RetiredCompositorArtifacts {
+	return []RetiredCompositorArtifacts{
+		{
+			VariantPackage: "ryoku-desktop-mango",
+			Packages:       []string{"mangowm"},
+			ConfigDir:      "mango",
+			ProviderBinary: "ryoku-wm-mango",
+			SessionHandle:  "MANGO_INSTANCE_SIGNATURE",
+		},
+		{
+			VariantPackage: "ryoku-desktop-wayfire",
+			Packages:       []string{"wayfire", "wlopm"},
+			ConfigDir:      "wayfire",
+			ProviderBinary: "ryoku-wm-wayfire",
+			SessionHandle:  "WAYFIRE_SOCKET",
+		},
+	}
 }
 
-// RetiredCompositorLive is deliberately conservative: a process carrying the
-// retired session handle may still belong to that session, so cleanup waits
-// until the user is in a supported one.
-func RetiredCompositorLive() bool {
-	handle := RetiredCompositor().SessionHandle
-	return handle != "" && strings.TrimSpace(os.Getenv(handle)) != ""
+// RetiredCompositorLive avoids removing the running session's package and
+// config before the user has logged into a supported compositor.
+func RetiredCompositorLive(retired RetiredCompositorArtifacts) bool {
+	return strings.TrimSpace(os.Getenv(retired.SessionHandle)) != ""
 }
 
 type Detection struct {
@@ -75,8 +87,7 @@ var envProviders = []struct {
 	{"HYPRLAND_INSTANCE_SIGNATURE", ProviderHyprland, hyprlandSockets},
 	// niri exports the socket path itself.
 	{"NIRI_SOCKET", ProviderNiri, func(h string) []string { return []string{h} }},
-	// Mango exports its IPC socket path directly.
-	{"MANGO_INSTANCE_SIGNATURE", ProviderMango, func(h string) []string { return []string{h} }},
+	{"UMBRIEL_SOCKET", ProviderUmbriel, func(h string) []string { return []string{h} }},
 }
 
 // SessionHandles names the environment variables a compositor session carries
@@ -143,7 +154,7 @@ func handleAlive(sockets []string) bool {
 var configDirs = map[string]string{
 	ProviderHyprland: "hypr",
 	ProviderNiri:     "niri",
-	ProviderMango:    "mango",
+	ProviderUmbriel:  "umbriel",
 }
 
 func ConfigDir(name string) string { return configDirs[name] }
@@ -169,7 +180,7 @@ func LeafScriptsDir(name string) string {
 var configEntries = map[string]string{
 	ProviderHyprland: "hyprland.lua",
 	ProviderNiri:     "config.kdl",
-	ProviderMango:    "config.conf",
+	ProviderUmbriel:  "config.toml",
 }
 
 // ConfigEntry returns the entry point of a provider's config tree as a path
@@ -188,7 +199,6 @@ func ConfigEntry(name string) string {
 // write has no effect and the installer skips it.
 var gpuPinFile = map[string]string{
 	ProviderHyprland: "gpu.lua",
-	ProviderMango:    "gpu.conf",
 }
 
 // GpuPinFile returns a provider's render-pin file inside its config dir, or
@@ -213,8 +223,9 @@ var configSeeds = map[string][]string{
 	// monitors_user.kdl by name and a missing include is a hard config error,
 	// so the file has to exist from first boot. Being a seed is also what stops
 	// an update re-laying it over a user's edits.
-	ProviderNiri:  {"monitors.kdl", "gpu.kdl", "keyboard.kdl", "user.kdl", "monitors_user.kdl"},
-	ProviderMango: {"monitors.conf", "gpu.conf", "keyboard.conf", "user.conf", "monitors_user.conf"},
+	ProviderNiri: {"monitors.kdl", "gpu.kdl", "keyboard.kdl", "user.kdl", "monitors_user.kdl"},
+	// Required includes; seeded once and never re-laid by an update.
+	ProviderUmbriel: {"keyboard.toml", "gpu.toml", "monitors.toml", "user.toml"},
 }
 
 // ConfigSeeds returns the seeded, machine-owned files for a provider, as paths
@@ -256,7 +267,7 @@ func ConfigUserOwned(name string) []string {
 var configFiles = map[string][]string{
 	ProviderHyprland: {"hypr/user.lua", "hypr/monitors_user.lua", "hypr/modules"},
 	ProviderNiri:     {"niri/user.kdl", "niri/monitors_user.kdl"},
-	ProviderMango:    {"mango/user.conf", "mango/monitors_user.conf"},
+	ProviderUmbriel:  {"umbriel/user.toml"},
 }
 
 // generatedConfig are the files a provider's apply authors from the store, as
@@ -264,9 +275,16 @@ var configFiles = map[string][]string{
 // copy the updater re-lays. A pure function of the store, so clearing the store
 // clears these, and a reset that restores pure defaults removes them.
 var generatedConfig = map[string][]string{
-	ProviderHyprland: {"hypr/settings.lua", "hypr/settings_window.lua", "hypr/rebinds.lua", "ryoku/user_edits/hypr/settings.lua", "ryoku/user_edits/hypr/settings_window.lua", "ryoku/user_edits/hypr/rebinds.lua"},
+	ProviderHyprland: {"hypr/settings.lua", "hypr/rebinds.lua", "ryoku/user_edits/hypr/settings.lua", "ryoku/user_edits/hypr/rebinds.lua"},
 	ProviderNiri:     {"niri/settings.kdl", "niri/rebinds.kdl", "ryoku/user_edits/niri/settings.kdl", "ryoku/user_edits/niri/rebinds.kdl"},
-	ProviderMango:    {"mango/settings.conf", "mango/rebinds.conf", "ryoku/user_edits/mango/settings.conf", "ryoku/user_edits/mango/rebinds.conf"},
+	ProviderUmbriel:  {"umbriel/settings.toml", "umbriel/rebinds.toml", "ryoku/user_edits/umbriel/settings.toml", "ryoku/user_edits/umbriel/rebinds.toml"},
+}
+
+// retiredGeneratedConfig are files a provider's apply authored once and no
+// longer does, relative to ~/.config. Nothing loads them, but the overlay would
+// re-lay its copy into the live tree on every update, so doctor removes them.
+var retiredGeneratedConfig = map[string][]string{
+	ProviderHyprland: {"hypr/settings_window.lua", "ryoku/user_edits/hypr/settings_window.lua"},
 }
 
 // ConfigFiles are a provider's user-editable config paths (the hand-edit escape
@@ -281,42 +299,34 @@ func GeneratedConfig(name string) []string {
 	return append([]string(nil), generatedConfig[name]...)
 }
 
-const generatedBaselineMarkerPrefix = "# ryoku-baseline-sha256="
-
-// GeneratedConfigBaselineMarker identifies a provider render with the baseline
-// it was composed from. Providers without a whole-file baseline return no mark.
-func GeneratedConfigBaselineMarker(name string, baseline []byte) string {
-	return ""
-}
-
-// GeneratedConfigIsRender distinguishes provider-authored output from a
-// user_edits fork. The legacy header keeps pre-marker renders upgradeable.
-func GeneratedConfigIsRender(name string, body []byte) bool {
-	return false
-}
-
-// GeneratedConfigStale reports whether an existing whole-file render was
-// composed from a different shipped baseline. A missing baseline means the
-// provider is not shipped by this config base, so its retained tree is left
-// alone.
-func GeneratedConfigStale(name, baseConfigDir, configHome string) bool {
+// ConfigReady checks the files the session needs to read. A package can
+// install the static tree even if rendering a mandatory include failed.
+func ConfigReady(name, home string) bool {
 	entry := ConfigEntry(name)
-	if entry == "" {
+	if home == "" || entry == "" {
 		return false
 	}
-	baseline, err := os.ReadFile(filepath.Join(baseConfigDir, entry))
-	if err != nil {
-		return false
+	required := []string{entry}
+	if name == ProviderNiri || name == ProviderUmbriel {
+		required = append(required, ConfigSeeds(name)...)
+		required = append(required, GeneratedConfig(name)...)
 	}
-	mark := GeneratedConfigBaselineMarker(name, baseline)
-	if mark == "" {
-		return false
+	for _, rel := range required {
+		if filepath.Dir(rel) != ConfigDir(name) {
+			continue
+		}
+		info, err := os.Stat(filepath.Join(home, rel))
+		if err != nil || !info.Mode().IsRegular() {
+			return false
+		}
 	}
-	rendered, err := os.ReadFile(filepath.Join(configHome, entry))
-	if err != nil {
-		return false
-	}
-	return !bytes.HasPrefix(rendered, []byte(mark+"\n"))
+	return true
+}
+
+// RetiredGeneratedConfig are the config files a provider's apply used to
+// author, relative to ~/.config. Empty for an unknown provider.
+func RetiredGeneratedConfig(name string) []string {
+	return append([]string(nil), retiredGeneratedConfig[name]...)
 }
 
 // ResetPaths are the config files a factory reset removes for a provider, as
@@ -330,9 +340,21 @@ func ResetPaths(name string) []string {
 }
 
 // Providers is stable order, so generated config and installer prompts do not
-// reshuffle between runs.
+// reshuffle between runs. Every provider the seam knows is offered: each has
+// a published variant package and an official-repository compositor source
+// (see CompositorPackageSource), so offering and delivering read one list.
 func Providers() []string {
-	return []string{ProviderHyprland, ProviderNiri, ProviderMango}
+	return AllProviders()
+}
+
+// AllProviders is every provider this seam knows, offered or not. Delivery
+// reads it rather than Providers: a variant package can be installed by hand
+// while its provider is still hidden from the installers and the Hub switch, and
+// a config tree whose required includes are never rendered leaves that
+// compositor with no session at all. Offering a provider and delivering its
+// files are separate decisions, so they read separate lists.
+func AllProviders() []string {
+	return []string{ProviderHyprland, ProviderNiri, ProviderUmbriel}
 }
 
 // compositorBins is the executable each provider's session runs. Named in the
@@ -341,7 +363,15 @@ func Providers() []string {
 var compositorBins = map[string]string{
 	ProviderHyprland: "Hyprland",
 	ProviderNiri:     "niri",
-	ProviderMango:    "mango",
+	ProviderUmbriel:  "umbriel",
+}
+
+// Official wayland-session entries may start a wrapper that sets up the
+// session environment before it runs the compositor.
+var sessionLaunchers = map[string]string{
+	ProviderHyprland: "start-hyprland",
+	ProviderNiri:     "niri-session",
+	ProviderUmbriel:  "start-umbriel",
 }
 
 // VariantPackage returns the package that owns a known provider's Ryoku
@@ -357,12 +387,16 @@ func VariantPackage(name string) string {
 // provider's installed compositor executable. Session filenames are not
 // authoritative: distribution packages may choose their own names.
 func SessionOffered(name string, dirs []string) bool {
+	return sessionEntry(name, dirs) != ""
+}
+
+func sessionEntry(name string, dirs []string) string {
 	bin := compositorBins[name]
 	if bin == "" {
-		return false
+		return ""
 	}
 	if _, err := exec.LookPath(bin); err != nil {
-		return false
+		return ""
 	}
 	for _, dir := range dirs {
 		entries, err := os.ReadDir(dir)
@@ -373,18 +407,19 @@ func SessionOffered(name string, dirs []string) bool {
 			if entry.IsDir() || filepath.Ext(entry.Name()) != ".desktop" {
 				continue
 			}
-			body, err := os.ReadFile(filepath.Join(dir, entry.Name()))
-			if err == nil && desktopEntryLaunches(body, bin) {
-				return true
+			path := filepath.Join(dir, entry.Name())
+			body, err := os.ReadFile(path)
+			if err == nil && desktopEntryLaunches(body, bin, sessionLaunchers[name]) {
+				return path
 			}
 		}
 	}
-	return false
+	return ""
 }
 
-func desktopEntryLaunches(body []byte, bin string) bool {
+func desktopEntryLaunches(body []byte, bin, launcher string) bool {
 	inDesktopEntry := false
-	binBytes := []byte(bin)
+	launches := false
 	for len(body) > 0 {
 		line := body
 		if i := bytes.IndexByte(body, '\n'); i >= 0 {
@@ -409,27 +444,40 @@ func desktopEntryLaunches(body []byte, bin string) bool {
 		for end < len(value) && value[end] != ' ' && value[end] != '\t' {
 			end++
 		}
-		executable := bytes.Trim(value[:end], `"'`)
-		if slash := bytes.LastIndexByte(executable, '/'); slash >= 0 {
-			executable = executable[slash+1:]
+		executable := string(bytes.Trim(value[:end], `"'`))
+		if _, err := exec.LookPath(executable); err != nil {
+			return false
 		}
-		if bytes.Equal(executable, binBytes) {
-			return true
+		if bytes.Equal(key, []byte("Exec")) {
+			base := filepath.Base(executable)
+			launches = base == bin || base == launcher
 		}
 	}
-	return false
+	return launches
 }
 
 // sessionEntryDirs are the directories a greeter lists wayland-session entries
 // from: SDDM's configured SessionDir first, then the XDG data dirs every
 // greeter scans. A var so a test can point the scan at a sandbox tree.
 var sessionEntryDirs = func() []string {
-	dirs := []string{"/usr/local/share/wayland-sessions", "/usr/share/wayland-sessions"}
+	dirs := []string{}
+
+	// Use the actual SDDM session directory configured by NixOS.
+	if d := strings.TrimSpace(os.Getenv("RYOKU_SDDM_SESSION_DIR")); d != "" {
+		dirs = append(dirs, d)
+	}
+
+	dirs = append(dirs,
+		"/usr/local/share/wayland-sessions",
+		"/usr/share/wayland-sessions",
+	)
+
 	for _, d := range filepath.SplitList(os.Getenv("XDG_DATA_DIRS")) {
 		if d != "" {
 			dirs = append(dirs, filepath.Join(d, "wayland-sessions"))
 		}
 	}
+
 	return dirs
 }
 
@@ -443,11 +491,8 @@ func SessionGap(name string) string {
 	if _, err := exec.LookPath(compositorBins[name]); err != nil {
 		return "compositor"
 	}
-	entry := name + ".desktop"
-	for _, d := range sessionEntryDirs() {
-		if _, err := os.Stat(filepath.Join(d, entry)); err == nil {
-			return ""
-		}
+	if SessionOffered(name, sessionEntryDirs()) {
+		return ""
 	}
 	return "entry"
 }

@@ -6,9 +6,11 @@ package main
 // cpuTunables is unit-tested without executing either command.
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"os/exec"
 	"strconv"
 )
@@ -26,6 +28,13 @@ type cpuCaps struct {
 	} `json:"battery"`
 	ASPM *segmentCap `json:"aspm"`
 	Idle *idleCaps   `json:"idle"`
+	Lid  *lidCaps    `json:"lid"`
+}
+
+// lidCaps mirrors `ryoku-power capabilities --json` .lid, present only on a
+// laptop: the closed-lid policy ryoku-clamshell applies.
+type lidCaps struct {
+	KeepRunningOnAC bool `json:"keepRunningOnAc"`
 }
 
 type cpuKnobCaps struct {
@@ -41,9 +50,10 @@ type segmentCap struct {
 }
 
 type sliderCap struct {
-	Min     float64 `json:"min"`
-	Max     float64 `json:"max"`
-	Current float64 `json:"current"`
+	Min     float64  `json:"min"`
+	Max     float64  `json:"max"`
+	Current float64  `json:"current"`
+	Options []string `json:"options"`
 }
 
 // idleCaps mirrors `ryoku-power capabilities --json` .idle: the merged idle
@@ -173,7 +183,7 @@ func cpuTunables(caps cpuCaps, def profileDef) []Tunable {
 		out = append(out, Tunable{
 			GPU: "cpu", ID: "governor", Label: "Governor",
 			Kind: "segment", Options: c.Options,
-			Value: firstNonEmpty(def.Governor, c.Current),
+			Value: cmp.Or(def.Governor, c.Current),
 			Risk:  "safe", Src: "scaling_governor", Desc: cpuDesc,
 		})
 	}
@@ -181,7 +191,7 @@ func cpuTunables(caps cpuCaps, def profileDef) []Tunable {
 		out = append(out, Tunable{
 			GPU: "cpu", ID: "epp", Label: "Energy preference",
 			Kind: "segment", Options: c.Options,
-			Value: firstNonEmpty(def.EPP, c.Current),
+			Value: cmp.Or(def.EPP, c.Current),
 			Risk:  "safe", Src: "energy_performance_preference", Desc: cpuDesc,
 		})
 	}
@@ -201,18 +211,24 @@ func cpuTunables(caps cpuCaps, def profileDef) []Tunable {
 		out = append(out, Tunable{
 			GPU: "cpu", ID: "platformProfile", Label: "Thermal profile",
 			Kind: "segment", Options: c.Options,
-			Value: firstNonEmpty(def.PlatformProfile, c.Current),
+			Value: cmp.Or(def.PlatformProfile, c.Current),
 			Risk:  "safe", Src: "platform_profile", Desc: cpuDesc,
 		})
 	}
 	if caps.Battery != nil && caps.Battery.ChargeLimit != nil {
 		cl := caps.Battery.ChargeLimit
-		out = append(out, Tunable{
+		tunable := Tunable{
 			GPU: "battery", ID: "chargeLimit", Label: "Charge limit",
 			Kind: "slider", Unit: "%",
 			Min: cl.Min, Max: cl.Max, Current: cl.Current,
-			Risk: "safe", Src: "charge_control_end_threshold", Desc: batDesc,
-		})
+			Risk: "safe", Src: "battery charge threshold", Desc: batDesc,
+		}
+		if len(cl.Options) > 0 {
+			tunable.Kind = "segment"
+			tunable.Options = cl.Options
+			tunable.Value = strconv.Itoa(int(cl.Current))
+		}
+		out = append(out, tunable)
 	}
 	if caps.ASPM != nil {
 		out = append(out, Tunable{
@@ -240,6 +256,14 @@ func cpuTunables(caps cpuCaps, def profileDef) []Tunable {
 			idleStepper("ac.suspendSec", "Suspend", idle.AC.SuspendSec, 240),
 		)
 	}
+	if lid := caps.Lid; lid != nil {
+		out = append(out, Tunable{
+			GPU: "lid", ID: "keepRunningOnAc", Label: "Keep running with the lid closed",
+			Kind: "toggle", Value: onOff(lid.KeepRunningOnAC),
+			Risk: "safe", Src: "power.json lid.keepRunningOnAc",
+			Desc: "On AC, a lid close locks and blanks the panel instead of suspending",
+		})
+	}
 	return out
 }
 
@@ -256,6 +280,8 @@ func cpuSet(scope, id, value string) error {
 		}
 	case "idle":
 		return idleSet(id, value)
+	case "lid":
+		return lidSet(id, value)
 	}
 	return ttyRun(ryokuHostBin, "power", "profile", "set", scope, id, value)
 }
@@ -313,4 +339,35 @@ func idleSet(id, value string) error {
 		return err
 	}
 	return exec.Command("ryoku-idle", "apply").Run()
+}
+
+// lidStoredValue maps the page's toggle to what power.json stores. Pure, so the
+// conversion is unit-tested without shelling out.
+func lidStoredValue(id, value string) (string, error) {
+	if id != "keepRunningOnAc" {
+		return "", fmt.Errorf("unknown lid knob: %s", id)
+	}
+	if value == "on" || value == "true" {
+		return "true", nil
+	}
+	return "false", nil
+}
+
+// lidSet persists the closed-lid policy and re-runs the shared sync so a lid
+// already shut is re-evaluated at once. The sync can decline (an inactive
+// session, a lid owner that is not ready); the setting is still saved, so a
+// failed sync is not reported as a failed save. The sync error is logged
+// separately so the user knows a lid that is already shut was not re-evaluated.
+func lidSet(id, value string) error {
+	stored, err := lidStoredValue(id, value)
+	if err != nil {
+		return err
+	}
+	if err := ttyRun(ryokuHostBin, "power", "lid", "set", id, stored); err != nil {
+		return err
+	}
+	if err := exec.Command("ryoku-clamshell", "lid", "sync").Run(); err != nil {
+		fmt.Fprintf(os.Stderr, "ryoku-hub: lid sync: %v (setting saved; a lid already shut will be re-evaluated on the next policy event)\n", err)
+	}
+	return nil
 }

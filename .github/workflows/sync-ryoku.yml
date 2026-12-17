@@ -5,15 +5,11 @@ on:
     - cron: '*/20 * * * *'
   workflow_dispatch:
     inputs:
-      lane:
-        description: Ryoku lane to sync
+      target_branch:
+        description: Branch to sync Ryoku into
         required: true
-        default: both
-        type: choice
-        options:
-          - unstable
-          - stable
-          - both
+        default: main
+        type: string
 
 permissions:
   contents: write
@@ -22,38 +18,13 @@ permissions:
   checks: write
 
 jobs:
-  select:
-    name: Select lanes
-    runs-on: ubuntu-24.04
-    outputs:
-      lanes: ${{ steps.lanes.outputs.lanes }}
-    steps:
-      - name: Select lanes
-        id: lanes
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          REQUESTED_LANE: ${{ inputs.lane }}
-        run: |
-          if [[ $EVENT_NAME == schedule || $REQUESTED_LANE == both ]]; then
-            echo 'lanes=["unstable","stable"]' >> "$GITHUB_OUTPUT"
-          elif [[ $REQUESTED_LANE == unstable || $REQUESTED_LANE == stable ]]; then
-            printf 'lanes=[\"%s\"]\n' "$REQUESTED_LANE" >> "$GITHUB_OUTPUT"
-          else
-            echo 'invalid lane selection' >&2
-            exit 1
-          fi
-
   sync:
-    name: Sync ${{ matrix.lane }}
-    needs: select
+    name: Sync unstable
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        lane: ${{ fromJSON(needs.select.outputs.lanes) }}
     concurrency:
-      group: ryoku-sync-${{ matrix.lane }}
+      group: ryoku-sync-unstable
       cancel-in-progress: false
 
     steps:
@@ -66,7 +37,8 @@ jobs:
         id: sync
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: nix/sync/ryoku-sync --lane "${{ matrix.lane }}"
+          TARGET_BRANCH: ${{ inputs.target_branch || 'main' }}
+        run: nix/sync/ryoku-sync --base-branch "$TARGET_BRANCH"
 
       - name: Save sync result
         if: always()
@@ -80,42 +52,35 @@ jobs:
             --arg head "$HEAD_SHA" \
             --arg conflicts "$CONFLICTS" \
             '{created: $created, head: $head, conflicts: $conflicts}' \
-            > "sync-${{ matrix.lane }}.json"
+            > "sync-unstable.json"
 
       - name: Upload sync result
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: sync-${{ matrix.lane }}-result
-          path: sync-${{ matrix.lane }}.json
+          name: sync-unstable-result
+          path: sync-unstable.json
           if-no-files-found: error
 
   checks:
-    name: Check ${{ matrix.lane }} sync
-    needs:
-      - select
-      - sync
-    if: always() && needs.select.result == 'success'
+    name: Check unstable sync
+    needs: sync
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        lane: ${{ fromJSON(needs.select.outputs.lanes) }}
     concurrency:
-      group: ryoku-sync-checks-${{ matrix.lane }}
+      group: ryoku-sync-checks-unstable
       cancel-in-progress: true
 
     steps:
       - name: Download sync result
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: sync-${{ matrix.lane }}-result
+          name: sync-unstable-result
 
       - name: Read sync result
         id: result
         run: |
-          file="sync-${{ matrix.lane }}.json"
+          file="sync-unstable.json"
           created=$(jq -r '.created' "$file")
           head=$(jq -r '.head' "$file")
           conflicts=$(jq -r '.conflicts' "$file")

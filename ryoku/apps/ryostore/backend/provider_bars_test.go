@@ -73,11 +73,12 @@ func newBarProviderFixture(t *testing.T) barProviderFixture {
 	t.Cleanup(func() { barStyleShellPatch = previousPatch })
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(t.TempDir(), "cache"))
 
-	scene := []byte("import QtQuick\nItem { property string marker: \"obi-v1\" }\n")
+	scene := []byte("import QtQuick\nItem { property string marker: \"testbar-v1\" }\n")
 	sceneHash := sha256.Sum256(scene)
 	manifest := ProductManifest{
-		Schema: 1, ID: "obi", Category: "barstyles", Version: "1.0.0",
-		Destination: "ryoku/barstyles/obi",
+		Schema: 1, ID: "testbar", Category: "barstyles", Version: "1.0.0",
+		Destination: "ryoku/barstyles/testbar",
+		Shell:       &ShellManifest{Entry: "Scene.qml", FrameHost: "each", StandaloneBar: true},
 		Files: []ProductFile{{
 			Source: "Scene.qml", Destination: "Scene.qml", Mode: "0644",
 			Size: int64(len(scene)), SHA256: fmt.Sprintf("%x", sceneHash), Install: true,
@@ -89,7 +90,7 @@ func newBarProviderFixture(t *testing.T) barProviderFixture {
 	}
 	manifestDigest := sha256.Sum256(manifestRaw)
 	entry := ProductEntry{
-		ID: "obi", Name: "Obi", Version: "1.0.0", Path: "barstyles/obi",
+		ID: "testbar", Name: "Obi", Version: "1.0.0", Path: "barstyles/testbar",
 		Author: "Ryoku Team", Summary: "Floating sash", Description: "A complete bar scene.",
 		Tags: []string{"top"}, Accent: "#b86b5f", Surface: "#11100f",
 		Preview: "assets/preview.webp", Screenshots: []string{}, Manifest: "manifest.json",
@@ -103,9 +104,9 @@ func newBarProviderFixture(t *testing.T) barProviderFixture {
 		switch r.URL.Path {
 		case "/barstyles/registry.json":
 			_, _ = w.Write(registryRaw)
-		case "/barstyles/obi/manifest.json":
+		case "/barstyles/testbar/manifest.json":
 			_, _ = w.Write(manifestRaw)
-		case "/barstyles/obi/Scene.qml":
+		case "/barstyles/testbar/Scene.qml":
 			_, _ = w.Write(scene)
 		default:
 			http.NotFound(w, r)
@@ -124,7 +125,7 @@ func TestBarProviderUsesRegistryReceiptsAndDerivedIndex(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(config), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(config, []byte("{\"barStyle\":\"obi\",\"keep\":true}\n"), 0o644); err != nil {
+	if err := os.WriteFile(config, []byte("{\"barStyle\":\"testbar\",\"keep\":true}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	provider := barProvider{cache: fixture.cache, shellConfig: config}
@@ -140,19 +141,23 @@ func TestBarProviderUsesRegistryReceiptsAndDerivedIndex(t *testing.T) {
 	if orpheus := barStyleByID(items, "orpheus"); orpheus == nil || orpheus.Active {
 		t.Fatalf("an uninstalled selection must not mark Orpheus active: %+v", orpheus)
 	}
-	if obi := barStyleByID(items, "obi"); obi == nil || obi.Installed || obi.Active {
-		t.Fatalf("initial external item = %+v", obi)
+	if testbar := barStyleByID(items, "testbar"); testbar == nil || testbar.Installed || testbar.Active {
+		t.Fatalf("initial external item = %+v", testbar)
 	}
 
-	if err := provider.Install(context.Background(), "obi"); err != nil {
+	if err := provider.Install(context.Background(), "testbar"); err != nil {
 		t.Fatal(err)
 	}
-	dst, _, err := productDestination("barstyles", "obi")
+	dst, _, err := productDestination("barstyles", "testbar")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if body, err := os.ReadFile(filepath.Join(dst, "Scene.qml")); err != nil || string(body) != string(fixture.scene) {
-		t.Fatalf("installed scene = %q, err=%v", body, err)
+	installed, err := readReceipt("barstyles", "testbar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyShellBundle(filepath.Join(dst, shellBundleName), installed, ""); err != nil {
+		t.Fatal(err)
 	}
 	var rows []barStyleIndexRow
 	if raw, err := os.ReadFile(barStyleIndexPath()); err != nil {
@@ -160,12 +165,12 @@ func TestBarProviderUsesRegistryReceiptsAndDerivedIndex(t *testing.T) {
 	} else if err := json.Unmarshal(raw, &rows); err != nil {
 		t.Fatal(err)
 	}
-	wantRow := barStyleIndexRow{ID: "obi", Version: "1.0.0", Scene: "Scene.qml"}
-	receipt, err := readReceipt("barstyles", "obi")
+	wantRow := barStyleIndexRow{ID: "testbar", Version: "1.0.0", Scene: "Scene.qml"}
+	receipt, err := readReceipt("barstyles", "testbar")
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantRow.View = barStyleViews.path("obi", receipt)
+	wantRow.View = barStyleViews.path("testbar", receipt)
 	if len(rows) != 1 || rows[0] != wantRow {
 		t.Fatalf("installed index = %+v", rows)
 	}
@@ -178,11 +183,11 @@ func TestBarProviderUsesRegistryReceiptsAndDerivedIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if obi := barStyleByID(items, "obi"); obi == nil || !obi.Installed || !obi.Active {
-		t.Fatalf("installed item = %+v", obi)
+	if testbar := barStyleByID(items, "testbar"); testbar == nil || !testbar.Installed || !testbar.Active {
+		t.Fatalf("installed item = %+v", testbar)
 	}
 
-	if err := provider.Remove(context.Background(), "obi"); err != nil {
+	if err := provider.Remove(context.Background(), "testbar"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(dst); !os.IsNotExist(err) {
@@ -199,7 +204,7 @@ func TestBarProviderUsesRegistryReceiptsAndDerivedIndex(t *testing.T) {
 	} else if err := json.Unmarshal(raw, &shell); err != nil {
 		t.Fatal(err)
 	}
-	if shell["barStyle"] != "sumi" || shell["keep"] != true {
+	if shell["barStyle"] != shellFallbackID || shell["keep"] != true {
 		t.Fatalf("fallback config = %#v", shell)
 	}
 }
@@ -210,11 +215,11 @@ func TestBarProviderKeepsReceiptOwnedStyleUsableOffline(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(config), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(config, []byte("{\"barStyle\":\"obi\"}\n"), 0o644); err != nil {
+	if err := os.WriteFile(config, []byte("{\"barStyle\":\"testbar\"}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	provider := barProvider{cache: fixture.cache, shellConfig: config}
-	if err := provider.Install(context.Background(), "obi"); err != nil {
+	if err := provider.Install(context.Background(), "testbar"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -232,10 +237,10 @@ func TestBarProviderKeepsReceiptOwnedStyleUsableOffline(t *testing.T) {
 	if !state.Offline {
 		t.Fatal("cold offline load was not marked offline")
 	}
-	if obi := barStyleByID(items, "obi"); len(items) != len(builtinBarStyles())+1 || obi == nil || !obi.Installed || !obi.Active {
+	if testbar := barStyleByID(items, "testbar"); len(items) != len(builtinBarStyles())+1 || testbar == nil || !testbar.Installed || !testbar.Active {
 		t.Fatalf("offline items = %+v", items)
 	}
-	if err := provider.Remove(context.Background(), "obi"); err != nil {
+	if err := provider.Remove(context.Background(), "testbar"); err != nil {
 		t.Fatalf("offline remove: %v", err)
 	}
 	if raw, err := os.ReadFile(barStyleIndexPath()); err != nil || string(raw) != "[]\n" {
@@ -249,11 +254,11 @@ func TestBarProviderReadyRecoveryPublishesIndexAndFallback(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(config), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(config, []byte("{\"barStyle\":\"obi\",\"keep\":true}\n"), 0o644); err != nil {
+	if err := os.WriteFile(config, []byte("{\"barStyle\":\"testbar\",\"keep\":true}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	provider := barProvider{cache: fixture.cache, shellConfig: config}
-	if err := provider.Install(context.Background(), "obi"); err != nil {
+	if err := provider.Install(context.Background(), "testbar"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -264,7 +269,7 @@ func TestBarProviderReadyRecoveryPublishesIndexAndFallback(t *testing.T) {
 		}
 		return nil
 	}
-	if err := provider.Remove(context.Background(), "obi"); !errors.Is(err, errProductTransactionInterrupted) {
+	if err := provider.Remove(context.Background(), "testbar"); !errors.Is(err, errProductTransactionInterrupted) {
 		t.Fatalf("ready interruption = %v", err)
 	}
 	productTransactionCheckpoint = previousCheckpoint
@@ -282,7 +287,7 @@ func TestBarProviderReadyRecoveryPublishesIndexAndFallback(t *testing.T) {
 	} else if err := json.Unmarshal(raw, &shell); err != nil {
 		t.Fatal(err)
 	}
-	if shell["barStyle"] != "sumi" || shell["keep"] != true {
+	if shell["barStyle"] != shellFallbackID || shell["keep"] != true {
 		t.Fatalf("recovered fallback = %#v", shell)
 	}
 }
@@ -297,7 +302,7 @@ func TestBarProviderLoadRecoversInterruptedTransaction(t *testing.T) {
 		}
 		return nil
 	}
-	if err := provider.Install(context.Background(), "obi"); !errors.Is(err, errProductTransactionInterrupted) {
+	if err := provider.Install(context.Background(), "testbar"); !errors.Is(err, errProductTransactionInterrupted) {
 		t.Fatalf("interrupted install = %v", err)
 	}
 	productTransactionCheckpoint = previousCheckpoint
@@ -307,10 +312,10 @@ func TestBarProviderLoadRecoversInterruptedTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if obi := barStyleByID(items, "obi"); len(items) != len(builtinBarStyles())+1 || obi == nil || obi.Installed {
+	if testbar := barStyleByID(items, "testbar"); len(items) != len(builtinBarStyles())+1 || testbar == nil || testbar.Installed {
 		t.Fatalf("catalog after recovery = %+v", items)
 	}
-	destination, _, err := productDestination("barstyles", "obi")
+	destination, _, err := productDestination("barstyles", "testbar")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,6 +324,53 @@ func TestBarProviderLoadRecoversInterruptedTransaction(t *testing.T) {
 	}
 	if raw, err := os.ReadFile(barStyleIndexPath()); err != nil || string(raw) != "[]\n" {
 		t.Fatalf("recovered index = %q, err=%v", raw, err)
+	}
+}
+
+func TestBarProviderIgnoresCatalogueDuplicateShima(t *testing.T) {
+	fixture := newBarProviderFixture(t)
+	runtimeDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(runtimeDir, "ryoku-shima"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", runtimeDir)
+	registryShima := fixture.entry
+	registryShima.ID = "iris"
+	registryShima.Name = "Nonfunctional metadata-only Shima"
+	registryShima.Path = "barstyles/iris"
+	registryShima.DownloadPaused = true
+	fixture.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/barstyles/registry.json" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"schema": 1, "barstyles": []ProductEntry{fixture.entry, registryShima},
+			})
+			return
+		}
+		http.NotFound(w, r)
+	})
+	provider := barProvider{cache: fixture.cache, shellConfig: defaultShellConfigPath()}
+	items, _, err := provider.Load(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, item := range items {
+		if item.ID != "iris" {
+			continue
+		}
+		count++
+		if !item.Installed || item.Metadata["core"] != true || item.Name != "Shima" {
+			t.Fatalf("registry replaced the native Shima: %+v", item)
+		}
+	}
+	if count != 1 {
+		t.Fatalf("expected one native Shima, got %d", count)
+	}
+	if err := provider.Install(context.Background(), "iris"); err == nil {
+		t.Fatal("native Shima unexpectedly accepted a store install")
+	}
+	if err := provider.Remove(context.Background(), "iris"); err == nil {
+		t.Fatal("native Shima unexpectedly accepted a store removal")
 	}
 }
 
@@ -350,10 +402,10 @@ func TestBarProviderDerivedStateRollsBackWithProduct(t *testing.T) {
 	}
 	defer func() { productTransactionCheckpoint = previousCheckpoint }()
 
-	if err := provider.Install(context.Background(), "obi"); err == nil {
+	if err := provider.Install(context.Background(), "testbar"); err == nil {
 		t.Fatal("install accepted derived-state failure")
 	}
-	if _, err := readReceipt("barstyles", "obi"); !os.IsNotExist(err) {
+	if _, err := readReceipt("barstyles", "testbar"); !os.IsNotExist(err) {
 		t.Fatalf("rolled-back receipt remains: %v", err)
 	}
 	if raw, err := os.ReadFile(barStyleIndexPath()); err != nil || string(raw) != "[]\n" {
@@ -365,10 +417,10 @@ func TestBarProviderReadyRecoveryPreservesNewerSelection(t *testing.T) {
 	fixture := newBarProviderFixture(t)
 	provider := barProvider{cache: fixture.cache, shellConfig: defaultShellConfigPath()}
 	ctx := context.Background()
-	if err := provider.Install(ctx, "obi"); err != nil {
+	if err := provider.Install(ctx, "testbar"); err != nil {
 		t.Fatal(err)
 	}
-	if err := setBarStyleSelection(provider.shellConfig, "obi"); err != nil {
+	if err := setBarStyleSelection(provider.shellConfig, "testbar"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -379,13 +431,13 @@ func TestBarProviderReadyRecoveryPreservesNewerSelection(t *testing.T) {
 		}
 		return nil
 	}
-	if err := provider.Remove(ctx, "obi"); !errors.Is(err, errProductTransactionInterrupted) {
+	if err := provider.Remove(ctx, "testbar"); !errors.Is(err, errProductTransactionInterrupted) {
 		t.Fatalf("interrupted removal error = %v", err)
 	}
 	productTransactionCheckpoint = previousCheckpoint
 	defer func() { productTransactionCheckpoint = previousCheckpoint }()
 
-	if err := atomicWrite(barStyleIndexPath(), []byte("[{\"id\":\"obi\"}]\n"), 0o600); err != nil {
+	if err := atomicWrite(barStyleIndexPath(), []byte("[{\"id\":\"testbar\"}]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := writeBarStyleSelection(provider.shellConfig, "nacre"); err != nil {
@@ -415,10 +467,10 @@ func TestBarProviderRemovalRollbackRestoresOwnedSelection(t *testing.T) {
 	fixture := newBarProviderFixture(t)
 	provider := barProvider{cache: fixture.cache, shellConfig: defaultShellConfigPath()}
 	ctx := context.Background()
-	if err := provider.Install(ctx, "obi"); err != nil {
+	if err := provider.Install(ctx, "testbar"); err != nil {
 		t.Fatal(err)
 	}
-	if err := setBarStyleSelection(provider.shellConfig, "obi"); err != nil {
+	if err := setBarStyleSelection(provider.shellConfig, "testbar"); err != nil {
 		t.Fatal(err)
 	}
 	previousCheckpoint := productTransactionCheckpoint
@@ -430,13 +482,13 @@ func TestBarProviderRemovalRollbackRestoresOwnedSelection(t *testing.T) {
 	}
 	defer func() { productTransactionCheckpoint = previousCheckpoint }()
 
-	if err := provider.Remove(ctx, "obi"); err == nil {
+	if err := provider.Remove(ctx, "testbar"); err == nil {
 		t.Fatal("removal accepted derived-state failure")
 	}
-	if _, err := readReceipt("barstyles", "obi"); err != nil {
+	if _, err := readReceipt("barstyles", "testbar"); err != nil {
 		t.Fatalf("rolled-back receipt: %v", err)
 	}
-	if active := readBarStyleSelection(provider.shellConfig); active != "obi" {
+	if active := readBarStyleSelection(provider.shellConfig); active != "testbar" {
 		t.Fatalf("rolled-back active style = %q", active)
 	}
 	var shell map[string]any
@@ -453,7 +505,7 @@ func TestBarProviderRemovalRollbackRestoresOwnedSelection(t *testing.T) {
 func TestBarStyleViewSnapshotIsImmutable(t *testing.T) {
 	fixture := newBarProviderFixture(t)
 	provider := barProvider{cache: fixture.cache, shellConfig: defaultShellConfigPath()}
-	if err := provider.Install(context.Background(), "obi"); err != nil {
+	if err := provider.Install(context.Background(), "testbar"); err != nil {
 		t.Fatal(err)
 	}
 	var rows []barStyleIndexRow
@@ -466,11 +518,11 @@ func TestBarStyleViewSnapshotIsImmutable(t *testing.T) {
 		t.Fatalf("installed index = %+v", rows)
 	}
 	viewScene := filepath.Join(storeStateDir(), filepath.FromSlash(rows[0].View), "Scene.qml")
-	destination, _, err := productDestination("barstyles", "obi")
+	destination, _, err := productDestination("barstyles", "testbar")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(destination, "Scene.qml"), []byte("mutated"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(destination, shellBundleName), []byte("mutated"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if raw, err := os.ReadFile(viewScene); err != nil || string(raw) != string(fixture.scene) {
@@ -481,7 +533,7 @@ func TestBarStyleViewSnapshotIsImmutable(t *testing.T) {
 func TestBarStyleViewRebuildsCorruptSnapshot(t *testing.T) {
 	fixture := newBarProviderFixture(t)
 	provider := barProvider{cache: fixture.cache, shellConfig: defaultShellConfigPath()}
-	if err := provider.Install(context.Background(), "obi"); err != nil {
+	if err := provider.Install(context.Background(), "testbar"); err != nil {
 		t.Fatal(err)
 	}
 	var rows []barStyleIndexRow
@@ -533,6 +585,15 @@ func TestSnapshotStaleBuiltins(t *testing.T) {
 	}
 	if !snapshotStaleBuiltins(encode(renamed)) {
 		t.Error("a snapshot naming a built-in differently must be rebuilt")
+	}
+	oldShimaCredits := builtinBarStyles()
+	for i := range oldShimaCredits {
+		if oldShimaCredits[i].ID == "iris" {
+			oldShimaCredits[i].Author = "snowarch"
+		}
+	}
+	if !snapshotStaleBuiltins(encode(oldShimaCredits)) {
+		t.Error("a snapshot with previous Shima credits must be rebuilt")
 	}
 	retiered := builtinBarStyles()
 	for i := range retiered {

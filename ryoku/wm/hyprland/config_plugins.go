@@ -18,11 +18,15 @@ const pluginDir = "/usr/lib/hyprland/plugins"
 // runPlugins dispatches the plugin subsystem verb.
 func runPlugins(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("plugins needs list|rebuild|sync|add|remove")
+		return fmt.Errorf("plugins needs list|inspect|pending|rebuild|sync|add|remove")
 	}
 	switch args[0] {
 	case "list":
-		return printJSON(pluginRosterNow())
+		return printJSON(pluginRosterNow(true))
+	case "inspect":
+		return printJSON(pluginRosterNow(false))
+	case "pending":
+		return runPluginPending()
 	case "rebuild":
 		return runPluginRebuild(args[1:])
 	case "sync":
@@ -34,6 +38,68 @@ func runPlugins(args []string) error {
 	default:
 		return fmt.Errorf("unknown plugins subcommand: %s", args[0])
 	}
+}
+
+// pluginPending answers the one question the shell asks on a timer: does any
+// plugin need rebuilding for the compositor that is running now? It applies the
+// Window manager page's own filter (stale and rebuildable), so a prompt and the
+// page can never name different sets.
+type pluginPending struct {
+	Pending    bool     `json:"pending"`
+	Compositor string   `json:"compositor"`
+	Plugins    []string `json:"plugins"`
+	CanBuild   bool     `json:"canBuild"`
+	Missing    []string `json:"missing,omitempty"`
+	// Title and Detail replace Home's rebuild wording when this computer
+	// cannot build. Empty leaves the registry's own sentences.
+	Title  string `json:"title,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	// Args are the values Settings Home fills its notice's %1, %2 with: the
+	// plugins in one phrase, and the compositor that wants them rebuilt, or
+	// the missing tools when a rebuild cannot run. A notice with no
+	// placeholders ignores them.
+	Args []string `json:"args"`
+}
+
+func pluginPendingFrom(roster pluginRoster) pluginPending {
+	out := pluginPending{
+		Compositor: roster.Compositor.Version,
+		Plugins:    []string{},
+		CanBuild:   roster.Toolchain.OK,
+	}
+	if !roster.Toolchain.OK && len(roster.Toolchain.Missing) > 0 {
+		out.Missing = append([]string(nil), roster.Toolchain.Missing...)
+	}
+	for _, p := range roster.Plugins {
+		if p.Status == "stale" && p.Rebuildable {
+			out.Pending = true
+			out.Plugins = append(out.Plugins, p.Name)
+		}
+	}
+	if !out.Pending {
+		return out
+	}
+	names := strings.Join(out.Plugins, ", ")
+	if !roster.Toolchain.OK {
+		missing := strings.Join(roster.Toolchain.Missing, ", ")
+		if missing == "" {
+			missing = "the build tools"
+		}
+		out.Title = "Window manager plugins need build tools"
+		out.Detail = "A rebuild would bring %1 back, and this computer is missing %2."
+		out.Args = []string{names, missing}
+		return out
+	}
+	version := out.Compositor
+	if version == "" {
+		version = "this compositor"
+	}
+	out.Args = []string{names, version}
+	return out
+}
+
+func runPluginPending() error {
+	return printJSON(pluginPendingFrom(pluginRosterNow(false)))
 }
 
 // runPluginSync reconciles the live plugin set to the store after an apply +
@@ -91,11 +157,23 @@ func pluginSoPath(id string) string {
 	if !target.ok() {
 		target, _ = headersABI()
 	}
-	c, ok, stale := pickCopy(pluginCopies(id), target)
+	c, ok, stale := pickCopy(builtForThisHyprland(pluginCopies(id), target.Commit), target)
 	if !ok || stale {
 		return ""
 	}
 	return c.Path
+}
+
+// builtForThisHyprland drops copies compiled for another Hyprland, whatever
+// their receipt says: such a plugin pauses itself and registers no keys.
+func builtForThisHyprland(copies []soCopy, commit string) []soCopy {
+	var out []soCopy
+	for _, c := range copies {
+		if foreignHyprland(c.Path, commit) == "" {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // pluginBlock is one enabled plugin resolved for emission.
@@ -109,10 +187,13 @@ type pluginBlock struct {
 
 // luaPluginLoaded is the guard every plugin block runs its config behind:
 // hl.plugin.load only declares a path and Hyprland loads the set in a later pass,
-// so the config must wait for the plugin to actually be present.
+// so the config must wait for the plugin to actually be present. A plugin built
+// for another Hyprland lists itself as "Paused" and registers no keys.
 const luaPluginLoaded = `local function ryoku_plugin_loaded(name)
   for _, p in ipairs(hl.get_loaded_plugins()) do
-    if p.name == name then return true end
+    if p.name == name then
+      return not tostring(p.description or ""):find("^Paused")
+    end
   end
   return false
 end
@@ -136,7 +217,7 @@ func genPlugins(o Overrides) string {
 	}
 	for _, pb := range blocks {
 		if pb.so == "" {
-			fmt.Fprintf(&b, "-- %s: no copy built for this Hyprland; rebuild it from Settings > Plugins\n\n", pb.id)
+			fmt.Fprintf(&b, "-- %s: no copy built for this Hyprland; rebuild it from Ryoku Settings > Windows > Window manager\n\n", pb.id)
 			continue
 		}
 		b.WriteString(pb.loadLua())

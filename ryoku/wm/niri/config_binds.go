@@ -73,7 +73,8 @@ var hasProgram = wm.HasProgram
 // defaultBinds maps each catalogue id to niri's expression of it. Compositor
 // behaviours become niri actions; app and shell launches spawn the same commands
 // (shell surfaces go through ryoku-shell, whose openSurface bus is compositor
-// agnostic); niri's own overview takes the workspace overview. Behaviours niri
+// agnostic); the workspace overview goes through ryoku-shell too, which opens a
+// selected overview component or falls back to niri's own. Behaviours niri
 // cannot perform (pin, the scratchpad, mouse-button drag, desktop blocks) carry
 // a reason so the legend reports them instead of hiding them, and a bind whose
 // program is not installed takes the same shape, so it is neither emitted nor
@@ -95,13 +96,13 @@ func defaultBinds() map[string]niriBind {
 func shippedBinds() map[string]niriBind {
 	return map[string]niriBind{
 		// Windows
-		// The iRiS frame can ask before a window closes; only when that is on and
-		// iRiS is the bar style does the close go through the shell.
-		"window.close":      {action: spawnSh(wm.IrisCloseCheck + " && qs -c shell ipc call closeConfirm trigger || niri msg action close-window"), noRepeat: true},
+		// The active subshell or bar style can take over the close (it may ask
+		// first); every other close stays niri's own action.
+		"window.close":      {action: spawnSh(wm.ShellCloseCheck + " && ryoku-shell ipc call closeConfirm trigger || niri msg action close-window"), noRepeat: true},
 		"window.fullscreen": {action: "fullscreen-window"},
 		// The catalogue names this "Float or tile", which is niri's mechanic too.
 		"window.float": {action: "toggle-window-floating"},
-		"window.pin":   {reason: "niri has no pin-window action."},
+		"window.pin":   {reason: "Niri can't keep a window on every workspace."},
 		// The catalogue's resize row is Hyprland's keyboard submap; niri has no
 		// such mode. niri's answer to resizing is stepping the column through its
 		// preset widths, so the chord drives that and the copy is rewritten to
@@ -134,6 +135,8 @@ func shippedBinds() map[string]niriBind {
 		"resize.shorter":     {action: `set-window-height "-10%"`},
 		"resize.taller":      {action: `set-window-height "+10%"`},
 		"resize.resetHeight": {action: "reset-window-height"},
+		"resize.grow":        {action: "switch-preset-column-width", hint: "Step the column to its next preset width"},
+		"resize.shrink":      {action: "switch-preset-column-width-back", hint: "Step the column to its previous preset width"},
 
 		// Workspaces. The families carry {n}, the workspace number, substituted
 		// per expanded chord. niri references workspaces by flat index, so
@@ -152,10 +155,10 @@ func shippedBinds() map[string]niriBind {
 		"workspace.moveWindowNext":          {action: "move-column-to-workspace-down"},
 		"workspace.reorderUp":               {action: "move-workspace-up"},
 		"workspace.reorderDown":             {action: "move-workspace-down"},
-		"workspace.hideWindow":              {reason: "niri has no scratchpad workspace."},
-		"workspace.scratchpad":              {reason: "niri has no scratchpad workspace."},
-		"workspace.overview":                {action: "toggle-overview"},
-		"workspace.overviewDesktops":        {reason: "niri has no desktop blocks to step through, so this would only open the same overview as SUPER + Tab."},
+		"workspace.hideWindow":              {reason: "Niri has no scratchpad."},
+		"workspace.scratchpad":              {reason: "Niri has no scratchpad."},
+		"workspace.overview":                {action: spawnArgs("ryoku-shell", "overview")},
+		"workspace.overviewDesktops":        {reason: "Niri has no groups of workspaces to step through, so this would only open the overview."},
 
 		// Displays
 		"display.focus.left":          {action: "focus-monitor-left"},
@@ -184,19 +187,21 @@ func shippedBinds() map[string]niriBind {
 		// Shell
 		"shell.launcher":          {action: spawnArgs("ryoku-shell", "launcher")},
 		"shell.ask":               {action: spawnArgs("ryoku-shell", "ask")},
-		"shell.rashin":            {action: spawnSh("ryoku-summon Rashin flock -n -o /tmp/rashin-app.lock rashin-app")},
-		"shell.cheatsheet":        {action: spawnSh("pkill -x -f 'qs -c keys' 2>/dev/null || " + wm.QmlEnv + " flock -n -o /tmp/ryoku-keys.lock qs -c keys")},
+		"shell.cheatsheet":        {action: spawnArgs("ryoku-shell", "cheatsheet")},
+		"shell.gamebar":           {action: spawnArgs("ryoku-shell", "gamebar"), ignoreInhibitor: true},
 		"shell.lock":              {action: spawnArgs("ryoku-shell", "lock")},
 		"shell.quicksettings":     {action: spawnArgs("ryoku-shell", "quicksettings"), ignoreInhibitor: true},
 		"shell.wallpaper":         {action: spawnArgs("ryogami", "wallpaper", "ui")},
 		"shell.wallpaperRandom":   {action: spawnArgs("ryogami", "wallpaper", "random")},
-		"shell.ryovm":             {action: spawnSh("ryoku-summon ryovm " + wm.QmlEnv + " flock -n -o /tmp/ryovm.lock qs -c ryovm")},
+		"shell.ryoport":           {action: spawnArgs("ryoku-summon", "--app-id", "dev.ryoku.ryoport", "ryoport")},
 		"shell.clipboard":         {action: spawnArgs("ryoku-shell", "clipboard")},
 		"shell.visualizer":        {action: spawnArgs("ryoku-shell", "visualizer")},
 		"shell.visualizerOverlay": {action: spawnArgs("ryoku-shell", "visualizer-overlay")},
 		"shell.visualizerPlace":   {action: spawnArgs("ryoku-shell", "visualizer-place")},
 		"shell.voice":             {action: spawnArgs("ryoku-shell", "voice"), noRepeat: true},
+		"shell.agentStop":         {action: spawnArgs("ryoku", "agent", "stop"), noRepeat: true, ignoreInhibitor: true},
 		"shell.settings":          {action: spawnArgs("ryoku-shell", "hub", "open")},
+		"shell.subshellSettings":  {action: spawnArgs("ryoku-shell", "subshell-settings")},
 		"shell.stageEditor":       {action: spawnArgs("ryoku-shell", "hub", "open", "widgets")},
 		"shell.screenshot":        {action: spawnSh(screenshotLaunchCommand(""))},
 		// Hyprland gives ryoshot three entry points, so niri gets the same three:
@@ -213,7 +218,8 @@ func shippedBinds() map[string]niriBind {
 		"media.volumeDown": {action: spawnArgs("ryoku-volume", "down")},
 		"media.mute":       {action: spawnArgs("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"), noRepeat: true},
 		"media.micMute":    {action: spawnArgs("wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"), noRepeat: true},
-		"media.play":       {action: spawnArgs("playerctl", "play-pause"), noRepeat: true},
+		"media.play":       {action: spawnArgs("ryoku-media", "play-pause"), noRepeat: true},
+		"media.pause":      {action: spawnArgs("ryoku-media", "pause"), noRepeat: true},
 		"media.next":       {action: spawnArgs("playerctl", "next")},
 		"media.prev":       {action: spawnArgs("playerctl", "previous")},
 
@@ -225,8 +231,8 @@ func shippedBinds() map[string]niriBind {
 		"hardware.touchpadOff":    {action: spawnArgs("ryoku-wm-niri", "act", "input.touchpad", "off"), noRepeat: true},
 
 		// Mouse
-		"mouse.move":   {reason: "niri moves windows with Mod and drag natively."},
-		"mouse.resize": {reason: "niri resizes windows with Mod and drag natively."},
+		"mouse.move":   {reason: "Niri moves a window when you hold the main modifier key and drag."},
+		"mouse.resize": {reason: "Niri resizes a window when you hold the main modifier key and drag its edge."},
 	}
 }
 
@@ -256,10 +262,7 @@ func resolveBinds(s niriStore) ([]outBind, []wm.Unhonored) {
 	// A bind the user switched off is dropped the same way an imported config
 	// drops one. The check below reads the shipped chord, so a family has to be
 	// spread into its ten members here or only the placeholder would match.
-	for _, c := range s.KeybindDisabled {
-		if c = strings.TrimSpace(c); c == "" {
-			continue
-		}
+	for _, c := range wm.DisabledChords(s.KeybindDisabled) {
 		unbind[c] = true
 		if strings.Contains(c, "{n}") {
 			for n := 1; n <= 10; n++ {
@@ -270,10 +273,12 @@ func resolveBinds(s niriStore) ([]outBind, []wm.Unhonored) {
 
 	defs := defaultBinds()
 	var report []wm.Unhonored
+	number := wm.NumberRowFor(s.Input.KbLayout, s.Input.KbVariant)
 	claimed := map[string]bool{}
 	var out []outBind
 	// The number pad works whichever way NumLock sits: a resolved bind on a
-	// KP_<digit> chord also wants its NumLock-off twin. Twins are held back so
+	// KP_<digit> chord also wants its NumLock-off twin, and one on a top-row
+	// digit the symbol that key sends on each layout in use. Twins are held back so
 	// every explicit chord claims first, then a twin never displaces a bind a
 	// user set on that keysym; among twins the earlier (higher priority)
 	// resolution wins, matching the one-winner rule.
@@ -295,7 +300,7 @@ func resolveBinds(s niriStore) ([]outBind, []wm.Unhonored) {
 			chord: niriChord, action: action,
 			locked: locked, noRepeat: noRepeat, ignoreInhibitor: ignoreInhibitor, cooldownMs: cooldownMs,
 		})
-		if len(wm.NumpadAliases(hubChord)) > 0 {
+		if len(wm.NumpadAliases(hubChord))+len(number.Aliases(hubChord)) > 0 {
 			twins = append(twins, pendingTwin{hubChord, action, locked, noRepeat, ignoreInhibitor, cooldownMs})
 		}
 	}
@@ -311,7 +316,7 @@ func resolveBinds(s niriStore) ([]outBind, []wm.Unhonored) {
 		}
 		niriChord, ok := toNiriChord(k.Keys)
 		if !ok {
-			report = append(report, wm.Unhonored{Key: fmt.Sprintf("desktop.keybinds[%d]", i), Reason: fmt.Sprintf("niri cannot bind the chord %q.", k.Keys)})
+			report = append(report, wm.Unhonored{Key: fmt.Sprintf("desktop.keybinds[%d]", i), Reason: "Niri can't use this key combination."})
 			continue
 		}
 		emit(k.Keys, niriChord, action, false, false, false, 0)
@@ -359,6 +364,9 @@ func resolveBinds(s niriStore) ([]outBind, []wm.Unhonored) {
 				if isRebound != rebound {
 					continue
 				}
+				if !isRebound {
+					to = number.Shipped(to)
+				}
 				if niriChord, ok := toNiriChord(to); ok {
 					emit(to, niriChord, action, cb.Locked, nb.noRepeat, nb.ignoreInhibitor, nb.cooldownMs)
 				}
@@ -368,11 +376,11 @@ func resolveBinds(s niriStore) ([]outBind, []wm.Unhonored) {
 	claimDefaults(true)
 	claimDefaults(false)
 
-	// Every explicit chord is claimed now, so lay down the NumLock-off twin of
-	// each resolved number-pad digit. A twin has no twin of its own, so this pass
+	// Every explicit chord is claimed now, so lay down the twins of each
+	// resolved digit. A twin has no twin of its own, so this pass
 	// records nothing further and cannot displace a bind already emitted.
 	for _, t := range twins {
-		for _, alias := range wm.NumpadAliases(t.hubChord) {
+		for _, alias := range append(wm.NumpadAliases(t.hubChord), number.Aliases(t.hubChord)...) {
 			if aliasChord, ok := toNiriChord(alias); ok {
 				emit(alias, aliasChord, t.action, t.locked, t.noRepeat, t.ignoreInhibitor, t.cooldownMs)
 			}
@@ -424,6 +432,7 @@ func bindRows(s niriStore) []wm.BindRow {
 	defs := defaultBinds()
 	rows := make([]wm.BindRow, 0, 128)
 	off := wm.DisabledSet(s.KeybindDisabled)
+	number := wm.NumberRowFor(s.Input.KbLayout, s.Input.KbVariant)
 
 	for _, cb := range wm.ShippedBinds() {
 		nb := defs[cb.ID]
@@ -441,18 +450,27 @@ func bindRows(s niriStore) []wm.BindRow {
 		if cb.Family {
 			eff, _ = wm.FamilyRebind(cb.Chord, s.KeybindRebinds)
 		}
+		moved := ""
+		if chord := number.Shipped(cb.Chord); chord != cb.Chord {
+			moved = chord
+			if eff == cb.Chord {
+				eff = chord
+			}
+		}
 		row := wm.BindRow{
-			ID:         cb.ID,
-			Category:   cb.Category,
-			Label:      label,
-			Hint:       hint,
-			Keys:       wm.DisplayKeys(eff),
-			Default:    cb.Chord,
-			Chord:      eff,
-			Kind:       cb.Kind,
-			Rebindable: rebindable(cb),
-			Locked:     cb.Locked,
-			Disabled:   off[cb.Chord],
+			ID:          cb.ID,
+			Category:    cb.Category,
+			Label:       label,
+			Hint:        hint,
+			Keys:        wm.DisplayKeys(eff),
+			Default:     cb.Chord,
+			LayoutChord: moved,
+			Chord:       eff,
+			Kind:        cb.Kind,
+			Rebindable:  rebindable(cb),
+			Locked:      cb.Locked,
+			NoDisable:   cb.NoDisable,
+			Disabled:    off[cb.Chord],
 		}
 		if row.Disabled {
 			row.Keys = nil
@@ -480,7 +498,7 @@ func bindRows(s niriStore) []wm.BindRow {
 		row := wm.BindRow{
 			ID:         fmt.Sprintf("custom.%d", i),
 			Category:   "Custom",
-			Label:      customLabel(k),
+			Label:      wm.CustomBindLabel(k.Action, k.Value),
 			Keys:       wm.DisplayKeys(chord),
 			Default:    chord,
 			Chord:      chord,
@@ -492,7 +510,7 @@ func bindRows(s niriStore) []wm.BindRow {
 			row.Unhonored = reason
 		default:
 			if _, ok := toNiriChord(chord); !ok {
-				row.Unhonored = fmt.Sprintf("niri cannot bind the chord %q.", k.Keys)
+				row.Unhonored = "Niri can't use this key combination."
 			}
 		}
 		rows = append(rows, row)
@@ -515,13 +533,15 @@ func rebindable(cb wm.CatalogBind) bool {
 }
 
 // runBinds prints the effective bind legend as a JSON array of wm.BindRow, read
-// through the store so the chords reflect what the session actually emits.
+// through the store so the chords reflect what the session actually emits. With
+// no path it reads the saved store, which is how the seam client (and so the
+// cheatsheet and the Hub) asks.
 func runBinds(args []string) error {
-	storePath := ""
+	path := storePath()
 	if len(args) > 0 {
-		storePath = args[0]
+		path = args[0]
 	}
-	rows := bindRows(loadStore(storePath))
+	rows := bindRows(loadStore(path))
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(rows)
@@ -560,46 +580,19 @@ func customAction(k Keybind) (action, reason string) {
 		if n, ok := workspaceIndex(k.Value); ok {
 			return fmt.Sprintf("focus-workspace %d", n), ""
 		}
-		return "", fmt.Sprintf("niri needs a workspace number, not %q.", k.Value)
+		return "", fmt.Sprintf("Niri needs a workspace number here, not %q.", k.Value)
 	case "movetoworkspace":
 		if n, ok := workspaceIndex(k.Value); ok {
 			return fmt.Sprintf("move-window-to-workspace %d", n), ""
 		}
-		return "", fmt.Sprintf("niri needs a workspace number, not %q.", k.Value)
+		return "", fmt.Sprintf("Niri needs a workspace number here, not %q.", k.Value)
 	case "movetoworkspacesilent":
 		if n, ok := workspaceIndex(k.Value); ok {
 			return fmt.Sprintf("move-window-to-workspace %d focus=false", n), ""
 		}
-		return "", fmt.Sprintf("niri needs a workspace number, not %q.", k.Value)
+		return "", fmt.Sprintf("Niri needs a workspace number here, not %q.", k.Value)
 	}
-	return "", fmt.Sprintf("niri has no bind action for %q.", k.Action)
-}
-
-// customLabel is the human text the legend shows for a store keybind, derived
-// from its action so the row reads like the shipped legend rather than a raw
-// dispatcher name. It stands independent of customAction: a bind niri cannot
-// honour still reads its intent, with the reason carried in Unhonored.
-func customLabel(k Keybind) string {
-	switch k.Action {
-	case "exec", "":
-		if v := strings.TrimSpace(k.Value); v != "" {
-			return "Run: " + v
-		}
-		return "Run command"
-	case "close":
-		return "Close window"
-	case "fullscreen":
-		return "Fullscreen"
-	case "togglefloating":
-		return "Float or tile"
-	case "workspace":
-		return "Focus workspace " + strings.TrimSpace(k.Value)
-	case "movetoworkspace":
-		return "Send to workspace " + strings.TrimSpace(k.Value)
-	case "movetoworkspacesilent":
-		return "Send to workspace " + strings.TrimSpace(k.Value) + " quietly"
-	}
-	return k.Action
+	return "", "Niri can't run this action from a shortcut."
 }
 
 // workspaceIndex parses a custom bind's workspace value as a positive flat index,
@@ -669,6 +662,8 @@ func niriKey(tok string) (string, bool) {
 		return "WheelScrollUp", true
 	case "mouse_down":
 		return "WheelScrollDown", true
+	case "mouse:273":
+		return "MouseRight", true
 	case "Prior":
 		return "Page_Up", true
 	case "Next":

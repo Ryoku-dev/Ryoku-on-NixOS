@@ -4,8 +4,25 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
+
+func (d *daemon) saveMigratedTree(tree map[string]interface{}) bool {
+	out, err := json.MarshalIndent(tree, "", "  ")
+	if err != nil {
+		return false
+	}
+	if err := os.MkdirAll(ryokuConfigDir(), 0o755); err != nil {
+		return false
+	}
+	if err := settingsAtomicWrite(configPath(), out); err != nil {
+		return false
+	}
+	setSettingsBaseline(flattenSettings(tree))
+	d.reloadConfig()
+	return true
+}
 
 // migrateLegacyConfig folds the old picker's config in once, then renames it so it never runs again.
 func (d *daemon) migrateLegacyConfig() {
@@ -28,19 +45,107 @@ func (d *daemon) migrateLegacyConfig() {
 		changed = true
 	}
 
-	if changed {
+	if changed && !d.saveMigratedTree(tree) {
+		return // keep the source so the next boot retries
+	}
+	_ = os.Rename(oldPath, oldPath+".migrated")
+}
+
+func (d *daemon) migratePickerState() {
+	if d.store == nil {
+		return
+	}
+	tree := loadRyogamiTree()
+	if tree == nil {
+		tree = map[string]interface{}{}
+	}
+	legacyKeys := []string{
+		"filterBar.last.type",
+		"filterBar.last.folder",
+		"filterBar.last.color",
+		"filterBar.last.sort",
+		"filterBar.last.favourites",
+	}
+	values := map[string]interface{}{}
+	for _, key := range []string{"type", "folder", "sort"} {
+		if value, ok := d.store.stateGet("filterBar.last." + key); ok {
+			values["filterBar.last."+key] = value
+		}
+	}
+	if value, ok := d.store.stateGet("filterBar.last.color"); ok {
+		if parsed, err := strconv.Atoi(value); err == nil {
+			values["filterBar.last.color"] = parsed
+		}
+	}
+	if value, ok := d.store.stateGet("filterBar.last.favourites"); ok {
+		values["filterBar.last.favourites"] = value == "1" || value == "true"
+	}
+
+	changed := false
+	// The old off switch kept the bar hidden until its shortcut was used.
+	if old, ok := lookupDotted(tree, "general.filterBarAlwaysVisible"); ok {
+		if _, exists := lookupDotted(tree, "general.filterBarVisibility"); !exists && old == false {
+			setDotted(tree, "general.filterBarVisibility", "hidden")
+		}
+		deleteDotted(tree, "general.filterBarAlwaysVisible")
+		changed = true
+	}
+	// Older pickers stored the tab and the running effect independently.
+	selection := map[string]any{}
+	for _, key := range []string{"transition.shader", "transition.family"} {
+		if v, ok := lookupDotted(tree, key); ok {
+			selection[key] = v
+		}
+	}
+	pairTransitionSettings(selection)
+	for key, value := range selection {
+		if name, ok := value.(string); ok {
+			if old, _ := lookupDotted(tree, key); old != name {
+				setDotted(tree, key, name)
+				changed = true
+			}
+		}
+	}
+	for key, value := range values {
+		if _, exists := lookupDotted(tree, key); exists || validateSetting(key, value) != nil {
+			continue
+		}
+		setDotted(tree, key, value)
+		changed = true
+	}
+	if changed && !d.saveMigratedTree(tree) {
+		return
+	}
+	for _, key := range legacyKeys {
+		d.store.stateSet(key, nil)
+	}
+}
+
+// Migrated configs carried the old 1.2 default as if chosen, so it is cleared once.
+const uiScaleMigrated = "migrated.uiScale"
+
+func (d *daemon) migrateUIScale() {
+	if d.store == nil {
+		return
+	}
+	if _, done := d.store.stateGet(uiScaleMigrated); done {
+		return
+	}
+	tree := loadRyogamiTree()
+	if v, ok := lookupDotted(tree, "general.uiScale"); ok && v == float64(1.2) {
+		deleteDotted(tree, "general.uiScale")
 		out, err := json.MarshalIndent(tree, "", "  ")
 		if err != nil {
 			return
 		}
-		_ = os.MkdirAll(ryokuConfigDir(), 0o755)
 		if err := settingsAtomicWrite(configPath(), out); err != nil {
-			return // keep the source so the next boot retries
+			return
 		}
 		setSettingsBaseline(flattenSettings(tree))
 		d.reloadConfig()
 	}
-	_ = os.Rename(oldPath, oldPath+".migrated")
+	done := "1"
+	d.store.stateSet(uiScaleMigrated, &done)
 }
 
 // The old strip's card shape and saved presets stay behind so the rebuilt picker opens on its own look.
@@ -79,6 +184,8 @@ var retiredKeys = []string{
 	"filterBar.orientation",
 	"filterBar.offsetX",
 	"filterBar.offsetY",
+	// custom outputs follow theme.mode, the one light-or-dark choice
+	"matugen.mode",
 }
 
 func isRetiredKey(path string) bool {
@@ -102,7 +209,7 @@ func migrateMerge(dst, src map[string]interface{}, prefix string) bool {
 			continue
 		}
 		if spec, ok := specFor(path); ok {
-			if spec.Store == "hub" || spec.Store == "shell" || spec.validate(sv) != nil {
+			if isDocStore(spec.Store) || spec.Store == "shell" || spec.validate(sv) != nil {
 				continue
 			}
 			if _, exists := dst[k]; !exists {

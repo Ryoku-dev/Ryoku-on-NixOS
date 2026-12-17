@@ -139,10 +139,12 @@ mkdir -p "$upstream"
 git -C "$upstream" init -q -b unstable-dev
 git -C "$upstream" config user.name 'Test Maintainer'
 git -C "$upstream" config user.email test@example.com
-mkdir -p "$upstream/nix" "$upstream/.github" "$upstream/gone" "$upstream/elsewhere" \
+mkdir -p "$upstream/nix" "$upstream/.github" "$upstream/.githooks" "$upstream/gone" "$upstream/elsewhere" \
   "$upstream/installation/recovery" "$upstream/component" "$upstream/ryoku/rashin/wiki" \
   "$upstream/retiring"
 printf '1.0.0\n' >"$upstream/VERSION"
+printf 'Upstream\n' >"$upstream/CODENAME"
+printf 'upstream changelog\n' >"$upstream/CHANGELOG.md"
 printf 'base\n' >"$upstream/shared.txt"
 printf 'base conflict\n' >"$upstream/conflict.txt"
 printf 'base deleted\n' >"$upstream/remove-me.txt"
@@ -150,6 +152,7 @@ printf 'old directory file\n' >"$upstream/gone/existing.txt"
 printf 'upstream nix base\n' >"$upstream/nix/upstream.txt"
 printf 'upstream flake base\n' >"$upstream/flake.nix"
 printf 'upstream workflow base\n' >"$upstream/.github/workflow.yml"
+echo base >"$upstream/.githooks/pre-push"
 printf 'base stale installer\n' >"$upstream/installation/stale.txt"
 printf 'base recovery\n' >"$upstream/installation/recovery/keep.txt"
 printf 'base component changelog\n' >"$upstream/component/CHANGELOG.md"
@@ -173,10 +176,17 @@ git -C "$fork_seed" switch -q -c main
 mkdir -p "$fork_seed/nix/sync"
 printf '%s\n' "$base" >"$fork_seed/nix/sync/ryoku-commit"
 printf 'fork nix\n' >"$fork_seed/nix/upstream.txt"
+printf '2.0.0\n' >"$fork_seed/VERSION"
+printf 'Hyperion\n' >"$fork_seed/CODENAME"
+printf 'NixOS release notes\n' >"$fork_seed/CHANGELOG.md"
 printf 'fork flake\n' >"$fork_seed/flake.nix"
 printf 'fork workflow\n' >"$fork_seed/.github/workflow.yml"
+echo nixos >"$fork_seed/.githooks/pre-push"
 printf 'fork only\n' >"$fork_seed/fork.txt"
-mkdir -p "$fork_seed/tests"
+mkdir -p "$fork_seed/docs/readme/assets" "$fork_seed/tests"
+echo showcase > "$fork_seed/docs/readme/assets/hero.png"
+echo installer > "$fork_seed/nix/installer.sh"
+echo overview > "$fork_seed/README.md"
 printf 'fork-only test helper\n' >"$fork_seed/tests/fork-only-helper.py"
 printf 'old upstream copy\n' >"$fork_seed/stale-copy.txt"
 printf 'fork custom copy\n' >"$fork_seed/custom-copy.txt"
@@ -184,10 +194,9 @@ printf 'retired upstream provider\n' >"$fork_seed/retired.txt"
 rm "$fork_seed/remove-me.txt" "$fork_seed/gone/existing.txt"
 commit_all "$fork_seed" 'feat(nix): initial port'
 fork_base=$(git -C "$fork_seed" rev-parse HEAD)
-git -C "$fork_seed" branch -f unstable-dev
 git init -q --bare "$fork_bare"
 git -C "$fork_seed" remote add fork "$fork_bare"
-git -C "$fork_seed" push -q fork main unstable-dev
+git -C "$fork_seed" push -q fork main
 git --git-dir="$fork_bare" symbolic-ref HEAD refs/heads/main
 git clone -q "$fork_bare" "$runner"
 git -C "$runner" config user.name 'Test Maintainer'
@@ -196,11 +205,14 @@ git -C "$runner" config merge.conflictStyle diff3
 
 # A clean target exercises owned paths, VERSION, deletes and upstream additions.
 printf '1.1.0\n' >"$upstream/VERSION"
+printf 'Upstream next\n' >"$upstream/CODENAME"
+printf 'new upstream changelog\n' >"$upstream/CHANGELOG.md"
 printf 'upstream changed\n' >"$upstream/shared.txt"
 printf 'upstream changed deleted file\n' >"$upstream/remove-me.txt"
 printf 'upstream nix changed\n' >"$upstream/nix/upstream.txt"
 printf 'upstream flake changed\n' >"$upstream/flake.nix"
 printf 'upstream workflow changed\n' >"$upstream/.github/workflow.yml"
+echo upstream >"$upstream/.githooks/pre-push"
 printf 'new in removed directory\n' >"$upstream/gone/new.txt"
 printf 'new elsewhere\n' >"$upstream/elsewhere/new.txt"
 printf 'upstream guide\n' >"$upstream/guide.md"
@@ -208,6 +220,10 @@ printf 'new upstream doc\n' >"$upstream/elsewhere/new.md"
 printf 'upstream wiki\n' >"$upstream/ryoku/rashin/wiki/page.md"
 git -C "$upstream" rm -q -r retiring
 git -C "$upstream" rm -q upstream-drops.txt
+mkdir -p "$upstream/docs/readme/assets"
+echo changed > "$upstream/docs/readme/assets/hero.png"
+echo changed > "$upstream/nix/installer.sh"
+echo changed > "$upstream/README.md"
 commit_all "$upstream" 'feat: clean upstream changes'
 target_clean=$(git -C "$upstream" rev-parse HEAD)
 write_checked "$target_clean"
@@ -217,16 +233,22 @@ git -C "$runner" fetch -q origin
 clean_sync=$(git -C "$runner" rev-parse origin/sync/unstable)
 clean_parents=$(git -C "$runner" show -s --format=%P "$clean_sync")
 assert_eq "$fork_base" "$clean_parents" 'clean sync must have one fork parent'
+assert_file_at "$runner" "$clean_sync" docs/readme/assets/hero.png showcase
+assert_file_at "$runner" "$clean_sync" nix/installer.sh installer
+assert_file_at "$runner" "$clean_sync" README.md overview
 assert_file_at "$runner" "$clean_sync" shared.txt 'upstream changed'
 assert_file_at "$runner" "$clean_sync" nix/sync/ryoku-commit "$target_clean"
 assert_file_at "$runner" "$clean_sync" nix/upstream.txt 'fork nix'
 assert_file_at "$runner" "$clean_sync" flake.nix 'fork flake'
 assert_file_at "$runner" "$clean_sync" .github/workflow.yml 'fork workflow'
+assert_file_at "$runner" "$clean_sync" .githooks/pre-push nixos
 [[ $(<"$gh_state/unstable.body") == *'Upstream changed files the port owns'*'`flake.nix`'*'`nix/upstream.txt`'* ]] \
   || fail 'upstream changes to port-owned files missing from pull request body'
 [[ $(<"$gh_state/unstable.body") == '**What to do:** merge once the ryoku-sync/checks status is green.'* ]] \
   || fail 'clean pull request body has no maintainer action'
-assert_file_at "$runner" "$clean_sync" VERSION '1.1.0'
+assert_file_at "$runner" "$clean_sync" VERSION '2.0.0'
+assert_file_at "$runner" "$clean_sync" CODENAME Hyperion
+assert_file_at "$runner" "$clean_sync" CHANGELOG.md 'NixOS release notes'
 assert_file_at "$runner" "$clean_sync" elsewhere/new.txt 'new elsewhere'
 assert_file_at "$runner" "$clean_sync" tests/fork-only-helper.py 'fork-only test helper'
 assert_absent_at "$runner" "$clean_sync" remove-me.txt
@@ -265,7 +287,7 @@ assert_eq "$clean_sync" "$(git --git-dir="$fork_bare" rev-parse refs/heads/sync/
 [[ $(<"$output") == *'already up to date'* ]] || fail 'idempotent run notice missing'
 
 # A real content conflict remains marked in the generated commit and is listed.
-git -C "$fork_seed" switch -q unstable-dev
+git -C "$fork_seed" switch -q main
 printf 'fork conflict\n' >"$fork_seed/conflict.txt"
 chmod 755 "$fork_seed/conflict.txt"
 printf 'fork stale installer\n' >"$fork_seed/installation/stale.txt"
@@ -273,7 +295,7 @@ printf 'fork recovery\n' >"$fork_seed/installation/recovery/keep.txt"
 printf 'fork component changelog\n' >"$fork_seed/component/CHANGELOG.md"
 commit_all "$fork_seed" 'fix(nix): adapt conflicting file'
 fork_conflict_base=$(git -C "$fork_seed" rev-parse HEAD)
-git -C "$fork_seed" push -q fork unstable-dev
+git -C "$fork_seed" push -q fork main
 printf 'upstream conflict\n' >"$upstream/conflict.txt"
 printf 'upstream stale installer\n' >"$upstream/installation/stale.txt"
 printf 'upstream recovery\n' >"$upstream/installation/recovery/keep.txt"
@@ -289,7 +311,7 @@ assert_eq "$fork_conflict_base" "$(git -C "$runner" show -s --format=%P "$confli
 read -r conflict_mode _ < <(git -C "$runner" ls-tree "$conflict_sync" -- conflict.txt)
 assert_eq 100755 "$conflict_mode" 'conflict marker rewrite changed the file mode'
 conflict_text=$(git -C "$runner" show "$conflict_sync:conflict.txt")
-[[ $conflict_text == *'<<<<<<< port (unstable-dev)'* \
+[[ $conflict_text == *'<<<<<<< port (main)'* \
   && $conflict_text == *"||||||| last sync (${base:0:7})"* \
   && $conflict_text == *'======='* \
   && $conflict_text == *">>>>>>> upstream Ryoku 1.1.0 (${target_conflict:0:7})"* ]] \
@@ -351,6 +373,13 @@ capped_body=${capped_body#*PR body:$'\n'}
 [[ $capped_body == *'Conflict excerpts omitted'* ]] \
   || fail 'capped pull request body did not omit conflict excerpts'
 
+# Even the path lists can overflow GitHub's limit without any excerpts.
+RYOKU_SYNC_BODY_CAP=700 run_sync unstable --dry-run
+compact=$(<"$output")
+compact=${compact#*PR body:$'\n'}
+((${#compact} <= 700)) || fail 'compact sync report exceeded its limit'
+[[ $compact == *'ryoku-sync-markers'*'<!-- ryoku-sync-head: '* ]] || fail 'compact report lost recovery instructions or bot marker'
+
 if [[ -n $conflict_body_out ]]; then
   printf '%s\n' "$conflict_body" >"$conflict_body_out"
 fi
@@ -371,54 +400,19 @@ commit_all "$upstream" 'fix: human change'
 run_sync unstable --dry-run
 [[ $(<"$output") == *"Target: $target_conflict"* ]] || fail 'human range did not keep passed target'
 
-# Stable follows the release tagged on upstream main, and uses the newest
-# compatible unstable fork state, not a newer incompatible one. A tag that is
-# not on main (an old hotfix or test tag) never becomes the stable target, even
-# when it sorts above the real release.
-git -C "$upstream" branch -f main "$target_clean"
-git -C "$upstream" tag v1.1.0 "$target_clean"
-git -C "$upstream" tag v2026.05.11-decoy "$target_conflict"
-git -C "$fork_seed" switch -q unstable-dev
-printf '%s\n' "$target_clean" >"$fork_seed/nix/sync/ryoku-commit"
-printf 'stable-compatible adaptation\n' >"$fork_seed/adaptation.txt"
-commit_all "$fork_seed" 'sync: record clean target'
-stable_compatible=$(git -C "$fork_seed" rev-parse HEAD)
-printf '%s\n' "$target_conflict" >"$fork_seed/nix/sync/ryoku-commit"
-printf 'newer incompatible state\n' >"$fork_seed/adaptation.txt"
-commit_all "$fork_seed" 'sync: record newer target'
-git -C "$fork_seed" push -q fork unstable-dev
-run_sync stable
-git -C "$runner" fetch -q origin
-stable_sync=$(git -C "$runner" rev-parse origin/sync/stable)
-assert_eq "$fork_base" "$(git -C "$runner" show -s --format=%P "$stable_sync")" \
-  'stable sync parent must be current main'
-assert_file_at "$runner" "$stable_sync" adaptation.txt 'stable-compatible adaptation'
-assert_file_at "$runner" "$stable_sync" nix/sync/ryoku-commit "$target_clean"
-[[ $stable_compatible != "$(git -C "$fork_seed" rev-parse unstable-dev)" ]] \
-  || fail 'stable fixture did not include a newer fork state'
-
-# A release on main that no recorded fork state reaches is a clean no-op.
-git -C "$upstream" switch -q --orphan unrelated-release
-git -C "$upstream" rm -q -r --ignore-unmatch .
-printf '9.0.0\n' >"$upstream/VERSION"
-printf 'unrelated\n' >"$upstream/unrelated.txt"
-commit_all "$upstream" 'release: unrelated'
-git -C "$upstream" tag v9.0.0
-git -C "$upstream" branch -f main unrelated-release
-run_sync stable --dry-run
-[[ $(<"$output") == *'no fork state matches the stable release yet'* ]] \
-  || fail 'stable no-match notice missing'
-git -C "$upstream" branch -f main "$target_clean"
-git -C "$upstream" switch -q unstable-dev
+# The port has no stable lane or secondary base branch.
+if run_sync stable --dry-run 2>/dev/null; then
+  fail 'retired stable lane was accepted'
+fi
 
 # A bot branch without an open PR is reusable after its head was merged.
-current_base=$(git --git-dir="$fork_bare" rev-parse refs/heads/unstable-dev)
+current_base=$(git --git-dir="$fork_bare" rev-parse refs/heads/main)
 sync_tree=$(git --git-dir="$fork_bare" show -s --format=%T "$conflict_sync")
 merged_base=$(printf 'merge sync fixture\n' \
   | GIT_AUTHOR_NAME='Test Maintainer' GIT_AUTHOR_EMAIL=test@example.com \
     GIT_COMMITTER_NAME='Test Maintainer' GIT_COMMITTER_EMAIL=test@example.com \
     git --git-dir="$fork_bare" commit-tree "$sync_tree" -p "$current_base" -p "$conflict_sync")
-git --git-dir="$fork_bare" update-ref refs/heads/unstable-dev "$merged_base" "$current_base"
+git --git-dir="$fork_bare" update-ref refs/heads/main "$merged_base" "$current_base"
 rm "$gh_state/unstable.number" "$gh_state/unstable.body"
 printf 'later upstream\n' >"$upstream/later.txt"
 commit_all "$upstream" 'fix: later upstream change'
@@ -449,5 +443,55 @@ assert_eq "$protected_before" "$protected_after" 'maintainer-owned sync branch w
 run_sync unstable
 [[ $(grep -c 'Newer Ryoku waiting: ' "$gh_state/unstable.body") == 1 ]] || fail 'waiting note repeated'
 [[ $(<"$gh_state/unstable.body") == *"<!-- ryoku-sync-head: "* ]] || fail 'waiting note dropped the head marker'
+
+# A target whose last trailer is not Note: (Signed-off-by, git-subtree-split)
+# still syncs, and Note: trailers before it are still collected.
+printf 'trailer\n' >"$upstream/trailer.txt"
+git -C "$upstream" add trailer.txt
+git -C "$upstream" commit -q -m 'fix: trailer change' \
+  -m $'Note: Fixed: a visible thing\nSigned-off-by: Test Maintainer <test@example.com>'
+trailer_target=$(git -C "$upstream" rev-parse HEAD)
+write_checked "$trailer_target"
+run_sync unstable --dry-run || fail 'sync stopped on a commit whose last trailer is not Note:'
+[[ $(<"$output") == *"Target: $trailer_target"* ]] || fail 'trailer commit was not the target'
+[[ $(<"$output") == *'Fixed: a visible thing'* ]] || fail 'Note: trailer was not collected'
+
+# First-party apps upstream under a top-level apps/ never enter the port, but
+# ryoku/apps/ (the shipped config apps) still syncs. Upstream imports apps with
+# a no-squash subtree add, so the rule must also hold across that merge.
+mkdir -p "$upstream/apps/plain" "$upstream/ryoku/apps/plain"
+printf 'upstream-only app\n' >"$upstream/apps/plain/file.txt"
+printf 'shipped config app\n' >"$upstream/ryoku/apps/plain/file.txt"
+commit_all "$upstream" 'feat: add an app and a config app'
+write_checked "$(git -C "$upstream" rev-parse HEAD)"
+run_sync unstable --dry-run
+apps_sync=$(sed -n 's/^Commit: //p' "$output")
+[[ -n $apps_sync ]] || fail 'apps dry run printed no commit'
+assert_absent_at "$runner" "$apps_sync" apps/plain/file.txt
+assert_file_at "$runner" "$apps_sync" ryoku/apps/plain/file.txt 'shipped config app'
+
+app_repo="$root/app"
+git init -q -b unstable-dev "$app_repo"
+mkdir -p "$app_repo/.github/workflows"
+printf 'app source\n' >"$app_repo/main.go"
+printf 'app release\n' >"$app_repo/.github/workflows/release.yml"
+commit_all "$app_repo" 'feat: app history'
+GIT_AUTHOR_NAME='Test Maintainer' GIT_AUTHOR_EMAIL=test@example.com \
+  GIT_COMMITTER_NAME='Test Maintainer' GIT_COMMITTER_EMAIL=test@example.com \
+  git -C "$upstream" subtree add -q --prefix=apps/imported "$app_repo" unstable-dev \
+    >/dev/null 2>&1 || fail 'git subtree add failed'
+subtree_merge=$(git -C "$upstream" rev-parse HEAD)
+git -C "$upstream" rev-parse -q --verify "$subtree_merge^2" >/dev/null \
+  || fail 'subtree add did not make a merge'
+write_checked "$subtree_merge"
+run_sync unstable --dry-run
+apps_sync=$(sed -n 's/^Commit: //p' "$output")
+[[ $(<"$output") == *"Target: $subtree_merge"* ]] || fail 'subtree merge was not the target'
+assert_absent_at "$runner" "$apps_sync" apps/imported/main.go
+assert_absent_at "$runner" "$apps_sync" apps/imported/.github/workflows/release.yml
+assert_absent_at "$runner" "$apps_sync" apps/plain/file.txt
+assert_file_at "$runner" "$apps_sync" ryoku/apps/plain/file.txt 'shipped config app'
+[[ -z $(git -C "$runner" ls-tree -r --name-only "$apps_sync" -- apps) ]] \
+  || fail 'top-level apps/ reached the sync tree'
 
 printf 'ok: ryoku sync reporting, merge rules, lane targets and branch protection\n'

@@ -50,9 +50,25 @@ type clipEntry struct {
 	W          int    `json:"w,omitempty"`
 	H          int    `json:"h,omitempty"`
 	Starred    bool   `json:"starred"`
+	Read       bool   `json:"read,omitempty"`
 	hash       uint64
 	ts         time.Time
 	thumbBytes int
+	// text stays out of the frame, the palette asks for it while it is open
+	text string
+}
+
+// at is derived from ts on the way out so the persisted clock stays the only copy time
+func (e *clipEntry) MarshalJSON() ([]byte, error) {
+	type plain clipEntry
+	var at int64
+	if ms := e.ts.UnixMilli(); ms > 0 {
+		at = ms
+	}
+	return json.Marshal(struct {
+		*plain
+		At int64 `json:"at,omitempty"`
+	}{(*plain)(e), at})
 }
 
 type clipState struct {
@@ -66,6 +82,12 @@ type clipState struct {
 	// lastPrune is when the automatic sweep last ran; zero means it has never
 	// run, and the next look starts the clock rather than pruning on the spot.
 	lastPrune time.Time
+	readOn    func() bool
+	readLangs func() []string
+	reading   bool
+	readGone  bool // tesseract is not installed
+	readUntil time.Time
+	readKick  chan struct{}
 }
 
 // startClipboard registers the clipboard topic and control calls, publishes an
@@ -77,6 +99,13 @@ func (d *daemon) startClipboard() {
 	data := filepath.Join(state, "data")
 	_ = os.MkdirAll(data, 0o700)
 	s := &clipState{topic: d.registerTopic("clipboard"), cacheDir: cache, stateDir: state, dataDir: data}
+	s.readOn = func() bool { return d.settings != nil && d.settings.boolAt("clipboard.readPictures") }
+	s.readLangs = func() []string {
+		if d.settings == nil {
+			return nil
+		}
+		return d.settings.stringsAt("clipboard.ocrLanguages")
+	}
 	s.load()
 	d.clip = s
 	s.publish()
@@ -117,6 +146,13 @@ func (d *daemon) startClipboard() {
 
 	d.registerCall("clipboard.stats", func(json.RawMessage) (any, error) {
 		return s.stats(), nil
+	})
+	d.registerCall("clipboard.wake", func(json.RawMessage) (any, error) {
+		s.wake()
+		return nil, nil
+	})
+	d.registerCall("clipboard.words", func(json.RawMessage) (any, error) {
+		return s.words(), nil
 	})
 
 	go s.restoreSelection()
@@ -185,6 +221,8 @@ type persistedEntry struct {
 	H          int    `json:"h,omitempty"`
 	ThumbBytes int    `json:"thumbBytes,omitempty"`
 	Starred    bool   `json:"starred,omitempty"`
+	Read       bool   `json:"read,omitempty"`
+	Text       string `json:"text,omitempty"`
 	Hash       uint64 `json:"hash"`
 	TS         int64  `json:"ts"`
 }
@@ -218,7 +256,7 @@ func (s *clipState) persistLocked() {
 		p.Entries = append(p.Entries, persistedEntry{
 			ID: e.ID, Kind: e.Kind, Mime: e.Mime, Size: e.Size, Preview: e.Preview,
 			ThumbPath: e.ThumbPath, ThumbW: e.ThumbW, ThumbH: e.ThumbH, W: e.W, H: e.H,
-			ThumbBytes: e.thumbBytes, Starred: e.Starred, Hash: e.hash, TS: e.ts.UnixNano(),
+			ThumbBytes: e.thumbBytes, Starred: e.Starred, Read: e.Read, Text: e.text, Hash: e.hash, TS: e.ts.UnixNano(),
 		})
 	}
 	raw, err := json.Marshal(p)
@@ -271,6 +309,13 @@ func (s *clipState) load() {
 			ID: pe.ID, Kind: pe.Kind, Mime: pe.Mime, Size: pe.Size, Preview: pe.Preview,
 			ThumbPath: pe.ThumbPath, ThumbW: pe.ThumbW, ThumbH: pe.ThumbH, W: pe.W, H: pe.H,
 			Starred: pe.Starred, hash: pe.Hash, ts: time.Unix(0, pe.TS), thumbBytes: pe.ThumbBytes,
+		}
+		if pe.Read || pe.Text != "" {
+			if s.readingOn() {
+				e.Read, e.text = pe.Read, pe.Text
+			} else {
+				changed = true
+			}
 		}
 		if e.Size <= 0 {
 			e.Size = int(fi.Size())
@@ -461,14 +506,14 @@ func (s *clipState) buildEntry(mime string, data []byte) *clipEntry {
 
 // pushLocked inserts an entry at the front. A content-hash match promotes the
 // existing entry instead of keeping a duplicate: it is removed and re-inserted
-// at the front reusing its id and its starred flag, so references and the
-// Starred pane stay intact. A fresh entry takes the next id, and an overflow
-// past the cap drops the oldest unstarred entry.
+// at the front reusing its id, its starred flag and what was read in it, so
+// references and the Starred pane stay intact. A fresh entry takes the next id,
+// and an overflow past the cap drops the oldest unstarred entry.
 func (s *clipState) pushLocked(e *clipEntry) {
 	for i, ex := range s.entries {
 		if ex.hash == e.hash {
 			e.ID = ex.ID
-			e.Starred = ex.Starred
+			e.Starred, e.Read, e.text = ex.Starred, ex.Read, ex.text
 			s.entries = append(s.entries[:i], s.entries[i+1:]...)
 			s.entries = append([]*clipEntry{e}, s.entries...)
 			return
@@ -566,9 +611,27 @@ func (s *clipState) ingest(mime string, data []byte) {
 	s.writeData(e.hash, data)
 	s.mu.Lock()
 	s.pushLocked(e)
+	if !s.readingOn() {
+		s.forgetTextLocked()
+	}
 	s.persistLocked()
+	kick := s.readKick
+	wake := s.reading && e.Kind == "image"
 	s.mu.Unlock()
+	if wake {
+		poke(kick)
+	}
 	s.publish()
+}
+
+// wl-copy buffers selections in TMPDIR; keep them in the private session
+// directory rather than a potentially full shared /tmp.
+func clipboardCopyCommand(mime string) *exec.Cmd {
+	cmd := exec.Command("wl-copy", "--type", mime)
+	if runtimeDir := os.Getenv("XDG_RUNTIME_DIR"); runtimeDir != "" {
+		cmd.Env = append(cmd.Environ(), "TMPDIR="+runtimeDir)
+	}
+	return cmd
 }
 
 // copy re-sets the Wayland selection from its persisted payload and promotes it.
@@ -597,7 +660,7 @@ func (s *clipState) copy(id uint64) error {
 	defer payload.Close()
 
 	s.publish()
-	cmd := exec.Command("wl-copy", "--type", mime)
+	cmd := clipboardCopyCommand(mime)
 	cmd.Stdin = payload
 	return cmd.Run()
 }
@@ -617,7 +680,7 @@ func (s *clipState) copyFile(mime, path string) error {
 		payload.Close()
 		return fmt.Errorf("clip-copy: empty file %s", path)
 	}
-	cmd := exec.Command("wl-copy", "--type", mime)
+	cmd := clipboardCopyCommand(mime)
 	cmd.Stdin = payload
 	runErr := cmd.Run()
 	closeErr := payload.Close()
@@ -690,12 +753,17 @@ func (s *clipState) publish() {
 	if ents == nil {
 		ents = []*clipEntry{}
 	}
-	frame, err := json.Marshal(map[string]any{"entries": ents})
+	frame := map[string]any{"entries": ents}
+	// a reader finishing its last picture after the switch went off is not reading any more
+	if s.reading && s.readingOn() {
+		frame["reading"] = s.unreadLocked()
+	}
+	raw, err := json.Marshal(frame)
 	s.mu.Unlock()
 	if err != nil {
 		return
 	}
-	s.topic.publish(frame)
+	s.topic.publish(raw)
 }
 
 // browserInternalMime reports a selection type that carries no user content.
@@ -746,16 +814,22 @@ func pickBestMime(offered []string) string {
 // outlive the client that made it.
 const clipPersistBin = "wl-clip-persist"
 
+// clipPersistMimes limits the keeper to selections offering only text and
+// images. Re-owning a rich selection takes it from XWayland apps such as WPS
+// Office, which serve their own formats only while they own the clipboard.
+const clipPersistMimes = `^(text/.*|image/.*|UTF8_STRING|STRING|TEXT|COMPOUND_TEXT|TIMESTAMP|TARGETS|MULTIPLE|SAVE_TARGETS)$`
+
 // keepSelection runs the selection keeper for the daemon's life, re-attaching if
 // it drops. A Wayland clipboard is owned by the client that set it, so closing
 // the window -- or the browser tab -- that copied drops the content and the next
-// paste finds nothing; the keeper holds every offered mime type and re-claims the
+// paste finds nothing; the keeper holds a text or image copy and re-claims the
 // selection when its owner exits. Without it installed the copy keeps the old
 // lifetime: still in the history, but gone from the selection.
 func (s *clipState) keepSelection() {
 	reapStrayClipPersist()
 	for {
-		cmd := exec.Command(clipPersistBin, "--clipboard", "regular")
+		cmd := exec.Command(clipPersistBin, "--clipboard", "regular",
+			"--all-mime-type-regex", clipPersistMimes, "--selection-size-limit", "8388608")
 		// Marker for the stray reaper: it must never kill a keeper the user runs
 		// themselves, and it must recognise ours across daemon restarts.
 		cmd.Env = append(os.Environ(), clipPersistEnv+"=1")

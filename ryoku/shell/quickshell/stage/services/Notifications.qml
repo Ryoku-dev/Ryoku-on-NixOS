@@ -402,7 +402,7 @@ Singleton {
     // Quickshell keeps one notification server per process and hands every
     // notification to each NotificationServer, so this one hears the same
     // traffic as shell/services/Notifs.qml. That server draws the banner and
-    // plays the arrival chime under Hub > General > Sounds. A sound from here
+    // plays the arrival chime under Settings > Desktop > Sounds. A sound from here
     // would be a second chime that neither the Hub nor Do Not Disturb silences.
 	NotificationServer {
         id: notifServer
@@ -415,7 +415,11 @@ Singleton {
         // The vendored Stage service stores image metadata but has no image
         // renderer. Current iRiS bridges to shell.services.Notifs instead.
         imageSupported: false
-        keepOnReload: false
+        // This server starts whenever Stage is first used, often after the
+        // shell's own has tracked notifications. Starting without keepOnReload
+        // deletes every live notification under that server, without a closed
+        // signal; keeping them re-offers each one to both servers instead.
+        keepOnReload: true
         persistenceSupported: true
 
         onNotification: (notification) => {
@@ -511,15 +515,6 @@ Singleton {
         // notify-send -a 'Recorder' → appName === "Recorder"
         var isRecording = appName === "Recorder";
 
-        // The battery warns before it suspends the machine, and the countdown is cancellable.
-        if (notifObj.notification?.hints?.["x-qs-notif"] === "battery-suspend-warn") {
-            notifObj.customActions = [
-                { "identifier": "__qs_battery_suspend_now", "text": Translation.tr("Suspend now") },
-                { "identifier": "__qs_battery_suspend_cancel", "text": Translation.tr("Stay awake") }
-            ];
-            return;
-        }
-
         // The "Keep awake" timer warns before it expires and offers to push the deadline out.
         // Matched on a private hint rather than the icon: notify-send's -i doesn't reach appIcon.
         if (notifObj.notification?.hints?.["x-qs-notif"] === "keepawake-warn") {
@@ -563,13 +558,6 @@ Singleton {
     function executeShellAction(notifObj, identifier) {
         if (String(identifier).startsWith("__qs_calendar_") || String(identifier).startsWith("__qs_reminder_")) {
             root.internalActionInvoked(identifier, notifObj?.notificationId ?? 0, notifObj?.internalActionPayload ?? ({}));
-            return;
-        }
-        if (identifier === "__qs_battery_suspend_now") {
-            Battery.suspendNow();
-            return;
-        } else if (identifier === "__qs_battery_suspend_cancel") {
-            Battery.cancelAutomaticSuspend(true);
             return;
         }
         // Keep-awake actions carry no file, so they're handled before the file-path guard

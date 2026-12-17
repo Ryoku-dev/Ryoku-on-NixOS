@@ -1,16 +1,6 @@
 name: Go unit tests
 
-# Build + test gates for the Go modules no other workflow covered: the ryoku
-# CLI (update / doctor / materialize, the no-migrations delivery spine), the
-# shell IPC daemon and the three app backends (store, hub, rashin). The build
-# step alone is load-bearing: these ship as
-# prebuilt binaries or compile during ISO and package builds, and an ipc
-# compile break once reached unstable-dev unseen because nothing built the
-# package in CI. The store, hub and rashin backends carry 46 test files
-# between them that nothing ran, which is the same hole one step later:
-# ryoku-hub and ryoku-rashin ship as packages, so a break there reaches users.
-# unstable-dev is in the push triggers for the same reason: that is the branch
-# integration happens on.
+# Build and test the shared desktop services and CLI.
 
 on:
   pull_request:
@@ -20,19 +10,16 @@ on:
       - 'ryoku/shell/ryogami/daemon/**'
       - 'ryoku/apps/ryostore/backend/**'
       - 'ryoku/hub/backend/**'
-      - 'ryoku/rashin/backend/**'
       - '.github/workflows/go-unit-tests.yml'
   push:
     branches:
       - main
-      - unstable-dev
     paths:
       - 'ryoku/cli/**'
       - 'ryoku/shell/ipc/**'
       - 'ryoku/shell/ryogami/daemon/**'
       - 'ryoku/apps/ryostore/backend/**'
       - 'ryoku/hub/backend/**'
-      - 'ryoku/rashin/backend/**'
       - '.github/workflows/go-unit-tests.yml'
   workflow_dispatch:
 
@@ -140,29 +127,14 @@ jobs:
         with:
           go-version-file: ryoku/hub/backend/go.mod
 
+      - name: Install card media test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap webp ffmpeg
+
       - name: Build, vet, and test
         shell: bash
         working-directory: ryoku/hub/backend
-        run: |
-          go build ./...
-          go vet ./...
-          go test ./...
-
-  rashin-backend:
-    name: rashin backend
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: ryoku/rashin/backend/go.mod
-
-      - name: Build, vet, and test
-        shell: bash
-        working-directory: ryoku/rashin/backend
         run: |
           go build ./...
           go vet ./...

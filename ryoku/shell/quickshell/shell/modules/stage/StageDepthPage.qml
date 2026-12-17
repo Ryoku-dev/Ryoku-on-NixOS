@@ -3,231 +3,301 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as QQC
 import Quickshell
-import Ryoku.Ui
+import Lithic
+import Ryoku.Ui as Rui
 import Ryoku.Ui.Singletons
 import stage.modules.common as StageIsland
 import "Singletons" as StageCfg
+import "kit"
 
+// The effect strip owns mode selection. Keep the current run and its controls
+// above the inspector so a long model list never hides Cancel.
 Item {
     id: page
 
     property string tab: ""
     property string pickKind: ""
+    property bool ordering: false
+    property bool showSteps: false
 
-    readonly property var backend: StageCfg.StageBackend
-    readonly property var cfg: StageCfg.Config
     readonly property var provider: StageIsland.Config.widgetProvider
-    readonly property string wall: page.provider && page.provider.wallpaperPath
-        ? page.provider.wallpaperPath : page.backend.current
-    readonly property string mode: page.backend.effectFor(page.wall)
-    readonly property bool video: page.isVideo(page.wall)
-    readonly property int layerCount: page.backend.layerCountFor(page.wall)
-    readonly property string stateDir: Quickshell.env("XDG_STATE_HOME")
-        || (Quickshell.env("HOME") + "/.local/state")
-    readonly property string previewPath: page.video
-        ? page.stateDir + "/ryoku-live-frame.png" : page.wall
+    readonly property var scene: page.provider ? page.provider.scene : null
+    readonly property string wall: page.scene?.wall ?? ""
+    readonly property string mode: page.scene?.mode ?? "off"
+    readonly property bool hasPicture: page.wall !== "" && !page.scene?.video
+    readonly property bool editing: page.hasPicture && page.mode !== "off"
+    readonly property var tabKeys: !page.editing ? []
+        : page.mode === "depth" ? ["look", "layers", "model"]
+        : page.mode === "parallax" ? ["motion", "look", "layers", "model"]
+        : ["camera", "model"]
+    readonly property var tabNames: ({
+        motion: I18n.tr("Motion"), look: I18n.tr("Look"), layers: I18n.tr("Layers"),
+        camera: I18n.tr("Camera"), model: I18n.tr("Models")
+    })
 
-    function isVideo(path) {
-        return /\.(mp4|webm|mkv|mov)$/i.test(String(path || ""));
+    function scrollToTop() {
+        revealAnim.stop();
+        scroll.cancelFlick();
+        scroll.contentY = 0;
     }
-
-    function fileUrl(path) {
-        const text = String(path || "");
-        return text === "" || text.indexOf("file://") === 0 ? text : "file://" + text;
-    }
-
-    function modeName(value) {
-        if (value === "depth")
-            return I18n.tr("Depth");
-        if (value === "parallax")
-            return I18n.tr("Parallax");
-        if (value === "spatial")
-            return I18n.tr("Spatial");
-        return I18n.tr("Plain");
-    }
-
-    function firstTabForMode(value) {
-        if (value === "depth")
-            return "look";
-        if (value === "parallax")
-            return "motion";
-        if (value === "spatial")
-            return "camera";
-        return "";
-    }
-
-    function tabsForMode(value) {
-        if (value === "depth")
-            return ["look", "layers", "front", "model"];
-        if (value === "parallax")
-            return ["motion", "look", "layers", "front", "model"];
-        if (value === "spatial")
-            return ["camera", "model"];
-        return [];
-    }
+    onTabChanged: page.scrollToTop()
+    onOrderingChanged: page.scrollToTop()
 
     function resetTab() {
-        page.tab = page.firstTabForMode(page.mode);
-    }
-
-    function openPicker(kind) {
-        page.pickKind = kind;
-        filePicker.title = kind === "png"
-            ? I18n.tr("Add a PNG layer") : I18n.tr("Cut a layer from another picture");
-        filePicker.fileFilters = kind === "png"
-            ? ["*.png"] : ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"];
-        filePicker.open();
-    }
-
-    onModeChanged: page.resetTab()
-    Component.onCompleted: page.resetTab()
-
-    Flickable {
-        id: scroll
-        anchors.fill: parent
-        contentWidth: width
-        contentHeight: content.implicitHeight + Tokens.s4
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-
-        QQC.ScrollBar.vertical: ScrollRail {
-            policy: QQC.ScrollBar.AsNeeded
+        page.showSteps = false;
+        page.ordering = false;
+        page.scrollToTop();
+        const wanted = StageCfg.StageSession.sceneTab;
+        if (wanted !== "" && page.tabKeys.indexOf(wanted) >= 0) {
+            page.tab = wanted;
+            StageCfg.StageSession.sceneTab = "";
+            if (wanted === "layers")
+                Qt.callLater(page.runLayerAction);
+            return;
         }
-        WheelScroll {}
+        page.tab = !page.editing ? "" : page.scene.live ? page.tabKeys[0] : "model";
+    }
+    // Starts what the strip's "More cut-outs" row asked for, and brings it into
+    // view: the box picker for an area, the Layers tab for a picker dialog.
+    function runLayerAction() {
+        const action = StageCfg.StageSession.layerAction;
+        StageCfg.StageSession.layerAction = "";
+        if (action === "area")
+            layersTab.regionPicking = true;
+        else if (action === "picture" || action === "png")
+            page.pickKind = action;
+        if (action !== "") {
+            revealDelay.area = action === "area";
+            revealDelay.restart();
+        }
+    }
+    // The tab and picker only take their place after the column's next layout.
+    Timer {
+        id: revealDelay
+        property bool area: false
+        interval: 60
+        onTriggered: page.reveal(content.y + layersTab.y + (revealDelay.area ? layersTab.pickerY : 0))
+    }
+    function reveal(y) {
+        revealAnim.to = Math.max(0, Math.min(scroll.contentHeight - scroll.height, y - LithicTokens.space.s3));
+        revealAnim.restart();
+    }
+    NumberAnimation {
+        id: revealAnim
+        target: scroll
+        property: "contentY"
+        duration: Lithic.duration(Lithic.style.motion.select * 2)
+        easing.type: Easing.OutCubic
+    }
 
-        Column {
-            id: content
-            width: scroll.width
-            spacing: Tokens.s4
+    Connections {
+        target: StageCfg.StageSession
+        function onSceneTabChanged() {
+            if (StageCfg.StageSession.sceneTab !== "")
+                page.resetTab();
+        }
+    }
 
-            StageDepthHero {
-                width: parent.width
-                wallpaperUrl: page.fileUrl(page.previewPath)
-                subjectUrl: (page.mode === "depth" || page.mode === "parallax")
-                        && page.layerCount > 0
-                    ? page.backend.layerUrlFor(page.wall, 0) : ""
-                mode: page.modeName(page.mode)
-                statusText: page.video
-                    ? I18n.tr("Not available for video wallpapers") : sceneCard.headline
-                busy: page.backend.job !== null
-            }
+    onModeChanged: {
+        page.pickKind = "";
+        Qt.callLater(page.resetTab);
+    }
+    Component.onCompleted: Qt.callLater(page.resetTab)
 
-            StageModePicker {
-                width: parent.width
-                mode: page.mode
-                interactive: !page.video
-                onChose: value => {
-                    if (!page.video)
-                        page.backend.setEffect(value, page.wall);
-                }
-            }
-            StageSceneCard {
-                id: sceneCard
-                visible: page.mode !== "off" && !page.video
-                width: parent.width
-                wall: page.wall
-                mode: page.mode
-            }
+    Connections {
+        target: page.scene
+        function onLiveChanged() {
+            if (page.scene.live && page.tab === "model")
+                page.tab = page.tabKeys[0] || "";
+        }
+    }
 
-            Chips {
-                visible: page.mode !== "off"
-                width: parent.width
-                options: page.tabsForMode(page.mode)
-                labels: ({
-                    motion: I18n.tr("Motion"),
-                    look: I18n.tr("Look"),
-                    layers: I18n.tr("Layers"),
-                    front: I18n.tr("Front"),
-                    camera: I18n.tr("Camera"),
-                    model: I18n.tr("Model")
-                })
-                current: page.tab
-                onChose: value => page.tab = value
-            }
+    // Let the whole inspector scroll on short screens or with large text.
+    readonly property bool scrollHeader: page.editing && page.height - header.height < 220
 
-            SettingCard {
-                visible: page.mode === "off"
-                width: parent.width
-                title: I18n.tr("PLAIN WALLPAPER")
-                kana: "平"
-                collapsible: false
+    Column {
+        id: header
+        parent: page.scrollHeader ? scroll.contentItem : page
+        x: LithicTokens.space.s2
+        width: page.width - 2 * x
+        spacing: LithicTokens.space.s2
 
-                SettingRow {
-                    width: parent.width
-                    block: true
-
-                    Text {
-                        width: parent.width
-                        text: I18n.tr("Everything draws flat. Pick Depth, Parallax or Spatial to give this wallpaper depth.")
-                        color: Tokens.inkMuted
-                        font.family: Tokens.ui
-                        font.pixelSize: Tokens.fSmall
-                        wrapMode: Text.WordWrap
+        Loader {
+            active: page.editing
+            width: parent.width
+            sourceComponent: Component {
+                StageSceneStatus {
+                    scene: page.scene
+                    expanded: page.showSteps
+                    onDetailsRequested: {
+                        page.showSteps = !page.showSteps;
+                        page.scrollToTop();
                     }
                 }
             }
+        }
 
-            StageMotionTab {
-                visible: page.mode === "parallax" && page.tab === "motion"
-                width: parent.width
-                mode: page.mode
-            }
-
-            StageLookTab {
-                visible: (page.mode === "depth" || page.mode === "parallax")
-                    && page.tab === "look"
-                width: parent.width
-                mode: page.mode
-            }
-
-            StageLayersTab {
-                id: layersTab
-                visible: (page.mode === "depth" || page.mode === "parallax")
-                    && page.tab === "layers"
-                width: parent.width
-                mode: page.mode
-                wall: page.wall
-                onPickRequested: kind => page.openPicker(kind)
-            }
-
-            StageFrontTab {
-                visible: (page.mode === "depth" || page.mode === "parallax")
-                    && page.tab === "front"
-                width: parent.width
-                mode: page.mode
-            }
-
-            StageCameraTab {
-                visible: page.mode === "spatial" && page.tab === "camera"
-                width: parent.width
-                mode: page.mode
-            }
-
-            StageCutModelTab {
-                visible: (page.mode === "depth" || page.mode === "parallax")
-                    && page.tab === "model"
-                width: parent.width
-                mode: page.mode
-            }
-
-            StageSpatialModelTab {
-                visible: page.mode === "spatial" && page.tab === "model"
-                width: parent.width
+        Segmented {
+            id: tabs
+            visible: page.editing
+            width: parent.width
+            accessibleName: I18n.tr("Effect settings")
+            model: page.tabKeys.map(key => page.tabNames[key])
+            currentIndex: Math.max(0, page.tabKeys.indexOf(page.tab))
+            onActivated: index => {
+                page.showSteps = false;
+                page.tab = page.tabKeys[index];
             }
         }
     }
 
-    PickFile {
-        id: filePicker
-        title: I18n.tr("Choose a picture")
-        onPicked: path => {
-            layersTab.acceptPicked(page.pickKind, path);
-            filePicker.active = false;
-            page.pickKind = "";
+    Flickable {
+        id: scroll
+        anchors.top: page.top
+        anchors.topMargin: page.scrollHeader ? 0 : header.height + LithicTokens.space.s3
+        anchors.bottom: parent.bottom
+        width: parent.width
+        contentWidth: width
+        contentHeight: content.y + content.implicitHeight + LithicTokens.space.s4
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+
+        QQC.ScrollBar.vertical: Rui.ScrollRail {
+            policy: QQC.ScrollBar.AsNeeded
         }
-        onCanceled: {
-            filePicker.active = false;
-            page.pickKind = "";
+        Rui.WheelScroll {}
+
+        Column {
+            id: content
+            y: page.scrollHeader ? header.height + LithicTokens.space.s3 : 0
+            x: LithicTokens.space.s2
+            width: scroll.width - x * 2
+            spacing: LithicTokens.space.s3
+
+            Column {
+                visible: !page.editing
+                width: parent.width
+                spacing: LithicTokens.space.s3
+
+                Label {
+                    width: parent.width
+                    typeRole: "title"
+                    wrapMode: Text.WordWrap
+                    text: page.scene?.headline ?? ""
+                }
+                Label {
+                    width: parent.width
+                    typeRole: "detail"
+                    wrapMode: Text.WordWrap
+                    text: page.scene?.line ?? ""
+                }
+                Repeater {
+                    model: page.hasPicture ? ["depth", "parallax", "spatial"] : []
+                    SettingRow {
+                        id: choice
+                        required property string modelData
+                        required property int index
+                        width: parent.width
+                        first: index === 0
+                        title: page.scene.modeLabel(modelData)
+                        detail: page.scene.description(modelData)
+                        activatable: true
+                        onActivated: page.scene.setMode(modelData)
+                        Glyph {
+                            name: ["layers", "motion_photos_on", "view_in_ar"][choice.index]
+                            size: 24
+                            ink: Lithic.gold
+                        }
+                    }
+                }
+                Plaque {
+                    kind: page.hasPicture ? "line" : "gold"
+                    glyph: "wallpaper"
+                    text: I18n.tr("Choose wallpaper")
+                    onClicked: StageCfg.StageSession.openSection("wallpaper/wallpapers")
+                }
+            }
+
+            StageSteps {
+                visible: page.editing && (page.showSteps || !!page.scene?.sceneJob)
+                width: parent.width
+                model: visible ? page.scene.rows : []
+            }
+            Label {
+                visible: page.showSteps && page.scene?.phase === "failed"
+                width: parent.width
+                typeRole: "detail"
+                wrapMode: Text.Wrap
+                text: visible ? page.scene.line : ""
+            }
+            StageMotionTab {
+                visible: page.mode === "parallax" && page.tab === "motion"
+                width: parent.width
+                showAmount: !page.scene?.quickControls
+                mode: page.mode
+            }
+            StageLookTab {
+                visible: page.editing && page.tab === "look"
+                width: parent.width
+                showEdge: page.mode !== "depth" || !page.scene?.quickControls
+                mode: page.mode
+            }
+            Tabs {
+                visible: page.editing && page.tab === "layers"
+                width: parent.width
+                model: [I18n.tr("Cut-outs"), I18n.tr("Widget order")]
+                currentIndex: page.ordering ? 1 : 0
+                onActivated: index => page.ordering = index === 1
+            }
+            StageLayersTab {
+                id: layersTab
+                visible: page.editing && page.tab === "layers" && !page.ordering
+                width: parent.width
+                mode: page.mode
+                wall: page.wall
+                onPickRequested: kind => page.pickKind = kind
+            }
+            StageFrontTab {
+                visible: page.editing && page.tab === "layers" && page.ordering
+                width: parent.width
+            }
+            StageCameraTab {
+                visible: page.mode === "spatial" && page.tab === "camera"
+                width: parent.width
+                showAmount: !page.scene?.quickControls
+                mode: page.mode
+            }
+            Loader {
+                active: page.editing && page.tab === "model"
+                width: parent.width
+                sourceComponent: Component {
+                    StageModelsTab {
+                        scene: page.scene
+                        onModelChosen: if (page.scrollHeader) page.scrollToTop()
+                    }
+                }
+            }
+        }
+    }
+
+    // Do not enumerate the pictures folder until a layer needs a file.
+    Loader {
+        anchors.fill: parent
+        z: 200
+        active: page.pickKind !== ""
+        focus: active
+        onLoaded: item.open()
+        sourceComponent: Rui.PickFile {
+            home: Quickshell.env("HOME")
+            title: page.pickKind === "png"
+                ? I18n.tr("Add a PNG layer") : I18n.tr("Cut a layer from another picture")
+            fileFilters: page.pickKind === "png"
+                ? ["*.png"] : ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"]
+            onPicked: path => {
+                layersTab.acceptPicked(page.pickKind, path);
+                page.pickKind = "";
+            }
+            onCanceled: page.pickKind = ""
         }
     }
 }

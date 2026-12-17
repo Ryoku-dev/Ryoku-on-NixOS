@@ -100,8 +100,10 @@ type trayItem struct {
 	ItemIsMenu bool          `json:"itemIsMenu"`
 	Menu       *trayMenuItem `json:"menu,omitempty"`
 
+	ready     bool // first property read succeeded
 	busName   string
 	owner     string
+	alias     string
 	path      dbus.ObjectPath
 	menuPath  dbus.ObjectPath
 	menuTimer *time.Timer
@@ -138,9 +140,10 @@ func (d *daemon) startTray() {
 
 	_ = conn.Export(t, dbus.ObjectPath(watcherPath), watcherIface)
 	_ = conn.Export(t, dbus.ObjectPath(watcherPath), propsIface)
-	reply, err := conn.RequestName(watcherName, dbus.NameFlagDoNotQueue)
-	t.isWatcher = err == nil && reply == dbus.RequestNameReplyPrimaryOwner
-
+	// Claiming the watcher name triggers clients to tear down and re-register.
+	// Queue owner changes before that first wave can arrive.
+	signals := make(chan *dbus.Signal, 128)
+	conn.Signal(signals)
 	_ = conn.AddMatchSignal(dbus.WithMatchInterface(itemIface))
 	_ = conn.AddMatchSignal(dbus.WithMatchInterface(menuIface))
 	_ = conn.AddMatchSignal(
@@ -148,10 +151,14 @@ func (d *daemon) startTray() {
 		dbus.WithMatchInterface("org.freedesktop.DBus"),
 		dbus.WithMatchMember("NameOwnerChanged"),
 	)
+	t.mu.Lock()
+	reply, err := conn.RequestName(watcherName, dbus.NameFlagDoNotQueue)
+	t.isWatcher = err == nil && reply == dbus.RequestNameReplyPrimaryOwner
+	t.mu.Unlock()
 	if !t.isWatcher {
 		_ = conn.AddMatchSignal(dbus.WithMatchInterface(watcherIface))
 	}
-	go t.watchSignals()
+	go t.watchSignals(signals)
 
 	if t.isWatcher {
 		t.mu.Lock()
@@ -228,7 +235,17 @@ func trayCacheDir() string {
 // work runs off the method handler so a blocking property read cannot stall the
 // bus connection.
 func (t *trayState) RegisterStatusNotifierItem(service string, sender dbus.Sender) *dbus.Error {
-	go t.addItem(service, string(sender))
+	busName, path := parseTrayService(service, string(sender))
+	if busName == "" || !path.IsValid() {
+		return dbus.NewError("org.freedesktop.DBus.Error.InvalidArgs", nil)
+	}
+	if busName != string(sender) {
+		var owner string
+		if t.conn.BusObject().Call("org.freedesktop.DBus.GetNameOwner", 0, busName).Store(&owner) != nil || owner != string(sender) {
+			return dbus.NewError("org.freedesktop.DBus.Error.AccessDenied", nil)
+		}
+	}
+	t.addItem(service, string(sender))
 	return nil
 }
 
@@ -298,26 +315,36 @@ func (t *trayState) adoptExisting() {
 
 func (t *trayState) addItem(service, sender string) {
 	busName, path := parseTrayService(service, sender)
-	if busName == "" {
+	if busName == "" || !path.IsValid() {
 		return
 	}
-	key := busName + string(path)
 	owner := t.nameOwner(busName)
+	registeredName := busName
+	if sender != "" {
+		if owner != sender {
+			return
+		}
+		busName = sender
+	}
+	key := busName + string(path)
 	t.mu.Lock()
 	if _, ok := t.items[key]; ok {
 		t.mu.Unlock()
 		return
 	}
-	it := &trayItem{Service: key, busName: busName, owner: owner, path: path}
+	it := &trayItem{Service: key, busName: busName, owner: owner, alias: registeredName, path: path}
 	t.items[key] = it
 	t.order = append(t.order, key)
 	t.mu.Unlock()
 
 	if t.isWatcher {
-		_ = t.conn.Emit(dbus.ObjectPath(watcherPath), watcherIface+".StatusNotifierItemRegistered", service)
+		// hosts need the sender as well as the path to reach the item
+		_ = t.conn.Emit(dbus.ObjectPath(watcherPath), watcherIface+".StatusNotifierItemRegistered", key)
 	}
-	t.refreshItem(it)
-	t.refreshMenu(it)
+	go func() {
+		t.refreshItem(it)
+		t.refreshMenu(it)
+	}()
 }
 
 func (t *trayState) removeItemByService(service string) {
@@ -326,8 +353,18 @@ func (t *trayState) removeItemByService(service string) {
 }
 
 func (t *trayState) removeKey(key string) {
+	t.removeRegistration(key, nil)
+}
+
+// A stale read or owner-loss signal must not delete a new registration
+// that has already reused the same service and path.
+func (t *trayState) removeRegistration(key string, expected *trayItem) {
 	t.mu.Lock()
 	it, ok := t.items[key]
+	if expected != nil && it != expected {
+		t.mu.Unlock()
+		return
+	}
 	if ok {
 		delete(t.items, key)
 		for i, k := range t.order {
@@ -352,15 +389,15 @@ func (t *trayState) removeKey(key string) {
 // ownerLost drops every item on a bus name that vanished.
 func (t *trayState) ownerLost(name string) {
 	t.mu.Lock()
-	var gone []string
-	for key, it := range t.items {
-		if it.busName == name || it.owner == name {
-			gone = append(gone, key)
+	var gone []*trayItem
+	for _, it := range t.items {
+		if it.busName == name || it.owner == name || it.alias == name {
+			gone = append(gone, it)
 		}
 	}
 	t.mu.Unlock()
-	for _, k := range gone {
-		t.removeKey(k)
+	for _, it := range gone {
+		t.removeRegistration(it.Service, it)
 	}
 }
 
@@ -369,6 +406,13 @@ func (t *trayState) ownerLost(name string) {
 func (t *trayState) refreshItem(it *trayItem) {
 	var props map[string]dbus.Variant
 	if err := t.conn.Object(it.busName, it.path).Call(propsIface+".GetAll", 0, itemIface).Store(&props); err != nil {
+		// The disconnect may already have been handled before addItem
+		// inserted this registration. A transient read error alone is not
+		// evidence that a still-running client should be dropped.
+		var alive bool
+		if t.conn.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, it.owner).Store(&alive) == nil && !alive {
+			t.removeRegistration(it.Service, it)
+		}
 		return
 	}
 	icon := resolveTrayIcon(trayIconInput{
@@ -396,6 +440,7 @@ func (t *trayState) refreshItem(it *trayItem) {
 	}
 
 	t.mu.Lock()
+	it.ready = true
 	it.ID = varString(props["Id"])
 	it.Title = varString(props["Title"])
 	it.Status = varString(props["Status"])
@@ -444,9 +489,7 @@ func (t *trayState) scheduleMenu(it *trayItem) {
 
 // --- signals ---
 
-func (t *trayState) watchSignals() {
-	ch := make(chan *dbus.Signal, 128)
-	t.conn.Signal(ch)
+func (t *trayState) watchSignals(ch <-chan *dbus.Signal) {
 	for sig := range ch {
 		t.dispatchSignal(sig)
 	}
@@ -454,15 +497,16 @@ func (t *trayState) watchSignals() {
 
 func (t *trayState) dispatchSignal(sig *dbus.Signal) {
 	switch {
-	case sig.Name == "org.freedesktop.DBus.NameOwnerChanged":
+	case sig.Name == "org.freedesktop.DBus.NameOwnerChanged" && sig.Sender == "org.freedesktop.DBus":
 		if len(sig.Body) == 3 {
 			name, _ := sig.Body[0].(string)
+			oldOwner, _ := sig.Body[1].(string)
 			newOwner, _ := sig.Body[2].(string)
-			if name != "" && newOwner == "" {
+			if name != "" && oldOwner != "" && oldOwner != newOwner {
 				go t.ownerLost(name)
 			}
 		}
-	case strings.HasPrefix(sig.Name, watcherIface+".StatusNotifierItem"):
+	case !t.isWatcher && strings.HasPrefix(sig.Name, watcherIface+".StatusNotifierItem") && sig.Sender == t.nameOwner(watcherName):
 		if len(sig.Body) >= 1 {
 			svc, _ := sig.Body[0].(string)
 			switch {
@@ -610,7 +654,7 @@ func (t *trayState) publish() {
 	t.mu.Lock()
 	items := make([]*trayItem, 0, len(t.order))
 	for _, k := range t.order {
-		if it := t.items[k]; it != nil {
+		if it := t.items[k]; it != nil && it.ready {
 			items = append(items, it)
 		}
 	}

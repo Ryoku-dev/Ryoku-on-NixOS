@@ -1,7 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Lithic as L
 import ".."
-import "../Singletons"
+import shell.modules.desktop.Singletons
 import Ryoku.Ui
 import Ryoku.Ui.Singletons
 import "../../visualizer/Singletons" as VizCfg
@@ -31,10 +32,10 @@ Column {
     readonly property var inst: VizCfg.Config.instance
     readonly property string sid: VizCfg.Config.styleId
     readonly property bool aura: VizCfg.Config.isAura
-    readonly property bool shapeSet: ["bars", "split", "dots", "segments", "frame", "radial", "spiral"].indexOf(opts.sid) >= 0
-    readonly property bool growSet: ["bars", "split", "dots", "segments", "wave", "ribbon", "curtain", "line"].indexOf(opts.sid) >= 0
-    readonly property bool polarSet: ["radial", "orb", "spiral"].indexOf(opts.sid) >= 0
-    readonly property bool bloomSet: ["bars", "split", "dots", "segments", "wave", "ribbon", "curtain", "line", "frame", "radial", "orb", "spiral"].indexOf(opts.sid) >= 0
+    readonly property bool shapeSet: ["bars", "split", "dots", "segments", "helix", "sparks", "frame", "radial", "spiral", "petals"].indexOf(opts.sid) >= 0
+    readonly property bool growSet: ["bars", "split", "dots", "segments", "wave", "ribbon", "curtain", "line", "helix", "sparks"].indexOf(opts.sid) >= 0
+    readonly property bool polarSet: ["radial", "orb", "spiral", "petals"].indexOf(opts.sid) >= 0
+    readonly property bool bloomSet: ["bars", "split", "dots", "segments", "wave", "ribbon", "curtain", "line", "helix", "sparks", "frame", "radial", "orb", "spiral", "petals"].indexOf(opts.sid) >= 0
     readonly property bool segSet: opts.sid === "segments"
     readonly property bool reflSet: opts.growSet && opts.inst.grow === "up"
     // The framed screen's proportions while the Stage Editor is open, else
@@ -113,11 +114,14 @@ Column {
     }
     // The visual gallery is the first decision in Look. There is no second
     // "open gallery" state to hunt through.
-    Rectangle {
+    L.CutRect {
         width: parent.width
         implicitHeight: gal.implicitHeight + Theme.s4
-        radius: Theme.radius
-        color: Theme.tileHover
+        readonly property var planes: L.Lithic.planes()
+        part: "card"
+        fill: planes.card
+        strokeColor: planes.cardStroke
+        strokeWidth: L.LithicTokens.size.hairline
         Gallery {
             id: gal
             anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
@@ -136,8 +140,8 @@ Column {
         rightPadding: Theme.s3
         text: opts.aura ? I18n.tr("The field fills the screen: tune it here.")
             : I18n.tr("Aim the look on the desktop: drag the box to move it, the corner to size it, the dot to turn it, Ctrl+wheel to scale.")
-        color: Theme.inkDim
-        font.family: Theme.font
+        color: L.Lithic.fg2
+        font.family: L.Lithic.font.sans
         font.pixelSize: Theme.fSmall
     }
 
@@ -367,7 +371,7 @@ Column {
         width: parent.width
         leftPadding: Theme.s3
         text: "~" + opts.cfg.ramEstimateMB + " MB"
-        color: opts.cfg.count >= 3 ? Tokens.alert : Theme.inkDim
+        color: opts.cfg.count >= 3 ? L.Lithic.jasper : L.Lithic.fg2
         font.family: Theme.mono
         font.pixelSize: Theme.fSmall
     }
@@ -412,7 +416,7 @@ Column {
         id: spinSld
         visible: opts.polarSet
         label: I18n.tr("Rotation")
-        from: 0; to: 30; step: 1; decimals: 0
+        from: -30; to: 30; step: 1; decimals: 0
         value: opts.inst.spin
         valueText: String(Math.round(spinSld.value))
         onMoved: (v) => opts.cfg.poke("spin", v)

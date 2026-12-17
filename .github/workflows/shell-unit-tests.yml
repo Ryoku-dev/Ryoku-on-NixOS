@@ -21,7 +21,6 @@ on:
   push:
     branches:
       - main
-      - unstable-dev
     paths:
       - 'ryoku/shell/**/*.mjs'
       - 'ryoku/shell/**/*.js'

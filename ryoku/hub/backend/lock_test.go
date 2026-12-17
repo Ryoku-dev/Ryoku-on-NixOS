@@ -8,6 +8,9 @@ import (
 	"testing"
 )
 
+// Tests never ask the host's Store for its catalogue.
+func init() { lockStoreArt = func() map[string]string { return nil } }
+
 func mkSkin(t *testing.T, dir, slug string, withPreview bool) {
 	t.Helper()
 	d := filepath.Join(dir, slug)
@@ -396,8 +399,8 @@ func TestReceiptLockSlug(t *testing.T) {
 	}
 	for _, c := range cases {
 		writeLockReceipt(t, receipts, c.id, c.destination, c.mainDest)
-		if got := receiptLockSlug(filepath.Join(receipts, c.id+".json")); got != c.want {
-			t.Errorf("receiptLockSlug(%s) = %q, want %q", c.id, got, c.want)
+		if got, _ := receiptLockSkin(filepath.Join(receipts, c.id+".json")); got != c.want {
+			t.Errorf("receiptLockSkin(%s) = %q, want %q", c.id, got, c.want)
 		}
 	}
 }

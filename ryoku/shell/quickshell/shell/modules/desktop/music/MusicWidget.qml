@@ -1,10 +1,11 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Lithic
 import Quickshell
 import Quickshell.Widgets
 import shell.services
 import ".."
-import "../Singletons"
+import shell.modules.desktop.Singletons
 import "../../../components"
 import "../../../utils/artcolor.js" as ArtColor
 import Ryoku.Ui.Singletons
@@ -66,10 +67,17 @@ Item {
     Component.onCompleted: Music.hold(root, root.wanted)
     Component.onDestruction: Music.hold(root, false)
 
-    // The cover the daemon resolved wins; the player's own art URL covers the
-    // moment before that lands (and a local file it already extracted).
-    readonly property string artSource: Music.hasArt ? Music.artUrl
-        : (root.player && root.player.trackArtUrl ? root.player.trackArtUrl : "")
+    // One throttled 20 Hz beat drives the rail's travel, the pulse bars and the
+    // play seat's breath, and only while sound moves on a shown widget.
+    property int tick: 0
+    Timer {
+        interval: 50
+        repeat: true
+        running: root.wanted && Media.playing
+        onTriggered: root.tick++
+    }
+
+    readonly property string artSource: Music.coverFor(root.player)
 
     ColorQuantizer {
         id: quant
@@ -162,7 +170,7 @@ Item {
             y: 0
             width: root.coverSize
             height: root.coverSize
-            radius: 10 * root.s
+            radius: Theme.radiusTile * root.s
             source: root.artSource
             plate: Theme.tile
             ink: root.dim
@@ -176,17 +184,18 @@ Item {
             width: pulse.implicitWidth + 14 * root.s
             height: 20 * root.s
             radius: height / 2
-            color: Qt.rgba(0, 0, 0, 0.42)
+            color: Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0.72)
             MusicPulse {
                 id: pulse
                 anchors.centerIn: parent
                 s: root.s
                 live: Media.playing
-                color: "white"
+                tick: root.tick
+                color: Theme.ink
             }
         }
 
-        MusicLyrics {
+        LyricsSheet {
             x: cover.width + root.gap
             y: 0
             width: body.width - cover.width - root.gap
@@ -196,6 +205,7 @@ Item {
             ink: root.ink
             dim: root.dim
             accent: root.accent
+            face: Theme.font
         }
 
         // no lyric sheet up (lyrics switched off, or none found for this track):
@@ -276,6 +286,7 @@ Item {
                 s: root.s
                 frac: root.length > 0 ? Music.elapsed / root.length : 0
                 live: Media.playing
+                tick: root.tick
                 accent: root.accent
                 track: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.16)
                 seekable: root.player !== null && root.player.canSeek
@@ -306,6 +317,7 @@ Item {
                 ink: root.ink
                 inkOnAccent: Theme.surface
                 playing: Media.playing
+                tick: root.tick
                 canPrevious: root.player !== null && root.player.canGoPrevious
                 canNext: root.player !== null && root.player.canGoNext
                 canToggle: root.player !== null && root.player.canTogglePlaying
@@ -333,6 +345,7 @@ Item {
             videoSource: root.videoSource
             coverSource: root.artSource
             showLyrics: root.showLyrics
+            tick: root.tick
         }
     }
 
@@ -351,7 +364,11 @@ Item {
 
         Rectangle {
             anchors.fill: parent
-            radius: width / 2
+            // Material answers a press with the corner, never a dip
+            radius: Theme.design === "material" && tapOpen.pressed ? Lithic.style.corner.iconButtonPress * root.s : width / 2
+            Behavior on radius {
+                NumberAnimation { duration: Lithic.duration(Lithic.style.motion.effects); easing.type: Easing.BezierSpline; easing.bezierCurve: Lithic.curve }
+            }
             color: openHover.hovered ? Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.12) : "transparent"
             Behavior on color { ColorAnimation { duration: Theme.quick } }
         }
@@ -363,7 +380,7 @@ Item {
             color: root.ink
             stroke: 1.5
         }
-        scale: tapOpen.pressed ? 0.9 : 1
+        scale: tapOpen.pressed && Theme.design !== "material" ? 0.9 : 1
         Behavior on scale { NumberAnimation { duration: Theme.quick; easing.type: Theme.ease } }
 
         HoverHandler { id: openHover; cursorShape: Qt.PointingHandCursor }

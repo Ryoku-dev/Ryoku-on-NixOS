@@ -16,11 +16,8 @@ import (
 var useColor = colorWanted()
 
 func colorWanted() bool {
-	if os.Getenv("NO_COLOR") != "" {
-		return false
-	}
-	fi, err := os.Stdout.Stat()
-	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+	_, noColor := os.LookupEnv("NO_COLOR")
+	return !noColor && LithicTerminal()
 }
 
 // StdinIsTTY reports whether stdin is a real terminal. TCGETS succeeds only on

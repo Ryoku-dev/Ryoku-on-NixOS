@@ -1,17 +1,87 @@
 # Changelog
 
-Notable changes to the repository as a whole. Each tree keeps its own changelog
-for finer detail.
+User-facing changes to Ryoku on NixOS. Entries describe the NixOS release,
+not every change in the upstream distribution. Component changelogs retain
+additional implementation detail.
 
 ## Unreleased
 
-### Removed
-- The mango compositor is gone: its provider, config tree, packages,
-  installer choice, deploy steps, tests and docs. Ryoku ships Hyprland and
-  niri. A box that still carries the mango variant is moved onto the variant
-  for its running (or installed) compositor by `ryoku update` and the doctor,
-  which then remove the mango packages, config and provider binary once the
-  user is no longer in a mango session.
+### Fixed
+
+- Hyperion's Phone Link status now reads the NixOS phone module, and Resolver
+  calls the packaged NixOS DNS helper.
+
+- On NixOS 26.05, the idle service starts with Ryoku's generated power policy
+  even on accounts without a personal Hyprland idle configuration.
+
+- NixOS updates and channel switches resolve the remote Git commit and verify
+  the resulting lockfile before building. Cached or unverifiable revisions
+  no longer trigger a false successful update.
+
+### Changed
+
+- Refined CLI typography, compact headings and verified update status.
+
+- The NixOS CLI gains a compact Lithic terminal layout, live palette accents,
+  grouped help and styled update milestones. Raw, JSON and piped output remain
+  compatible. `ryoku status --verbose` retains the full configuration details.
+
+## 2.0.0 - Hyperion (2026-12-13)
+
+Hyperion is now the default desktop on `unstable-dev`. The separate preview
+channel is no longer needed for new installations.
+
+### Added
+
+- Hyperion's Lithic desktop and redesigned Hub, including Card Studio,
+  collectible achievements, rarity progression, the archive and keepsakes.
+- Umbriel joins Hyprland and Niri as a supported session in the full desktop.
+  A Niri-only profile remains available for users who prefer a smaller setup.
+- Unified Ryostore with its Hyperion catalogue and application updates,
+  including RyoManager 0.2.0.
+- Hyperion's Ryotunes release, packaged with its own daemon and launcher.
+- Consistent Lithic application icons for the Hub, Settings and Ryostore.
+
+### Changed
+
+- The full Hyperion package set is enabled by default on the unstable channel.
+  The desktop uses its matching Qt and Quickshell runtime.
+- Native NixOS commands handle updates, status, channel switches and generation
+  rollback. `ryoku track unstable` selects Hyperion and `ryoku track stable`
+  selects the stable branch.
+- Existing preview installations can migrate using the public bootstrap
+  (`nix run 'github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev?dir=nix/bootstrap' -- update`).
+  Stable installations can use the same bootstrap with `enter`.
+- The NixOS release number is independent of upstream package versions on
+  unstable-dev.
+
+### Fixed
+
+- Session registration, compositor previews and provider selection use the
+  deployed NixOS sessions. Compositor choice survives generation switches.
+- Umbriel configuration is materialized and validated before session launch.
+- Improved channel-switch rollback, first-boot session setup, SDDM theme
+  delivery, and QML runtime and file-watcher stability.
+- Restored Hyperion theme switching, clipboard and screenshot integration,
+  desktop progression assets and Hub functionality.
+- Package the XFCE terminal helper configuration and its desktop entry.
+
+### Known limitations
+
+- Hyperion is on the unstable channel, not the stable release branch.
+- Full Hyperion remains pinned to a validated upstream snapshot; newer Arch
+  changes require a separate port and compatibility review.
+- Manual NixOS configurations with conflicting channel settings may require
+  migration before the bootstrap can take ownership.
+
+## Historical notes (pre-2.0.0)
+
+These entries were inherited from earlier repository and upstream changelogs.
+They are preserved for reference, including non-NixOS editions, and are not
+a list of features newly shipped by the NixOS Hyperion release.
+
+### Added
+- Full Hyperion installations can select a Ryoku Umbriel session at login.
 
 ### Fixed
 - Users on filtered networks can route `ryoku update` and pacman through a
@@ -146,7 +216,7 @@ for finer detail.
   push covers every script `main` is missing. `docs/development.md`,
   "Branches and pushing", and `CONTRIBUTING.md` carry the procedure.
 - **The installer now asks which window manager, browser, and apps you want.**
-  New ISO installs offer a choice of compositor (Hyprland, niri, MangoWM),
+  New ISO installs offer a choice of compositor (Hyprland, niri),
   exactly one of the three shipped browsers (Zen, Chromium, Firefox), and a
   keep/remove checklist over every optional app and tool; rows that back a
   desktop feature are marked required and refused. Removed apps are recorded

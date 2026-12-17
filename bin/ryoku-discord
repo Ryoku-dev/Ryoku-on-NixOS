@@ -14,8 +14,9 @@
 #   gate-failed      --sha SHA --run URL [--checks LIST]
 #   iso              --status S --variant V --run URL [--image NAME]
 #                    [--publish true|false] [--stage S] [--ref R] [--tracking ID]
+#   nixos-failed     --sha SHA --run URL
 #
-# The last three go to the CI channel. The webhook comes from DISCORD_WEBHOOK; an
+# The last four go to the CI channel. The webhook comes from DISCORD_WEBHOOK; an
 # empty one skips the message, because forks and mirrors carry no secrets.
 # --dry-run prints the payload instead of sending it. Only the release
 # announcement may ping anyone, and only the role in DISCORD_RELEASE_ROLE_ID.
@@ -36,7 +37,7 @@ die() {
 }
 
 usage() {
-  sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -411,7 +412,7 @@ kind_release() {
           title: $title,
           url: $url,
           description: ([($notes.intro | excerpt(700)), (if $counts != "" then "**\($counts)**" else "" end),
-            "Update from **Ryoku Hub → Updates**, or run `ryoku update`."] | map(select(. != "")) | join("\n\n")),
+            "Update from **Ryoku Settings > Updates**, or run `ryoku update`."] | map(select(. != "")) | join("\n\n")),
           fields: [
             {name: "Live now", value: ($editions.live | join(" · ")), inline: true},
             {name: "Still publishing", value: ($editions.pending | join(" · ")), inline: true},
@@ -459,6 +460,19 @@ kind_gate_failed() {
     | fit'
 }
 
+kind_nixos_failed() {
+  need sha
+  need run
+  jqx -n --arg sha "${opt[sha]}" --arg run "${opt[run]}" --argjson red "$red" "$lib"'
+    post("Ryoku CI"; $red; [{
+      title: "NixOS install test failed",
+      url: $run,
+      description: "Ryoku-on-NixOS [`\($sha[0:7])`](\($server)/Ryoku-dev/Ryoku-on-NixOS/commit/\($sha)) was not published, because its install test failed. Nothing changes for users until a version passes.",
+      footer: {text: "Open the run for the failing step"},
+      timestamp: (now | todateiso8601) }])
+    | fit'
+}
+
 kind_iso() {
   need status
   need variant
@@ -467,7 +481,7 @@ kind_iso() {
     --arg publish "${opt[publish]:-true}" --arg stage "${opt[stage]:-}" --arg ref "${opt[ref]:-}" \
     --arg tracking "${opt[tracking]:-}" --arg run "${opt[run]}" --arg iso_base "$iso_base" \
     --argjson green "$green" --argjson red "$red" --argjson grey "$grey" "$lib"'
-    ({plain: "Arch", arch: "Arch", cachyos: "CachyOS", void: "Void"}[$variant] // $variant) as $edition
+    ({plain: "Arch", arch: "Arch", cachyos: "CachyOS", void: "Void", universal: "Universal online"}[$variant] // $variant) as $edition
     | ($publish == "true") as $public
     | (if $status == "success" then (if $public then "\($edition) ISO published" else "\($edition) ISO test build passed" end)
        elif $status == "failure" then "\($edition) ISO build failed"
@@ -496,6 +510,7 @@ case "$kind" in
   publish-failed) payload="$(kind_publish_failed)" ;;
   gate-failed) payload="$(kind_gate_failed)" ;;
   iso) payload="$(kind_iso)" ;;
+  nixos-failed) payload="$(kind_nixos_failed)" ;;
   *) die "unknown message kind: $kind (see --help)" ;;
 esac
 

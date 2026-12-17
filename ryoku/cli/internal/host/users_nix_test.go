@@ -19,7 +19,7 @@ func addCarol(t *testing.T, env map[string]string) (*fakeRunner, int, string) {
 	app.cfg.HomeRoot = t.TempDir()
 	app.cfg.Stdin = strings.NewReader("correct horse battery staple\n")
 	app.cfg.UID, app.cfg.UIDSet = 0, true
-	code := app.Users([]string{"add", "carol", "--full-name", "Carol", "--role", "standard"})
+	code := app.Users([]string{"add", "carol", "--full-name", "Carol", "--role", "standard", "--no-provision"})
 	return runner, code, stdout.String()
 }
 

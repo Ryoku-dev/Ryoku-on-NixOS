@@ -9,6 +9,7 @@ Column {
     id: root
 
     required property string mode
+    required property bool showEdge
 
     width: parent ? parent.width : 0
     spacing: Tokens.s4
@@ -26,6 +27,7 @@ Column {
         collapsible: false
 
         SettingRow {
+            visible: root.showEdge
             width: parent.width
             label: I18n.tr("Edge softness")
             desc: I18n.tr("Feather the boundary between a cut-out and its backdrop")
@@ -43,7 +45,7 @@ Column {
 
         SettingRow {
             width: parent.width
-            divider: true
+            divider: root.showEdge
             label: I18n.tr("Shadow strength")
             desc: I18n.tr("Separate near layers from the wallpaper")
                 + " · " + root.pct(root.cfg.shadow(root.mode))
@@ -72,20 +74,6 @@ Column {
                 implicitHeight: dim
                 angle: root.cfg.shadowAngle(root.mode)
                 onChanged: degrees => root.cfg.setShadowAngle(root.mode, degrees)
-            }
-        }
-
-        SettingRow {
-            visible: root.mode === "parallax"
-            width: parent.width
-            divider: true
-            label: I18n.tr("3D backdrop")
-            desc: I18n.tr("Use the Spatial depth map under the cut-outs when this wallpaper has one")
-            controlWidth: Tokens.s7 + Tokens.s2
-            Sw {
-                anchors.right: parent.right
-                on: root.cfg.depthBackdrop
-                onToggled: value => root.cfg.setDepthBackdrop(value)
             }
         }
 

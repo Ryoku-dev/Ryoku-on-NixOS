@@ -14,7 +14,17 @@ let
     pkgs.systemd
     pkgs.python3
 
-    pkgs.docker
+    pkgs.docker-client
+  ];
+
+  # Privileged commands owned by this bridge. Other Ryoku packages must not
+  # ship executables with these names; ryoku-helpers drops its Arch copies.
+  commands = [
+    "ryoku-dns"
+    "ryoku-wifi-backend"
+    "ryoku-wifi-regdom"
+    "ryoku-docker"
+    "ryoku-sddm-session"
   ];
 in
 pkgs.stdenvNoCC.mkDerivation {
@@ -25,16 +35,14 @@ pkgs.stdenvNoCC.mkDerivation {
 
   dontBuild = true;
 
+  passthru = { inherit commands; };
+
   installPhase = ''
     runHook preInstall
 
     mkdir -p "$out/bin"
 
-    for helper in \
-      ryoku-dns \
-      ryoku-wifi-backend \
-      ryoku-wifi-regdom \
-      ryoku-docker
+    for helper in ${pkgs.lib.escapeShellArgs commands}
     do
       install -Dm755 \
         "$helper" \

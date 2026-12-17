@@ -1,9 +1,12 @@
-{ self, ryokuNixpkgs, hermesAgent, ryokuUpstream }:
+{ self, ryokuNixpkgs, ryokuHyperionNixpkgs, ryokuHyperionPackages, ryokuUpstream, ryokuHyperion, ryomarket }:
 
 { config, lib, pkgs, options, ... }:
 
 let
   cfg = config.programs.ryoku;
+  niriOnly = cfg.hyperionNiriOnly.enable;
+
+  withUmbriel = cfg.hyperionPackages.enable && !niriOnly;
 
   system = pkgs.stdenv.hostPlatform.system;
 
@@ -11,7 +14,7 @@ let
   legacyRyokuPkgs = self.packages.${system};
 
   ryokuPkgs =
-    legacyRyokuPkgs // (lib.optionalAttrs cfg.upstreamPackages.enable {
+    legacyRyokuPkgs // (lib.optionalAttrs (cfg.upstreamPackages.enable && !cfg.hyperionPackages.enable) {
       ryoku-bundle = legacyRyokuPkgs.ryoku-upstream-nixos-bundle;
       ryoku-shell = ryokuUpstream.packages.${system}.ryoku-shell;
       ryoku-qml = ryokuUpstream.packages.${system}.ryoku-qml;
@@ -19,47 +22,120 @@ let
         ryokuUpstream.packages.${system}.ryoku-wm-hyprland;
       ryoku-wm-niri =
         ryokuUpstream.packages.${system}.ryoku-wm-niri;
+    }) // (lib.optionalAttrs cfg.hyperionPackages.enable {
+      ryoku-bundle =
+        if niriOnly
+        then legacyRyokuPkgs.ryoku-hyperion-niri-nixos-bundle
+        else legacyRyokuPkgs.ryoku-hyperion-nixos-bundle;
+      ryoku-shell = ryokuHyperionPackages.shell;
+      ryoku-hub = self.packages.${system}.ryoku-hyperion-hub;
+      ryoku-qml = self.packages.${system}.ryoku-hyperion-qml-runtime;
+      ryoku-wm-hyprland = ryokuHyperionPackages.wmHyprland;
+      ryoku-wm-niri = ryokuHyperionPackages.wmNiri;
+      # Same derivations as the bundle's, so the services, qylock and the
+      # integration file use Hyperion's data and daemon, not the legacy ones.
+      #ryoku-desktop-data = ryokuHyperion.packages.${system}.ryoku-desktop-data;
+      ryoku-desktop-data = ryokuHyperionPackages.desktopData;
+      ryoku-ryogami = self.packages.${system}.ryoku-hyperion-ryogami;
+      ryoku-materialize =
+        if niriOnly then self.packages.${system}.ryoku-hyperion-niri-materialize
+        else self.packages.${system}.ryoku-hyperion-materialize;
+      # Hyperion's own builds of the remaining desktop components, so no
+      # unstable-dev copy runs beside them. The NixOS system bridge still
+      # owns the commands it replaces (it precedes these on PATH).
+      ryoku-helpers = ryokuHyperionPackages.helpers;
+      ryoku-palette-bridge = ryokuHyperionPackages.paletteBridge;
+      ryoku-skwd-paper = ryokuHyperionPackages.skwdPaper;
+      ryoku-cursor-material = ryokuHyperionPackages.cursorMaterial;
+      ryoku-maple-mono-nf = ryokuHyperionPackages.mapleMonoNF;
     });
 
   ryokuShell = ryokuPkgs.ryoku-shell;
-  ryokuRashin = ryokuPkgs.ryoku-rashin;
   ryokuBundle = ryokuPkgs.ryoku-bundle;
   ryokuHelpers = ryokuPkgs.ryoku-helpers;
   ryokuSystemBridge = ryokuPkgs.ryoku-nixos-system-bridge;
   ryokuDesktopData = ryokuPkgs.ryoku-desktop-data;
+  # Nomarchy belongs to the unstable-dev desktop; Hyperion does not read
+  # RYOKU_NOMARCHY_SOURCE.
+  ryokuNomarchySource =
+    "${legacyRyokuPkgs.ryoku-desktop-data}/share/ryoku/nomarchy";
   ryokuRyogami = ryokuPkgs.ryoku-ryogami;
   ryokuSkwdPaper = ryokuPkgs.ryoku-skwd-paper;
   ryokuPaletteBridge = ryokuPkgs.ryoku-palette-bridge;
-  ryokuQuickshell = ryokuNixpkgs.quickshell;
+  # Quickshell, Qt and their QML modules come from the package set the
+  # desktop's compiled QML plugins were built against: Hyperion's own for
+  # Hyperion (its Ryoku.* plugins link that Qt), Ryoku's otherwise.
+  qtPkgs = if cfg.hyperionPackages.enable then ryokuHyperionNixpkgs else ryokuNixpkgs;
+  ryokuQuickshell = if cfg.hyperionPackages.enable then ryokuHyperionPackages.quickshell else qtPkgs.quickshell;
 
   # The in-session lock authenticates inside ryokuQuickshell, so its PAM
   # modules must be built against the same glibc as that binary. The host's
   # security.pam.package follows the host nixpkgs and stops loading in the
   # lock once the host glibc moves ahead of Ryoku's pinned package set.
-  qylockPamModules = "${ryokuNixpkgs.linux-pam}/lib/security";
+  qylockPamModules = "${qtPkgs.linux-pam}/lib/security";
 
   # Keep the preview share picker in Ryoku's pinned package universe rather
   # than the host package set. NixOS stable releases may not expose this
   # attribute even though Ryoku's xdph.conf expects the binary.
   ryokuPreviewSharePicker =
     lib.attrByPath [ "hyprland-preview-share-picker" ] null ryokuNixpkgs;
-  ryokuRyotunes = ryokuPkgs.ryoku-ryotunes;
   ryokuWmHyprland = ryokuPkgs.ryoku-wm-hyprland;
   ryokuWmNiri = ryokuPkgs.ryoku-wm-niri;
-  ryokuWmMango = ryokuPkgs.ryoku-wm-mango;
 
   # Hyprland plugins are ABI-sensitive, so the compositor, portal and
   # plugin bundle must all come from Ryoku's own locked package set.
   ryokuHyprland = ryokuPkgs.ryoku-hyprland;
   ryokuHyprlandPortal = ryokuPkgs.ryoku-xdg-desktop-portal-hyprland;
   ryokuNiri = ryokuPkgs.ryoku-niri;
-  ryokuMango = ryokuPkgs.ryoku-mango;
   ryokuXwaylandSatellite = ryokuPkgs.ryoku-xwayland-satellite;
   ryokuMatugen = ryokuPkgs.ryoku-matugen;
   ryokuHyprPlugins = ryokuPkgs.ryoku-hypr-plugins;
   ryokuCursorMaterial = ryokuPkgs.ryoku-cursor-material;
   ryokuMapleMonoNF = ryokuPkgs.ryoku-maple-mono-nf;
   materializer = ryokuPkgs.ryoku-materialize;
+
+  # Session-boundary callers use this wrapper: a failed materialization is
+  # logged and recorded, but never blocks the compositor or session services.
+  materializeBestEffort = pkgs.writeShellScript "ryoku-materialize-best-effort"
+    (builtins.replaceStrings
+      [ "#!/usr/bin/env bash\n" "@materializer@" "@coreutils@" ]
+      [ "" "${materializer}/bin/ryoku-materialize" "${pkgs.coreutils}/bin" ]
+      (builtins.readFile ../scripts/ryoku-materialize-best-effort));
+
+  # Materialize the live session. Hyprland normally watches its config and
+  # reloads on every change, which can expose a partially materialized tree
+  # during `nixos-rebuild switch`. Quiesce autoreload for the transaction, then
+  # reload exactly once. A materialization failure is logged and recorded by
+  # the best-effort wrapper instead of failing the unit.
+  materializeLive = pkgs.writeShellScript "ryoku-materialize-live" ''
+    set -eu
+
+    reload_wm=0
+
+    if command -v ryoku >/dev/null 2>&1 &&
+       ryoku wm act config.autoreload off >/dev/null 2>&1
+    then
+      reload_wm=1
+    fi
+
+    cleanup() {
+      if [ "$reload_wm" -eq 1 ]; then
+        ryoku wm act config.reload config-only >/dev/null 2>&1 || true
+        ryoku wm act config.autoreload on >/dev/null 2>&1 || true
+      fi
+    }
+
+    trap cleanup EXIT
+
+    ${materializeBestEffort}
+  '';
+
+  materializeRetry = pkgs.writeShellScript "ryoku-materialize-retry"
+    (builtins.replaceStrings
+      [ "#!/usr/bin/env bash\n" "@materializeLive@" "@sessionStart@" "@systemctl@" ]
+      [ "" "${materializeLive}" "${ryokuNixSessionStart}/bin/ryoku-nix-session-start"
+        "${pkgs.systemd}/bin/systemctl" ]
+      (builtins.readFile ../scripts/ryoku-materialize-retry));
 
   # The shell, suspend guard and Hub lock preview all enter qylock through this
   # stable launcher. Keep it in the Nix closure instead of assuming the Arch
@@ -112,10 +188,11 @@ let
     # Older Ryoku releases enabled user units into ~/.config/systemd/user. A
     # dangling user-local .wants link outranks the declarative /etc link, so
     # clean that migration state before systemd resolves the session target.
-    ${materializer}/bin/ryoku-materialize || true
+    ${materializeBestEffort}
     ${pkgs.systemd}/bin/systemctl --user daemon-reload
 
-    ${pkgs.systemd}/bin/systemctl --user reset-failed       ryoku-shell.service       ryogami.service       hypridle.service       >/dev/null 2>&1 || true
+    ${pkgs.systemd}/bin/systemctl --user reset-failed \
+      ryoku-shell.service ryogami.service ryoku-idle.service >/dev/null 2>&1 || true
 
     ${pkgs.systemd}/bin/systemctl --user restart ryoku-session.target
 
@@ -134,8 +211,12 @@ let
     cat > "$out/bin/ryoku-hyprland-session" <<'EOF'
 #!${pkgs.runtimeShell}
 set -eu
+${lib.optionalString withUmbriel ''
+unset RYOKU_WM WAYLAND_DISPLAY WAYLAND_SOCKET UMBRIEL_SOCKET NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE
+${clearCompositorEnvironment}
+''}
 
-${materializer}/bin/ryoku-materialize
+${materializeBestEffort}
 
 export PATH="${lib.makeBinPath [
   ryokuHyprland
@@ -147,7 +228,7 @@ export PATH="${lib.makeBinPath [
   pkgs.systemd
 ]}:$PATH"
 
-exec ${ryokuHyprland}/bin/Hyprland "$@"
+exec ${ryokuHyprland}/bin/start-hyprland "$@"
 EOF
 
     chmod 0755 "$out/bin/ryoku-hyprland-session"
@@ -159,6 +240,37 @@ Comment=Ryoku desktop on the Hyprland compositor
 Exec=$out/bin/ryoku-hyprland-session
 Type=Application
 DesktopNames=Hyprland
+EOF
+  '';
+
+  clearCompositorEnvironment = pkgs.writeShellScript "ryoku-clear-compositor-environment" ''
+    keys=(RYOKU_WM WAYLAND_DISPLAY WAYLAND_SOCKET UMBRIEL_SOCKET NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE)
+    for key in "''${keys[@]}"; do
+      ${pkgs.dbus}/bin/dbus-update-activation-environment "$key="
+    done
+    ${pkgs.systemd}/bin/systemctl --user unset-environment "''${keys[@]}"
+  '';
+
+  umbrielSessionStart = pkgs.writeShellScriptBin "ryoku-umbriel-session" ''
+    set -eu
+    unset RYOKU_WM WAYLAND_DISPLAY WAYLAND_SOCKET UMBRIEL_SOCKET NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE
+    ${clearCompositorEnvironment}
+    ${materializer}/bin/ryoku-materialize
+    ${legacyRyokuPkgs.umbriel}/bin/umbriel config validate -c "''${XDG_CONFIG_HOME:-$HOME/.config}/umbriel/config.toml"
+    exec ${legacyRyokuPkgs.umbriel}/bin/start-umbriel "$@"
+  '';
+
+  ryokuUmbrielSession = pkgs.runCommand "ryoku-umbriel-session" {
+    passthru.providedSessions = [ "ryoku-umbriel" ];
+  } ''
+    mkdir -p "$out/share/wayland-sessions"
+    cat > "$out/share/wayland-sessions/ryoku-umbriel.desktop" <<EOF
+[Desktop Entry]
+Name=Umbriel (Ryoku)
+Comment=Umbriel Wayland Compositor
+Exec=${umbrielSessionStart}/bin/ryoku-umbriel-session
+Type=Application
+DesktopNames=Umbriel
 EOF
   '';
 
@@ -175,11 +287,16 @@ EOF
     cat > "$out/bin/ryoku-niri-session" <<'EOF'
 #!${pkgs.runtimeShell}
 set -eu
+${lib.optionalString withUmbriel ''
+unset RYOKU_WM WAYLAND_DISPLAY WAYLAND_SOCKET UMBRIEL_SOCKET NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE
+${clearCompositorEnvironment}
+''}
 
 # config.kdl and autostart.kdl are generation-owned entrypoints. Refresh them
 # before Niri parses either file so a branch/generation switch cannot boot with
 # stale compositor config and deadlock before ryoku-materialize.service starts.
-${materializer}/bin/ryoku-materialize
+# A failed run is logged but must not stop Niri from starting.
+${materializeBestEffort}
 
 export PATH="${lib.makeBinPath [
   ryokuNiri
@@ -203,45 +320,6 @@ Comment=Ryoku desktop on the Niri compositor
 Exec=$out/bin/ryoku-niri-session
 Type=Application
 DesktopNames=niri
-EOF
-  '';
-
-  # Mango's stock session starts the compositor directly. Ryoku needs its
-  # writable config tree before Mango reads config.conf, so the greeter entry
-  # closes the first-login gap by materializing once when that entry is absent.
-  ryokuMangoSession = pkgs.runCommand "ryoku-mango-session" {
-    passthru.providedSessions = [ "ryoku-mango" ];
-  } ''
-    mkdir -p "$out/bin" "$out/share/wayland-sessions"
-
-    cat > "$out/bin/ryoku-mango-session" <<'EOF'
-#!${pkgs.runtimeShell}
-set -eu
-
-config_home="''${XDG_CONFIG_HOME:-$HOME/.config}"
-
-if [ ! -f "$config_home/mango/config.conf" ]; then
-  ${materializer}/bin/ryoku-materialize || true
-fi
-
-export XDG_SESSION_TYPE=wayland
-export XDG_CURRENT_DESKTOP=mango
-export XDG_SESSION_DESKTOP=mango
-export DESKTOP_SESSION=ryoku-mango
-
-exec ${ryokuMango}/bin/mango "$@"
-EOF
-
-    chmod 0755 "$out/bin/ryoku-mango-session"
-
-    cat > "$out/share/wayland-sessions/ryoku-mango.desktop" <<'EOF'
-[Desktop Entry]
-Name=Mango (Ryoku)
-Comment=Ryoku desktop on the MangoWM compositor
-Exec=ryoku-mango-session
-Icon=mango
-Type=Application
-DesktopNames=mango;wlroots
 EOF
   '';
 
@@ -373,7 +451,7 @@ EOF
 
   ryokuGreeterGuard = pkgs.writeShellApplication {
     name = "ryoku-greeter-guard";
-    runtimeInputs = with pkgs; [ coreutils util-linux ];
+    runtimeInputs = with pkgs; [ coreutils dbus util-linux ];
     text = ''
       export RYOKU_GREETER_GUARD_HOST=${ryokuGreeterGuardHost}/bin/ryoku-greeter-guard-host
       exec ${pkgs.bash}/bin/bash ${../../ryoku/lockscreen/sddm/ryoku-greeter-guard} "$@"
@@ -384,89 +462,30 @@ EOF
   # Only the selected theme payload is mutable.
   ryokuSddmStateDir = "/var/lib/ryoku/sddm-theme";
 
-  ryokuSddmThemeApply = pkgs.writeShellScriptBin "ryoku-sddm-theme-apply" ''
-    set -euo pipefail
+  ryokuGreeterInstaller = pkgs.runCommand "ryoku-greeter-theme-installer" {
+    nativeBuildInputs = [ pkgs.makeWrapper ];
+  } ''
+    mkdir -p "$out/libexec"
+    cp -r ${ryokuDesktopData}/share/ryoku/lockscreen/qylock/sddm-host "$out/libexec/sddm-host"
+    chmod -R u+w "$out/libexec/sddm-host"
+    patchShebangs "$out/libexec/sddm-host/install-greeter-theme"
+    wrapProgram "$out/libexec/sddm-host/install-greeter-theme" \
+      --prefix PATH : ${lib.makeBinPath [ pkgs.bash pkgs.coreutils pkgs.gawk ]}
 
-    slug="''${1:-}"
-
-    case "$slug" in
-      ""|/*|*".."*)
-        printf 'ryoku-sddm-theme-apply: invalid skin slug: %s\n' "$slug" >&2
-        exit 2
-        ;;
-    esac
-
-    uid="''${PKEXEC_UID:-}"
-    if [ -z "$uid" ]; then
-      uid="''${SUDO_UID:-}"
-    fi
-
-    case "$uid" in
-      ""|*[!0-9]*)
-        printf 'ryoku-sddm-theme-apply: cannot determine invoking user\n' >&2
-        exit 2
-        ;;
-    esac
-
-    if [ "$uid" = "0" ]; then
-      printf 'ryoku-sddm-theme-apply: refusing root as the theme owner\n' >&2
-      exit 2
-    fi
-
-    passwd_line="$(${pkgs.getent}/bin/getent passwd "$uid" || true)"
-    home="$(printf '%s\n' "$passwd_line" | ${pkgs.coreutils}/bin/cut -d: -f6)"
-
-    if [ -z "$home" ]; then
-      printf 'ryoku-sddm-theme-apply: cannot resolve home for uid %s\n' "$uid" >&2
-      exit 2
-    fi
-
-    themes_root="$home/.local/share/qylock/themes"
-    src="$themes_root/$slug"
-
-    themes_real="$(${pkgs.coreutils}/bin/readlink -f -- "$themes_root" 2>/dev/null || true)"
-    src_real="$(${pkgs.coreutils}/bin/readlink -f -- "$src" 2>/dev/null || true)"
-
-    if [ -z "$themes_real" ] || [ -z "$src_real" ]; then
-      printf 'ryoku-sddm-theme-apply: skin is not installed: %s\n' "$slug" >&2
-      exit 1
-    fi
-
-    case "$src_real" in
-      "$themes_real"/*)
-        ;;
-      *)
-        printf 'ryoku-sddm-theme-apply: skin escaped the qylock theme root\n' >&2
-        exit 2
-        ;;
-    esac
-
-    if [ ! -f "$src_real/Main.qml" ]; then
-      printf 'ryoku-sddm-theme-apply: skin has no Main.qml: %s\n' "$slug" >&2
-      exit 1
-    fi
-
-    ${pkgs.coreutils}/bin/install -d -m 0755 /var/lib/ryoku
-
-    tmp="$(${pkgs.coreutils}/bin/mktemp -d /var/lib/ryoku/.sddm-theme.XXXXXX)"
-    trap '${pkgs.coreutils}/bin/rm -rf "$tmp"' EXIT
-
-    ${pkgs.coreutils}/bin/cp \
-      -a \
-      --no-preserve=ownership \
-      "$src_real/." \
-      "$tmp/"
-
-    ${pkgs.coreutils}/bin/chown -R root:root "$tmp"
-    ${pkgs.coreutils}/bin/chmod -R a+rX "$tmp"
-
-    ${pkgs.coreutils}/bin/rm -rf /var/lib/ryoku/sddm-theme
-    ${pkgs.coreutils}/bin/mv "$tmp" /var/lib/ryoku/sddm-theme
-
-    trap - EXIT
-
-    printf 'Ryoku SDDM theme -> %s\n' "$slug"
+    # Activation does not provide bash on PATH for Hyperion's env shebang.
+    PATH= "$out/libexec/sddm-host/install-greeter-theme" \
+      ${ryokuDesktopData}/share/ryoku/lockscreen/qylock/themes/clockwork/orbital \
+      "$TMPDIR/orbital" true
+    test -f "$TMPDIR/orbital/theme/Main.qml"
   '';
+
+  ryokuSddmThemeApply = pkgs.writeShellScriptBin "ryoku-sddm-theme-apply"
+    (builtins.replaceStrings
+      [ "#!/usr/bin/env bash\n" "@coreutils@" "@findutils@" "@getent@" "@flock@" "@setpriv@" "@stateDir@" "@installer@" ]
+      [ "" "${pkgs.coreutils}/bin" "${pkgs.findutils}/bin" "${pkgs.getent}/bin/getent" "${pkgs.util-linux}/bin/flock"
+        "${pkgs.util-linux}/bin/setpriv" ryokuSddmStateDir
+        "${ryokuGreeterInstaller}/libexec/sddm-host/install-greeter-theme" ]
+      (builtins.readFile ../scripts/ryoku-sddm-theme-apply));
 
   # The path SDDM sees is immutable, while its payload lives in /var/lib.
   # This keeps services.displayManager.sddm.theme permanently set to "ryoku"
@@ -584,14 +603,15 @@ EOF
   };
 
   qtQmlPath = lib.makeSearchPath "lib/qt-6/qml" [
-    ryokuNixpkgs.qt6.qtdeclarative
-    ryokuNixpkgs.qt6.qtmultimedia
-    ryokuNixpkgs.qt6.qtquick3d
-    ryokuNixpkgs.qt6.qtwayland
-    ryokuNixpkgs.qt6.qt5compat
-    ryokuNixpkgs.qt6.qtsvg
-    ryokuNixpkgs.qt6.qtimageformats
-    ryokuNixpkgs.kdePackages.kirigami.unwrapped
+    qtPkgs.qt6.qtdeclarative
+    qtPkgs.qt6.qtmultimedia
+    qtPkgs.qt6.qtquick3d
+    qtPkgs.qt6.qtwayland
+    qtPkgs.qt6.qt5compat
+    qtPkgs.qt6.qtsvg
+    qtPkgs.qt6.qtimageformats
+    qtPkgs.kdePackages.kirigami.unwrapped
+    qtPkgs.kdePackages.syntax-highlighting
   ];
 
 
@@ -602,8 +622,11 @@ EOF
     export QML_IMPORT_PATH="${qmlRoot}:${qtQmlPath}''${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
     export QML2_IMPORT_PATH="${qmlRoot}:${qtQmlPath}''${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}"
 
-    export QT_PLUGIN_PATH="${ryokuNixpkgs.qt6.qtimageformats}/lib/qt-6/plugins:${ryokuNixpkgs.qt6.qtbase}/lib/qt-6/plugins''${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
+    export QT_PLUGIN_PATH="${qtPkgs.qt6.qtimageformats}/lib/qt-6/plugins:${qtPkgs.qt6.qtbase}/lib/qt-6/plugins''${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
 
+    ${lib.optionalString cfg.softwareRendering ''
+      export QT_QUICK_BACKEND=software
+    ''}
     exec ${ryokuQuickshell}/bin/qs "$@"
   '';
 
@@ -619,7 +642,7 @@ EOF
   compositorSession = {
     hyprland = "ryoku-hyprland";
     niri = "ryoku-niri";
-    mango = "ryoku-mango";
+    umbriel = "ryoku-umbriel";
   };
 
   optionalAppIds = [
@@ -677,7 +700,8 @@ EOF
     ++ lib.optionals (hasOptionalApp "pavucontrol") [ pkgs.pavucontrol ]
     ++ lib.optionals (hasOptionalApp "songrec") (optionalPkg "songrec")
     ++ lib.optionals (hasOptionalApp "openrgb") (optionalPkg "openrgb")
-    ++ lib.optionals (hasOptionalApp "upscale") [ ryokuWaifu2x ]
+    # In Hyperion, waifu2x is an optional RyoMarket app in the user's profile.
+    ++ lib.optionals (hasOptionalApp "upscale" && !cfg.hyperionPackages.enable) [ ryokuWaifu2x ]
     ++ lib.optionals (hasOptionalApp "localsend") (optionalPkg "localsend")
     ++ lib.optionals (hasOptionalApp "gamescope") (optionalPkg "gamescope")
     ++ lib.optionals (hasOptionalApp "gamemode") (optionalPkg "gamemode")
@@ -685,28 +709,32 @@ EOF
     ++ lib.optionals (hasOptionalApp "vm") [ pkgs.quickemu pkgs.qemu pkgs.spice-gtk pkgs.xorriso ]
     ++ lib.optionals (hasOptionalApp "go") [ pkgs.go ]
     ++ lib.optionals (hasOptionalApp "pytools") (optionalPkg "pipx")
-    ++ lib.optionals (hasOptionalApp "mise") [ pkgs.mise ];
+    ++ lib.optionals (hasOptionalApp "mise") [ pkgs.mise ]
+    # Hyperion's shell daemon keeps the clipboard alive after the source app
+    # closes with wl-clip-persist (an Arch ryoku-desktop hard dependency).
+    ++ lib.optionals cfg.hyperionPackages.enable [ pkgs.wl-clip-persist ];
 
   optionalRuntime =
-    lib.concatMap optionalPkg [
+    lib.concatMap optionalPkg ([
       "adw-gtk3"
       "gnome-themes-extra"
-      "papirus-icon-theme"
       "bibata-cursors"
 
-      "cliphist"
       "yt-dlp"
       "zenity"
       "tesseract"
       "zbar"
-      "wf-recorder"
-      "hyprsunset"
-      "gammastep"
       "wtype"
       "libqalculate"
       "ddcutil"
       "gpu-screen-recorder"
-    ];
+    ]
+    # Hyperion's shell keeps clipboard history itself, records with
+    # gpu-screen-recorder and runs night light with wlsunset on niri; these
+    # are only used by the unstable-dev desktop.
+    ++ lib.optionals (!cfg.hyperionPackages.enable) [ "cliphist" "wf-recorder" "gammastep" ]
+    # Hyprland's night light.
+    ++ lib.optionals (!niriOnly) [ "hyprsunset" ]);
 
   # NixOS cannot keep setuid executables in the immutable Nix store.
   # Expose only the privileged wrappers Ryoku needs through the shell's
@@ -731,7 +759,6 @@ EOF
     ryokuQylockLock
     ryokuSddmThemeApply
     ryokuSddmTheme
-    ryokuPkgs.gpk
     ryokuSkwdPaper
 
     # ─────────────────────────────────────────────────────────
@@ -770,27 +797,23 @@ EOF
 
     ryokuQs
     ryokuQuickshell
-    ryokuHyprPlugins
-    ryokuWmHyprland
     ryokuWmNiri
-    ryokuWmMango
     ryokuNiri
-    ryokuMango
     ryokuXwaylandSatellite
 
     # ─────────────────────────────────────────────────────────
     # Qt / QML
     # ─────────────────────────────────────────────────────────
 
-    ryokuNixpkgs.qt6.qtdeclarative
-    ryokuNixpkgs.qt6.qtmultimedia
-    ryokuNixpkgs.qt6.qtquick3d
-    ryokuNixpkgs.qt6.qtwayland
-    ryokuNixpkgs.qt6.qt5compat
-    ryokuNixpkgs.qt6.qtsvg
-    ryokuNixpkgs.qt6Packages.qt6ct
-    ryokuNixpkgs.kdePackages.syntax-highlighting
-    ryokuNixpkgs.kdePackages.kirigami.unwrapped
+    qtPkgs.qt6.qtdeclarative
+    qtPkgs.qt6.qtmultimedia
+    qtPkgs.qt6.qtquick3d
+    qtPkgs.qt6.qtwayland
+    qtPkgs.qt6.qt5compat
+    qtPkgs.qt6.qtsvg
+    qtPkgs.qt6Packages.qt6ct
+    qtPkgs.kdePackages.syntax-highlighting
+    qtPkgs.kdePackages.kirigami.unwrapped
 
     # ─────────────────────────────────────────────────────────
     # Session / portals / secrets
@@ -903,8 +926,13 @@ EOF
     glib
     libnotify
     xdg-utils
+
+    # Expose the same Papirus output the shell uses to generate Ryoku Folders.
+    qtPkgs.papirus-icon-theme
   ]
-  ++ lib.optional (ryokuPreviewSharePicker != null) ryokuPreviewSharePicker
+  ++ lib.optionals withUmbriel [ umbrielSessionStart legacyRyokuPkgs.ryoku-wm-umbriel legacyRyokuPkgs.umbriel pkgs.wlsunset ]
+  ++ lib.optionals (!niriOnly) [ ryokuHyprPlugins ryokuWmHyprland ]
+  ++ lib.optional (!niriOnly && ryokuPreviewSharePicker != null) ryokuPreviewSharePicker
   ++ optionalRuntime
   ++ optionalAppPackages
   ++ browserPackages;
@@ -960,7 +988,7 @@ EOF
 
       attempts=0
 
-      while [ "$attempts" -lt 300 ]; do
+      while [ "$attempts" -lt 600 ]; do
         runtime_dir="$(get_manager_env XDG_RUNTIME_DIR)"
         wayland_display="$(get_manager_env WAYLAND_DISPLAY)"
 
@@ -1001,6 +1029,18 @@ EOF
                 ;;
             esac
           done < <(systemctl --user show-environment)
+
+          ${lib.optionalString cfg.hyperionPackages.enable ''
+            if ! ${pkgs.coreutils}/bin/timeout 1s ryoku wm caps 2>/dev/null |
+                ${pkgs.jq}/bin/jq -e '.instance != null and .instance != "" and (.supports | type == "array")' >/dev/null; then
+              if [ "$attempts" -lt 20 ]; then
+                attempts=$((attempts + 1))
+                ${pkgs.coreutils}/bin/sleep 0.1
+                continue
+              fi
+              printf 'ryoku-shell: compositor capabilities not ready; starting with retry enabled\n' >&2
+            fi
+          ''}
 
           # Keep the service tied to the compositor socket it was started
           # against. The systemd user manager survives logout, so without this
@@ -1044,9 +1084,6 @@ EOF
               exit 0
             fi
 
-            # Every check forks ss and awk, so a 0.1 s period cost about 7 % of
-            # a core for the whole session. Teardown only has to follow logout,
-            # where two seconds of latency is invisible.
             ${pkgs.coreutils}/bin/sleep 2
           done
 
@@ -1070,31 +1107,53 @@ EOF
 in
 {
   imports = [
+    ryomarket.nixosModules.default
     (import ./gpu-passthrough.nix { inherit self; })
     ./release-identity.nix
     ./runtime-state-ownership.nix
-    (import ./phone.nix { inherit ryokuNixpkgs; })
+    (import ./phone.nix { ryokuNixpkgs = pkgs; })
   ];
 
   options.programs.ryoku = {
     enable = lib.mkEnableOption "Ryoku desktop";
+
+    softwareRendering = lib.mkEnableOption "software rendering for Ryoku's Qt surfaces when EGL is unavailable";
+
+    shima.enable = lib.mkEnableOption "the experimental complete upstream Shima runtime";
 
     upstreamPackages.enable = lib.mkOption {
       type = lib.types.bool;
       default = false;
       description = ''
         Preview upstream Ryoku packaging while preserving NixOS-specific
-        desktop data, Mango, system services and materialization.
+        desktop data, system services and materialization.
+      '';
+    };
+
+    hyperionPackages.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Enable the Hyperion desktop and NixOS-specific system bridges.
+      '';
+    };
+
+    hyperionNiriOnly.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Install only the Niri session for Hyperion package testing. Hyprland,
+        its portal, plugins and display-manager sessions are not installed.
+        Requires hyperionPackages.enable.
       '';
     };
 
     binaryCache.enable = lib.mkOption {
       type = lib.types.bool;
       default = true;
-
       description = ''
-        Use Ryoku's public Ryotunes binary cache to avoid
-        compiling the music application locally.
+        Use Ryoku's public Ryotunes Cachix cache for the NixOS package closure.
+        Only derivations already built and published by CI can be substituted.
       '';
     };
 
@@ -1102,7 +1161,7 @@ in
       type = lib.types.nullOr (lib.types.enum [
         "hyprland"
         "niri"
-        "mango"
+        "umbriel"
       ]);
       default = null;
 
@@ -1177,22 +1236,43 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    # Nixpkgs wraps gsr-kms-server with the narrow capability upstream expects.
-    # Installing gpu-screen-recorder as a plain package leaves that helper
-    # unprivileged and forces an authentication prompt for every recording.
-    programs.gpu-screen-recorder.enable = true;
+    assertions = [
+      {
+        assertion = cfg.defaultCompositor == "umbriel" -> withUmbriel;
+        message = "Umbriel requires the full Hyperion desktop.";
+      }
+      {
+        assertion = niriOnly -> cfg.hyperionPackages.enable;
+        message = "programs.ryoku.hyperionNiriOnly.enable requires programs.ryoku.hyperionPackages.enable.";
+      }
+      {
+        assertion = niriOnly -> cfg.defaultCompositor != "hyprland";
+        message = "programs.ryoku.hyperionNiriOnly.enable cannot use Hyprland as the default compositor.";
+      }
+    ];
 
-    # Public binary cache for independently compiled Ryotunes releases.
-    # Never distribute the private Cachix authentication token.
+    # Niri-only Hyperion replaces the host's old desktop choice.
+    services.desktopManager.plasma6.enable = lib.mkIf niriOnly (lib.mkForce false);
+
+    programs.ryomarket.enable = lib.mkDefault true;
+    programs.ryomarket.edition = lib.mkIf cfg.hyperionPackages.enable (lib.mkDefault "hyperion");
+    programs.ryomarket.package = lib.mkIf cfg.hyperionPackages.enable
+      (lib.mkDefault self.packages.${system}.ryomarket-hyperion);
+
+
+    # This cache also serves the NixOS closure published by nix-cache.yml;
+    # using it does not install the optional Ryotunes application.
     nix.settings = lib.mkIf cfg.binaryCache.enable {
-      substituters = lib.mkAfter [
-        "https://ryotunes.cachix.org"
-      ];
-
+      substituters = lib.mkAfter [ "https://ryotunes.cachix.org" ];
       trusted-public-keys = lib.mkAfter [
         "ryotunes.cachix.org-1:QNocajCsVm/IAMb8LPOWJi72XwqiexW9ec0UqeXLpGs="
       ];
     };
+
+    # Nixpkgs wraps gsr-kms-server with the narrow capability upstream expects.
+    # Installing gpu-screen-recorder as a plain package leaves that helper
+    # unprivileged and forces an authentication prompt for every recording.
+    programs.gpu-screen-recorder.enable = true;
 
     # apple-cursor is part of Ryoku's cursor catalogue and is unfree in nixpkgs.
     nixpkgs.config.allowUnfreePredicate = lib.mkDefault (
@@ -1227,7 +1307,7 @@ in
     };
 
 
-    programs.hyprland = {
+    programs.hyprland = lib.mkIf (!niriOnly) {
       enable = true;
 
       # Ryoku requires an exact compositor/plugin ABI match. Do not inherit
@@ -1243,9 +1323,13 @@ in
       package = lib.mkForce ryokuNiri;
     };
 
+    programs.xwayland.enable = lib.mkIf niriOnly true;
+
     hardware.graphics = {
-      package = lib.mkForce ryokuNixpkgs.mesa;
-      package32 = lib.mkForce ryokuNixpkgs.pkgsi686Linux.mesa;
+      enable = lib.mkDefault true;
+      # The EGL driver and its consumers must use the same package universe.
+      package = lib.mkForce qtPkgs.mesa;
+      package32 = lib.mkForce qtPkgs.pkgsi686Linux.mesa;
     };
 
     xdg.portal = {
@@ -1255,12 +1339,19 @@ in
         pkgs.xdg-desktop-portal-gtk
         pkgs.xdg-desktop-portal-gnome
         pkgs.xdg-desktop-portal-wlr
-      ];
+      ] ++ lib.optional withUmbriel legacyRyokuPkgs.xdg-desktop-portal-umbriel;
 
-      config.hyprland.default = [
-        "hyprland"
-        "gtk"
-      ];
+      config.umbriel = lib.mkIf withUmbriel {
+        default = [ "umbriel" "gtk" ];
+        "org.freedesktop.impl.portal.FileChooser" = [ "gtk" ];
+      };
+
+      config.hyprland = lib.mkIf (!niriOnly) {
+        default = [
+          "hyprland"
+          "gtk"
+        ];
+      };
 
       config.niri = {
         default = [
@@ -1270,28 +1361,6 @@ in
 
         "org.freedesktop.impl.portal.FileChooser" = [
           "gtk"
-        ];
-      };
-
-      config.mango = {
-        default = [
-          "gtk"
-        ];
-
-        "org.freedesktop.impl.portal.Secret" = [
-          "gnome-keyring"
-        ];
-
-        "org.freedesktop.impl.portal.ScreenCast" = [
-          "wlr"
-        ];
-
-        "org.freedesktop.impl.portal.ScreenShot" = [
-          "wlr"
-        ];
-
-        "org.freedesktop.impl.portal.Inhibit" = [
-          "none"
         ];
       };
     };
@@ -1424,7 +1493,8 @@ in
           if (program === "${ryokuSystemBridge}/bin/ryoku-dns" ||
               program === "${ryokuSystemBridge}/bin/ryoku-wifi-backend" ||
               program === "${ryokuSystemBridge}/bin/ryoku-wifi-regdom" ||
-              program === "${ryokuSystemBridge}/bin/ryoku-docker") {
+              program === "${ryokuSystemBridge}/bin/ryoku-docker" ||
+              program === "${ryokuSystemBridge}/bin/ryoku-sddm-session") {
               return polkit.Result.YES;
           }
       });
@@ -1513,9 +1583,19 @@ in
       pkgs.iwd
     ];
 
-    systemd.packages = lib.mkAfter [
-      pkgs.iwd
-    ];
+    systemd.packages = lib.mkAfter (
+      ([ pkgs.iwd ] ++ lib.optional withUmbriel legacyRyokuPkgs.umbriel)
+    );
+
+    environment.pathsToLink = [ "/share/xfce4/helpers" ] ++ lib.optional withUmbriel "/share/umbriel/effects";
+
+    systemd.user.services.umbriel = lib.mkIf withUmbriel {
+      restartIfChanged = false;
+      enableDefaultPath = false;
+      overrideStrategy = "asDropin";
+      wants = [ "ryoku-session.target" ];
+      serviceConfig.UnsetEnvironment = [ "RYOKU_WM" ];
+    };
 
     # Re-apply a persisted regulatory domain before networking.
     # With no configured country this is intentionally a no-op.
@@ -1631,7 +1711,13 @@ in
       };
     };
 
-    services.upower.enable = lib.mkDefault true;
+    services.upower = {
+      enable = lib.mkDefault true;
+      usePercentageForPolicy = lib.mkDefault true;
+      percentageLow = lib.mkDefault 25;
+      percentageCritical = lib.mkDefault 10;
+      percentageAction = lib.mkDefault 5;
+    };
     services.power-profiles-daemon.enable = lib.mkDefault true;
 
     boot.kernelModules = lib.mkAfter [
@@ -1669,35 +1755,37 @@ in
         ${pkgs.coreutils}/bin/install -d -m 0755 /var/lib/ryoku
         ${pkgs.coreutils}/bin/rm -rf /var/lib/ryoku/sddm-theme
 
-        ${pkgs.coreutils}/bin/cp -a \
+        ${ryokuGreeterInstaller}/libexec/sddm-host/install-greeter-theme \
           ${ryokuDesktopData}/share/ryoku/lockscreen/qylock/themes/clockwork/orbital \
-          /var/lib/ryoku/sddm-theme
-
-        ${pkgs.coreutils}/bin/chown -R root:root /var/lib/ryoku/sddm-theme
-        ${pkgs.coreutils}/bin/chmod -R a+rX /var/lib/ryoku/sddm-theme
+          /var/lib/ryoku/sddm-theme true
       fi
     '';
 
     environment.systemPackages =
-      runtimePackages;
+      runtimePackages
+      ++ lib.optional cfg.shima.enable self.packages.${system}.ryoku-shima
+      ++ lib.optional cfg.hyperionPackages.enable self.packages.${system}.ryoku-v2;
 
 
     # A fresh installer can choose the initial compositor while all three
     # remain available for runtime switching. Manual integrations leave this
     # null and keep the host's existing display-manager preference.
     services.displayManager.defaultSession =
-      lib.mkIf (cfg.defaultCompositor != null)
+      if niriOnly then lib.mkForce compositorSession.niri
+      else lib.mkIf (cfg.defaultCompositor != null)
         (lib.mkOverride 900 compositorSession.${cfg.defaultCompositor});
 
     # Supply a greeter on No Desktop installs, preserving another login manager.
-    services.displayManager.sessionPackages = [
-      ryokuHyprlandSession
-      ryokuNiriSession
-      ryokuMangoSession
-    ];
+    services.displayManager.sessionPackages =
+      lib.optional (!niriOnly) ryokuHyprlandSession ++ [ ryokuNiriSession ]
+      ++ lib.optional withUmbriel ryokuUmbrielSession;
 
     services.displayManager.sddm = {
-      enable = lib.mkDefault (!(lib.any
+      # Only a host without Xserver is a No Desktop install. With Xserver,
+      # NixOS supplies LightDM unless another login manager is enabled and
+      # derives that default from sddm.enable, so reading lightdm.enable
+      # here would recurse.
+      enable = lib.mkIf (!config.services.xserver.enable) (lib.mkDefault (!(lib.any
         (path: lib.attrByPath path false config)
         [
           (if lib.hasAttrByPath [ "services" "displayManager" "gdm" "enable" ] options
@@ -1705,12 +1793,20 @@ in
            else [ "services" "xserver" "displayManager" "gdm" "enable" ])
           [ "services" "xserver" "displayManager" "lightdm" "enable" ]
           [ "services" "displayManager" "ly" "enable" ]
+          [ "services" "displayManager" "lemurs" "enable" ]
+          [ "services" "displayManager" "plasma-login-manager" "enable" ]
           [ "services" "displayManager" "cosmic-greeter" "enable" ]
           [ "services" "greetd" "enable" ]
-        ]));
+        ])));
 
       theme = lib.mkIf config.services.displayManager.sddm.enable
         (lib.mkOverride 900 "ryoku");
+
+      # Let SDDM remember the chosen session through its normal state.conf.
+      # A generation-specific /nix/store SessionDir invalidates that saved
+      # absolute path after a rebuild. /etc keeps the name stable while NixOS
+      # updates the directory's target to the new generation.
+      settings.Wayland.SessionDir = lib.mkDefault "/etc/ryoku/wayland-sessions";
 
       # A No Desktop NixOS install has no Xserver for SDDM to run on.
       # Ryoku is Wayland-native, so when SDDM is active without Xserver,
@@ -1728,6 +1824,11 @@ in
         pkgs.qt6.qtsvg
       ];
     };
+
+    environment.etc."ryoku/wayland-sessions" = lib.mkIf
+      config.services.displayManager.sddm.enable {
+        source = "${config.services.displayManager.sessionData.desktops}/share/wayland-sessions";
+      };
 
     # SDDM 0.21 can treat a crashed Wayland greeter as a successful login and
     # leave the machine on an empty VT. The upstream guard waits until SDDM has
@@ -1753,13 +1854,22 @@ in
     # NixOS uses Ryoku's Nix-only update backend; the Arch transaction stays disabled.
     # Session scope also covers Hub instances launched directly.
     environment.sessionVariables = {
+      RYOKU_WM_EXPERIMENTAL = lib.mkIf cfg.hyperionPackages.enable (if withUmbriel then "1" else "0");
       RYOKU_NIX_SYSTEM_BRIDGE = "1";
+      RYOKU_SDDM_ENABLED =
+        if config.services.displayManager.sddm.enable then "1" else "0";
+      RYOKU_SDDM_SESSION_HELPER = "${ryokuSystemBridge}/bin/ryoku-sddm-session";
+      RYOKU_SDDM_SESSION_DIR =
+        if config.services.displayManager.sddm.enable then
+          config.services.displayManager.sddm.settings.Wayland.SessionDir
+        else
+          "";
       RYOKU_NIX_INTEGRATION = "/etc/ryoku/nix-integration.json";
       RYOKU_DOCKER_HOST_MANAGED = "1";
       RYOKU_DEFAULT_BROWSER = if cfg.browser == null then "" else cfg.browser;
       RYOKU_UPDATE_BACKEND = "nix";
       RYOKU_I18N_DIR = "${ryokuDesktopData}/share/ryoku/i18n";
-      RYOKU_NOMARCHY_SOURCE = "${ryokuDesktopData}/share/ryoku/nomarchy";
+      RYOKU_NOMARCHY_SOURCE = lib.mkIf (!cfg.hyperionPackages.enable) ryokuNomarchySource;
       RYOKU_NIX_FLAKE = cfg.updateFlake;
       RYOKU_NIX_INPUT = cfg.updateInput;
       RYOKU_NIX_SUDO =
@@ -1775,12 +1885,14 @@ in
       # Hyprland plugin binaries are ABI-sensitive generation state.
       # Hub may configure them, but Nix owns compilation and package paths.
       RYOKU_HYPR_PLUGINS_MANAGED = "nix";
-      RYOKU_HYPR_PLUGIN_DIR =
+      RYOKU_HYPR_PLUGIN_DIR = lib.mkIf (!niriOnly)
         "${ryokuHyprPlugins}/lib/hyprland/plugins";
 
       # Ryowalls and Ryoshot normally use Arch's /usr/share
       # model path. Point them at the immutable nixpkgs payload.
-      RYOKU_WAIFU2X_MODELS = waifu2xModels;
+      # Hyperion's Ryoshot and Ryogami do not read this, and waifu2x is
+      # an optional RyoMarket app there.
+      RYOKU_WAIFU2X_MODELS = lib.mkIf (!cfg.hyperionPackages.enable) waifu2xModels;
     };
 
     environment.etc."ryoku/nix-system-package-count".text =
@@ -1789,6 +1901,7 @@ in
     environment.etc."ryoku/nix-integration.json".text = builtins.toJSON {
       schema = 1;
       version = self.lib.version;
+      portRevision = self.rev or "";
       flake = cfg.updateFlake;
       host = config.networking.hostName;
       input = cfg.updateInput;
@@ -1844,6 +1957,30 @@ in
       ];
     };
 
+    # Kit starts this on demand when the user opens Ryoku Hub pairing.
+    # Upstream ships the unit in its user systemd directory, while NixOS
+    # keeps unit ownership declarative and does not materialize upstream units.
+    systemd.user.services.ryoku-hub-mobile = {
+      description = "Ryoku Hub phone connection";
+
+      partOf = [ "ryoku-session.target" ];
+      after = [ "ryoku-session.target" ];
+      path = [ ryokuPkgs.ryoku-hub (import ../packages/ryoku-hub-helpers.nix { inherit pkgs; src = self; }) ] ++ runtimePackages;
+
+      unitConfig = {
+        ConditionUser = "!@system";
+        ConditionEnvironment = "WAYLAND_DISPLAY";
+      };
+
+      serviceConfig = {
+        ExecStart = "${ryokuPkgs.ryoku-hub}/bin/ryoku-hub mobile serve";
+        UMask = "0077";
+        NoNewPrivileges = true;
+        Restart = "on-failure";
+        RestartSec = "3s";
+      };
+    };
+
     # Rashin is optional at the application level: the service
     # exists on every Ryoku system, while `serve --if-enabled`
     # exits immediately until the user enables Rashin.
@@ -1872,7 +2009,7 @@ in
         "ryoku-materialize.service"
       ];
 
-      path = runtimePackages;
+      path = [ (pkgs.callPackage ../packages/ryoku-hypridle.nix { }) ] ++ runtimePackages;
 
       restartTriggers = [
         materializer
@@ -1910,7 +2047,8 @@ in
         "ryoku-materialize.service"
       ];
 
-      path = [ ryokuPrivilegePath ] ++ runtimePackages;
+      path = [ ryokuPrivilegePath ] ++ runtimePackages
+        ++ lib.optional cfg.shima.enable self.packages.${system}.ryoku-shima;
 
       unitConfig = {
         ConditionEnvironment = "WAYLAND_DISPLAY";
@@ -1975,38 +2113,6 @@ in
         ExecStart =
           "${pkgs.systemd}/bin/systemctl restart bluetooth.service";
         TimeoutStartSec = 30;
-      };
-    };
-
-    systemd.user.services.ryoku-rashin = {
-      description = "Ryoku Rashin local agent OS daemon and dashboard";
-
-      wantedBy = [
-        "default.target"
-      ];
-
-      path = runtimePackages;
-
-      environment = {
-        RYOKU_RASHIN_SKILLS =
-          "${ryokuRashin}/share/ryoku/skills";
-        RYOKU_UPDATE_BACKEND = "nix";
-      };
-
-      # SDDM's greeter account would otherwise take 127.0.0.1:3600 first and
-      # leave the user's daemon restarting on "address already in use".
-      unitConfig = {
-        StartLimitIntervalSec = 0;
-        ConditionUser = "!@system";
-      };
-
-      serviceConfig = {
-        ExecStart =
-          "${ryokuRashin}/bin/ryoku-rashin serve --if-enabled";
-
-        Restart = "on-failure";
-        RestartSec = 2;
-        NoNewPrivileges = true;
       };
     };
 
@@ -2080,29 +2186,61 @@ in
         # normally watches its config and reloads on every change, which can
         # expose a partially materialized tree during `nixos-rebuild switch`.
         # Quiesce autoreload for the transaction, then reload exactly once.
-        ExecStart = pkgs.writeShellScript "ryoku-materialize-live" ''
-          set -eu
+        ExecStart = materializeLive;
 
-          reload_wm=0
+      };
+    };
 
-          if command -v ryoku >/dev/null 2>&1 &&
-             ryoku wm act config.autoreload off >/dev/null 2>&1
-          then
-            reload_wm=1
-          fi
+    # RemainAfterExit keeps ryoku-materialize.service active after a failed
+    # (but tolerated) run, so nothing would ever retry it. While the failure
+    # marker exists, retry at a bounded pace and start the session if the first
+    # attempt failed before Ryoku's autostart could.
+    systemd.user.paths.ryoku-materialize-retry = {
+      description = "Retry a failed Ryoku materialization";
+      wantedBy = [ "graphical-session.target" ];
+      pathConfig.PathExists = "%S/ryoku/nix/materialize-failed";
+    };
 
-          cleanup() {
-            if [ "$reload_wm" -eq 1 ]; then
-              ryoku wm act config.reload config-only >/dev/null 2>&1 || true
-              ryoku wm act config.autoreload on >/dev/null 2>&1 || true
-            fi
-          }
+    # Hyperion's optional apps live in the user's Nix profile, managed by
+    # RyoMarket. Like Arch Hyperion's doctor, deliver the shipped ones once
+    # and never bring back one the user removed. Ryotunes and Ryoport carry
+    # their own release lines on Arch and are delivered with Ryoku v2 too.
+    systemd.user.services.ryoku-hyperion-apps = lib.mkIf cfg.hyperionPackages.enable {
+      description = "Deliver Ryoku Hyperion's shipped apps once";
+      after = [ "ryoku-materialize.service" ];
+      wantedBy = [ "ryoku-session.target" ];
+      path = [ config.nix.package pkgs.coreutils pkgs.gnugrep pkgs.jq ];
+      unitConfig = {
+        StartLimitIntervalSec = 3600;
+        StartLimitBurst = 4;
+      };
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${pkgs.bash}/bin/bash ${../scripts/ryoku-hyperion-shipped-apps} "
+          + lib.escapeShellArgs [
+            "github:Ryoku-dev/Ryoku-on-NixOS/main"
+            "ryotunes"
+            "ryoport"
+            "ryomanager"
+            "waifu2x-ncnn-vulkan"
+          ];
+        # Offline at login: try again later in the session.
+        Restart = "on-failure";
+        RestartSec = 300;
+        Nice = 10;
+      };
+    };
 
-          trap cleanup EXIT
-
-          ${materializer}/bin/ryoku-materialize
-        '';
-
+    systemd.user.services.ryoku-materialize-retry = {
+      description = "Retry a failed Ryoku materialization";
+      unitConfig = {
+        StartLimitIntervalSec = 3600;
+        StartLimitBurst = 5;
+      };
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStartPre = "${pkgs.coreutils}/bin/sleep 60";
+        ExecStart = materializeRetry;
       };
     };
 
@@ -2111,64 +2249,6 @@ in
     #
     # Upstream installs /usr/bin/ryogami and a user unit under
     # /usr/lib/systemd/user. NixOS owns both declaratively.
-    # ─────────────────────────────────────────────────────────
-    # Ryotunes
-    #
-    # Ryotunes 2.5 uses a socket-activated playback daemon and
-    # native Quickshell client. Upstream enables the user socket
-    # through a package preset; NixOS owns both units here.
-    # ─────────────────────────────────────────────────────────
-
-    systemd.user.sockets.ryotunesd = {
-      description = "Ryotunes playback daemon socket";
-
-      wantedBy = [
-        "sockets.target"
-      ];
-
-      unitConfig.ConditionUser = "!@system";
-
-      socketConfig = {
-        ListenStream = "%t/ryotunes/ryotunesd.sock";
-        SocketMode = "0600";
-        DirectoryMode = "0700";
-      };
-    };
-
-    systemd.user.services.ryotunesd = {
-      description = "Ryotunes playback daemon";
-
-      # ryotunesd launches ryotunes-qml by command name. Keep the
-      # Ryotunes package first, then expose the normal Ryoku runtime.
-      path = [ ryokuRyotunes ] ++ runtimePackages;
-
-      # Upstream's daemon launches the native frontend with
-      # Command::new("ryotunes-qml"), and that Quickshell client in turn
-      # launches normal desktop helpers such as sh, ryostore, zenity and
-      # xdg-open.
-      #
-      # Keep Ryotunes itself deterministic and first in PATH, then expose the
-      # active NixOS system profile just like an ordinary graphical session.
-      # This preserves upstream's desktop-command model without baking FHS
-      # paths or mutable tool copies into the package.
-      environment = {
-        RUST_LOG = "warn";
-      };
-
-      after = [
-        "graphical-session.target"
-      ];
-
-      requires = [
-        "ryotunesd.socket"
-      ];
-
-      serviceConfig = {
-        ExecStart = "${ryokuRyotunes}/bin/ryotunesd";
-        Restart = "on-failure";
-        RestartSec = "2s";
-      };
-    };
 
     systemd.user.services.ryogami = {
       description = "Ryogami wallpaper daemon";
@@ -2193,7 +2273,9 @@ in
       path = runtimePackages;
 
       environment = {
-        RYOKU_WAIFU2X_MODELS = waifu2xModels;
+        QT_QUICK_BACKEND = lib.mkIf cfg.softwareRendering "software";
+
+        RYOKU_WAIFU2X_MODELS = lib.mkIf (!cfg.hyperionPackages.enable) waifu2xModels;
 
         MALLOC_CONF =
           "narenas:2,background_thread:true,dirty_decay_ms:5000,muzzy_decay_ms:5000";
@@ -2228,7 +2310,7 @@ in
     };
 
     systemd.user.services.ryoku-shell = {
-      restartTriggers = [ qylockMaterializer ];
+      restartTriggers = [ qylockMaterializer materializer ryokuDesktopData ];
 
       requires = [
         "ryoku-materialize.service"
@@ -2250,13 +2332,19 @@ in
       path = [ ryokuPrivilegePath ] ++ runtimePackages;
 
       environment = {
+        QT_QUICK_BACKEND = lib.mkIf cfg.softwareRendering "software";
+
 
         RYOKU_DOCKER_HOST_MANAGED = "1";
+        RYOKU_WM_EXPERIMENTAL = lib.mkIf cfg.hyperionPackages.enable (if withUmbriel then "1" else "0");
 
         RYOKU_NIX_SYSTEM_BRIDGE = "1";
+        RYOKU_SDDM_ENABLED = config.environment.sessionVariables.RYOKU_SDDM_ENABLED;
+        RYOKU_SDDM_SESSION_HELPER = config.environment.sessionVariables.RYOKU_SDDM_SESSION_HELPER;
+        RYOKU_SDDM_SESSION_DIR = config.environment.sessionVariables.RYOKU_SDDM_SESSION_DIR;
         RYOKU_NIX_INTEGRATION = "/etc/ryoku/nix-integration.json";
         RYOKU_DEFAULT_BROWSER = if cfg.browser == null then "" else cfg.browser;
-        RYOKU_NOMARCHY_SOURCE = "${ryokuDesktopData}/share/ryoku/nomarchy";
+        RYOKU_NOMARCHY_SOURCE = lib.mkIf (!cfg.hyperionPackages.enable) ryokuNomarchySource;
         RYOKU_POLKIT_AGENT = "1";
         RYOKU_SYSTEMD_RUN = "${pkgs.systemd}/bin/systemd-run";
 
@@ -2278,15 +2366,15 @@ in
       # Hyprland plugin binaries are ABI-sensitive generation state.
       # Hub may configure them, but Nix owns compilation and package paths.
       RYOKU_HYPR_PLUGINS_MANAGED = "nix";
-      RYOKU_HYPR_PLUGIN_DIR =
+      RYOKU_HYPR_PLUGIN_DIR = lib.mkIf (!niriOnly)
         "${ryokuHyprPlugins}/lib/hyprland/plugins";
-        RYOKU_WAIFU2X_MODELS = waifu2xModels;
+        RYOKU_WAIFU2X_MODELS = lib.mkIf (!cfg.hyperionPackages.enable) waifu2xModels;
 
         QT_MEDIA_BACKEND = "ffmpeg";
         QT_FFMPEG_DECODING_HW_DEVICE_TYPES = ",";
 
         QT_PLUGIN_PATH =
-          "${ryokuNixpkgs.qt6.qtimageformats}/lib/qt-6/plugins:${ryokuNixpkgs.qt6.qtbase}/lib/qt-6/plugins";
+          "${qtPkgs.qt6.qtimageformats}/lib/qt-6/plugins:${qtPkgs.qt6.qtbase}/lib/qt-6/plugins";
 
         QML_IMPORT_PATH =
           "${qmlRoot}:${qtQmlPath}";

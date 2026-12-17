@@ -1,0 +1,37 @@
+id = "orpheus"
+name = "Orpheus"
+version = "1.0.0"
+summary = "A fluid edge shell shaped by music and motion."
+description = "Orpheus brings a responsive music-aware bar, focused cards, quick controls, and its own settings to the Ryoku desktop."
+license = "GPL-3.0-or-later"
+authors = ["Ryoku Team"]
+tags = ["music", "controls", "cards"]
+accent = "#e6ddd0"
+surface = "#11100f"
+preview = "preview.webp"
+official = true
+
+[shell]
+entry = "qml/Scene.qml"
+frameHost = "each"
+owns = ["recording"]
+modules = []
+
+[shell.preset]
+launcher = "orpheus"
+
+[shell.ownsSetting]
+recording = "orpheus.recordingInBar"
+
+[shell.settings]
+ipc = "orpheus"
+call = "settings"
+args = [""]
+hubEditor = ""
+
+[[provides.launcher]]
+id = "orpheus"
+name = "Orpheus"
+description = "The Orpheus bar pours the launcher out of its centre island: search, your apps with their actions and open windows, and the music edge."
+entry = "qml/launcher/Main.qml"
+preview = "qml/launcher/Preview.qml"

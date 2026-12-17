@@ -2,9 +2,15 @@ package host
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
@@ -18,12 +24,13 @@ import (
 )
 
 const (
-	PacmanRepoBase = "https://repo.ryoku.dev/stable"
-	XBPSRepoBase   = "https://repo.ryoku.dev/stable/void"
-	DNFRepoBase    = "https://repo.ryoku.dev/stable/fedora/$releasever"
-	ryokuRepoName  = "ryoku"
-	xbpsRepoConfig = "20-ryoku.conf"
-	dnfRepoConfig  = "/etc/yum.repos.d/ryoku.repo"
+	PacmanRepoBase  = "https://repo.ryoku.dev/stable"
+	XBPSRepoBase    = "https://repo.ryoku.dev/stable/void"
+	DNFRepoBase     = "https://repo.ryoku.dev/stable/fedora/$releasever"
+	TerraKeyBaseURL = "https://repos.fyralabs.com"
+	ryokuRepoName   = "ryoku"
+	xbpsRepoConfig  = "20-ryoku.conf"
+	dnfRepoConfig   = "/etc/yum.repos.d/ryoku.repo"
 )
 
 var ErrRepoAbsent = errors.New("no Ryoku package repository is configured")
@@ -142,6 +149,44 @@ func (a *App) Repo(args []string) int {
 			return a.failf("%v", err)
 		}
 		return ExitOK
+	case "enable":
+		if len(args) == 4 && args[1] == "universal" && args[2] == "--offline-key-dir" && args[3] != "" {
+			return a.repoEnable(args[1], args[3])
+		}
+		if len(args) != 2 {
+			return ExitUsage
+		}
+		return a.repoEnable(args[1], "")
+	default:
+		return ExitUsage
+	}
+}
+
+// repoEnable turns on a third-party repository a compositor package lives
+// in, by the id the seam's package-source table names. Enabling is
+// idempotent: an already-enabled repository just syncs (Void) or returns
+// at once (Fedora, where the release package owns the repo file).
+func (a *App) repoEnable(id, offlineKeyDir string) int {
+	manager, err := a.PackageManager()
+	if err != nil {
+		return a.failf("%v", err)
+	}
+	switch id {
+	case "terra":
+		if manager != DNF {
+			return a.failf("terra is a Fedora repository")
+		}
+		return a.enableTerraRepo()
+	case "universal":
+		if manager != XBPS {
+			return a.failf("universal is a Void repository")
+		}
+		// The installer has no network. The ISO carries a separate
+		// keyring that must pass the same checks as the online sync.
+		if offlineKeyDir != "" {
+			return a.configureUniversalRepo(offlineKeyDir)
+		}
+		return a.enableUniversalRepo()
 	default:
 		return ExitUsage
 	}
@@ -725,7 +770,10 @@ func (a *App) RepoInstalledSet(allowDowngrade bool, excluded map[string]bool) ([
 		if !ok {
 			continue
 		}
-		compared := a.compareVersions(manager, installed, pkg.Version)
+		compared := 0
+		if ok {
+			compared = a.CompareVersions(manager, installed, pkg.Version)
+		}
 		if manager == DNF {
 			if !allowDowngrade {
 				if compared > 0 {
@@ -775,7 +823,8 @@ func (a *App) installedVersion(manager PackageManager, name string) (string, boo
 	}
 	value := strings.TrimSpace(result.Output)
 	if manager == DNF {
-		value = normalizeRPMEVR(value)
+		value, _, _ = strings.Cut(value, "\n")
+		value = normalizeRPMEVR(strings.TrimSpace(value))
 	}
 	if manager == Pacman {
 		value = strings.TrimSpace(strings.TrimPrefix(value, name+" "))
@@ -785,19 +834,23 @@ func (a *App) installedVersion(manager PackageManager, name string) (string, boo
 	return value, value != ""
 }
 
-func (a *App) compareVersions(manager PackageManager, installed, available string) int {
-	if manager == DNF {
+// CompareVersions orders two versions the way manager does: negative when
+// installed is older than available, zero when equal or unknown, positive when
+// newer. xbps-uhelper answers through its exit status (0, 1 or 255).
+func (a *App) CompareVersions(manager PackageManager, installed, available string) int {
+	switch manager {
+	case DNF:
 		return compareRPMEVR(installed, available)
+	case XBPS:
+		switch a.probe("xbps-uhelper", "cmpver", installed, available).Code {
+		case 1:
+			return 1
+		case 255:
+			return -1
+		}
+		return 0
 	}
-	command := "vercmp"
-	if manager == XBPS {
-		command = "xbps-uhelper"
-	}
-	args := []string{installed, available}
-	if manager == XBPS {
-		args = append([]string{"cmpver"}, args...)
-	}
-	result := a.query(command, args...)
+	result := a.query("vercmp", installed, available)
 	if result.Code != 0 {
 		return 0
 	}
@@ -814,4 +867,287 @@ func commandError(name string, args []string, result Result) error {
 		detail = fmt.Sprintf("exit %d", result.Code)
 	}
 	return fmt.Errorf("%s: %s", strings.Join(append([]string{name}, args...), " "), detail)
+}
+
+// terraRepoEnabled reports whether dnf currently lists the terra
+// repository as enabled, which is the state the switch transaction needs,
+// as opposed to terra-release merely being installed.
+func (a *App) terraRepoEnabled() bool {
+	result := a.query(a.dnfCommand(), "repolist", "enabled", "-q")
+	if result.Code != 0 {
+		return false
+	}
+	for _, line := range strings.Split(result.Output, "\n") {
+		if fields := strings.Fields(line); len(fields) > 0 && fields[0] == "terra" {
+			return true
+		}
+	}
+	return false
+}
+
+// terraKeyFingerprints pins the primary OpenPGP signing-key fingerprint of
+// Terra's per-release repository key (terra<releasever>/key.asc) so
+// terra-release is never installed without signature verification.
+var terraKeyFingerprints = map[string]string{
+	"41": "13C97683122B3B4C28E5D4133B922F8474A2DEA2",
+	"42": "63FBD5230A95AACC5F9D2A19CD9A823AD6A7A542",
+	"43": "47F7A5060E38FC07F674D11BE43DBFE05C4F92A3",
+	"44": "AE09157A4DE88B497EA1D5D300CDAB43DE226D6F",
+	"45": "C2AC02124AF114F086592E3C8DDE7D14C1C23D8C",
+}
+
+func (a *App) osReleasePath() string {
+	if a.cfg.OSReleasePath != "" {
+		return a.cfg.OSReleasePath
+	}
+	if path := a.getenv("RYOKU_OS_RELEASE"); path != "" {
+		return path
+	}
+	return "/etc/os-release"
+}
+
+func (a *App) enableTerraRepo() int {
+	if a.probe("rpm", "-q", "terra-release").Code == 0 {
+		if a.terraRepoEnabled() {
+			return ExitOK
+		}
+		// The release package is installed but its repository was
+		// switched off; turn it back on instead of reinstalling.
+		if a.run(a.dnfCommand(), "config-manager", "setopt", "terra.enabled=1").Code == 0 {
+			return ExitOK
+		}
+		return commandExit(a.run(a.dnfCommand(), "config-manager", "--setopt=terra.enabled=1"))
+	}
+
+	release := osReleaseVersion(a.osReleasePath())
+	wantFingerprint, pinned := terraKeyFingerprints[release]
+	if release == "" || !pinned {
+		return a.failf("no pinned Terra signing key fingerprint is configured for Fedora %q; refusing to install terra-release without signature verification", release)
+	}
+
+	work, err := os.MkdirTemp("", "ryoku-terra-key-*")
+	if err != nil {
+		return a.failf("create temporary directory: %v", err)
+	}
+	defer os.RemoveAll(work)
+	if err := os.Chmod(work, 0o700); err != nil {
+		return a.failf("secure temporary directory: %v", err)
+	}
+
+	keyURL := strings.TrimRight(a.cfg.TerraKeyBaseURL, "/") + "/terra" + release + "/key.asc"
+	keyData, err := a.fetchKeyBytes(keyURL)
+	if err != nil {
+		return a.failf("download Terra signing key %s: %v", keyURL, err)
+	}
+	download := filepath.Join(work, "terra-key.asc")
+	if err := os.WriteFile(download, keyData, 0o600); err != nil {
+		return a.failf("write Terra signing key: %v", err)
+	}
+
+	gnupg := filepath.Join(work, "gnupg")
+	if err := os.Mkdir(gnupg, 0o700); err != nil {
+		return a.failf("create gpg home: %v", err)
+	}
+	if res := a.query("gpg", "--batch", "--homedir", gnupg, "--import-options", "import-minimal", "--import", download); res.Code != 0 {
+		return a.failf("%v", commandError("gpg", []string{"--import", download}, res))
+	}
+	list := a.query("gpg", "--batch", "--homedir", gnupg, "--with-colons", "--fingerprint", "--list-keys")
+	if list.Code != 0 {
+		return a.failf("%v", commandError("gpg", []string{"--list-keys"}, list))
+	}
+	fingerprint, err := rpmPrimaryFingerprint(list.Output, wantFingerprint)
+	if err != nil {
+		return a.failf("verify Terra signing key: %v", err)
+	}
+	verified := filepath.Join(work, "RPM-GPG-KEY-terra"+release)
+	if res := a.query("gpg", "--batch", "--homedir", gnupg, "--armor", "--export", "--output", verified, fingerprint); res.Code != 0 {
+		return a.failf("%v", commandError("gpg", []string{"--export", fingerprint}, res))
+	}
+	if code := commandExit(a.run("rpm", "--import", verified)); code != ExitOK {
+		return code
+	}
+	return commandExit(a.run(a.dnfCommand(), "install", "-y",
+		"--repofrompath", "terra,https://repos.fyralabs.com/terra"+release,
+		"--setopt=terra.gpgcheck=1",
+		"--setopt=terra.gpgkey=file://"+verified,
+		"terra-release"))
+}
+
+func (a *App) fetchKeyBytes(rawURL string) ([]byte, error) {
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := a.cfg.HTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+}
+
+func rpmPrimaryFingerprint(colons, wantFingerprint string) (string, error) {
+	var fingerprints []string
+	primaryCount := 0
+	wantNext := false
+	for _, line := range strings.Split(colons, "\n") {
+		fields := strings.Split(line, ":")
+		if len(fields) < 10 {
+			continue
+		}
+		switch fields[0] {
+		case "pub":
+			primaryCount++
+			wantNext = true
+		case "fpr":
+			if wantNext {
+				fingerprints = append(fingerprints, strings.ToUpper(fields[9]))
+				wantNext = false
+			}
+		case "sub":
+			wantNext = false
+		}
+	}
+	if primaryCount != 1 || len(fingerprints) != 1 {
+		return "", fmt.Errorf("release key contains %d primary keys; expected exactly one", primaryCount)
+	}
+	if fingerprints[0] != wantFingerprint {
+		return "", fmt.Errorf("release key fingerprint is %s; expected %s", fingerprints[0], wantFingerprint)
+	}
+	return fingerprints[0], nil
+}
+
+const (
+	universalRepoURL  = "https://universalrepo.pages.dev/void"
+	universalRepoFile = "ryoku-universal.repo"
+	// universalRepoFingerprint and universalRepoPublicKeyDERHash pin the
+	// UniversalRepository signing key published in its Void guide.
+	universalRepoFingerprint      = "0f:fa:c3:8e:fd:cd:c9:52:88:f0:34:ca:df:6c:c6:fa"
+	universalRepoPublicKeyDERHash = "43b40c9e564de65363d00959de80eb4a87e79450bc7217e1c96d09f4acd8529e"
+)
+
+var xbpsPublicKeyPattern = regexp.MustCompile(`(?s)<key>public-key</key>\s*<data>(.*?)</data>`)
+
+// enableUniversalRepo verifies UniversalRepository's signing key in an
+// isolated XBPS root first, installs that verified key into the host
+// keyring, writes the repository entry, and syncs without -y so other
+// configured repositories are neither conflated with it nor auto-trusted.
+func (a *App) enableUniversalRepo() int {
+	tmpRoot, err := os.MkdirTemp("", "ryoku-universal-xbps-*")
+	if err != nil {
+		return a.failf("create temporary XBPS root: %v", err)
+	}
+	defer os.RemoveAll(tmpRoot)
+	tmpKeys := filepath.Join(tmpRoot, "var", "db", "xbps", "keys")
+	if err := os.MkdirAll(tmpKeys, 0o755); err != nil {
+		return a.failf("create temporary XBPS key dir: %v", err)
+	}
+
+	// XBPS still prompts for a new key under -y. Answer once in the empty
+	// root with no packages or other repositories. Only the verified key
+	// may leave that root, and the system sync keeps its original stdin.
+	probe := a.cfg.Runner.Run(Command{
+		Name:   "xbps-install",
+		Args:   []string{"-r", tmpRoot, "-i", "--repository=" + universalRepoURL, "-Sy"},
+		Stdin:  strings.NewReader("y\n"),
+		Stdout: a.cfg.Stdout,
+		Stderr: a.cfg.Stderr,
+	})
+	if code := commandExit(probe); code != ExitOK {
+		return code
+	}
+
+	if code := a.configureUniversalRepo(tmpKeys); code != ExitOK {
+		return code
+	}
+	return commandExit(a.run("xbps-install", "-S"))
+}
+
+func (a *App) configureUniversalRepo(keyDir string) int {
+	plistBytes, err := readVerifiedUniversalKey(keyDir)
+	if err != nil {
+		return a.failf("%v", err)
+	}
+
+	// The shipped XBPS include reads this opt-in after the distribution mirrors.
+	path := filepath.Join(a.xbpsConfigDir(), universalRepoFile)
+	info, err := os.Lstat(path)
+	if err != nil && !os.IsNotExist(err) {
+		return a.failf("check %s: %v", path, err)
+	}
+	if info != nil && (!info.Mode().IsRegular() || !a.universalRepoEnabled()) {
+		return a.failf("refusing to replace local repository settings in %s", path)
+	}
+
+	if err := os.MkdirAll(a.cfg.XBPSKeyDir, 0o755); err != nil {
+		return a.failf("create %s: %v", a.cfg.XBPSKeyDir, err)
+	}
+	keyPath := filepath.Join(a.cfg.XBPSKeyDir, universalRepoFingerprint+".plist")
+	if err := os.WriteFile(keyPath, plistBytes, 0o644); err != nil {
+		return a.failf("write %s: %v", keyPath, err)
+	}
+
+	if info == nil {
+		if err := replaceFile(path, "repository="+universalRepoURL+"\n", 0o644); err != nil {
+			return a.failf("write %s: %v", path, err)
+		}
+	}
+	return ExitOK
+}
+
+// readVerifiedUniversalKey ensures the isolated keyring holds only the
+// pinned UniversalRepository key plist and checks the RSA public-key DER
+// digest inside the plist rather than trusting the filename alone.
+func readVerifiedUniversalKey(keyDir string) ([]byte, error) {
+	entries, err := os.ReadDir(keyDir)
+	if err != nil {
+		return nil, fmt.Errorf("read isolated XBPS keyring: %w", err)
+	}
+	var plists []string
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".plist") {
+			plists = append(plists, entry.Name())
+		}
+	}
+	expected := universalRepoFingerprint + ".plist"
+	if len(plists) != 1 || plists[0] != expected {
+		return nil, fmt.Errorf("UniversalRepository signing key does not match the documented fingerprint %s (got %v); refusing to trust it", universalRepoFingerprint, plists)
+	}
+	body, err := os.ReadFile(filepath.Join(keyDir, expected))
+	if err != nil {
+		return nil, fmt.Errorf("read UniversalRepository key plist: %w", err)
+	}
+	if err := verifyUniversalKeyPlist(body); err != nil {
+		return nil, err
+	}
+	return body, nil
+}
+
+func verifyUniversalKeyPlist(body []byte) error {
+	match := xbpsPublicKeyPattern.FindSubmatch(body)
+	if match == nil {
+		return fmt.Errorf("UniversalRepository key plist lacks public-key data; refusing to trust it")
+	}
+	cleaned := strings.Map(func(r rune) rune {
+		if r == ' ' || r == '\n' || r == '\r' || r == '\t' {
+			return -1
+		}
+		return r
+	}, string(match[1]))
+	pemBytes, err := base64.StdEncoding.DecodeString(cleaned)
+	if err != nil {
+		return fmt.Errorf("decode UniversalRepository key plist: %w", err)
+	}
+	block, _ := pem.Decode(pemBytes)
+	if block == nil {
+		return fmt.Errorf("UniversalRepository key plist does not contain a valid PEM public key")
+	}
+	sum := sha256.Sum256(block.Bytes)
+	if hex.EncodeToString(sum[:]) != universalRepoPublicKeyDERHash {
+		return fmt.Errorf("UniversalRepository signing public key digest mismatch; refusing to trust it")
+	}
+	return nil
 }

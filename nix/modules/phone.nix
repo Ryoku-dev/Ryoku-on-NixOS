@@ -21,11 +21,12 @@ in
       } ];
     }
     (lib.mkIf cfg.enable {
+      # Ryoku Hub's authenticated mobile listener binds local/Tailscale addresses.
+      networking.firewall.allowedTCPPorts = [ 47618 ];
       programs.kdeconnect = {
         enable = true;
         package = ryokuNixpkgs.kdePackages.kdeconnect-kde;
       };
-      services.udev.packages = [ ryokuNixpkgs.android-udev-rules ];
       services.avahi.enable = lib.mkDefault true;
       environment.systemPackages = [
         ryokuNixpkgs.scrcpy

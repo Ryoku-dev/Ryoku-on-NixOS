@@ -2,9 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,6 +92,71 @@ func TestPreferredDevice(t *testing.T) {
 	}
 }
 
+func TestSummarizePrimaryConnection(t *testing.T) {
+	cases := []struct {
+		name         string
+		connectivity uint32
+		devices      []primaryDevice
+		want         networkConnection
+	}{
+		{
+			name:         "USB tether",
+			connectivity: nmConnectivityFull,
+			devices:      []primaryDevice{{typ: nmDeviceEthernet, state: 100}},
+			want:         networkConnection{Kind: "ethernet", Connectivity: "full", Online: true},
+		},
+		{
+			name:         "phone modem tether",
+			connectivity: nmConnectivityFull,
+			devices:      []primaryDevice{{typ: 8, state: 100}},
+			want:         networkConnection{Kind: "ethernet", Connectivity: "full", Online: true},
+		},
+		{
+			name:         "wired",
+			connectivity: nmConnectivityFull,
+			devices:      []primaryDevice{{typ: nmDeviceEthernet, state: 100}},
+			want:         networkConnection{Kind: "ethernet", Connectivity: "full", Online: true},
+		},
+		{
+			name:         "wifi",
+			connectivity: nmConnectivityFull,
+			devices:      []primaryDevice{{typ: nmDeviceWifi, state: 100}},
+			want:         networkConnection{Kind: "wifi", Connectivity: "full", Online: true},
+		},
+		{
+			name:         "VPN over wifi",
+			connectivity: nmConnectivityFull,
+			devices:      []primaryDevice{{typ: nmDeviceWifi, state: 100}},
+			want:         networkConnection{Kind: "wifi", Connectivity: "full", Online: true},
+		},
+		{
+			name:         "no connection",
+			connectivity: nmConnectivityNone,
+			want:         networkConnection{Connectivity: "none"},
+		},
+		{
+			name:         "full without connected primary device",
+			connectivity: nmConnectivityFull,
+			devices:      []primaryDevice{{typ: nmDeviceEthernet, state: 20}},
+			want:         networkConnection{Connectivity: "full"},
+		},
+		{
+			name:         "portal",
+			connectivity: nmConnectivityPortal,
+			devices:      []primaryDevice{{typ: nmDeviceWifi, state: 100}},
+			want:         networkConnection{Connectivity: "portal"},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := summarizePrimaryConnection(c.connectivity, c.devices); got != c.want {
+				t.Fatalf("summarizePrimaryConnection() = %#v, want %#v", got, c.want)
+			}
+		})
+	}
+}
+
 // wifiConnectSettings omits the security block for an open network, derives
 // key-mgmt from the resolved AP's security (sae for WPA3, wpa-psk otherwise),
 // pins the band only when the caller supplied a BSSID and the AP is known, and
@@ -119,7 +186,10 @@ func TestWifiConnectSettings(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			s := wifiConnectSettings(c.ssid, c.password, c.bssid, c.ap, c.hidden)
+			s, err := wifiConnectSettings(c.ssid, c.password, c.bssid, c.ap, c.hidden, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if ssid, _ := s["802-11-wireless"]["ssid"].Value().([]byte); string(ssid) != c.ssid {
 				t.Errorf("ssid = %q, want %q", ssid, c.ssid)
 			}
@@ -158,6 +228,71 @@ func TestWifiConnectSettings(t *testing.T) {
 	}
 }
 
+// An enterprise join builds a wpa-eap profile with a PEAP/MSCHAPv2 802-1x block
+// by default, carries the CA certificate as a NUL-terminated file:// URI and
+// the domain as domain-suffix-match, and an Enterprise AP joined without a
+// username is refused instead of getting a passphrase profile.
+func TestWifiConnectSettingsEnterprise(t *testing.T) {
+	ent := &apInfo{Security: "Enterprise", Frequency: 5240}
+	s, err := wifiConnectSettings("eduroam", "s3cret", "", ent, false, &eapConfig{Identity: "ana@uni.edu"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if km, _ := s["802-11-wireless-security"]["key-mgmt"].Value().(string); km != "wpa-eap" {
+		t.Errorf("key-mgmt = %q, want wpa-eap", km)
+	}
+	if _, ok := s["802-11-wireless-security"]["psk"]; ok {
+		t.Error("enterprise profile carries a psk")
+	}
+	x := s["802-1x"]
+	if eap, _ := x["eap"].Value().([]string); len(eap) != 1 || eap[0] != "peap" {
+		t.Errorf("eap = %v, want [peap]", eap)
+	}
+	for key, want := range map[string]string{"identity": "ana@uni.edu", "password": "s3cret", "phase2-auth": "mschapv2"} {
+		if got, _ := x[key].Value().(string); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+	if _, ok := x["ca-cert"]; ok {
+		t.Error("ca-cert set without one given")
+	}
+
+	s, err = wifiConnectSettings("eduroam", "s3cret", "", ent, false, &eapConfig{Identity: "ana", Method: "ttls", Phase2: "pap", CaCert: "/etc/ssl/uni.pem", Domain: "radius.uni.edu"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x = s["802-1x"]
+	if eap, _ := x["eap"].Value().([]string); len(eap) != 1 || eap[0] != "ttls" {
+		t.Errorf("eap = %v, want [ttls]", eap)
+	}
+	if got, _ := x["phase2-auth"].Value().(string); got != "pap" {
+		t.Errorf("phase2-auth = %q, want pap", got)
+	}
+	if got, _ := x["ca-cert"].Value().([]byte); string(got) != "file:///etc/ssl/uni.pem\x00" {
+		t.Errorf("ca-cert = %q", got)
+	}
+	if got, _ := x["domain-suffix-match"].Value().(string); got != "radius.uni.edu" {
+		t.Errorf("domain-suffix-match = %q", got)
+	}
+
+	bad := []struct {
+		name string
+		ap   *apInfo
+		eap  *eapConfig
+	}{
+		{"enterprise ap without username", ent, nil},
+		{"empty username", ent, &eapConfig{}},
+		{"unknown method", ent, &eapConfig{Identity: "a", Method: "tls"}},
+		{"unknown phase 2", ent, &eapConfig{Identity: "a", Phase2: "x"}},
+		{"relative ca cert", ent, &eapConfig{Identity: "a", CaCert: "uni.pem"}},
+	}
+	for _, c := range bad {
+		if _, err := wifiConnectSettings("eduroam", "s3cret", "", c.ap, false, c.eap); err == nil {
+			t.Errorf("%s: no error", c.name)
+		}
+	}
+}
+
 // bandForFrequency labels the reveal band from an AP centre frequency: 2.4 GHz
 // below 2500, 5 GHz through 5924, 6 GHz from 5925, and "" for an unknown 0.
 func TestBandForFrequency(t *testing.T) {
@@ -173,6 +308,33 @@ func TestBandForFrequency(t *testing.T) {
 	for _, c := range cases {
 		if got := bandForFrequency(c.mhz); got != c.want {
 			t.Errorf("bandForFrequency(%d) = %q, want %q", c.mhz, got, c.want)
+		}
+	}
+}
+
+// activationOutcome settles a join from one State poll. A failed activation
+// vanishes from the bus, so a failed read is a failure, not "still activating".
+func TestActivationOutcome(t *testing.T) {
+	gone := errors.New("no such object")
+	cases := []struct {
+		name    string
+		state   uint32
+		readErr error
+		done    bool
+		wantErr error
+	}{
+		{"activating keeps waiting", 1, nil, false, nil},
+		{"unknown keeps waiting", 0, nil, false, nil},
+		{"activated succeeds", 2, nil, true, nil},
+		{"deactivating keeps waiting", 3, nil, false, nil},
+		{"deactivated fails", 4, nil, true, errActivationFailed},
+		{"vanished object fails", 0, gone, true, errActivationFailed},
+	}
+	for _, c := range cases {
+		done, err := activationOutcome(c.state, c.readErr)
+		if done != c.done || !errors.Is(err, c.wantErr) || (c.wantErr == nil && err != nil) {
+			t.Errorf("%s: activationOutcome(%d, %v) = (%v, %v), want (%v, %v)",
+				c.name, c.state, c.readErr, done, err, c.done, c.wantErr)
 		}
 	}
 }
@@ -553,6 +715,7 @@ func TestLiveNetworkFrame(t *testing.T) {
 	if os.Getenv("RYOKU_LIVE_DBUS") == "" {
 		t.Skip("set RYOKU_LIVE_DBUS=1 to run the live NetworkManager integration")
 	}
+	useLiveSession(t)
 	conn, err := dbus.ConnectSystemBus()
 	if err != nil {
 		t.Skipf("no system bus: %v", err)
@@ -576,5 +739,70 @@ func TestLiveNetworkFrame(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("no network frame published")
+	}
+}
+
+// wifiProfiles returns every stored profile that joins an SSID, whatever its
+// name ("<ssid> 1", an imported one), and leaves out a hotspot that shares the
+// SSID, other SSIDs and other connection types.
+func TestWifiProfiles(t *testing.T) {
+	saved := []savedConn{
+		{path: "/a", typ: "802-11-wireless", id: "home", ssid: "home"},
+		{path: "/b", typ: "802-11-wireless", id: "home 1", ssid: "home"},
+		{path: "/c", typ: "802-11-wireless", id: "Imported", ssid: "home", mode: "infrastructure"},
+		{path: "/d", typ: "802-11-wireless", id: "home hotspot", ssid: "home", mode: "ap"},
+		{path: "/e", typ: "802-11-wireless", id: "cafe", ssid: "cafe"},
+		{path: "/f", typ: "802-3-ethernet", id: "home", ssid: "home"},
+	}
+	got := wifiProfiles("home", saved)
+	var paths []string
+	for _, c := range got {
+		paths = append(paths, string(c.path))
+	}
+	if strings.Join(paths, " ") != "/a /b /c" {
+		t.Fatalf("wifiProfiles(home) = %v, want /a /b /c", paths)
+	}
+	if len(wifiProfiles("unknown", saved)) != 0 {
+		t.Fatal("an unknown SSID matched a profile")
+	}
+	if ssidSaved("guest", []savedConn{{typ: "802-11-wireless", ssid: "guest", mode: "ap"}}) {
+		t.Fatal("a hotspot alone read as a saved network")
+	}
+}
+
+// With duplicate profiles, autoconnect reads on while any of them is on, since
+// that one still rejoins, and off only once all are off.
+func TestSsidAutoconnectAcrossDuplicates(t *testing.T) {
+	mixed := []savedConn{
+		{typ: "802-11-wireless", id: "home", ssid: "home", autoconnect: false},
+		{typ: "802-11-wireless", id: "home 1", ssid: "home", autoconnect: true},
+	}
+	if !ssidAutoconnect("home", mixed) {
+		t.Error("one profile still autoconnects, so the network should read on")
+	}
+	off := []savedConn{
+		{typ: "802-11-wireless", id: "home", ssid: "home", autoconnect: false},
+		{typ: "802-11-wireless", id: "home 1", ssid: "home", autoconnect: false},
+	}
+	if ssidAutoconnect("home", off) {
+		t.Error("every profile is off, so the network should read off")
+	}
+}
+
+func TestPhysicalIdentityKey(t *testing.T) {
+	if got := physicalIdentityKey("wifi", "home", "192.168.1.1"); got != "wifi|home|192.168.1.1" {
+		t.Fatalf("wifi key = %q", got)
+	}
+	if got := physicalIdentityKey("ethernet", "eth0", "10.0.0.1"); got != "ethernet|eth0|10.0.0.1" {
+		t.Fatalf("wired key = %q", got)
+	}
+	if got := physicalIdentityKey("wifi", "", ""); got != "" {
+		t.Fatalf("empty link key = %q, want empty", got)
+	}
+	if got := physicalIdentityKey("", "home", "192.168.1.1"); got != "" {
+		t.Fatalf("empty kind key = %q, want empty", got)
+	}
+	if got := physicalIdentityKey("wifi", "", "192.168.1.1"); got != "wifi||192.168.1.1" {
+		t.Fatalf("gateway-only key = %q", got)
 	}
 }

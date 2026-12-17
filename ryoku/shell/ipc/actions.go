@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,111 +45,42 @@ func menuID(cmd string) (string, bool) {
 }
 
 // qsSelect: qs config selector for a component. by repo path in dev, by config
-// name when deployed.
+// name when deployed. The Hub lives outside the shell's quickshell tree, and
+// Card Studio inside the Hub's, where -c cannot reach a nested config.
 func qsSelect(name string) []string {
 	if shellDir != "" {
+		switch name {
+		case "hub":
+			return []string{"-p", filepath.Join(shellDir, "..", "hub", "quickshell")}
+		case "studio":
+			return []string{"-p", filepath.Join(shellDir, "..", "hub", "quickshell", "studio")}
+		}
 		return []string{"-p", filepath.Join(shellDir, "quickshell", name)}
+	}
+	if name == "studio" {
+		return []string{"-p", filepath.Join(filepath.Dir(ryokuConfigDir()), "quickshell", "hub", "studio")}
 	}
 	return []string{"-c", name}
 }
 
-// ipcCall: invoke a Quickshell IpcHandler function. component may have just
-// been started, so it retries briefly until the instance answers.
+// only a shell that is starting or reloading gets retried, a missing target or function never does
 func ipcCall(config, target, fn, arg string) string {
-	argv := append(qsSelect(config), "ipc", "call", target, fn)
-	if arg != "" {
-		argv = append(argv, arg)
+	if arg == "" {
+		return ipcCallN(config, target, fn)
 	}
-	var out []byte
-	var err error
-	for i := 0; i < 10; i++ {
-		out, err = exec.Command("qs", argv...).CombinedOutput()
-		if err == nil {
-			return "ok"
-		}
-		time.Sleep(150 * time.Millisecond)
-	}
-	msg := strings.TrimSpace(string(out))
-	if msg == "" {
-		msg = err.Error()
-	}
-	return "err qs ipc " + config + "/" + fn + ": " + msg
+	return ipcCallN(config, target, fn, arg)
 }
 
-// ipcCallN = ipcCall for IpcHandler functions that take more than one arg
-// (e.g. pluginPopout(mon, id)). empty trailing args still go positionally.
+// ipcCallN = ipcCall for IpcHandler functions that take more than one arg.
+// Empty trailing args still go positionally.
 func ipcCallN(config, target, fn string, args ...string) string {
-	argv := append(qsSelect(config), "ipc", "call", target, fn)
-	argv = append(argv, args...)
-	var out []byte
-	var err error
-	for i := 0; i < 10; i++ {
-		out, err = exec.Command("qs", argv...).CombinedOutput()
-		if err == nil {
-			return "ok"
-		}
-		time.Sleep(150 * time.Millisecond)
+	if _, err := ipcInvoke(config, target, fn, "", args); err != nil {
+		return "err qs ipc " + config + "/" + fn + ": " + err.Error()
 	}
-	msg := strings.TrimSpace(string(out))
-	if msg == "" {
-		msg = err.Error()
-	}
-	return "err qs ipc " + config + "/" + fn + ": " + msg
+	return "ok"
 }
 
-// ryoku: the pill was consolidated into the single shell instance, which serves
-// no command socket (its shell.qml omits the SocketServer fast path). The pill
-// socket helpers below and pillIpc are therefore dead in production; they are
-// retained (and still covered by pillipc_test.go) for the retire phase rather
-// than deleted here, to keep this cutover minimal and reversible.
-// pillSockPath: the pill's command socket. The pill (a persistent Quickshell
-// component) serves it; the daemon writes a surface command here to skip the
-// `qs ipc call` subprocess on the keybind hot path.
-func pillSockPath() string {
-	dir := os.Getenv("XDG_RUNTIME_DIR")
-	if dir == "" {
-		dir = "/tmp"
-	}
-	return filepath.Join(dir, "ryoku-pill.sock")
-}
-
-// pillSocketCall writes one command line to the pill socket and reports whether
-// the pill acknowledged with "ok". A miss (socket down, pill restarting, an
-// unknown command) returns false so the caller falls back to the qs client.
-func pillSocketCall(line string) bool {
-	conn, err := net.DialTimeout("unix", pillSockPath(), 200*time.Millisecond)
-	if err != nil {
-		return false
-	}
-	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(time.Second))
-	if _, err := fmt.Fprintln(conn, line); err != nil {
-		return false
-	}
-	buf := make([]byte, 16)
-	n, _ := conn.Read(buf)
-	return strings.TrimSpace(string(buf[:n])) == "ok"
-}
-
-// pillIpc invokes a pill IpcHandler function, preferring the command socket and
-// falling back to the qs client when it is unreachable. Empty args drop out of
-// the socket line; the qs fallback keeps the same positional argv.
-func pillIpc(fn string, args ...string) string {
-	line := fn
-	for _, a := range args {
-		if a != "" {
-			line += " " + a
-		}
-	}
-	if pillSocketCall(line) {
-		return "ok"
-	}
-	return ipcCallN("pill", "pill", fn, args...)
-}
-
-// shellIpc invokes a "shell" IpcHandler function through the qs client. Unlike
-// the pill, the single consolidated shell serves no command socket, so there is
-// no socket fast path to prefer: every call goes straight to the qs client. A
+// shellIpc invokes a "shell" IpcHandler function on the running shell. A
 // package var so tests can capture the emitted call in place of a live
 // Quickshell.
 var shellIpc = func(fn string, args ...string) string {
@@ -388,39 +318,49 @@ func ensureSessionLocked(deadline time.Time) error {
 	}
 }
 
-// spawnLocker starts the long-lived qylock wrapper. The wrapper owns crash
-// recovery so its budget cannot be multiplied by a second daemon-side retry
-// loop; this goroutine only reaps it when the lock cycle ends.
+// spawnLocker starts the long-lived qylock wrapper. The wrapper handles client
+// crashes while it lives; the daemon watchdog relaunches this wrapper if the
+// whole launcher disappears before an authenticated unlock.
 func spawnLocker(_ int) error {
 	launcher, err := exec.LookPath("ryoku-qylock-lock")
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(launcher)
-	if err := cmd.Start(); err != nil {
+	// Hold the wrapper until it has left the shell cgroup, before it forks the lock client.
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		cmd := exec.Command(launcher)
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		go func() { _ = cmd.Wait() }()
+		return nil
+	}
+	gate, release, err := os.Pipe()
+	if err != nil {
 		return err
 	}
+	cmd := exec.Command(sh, "-c", lockerGateScript, launcher)
+	cmd.ExtraFiles = []*os.File{gate}
+	if err := cmd.Start(); err != nil {
+		gate.Close()
+		release.Close()
+		return err
+	}
+	gate.Close()
 	go func() { _ = cmd.Wait() }()
+	// The gate opens whatever the move returns: a locker left in the shell's
+	// cgroup still locks, it is only exposed to the old failure.
+	if err := lockerDetach(cmd.Process.Pid); err != nil {
+		lockerDetachFailed(err)
+	}
+	release.Close()
 	return nil
 }
 
-// voxtypeRecord starts or stops dictation on the running Voxtype daemon (the
-// Super+` tap). Voxtype is an optional AUR app (voxtype-bin); absent, this is a
-// no-op and the voice surface stays a plain mic meter. `voxtype record` drives
-// the user service in place (Voxtype's own hotkey is disabled so the shell owns
-// Super+`). verb is "start" or "stop".
-func voxtypeRecord(verb string) {
-	if _, err := exec.LookPath("voxtype"); err != nil {
-		return
-	}
-	// reap the short-lived record client in the background so it does not linger
-	// as a zombie; voxtypeRecord fires once per tap (start on show, stop on hide).
-	cmd := exec.Command("voxtype", "record", verb)
-	if err := cmd.Start(); err != nil {
-		return
-	}
-	go func() { _ = cmd.Wait() }()
-}
+// lockerGateScript waits for the gate pipe (fd 3) to close, then drops it and
+// becomes the launcher, so the wrapper keeps its own argv and process.
+const lockerGateScript = `read -r _ <&3; exec 3<&-; exec "$0" "$@"`
 
 func hostUserServiceActive(unit string) bool {
 	return exec.Command("ryoku-host", "svc", "is-active", unit).Run() == nil
@@ -433,16 +373,6 @@ func stopHostUserService(unit string) error {
 		return nil
 	}
 	return err
-}
-
-// dictationReady reports whether a Super+` tap can actually dictate: Voxtype
-// installed and its user service running. When it can't, the pill shows an
-// "off" note instead of a listening wave that would capture nothing.
-func dictationReady() bool {
-	if _, err := exec.LookPath("voxtype"); err != nil {
-		return false
-	}
-	return hostUserServiceActive("voxtype.service")
 }
 
 func stateDir() string {

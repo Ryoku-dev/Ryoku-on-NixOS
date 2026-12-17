@@ -106,7 +106,7 @@ StyledFlickable {
                         anchors.centerIn: parent
                         compact: true
                         armed: DesktopShortcuts.canUndo
-                        text: Translation.tr("UNDO")
+                        text: Translation.tr("Undo")
                         onAct: DesktopShortcuts.undo()
                     }
                 }
@@ -159,7 +159,7 @@ StyledFlickable {
                     width: parent.width
                     divider: true
                     label: Translation.tr("Auto-arrange")
-                    desc: Translation.tr("Pack icons from the chosen corner and snap future drops")
+                    desc: Translation.tr("Pack icons from the chosen corner and push neighbours aside on a drop")
                     controlWidth: autoArrange.implicitWidth
                     Sw {
                         id: autoArrange
@@ -178,7 +178,7 @@ StyledFlickable {
                         id: alignButton
                         anchors.centerIn: parent
                         compact: true
-                        text: Translation.tr("ALIGN")
+                        text: Translation.tr("Align")
                         onAct: DesktopShortcuts.alignToGrid(root.screenName)
                     }
                 }
@@ -241,16 +241,16 @@ StyledFlickable {
                     divider: true
                     label: Translation.tr("Edge margin")
                     desc: Translation.tr("Settle icons inside this distance from every edge")
-                    value: String(root.options.margin)
+                    value: String(DesktopShortcuts.margin)
                     unit: "px"
                     controlWidth: marginStep.implicitWidth
                     Step {
                         id: marginStep
                         anchors.centerIn: parent
-                        value: root.options.margin
+                        value: DesktopShortcuts.margin
                         from: 0
-                        to: 120
-                        stepBy: 8
+                        to: DesktopShortcuts.maxMargin
+                        stepBy: 4
                         onModified: v => DesktopShortcuts.setMargin(v)
                     }
                 }
@@ -288,7 +288,7 @@ StyledFlickable {
                         id: newFolderButton
                         anchors.centerIn: parent
                         compact: true
-                        text: Translation.tr("NEW")
+                        text: Translation.tr("New")
                         onAct: {
                             const folderId = DesktopShortcuts.newFolder(root.screenName, "");
                             if (folderId)
@@ -453,7 +453,7 @@ StyledFlickable {
                             id: bringButton
                             anchors.centerIn: parent
                             compact: true
-                            text: Translation.tr("BRING")
+                            text: Translation.tr("Move")
                             onAct: DesktopShortcuts.moveToScreen(modelData, root.screenName, null)
                         }
                     }

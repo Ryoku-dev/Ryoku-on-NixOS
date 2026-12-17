@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -84,6 +85,15 @@ type runState struct {
 	SnapshotReason     string      `json:"snapshotReason,omitempty"`
 	LogPath            string      `json:"logPath,omitempty"`
 	Prompt             *promptSpec `json:"prompt,omitempty"`
+	Issues             []runIssue  `json:"issues,omitempty"` // what doctor could not settle
+}
+
+// runIssue is a check still open after the update's own doctor run. It never
+// fails the update; it keeps "up to date" from reading as "all is well".
+type runIssue struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Detail string `json:"detail"`
 }
 
 // progress is the singleton run-state publisher for the update in this process.
@@ -118,6 +128,7 @@ type publisher struct {
 	watch              *watchState
 	lastWrite          time.Time
 	stopBeat           chan struct{}
+	issues             []runIssue
 }
 
 func runtimeDir() string {
@@ -125,6 +136,59 @@ func runtimeDir() string {
 		return d
 	}
 	return "/tmp"
+}
+
+// The desktop socket and the Hub's answer file speak for this account.
+// A private leaf is insufficient if another account can replace its parent.
+func consentRuntimeOK() bool {
+	dir := os.Getenv("XDG_RUNTIME_DIR")
+	// The Hub uses the original path, while filepath.Join cleans it. Never
+	// let ".." traverse a symlink differently on the two sides.
+	if !filepath.IsAbs(dir) || strings.Contains(dir+"/", "/../") {
+		return false
+	}
+	dir = filepath.Clean(dir)
+	if dir == "/" || dir == "/tmp" {
+		return false
+	}
+	uid := uint32(os.Geteuid())
+	for path := dir; ; path = filepath.Dir(path) {
+		info, err := os.Lstat(path)
+		if err != nil || !info.IsDir() {
+			return false
+		}
+		// The mount root itself cannot be renamed. In a user namespace its
+		// owner may be unmapped even though it is a read-only mount.
+		if path == "/" {
+			return info.Mode().Perm()&0022 == 0
+		}
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !ok {
+			return false
+		}
+		if path == dir {
+			if stat.Uid != uid || info.Mode().Perm() != 0700 {
+				return false
+			}
+		} else {
+			// A sticky ancestor such as /tmp protects its account-owned children.
+			if stat.Uid != 0 && stat.Uid != uid {
+				return false
+			}
+			if info.Mode().Perm()&0022 != 0 && info.Mode()&os.ModeSticky == 0 {
+				return false
+			}
+		}
+	}
+}
+
+func accountEndpoint(path string, kind os.FileMode) bool {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode().Type() != kind {
+		return false
+	}
+	owner, ok := info.Sys().(*syscall.Stat_t)
+	return ok && owner.Uid == uint32(os.Geteuid())
 }
 
 func runStatePath() string { return filepath.Join(runtimeDir(), "ryoku-update.json") }
@@ -211,6 +275,7 @@ func (p *publisher) begin(steps []runStep) (resumed bool) {
 	p.phase = "running"
 	p.prompt = nil
 	p.errMsg = ""
+	p.issues = nil
 	p.write()
 	if p.stopBeat == nil {
 		p.stopBeat = make(chan struct{})
@@ -431,6 +496,13 @@ func (p *publisher) fraction() float64 {
 	return done / float64(len(p.steps))
 }
 
+func (p *publisher) setIssues(issues []runIssue) {
+	p.mu.Lock()
+	p.issues = issues
+	p.mu.Unlock()
+	con.setIssues(len(issues))
+}
+
 func (p *publisher) setSnapshot(id string) {
 	p.mu.Lock()
 	p.snapshot = id
@@ -451,7 +523,7 @@ func (p *publisher) write() {
 		Log: p.log, Snapshot: p.snapshot, Error: p.errMsg,
 		SnapshotsSupported: p.snapshotsSupported, SnapshotReason: p.snapshotReason,
 		Activity: p.activity, ActivityAt: p.activityAt, Prompt: p.prompt,
-		LogPath: updateLogPath(), Progress: p.fraction(),
+		LogPath: updateLogPath(), Progress: p.fraction(), Issues: p.issues,
 	}
 	if p.phase == "running" {
 		st.Watch = p.watch
@@ -601,7 +673,11 @@ func publishPrompt(id, title, detail string, options []string) {
 func awaitAnswer(timeout time.Duration) (string, bool) {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		if b, err := os.ReadFile(answerPath()); err == nil {
+		if accountEndpoint(answerPath(), 0) {
+			b, err := os.ReadFile(answerPath())
+			if err != nil {
+				return "", false
+			}
 			choice := strings.TrimSpace(string(b))
 			_ = os.Remove(answerPath())
 			if choice != "" {

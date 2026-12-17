@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import Lithic
 import Ryoku.Ui.Singletons
 
 PanelWindow {
@@ -11,12 +12,18 @@ PanelWindow {
     readonly property bool busy: Settings.busy || riceShare.busy || riceWorkshop.busy
     property var _screen: null
     property bool _showPending: false
+    property bool layoutEditorOpen: false
     property int _showRequest: 0
+    // Mapped until the chrome and cards have folded away; keys and clicks are already elsewhere.
+    property bool _closing: false
+    property Region _passThrough: Region {}
 
     screen: picker._screen
-    visible: picker.shown
+    visible: picker.shown || picker._closing
+    mask: picker._closing ? picker._passThrough : null
     color: "transparent"
-    exclusionMode: ExclusionMode.Ignore
+    // Inside the space shell bars reserve, so the picker's own bar sits below them, not on them.
+    exclusionMode: ExclusionMode.Normal
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "ryogami-picker"
     WlrLayershell.keyboardFocus: picker.shown ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
@@ -45,13 +52,16 @@ PanelWindow {
             if (request !== picker._showRequest)
                 return
             picker.shown = true
+            picker._closing = false
             picker._showPending = false
         })
     }
     function hide() {
         ++picker._showRequest
         picker._showPending = false
+        picker._closing = picker.shown && !Lithic.reduceMotion
         picker.shown = false
+        picker.layoutEditorOpen = false
     }
     function toggle() {
         if (picker.shown || picker._showPending)
@@ -59,9 +69,16 @@ PanelWindow {
         else
             picker.show()
     }
-    function openSettings(tab) {
+    function openSettings(tab, section, control) {
         picker.show()
-        pickerState.openSheet("settings", tab ? { tab: tab } : ({}))
+        pickerState.openSheet("settings", { tab: tab || "", section: section || "", control: control || "" })
+    }
+    function openCollection(name) {
+        if (["wallpapers", "themes", "rices", "workshop"].indexOf(name) < 0)
+            name = "wallpapers"
+        pickerState.closeSheet()
+        pickerState.setCollection(name)
+        picker.show()
     }
 
     function _screenByName(name) {
@@ -89,6 +106,21 @@ PanelWindow {
         })
     }
 
+    Timer {
+        id: foldWatch
+        interval: 50
+        repeat: true
+        running: picker._closing
+        property int ticks: 0
+        onRunningChanged: foldWatch.ticks = 0
+        onTriggered: {
+            foldWatch.ticks++
+            var settled = filterBar.reveal <= 0.001 && !cardField.moving && foldWatch.ticks > 2
+            if (settled || foldWatch.ticks * foldWatch.interval > Theme.slow + 500)
+                picker._closing = false
+        }
+    }
+
     function _restoreFocus() {
         if (!picker.shown)
             return
@@ -114,6 +146,7 @@ PanelWindow {
         field: cardField
         shown: picker.shown
         onHideRequested: picker.hide()
+        onShowRequested: picker.show()
         onToastRequested: (message, kind) => toastLayer.show(message, kind)
     }
 
@@ -126,7 +159,7 @@ PanelWindow {
         id: content
         anchors.fill: parent
         focus: true
-        Keys.onPressed: (event) => keymap.handleKey(event)
+        Keys.onPressed: (event) => { if (!picker.layoutEditorOpen) keymap.handleKey(event) }
 
         Rectangle {
             anchors.fill: parent
@@ -139,14 +172,15 @@ PanelWindow {
             id: cardField
             anchors.fill: parent
             focus: true
+            opacity: deckScene.active ? 0 : 1
             source: pickerState.view
             settings: Settings
-            mode: pickerState.mode
+            mode: deckScene.active ? pickerState.mode : (pickerState.mode === "deck" ? "slices" : pickerState.mode)
             active: picker.shown
             previewAllowed: picker.shown && pickerState.sheet === "" && !pickerState.searchOpen
                 && !pickerState.multipickerOpen && !pickerState.helpOpen
                 && !pickerState.themeBarOpen && !pickerState.riceWorkshopOpen
-                && pickerState.riceShare === ""
+                && pickerState.riceShare === "" && !deckScene.active
             interactive: pickerState.sheet === "" && !pickerState.multipickerOpen
                 && !pickerState.helpOpen && !pickerState.riceWorkshopOpen
                 && pickerState.riceShare === ""
@@ -164,11 +198,19 @@ PanelWindow {
             onBackgroundClicked: () => pickerState.goBack()
         }
 
+        DeckScene {
+            id: deckScene
+            anchors.fill: parent
+            controller: pickerState
+            field: cardField
+            keymap: keymap
+        }
+
         WorkshopCardChrome { anchors.fill: parent; state: pickerState }
         CardChrome { anchors.fill: parent; state: pickerState }
         EmptyState { anchors.fill: parent; state: pickerState }
 
-        FilterBar { anchors.fill: parent; state: pickerState }
+        FilterBar { id: filterBar; anchors.fill: parent; state: pickerState }
         SearchPanel { anchors.fill: parent; state: pickerState }
         HelpOverlay { anchors.fill: parent; state: pickerState }
         ThemeBar { anchors.fill: parent; state: pickerState }
@@ -179,6 +221,43 @@ PanelWindow {
         Multipicker { anchors.fill: parent; state: pickerState }
         SceneBackdrop { anchors.fill: parent; state: pickerState }
         SheetHost { anchors.fill: parent; state: pickerState }
+        CutRect {
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.margins: 24 * Theme.scale
+            width: layoutButton.implicitWidth + 28 * Theme.scale
+            height: 42 * Theme.scale
+            cut: LithicTokens.cut.small * Theme.scale
+            fill: Theme.surface
+            strokeColor: Theme.outline
+            strokeWidth: 1
+            visible: picker.shown && pickerState.sheet === "" && !picker.layoutEditorOpen
+            Text {
+                id: layoutButton
+                anchors.centerIn: parent
+                text: I18n.tr("Wallpaper layout")
+                color: Theme.surfaceText
+                font.family: Theme.sans
+                font.pixelSize: Theme.fontBase
+            }
+            MouseArea { anchors.fill: parent; onClicked: picker.layoutEditorOpen = true }
+        }
+        Item {
+            anchors.fill: parent
+            visible: picker.layoutEditorOpen
+            Rectangle { anchors.fill: parent; color: Lithic.scrim }
+            MouseArea { anchors.fill: parent; onClicked: picker.layoutEditorOpen = false }
+            Loader {
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 40, 720 * Theme.scale)
+                height: Math.min(parent.height - 40, 660 * Theme.scale)
+                active: picker.layoutEditorOpen
+                sourceComponent: LayoutEditor {
+                    initialOutput: pickerState.monitor
+                    onCloseRequested: picker.layoutEditorOpen = false
+                }
+            }
+        }
         ToastLayer { id: toastLayer; anchors.fill: parent; state: pickerState }
 
         Keymap { id: keymap; state: pickerState }

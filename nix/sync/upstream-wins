@@ -7,6 +7,7 @@ system/extras/
 !system/extras/ryoku-cmd-present
 docs/
 tests/
+!tests/controllers.sh
 !tests/gpu-mux.sh
 !tests/gpu-pin-policy.sh
 ryoku-shell-installer/

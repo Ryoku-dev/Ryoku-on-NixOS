@@ -62,6 +62,15 @@ void coverCrop(QSizeF image, float boxAspect, float *crop)
     }
 }
 
+// The box card.frag draws a face in: a page bend pads the quad and the shader insets it again.
+QRectF drawnBox(const CardInstance &inst)
+{
+    const float pad = (inst.misc[3] & CardFlag::PageBend) ? std::max(inst.flip[2], 1.0f) : 1.0f;
+    const float hw = inst.rect[2] / pad;
+    const float hh = inst.rect[3] / pad;
+    return QRectF(inst.rect[0] - hw, inst.rect[1] - hh, 2.0 * hw, 2.0 * hh);
+}
+
 } // namespace
 
 CardField::CardField(QQuickItem *parent)
@@ -344,6 +353,7 @@ void CardField::setActive(bool active)
     if (active == m_active)
         return;
     m_active = active;
+    m_pointerInside = false;
     if (active) {
         if (m_entrance.x <= 0.001)
             m_entrance.snap(openFadeFrom(m_params));
@@ -418,12 +428,18 @@ void CardField::setBarReserve(const QSizeF &reserve)
     kick();
 }
 
+void CardField::browse(int row)
+{
+    setCurrentIndex(row);
+    emit browsed(m_current);
+}
+
 void CardField::step(int dx, int dy)
 {
     if (!m_layout)
         return;
     LayoutContext ctx = makeContext();
-    setCurrentIndex(m_layout->step(ctx, dx, dy));
+    browse(m_layout->step(ctx, dx, dy));
 }
 
 void CardField::page(int dir)
@@ -431,18 +447,18 @@ void CardField::page(int dir)
     if (!m_layout)
         return;
     LayoutContext ctx = makeContext();
-    setCurrentIndex(m_current + m_layout->page(ctx, dir));
+    browse(m_current + m_layout->page(ctx, dir));
 }
 
 void CardField::home()
 {
-    setCurrentIndex(0);
+    browse(0);
 }
 
 void CardField::end()
 {
     const int count = m_source ? m_source->cardCount() : 0;
-    setCurrentIndex(count > 0 ? count - 1 : 0);
+    browse(count > 0 ? count - 1 : 0);
 }
 
 void CardField::select(int row)
@@ -508,6 +524,29 @@ QRectF CardField::rectOf(int row) const
     return m_layout ? m_layout->cardRect(row) : QRectF();
 }
 
+QVariantMap CardField::drawnAt(int index) const
+{
+    if (index < 0 || index >= int(m_rows.size()))
+        return {};
+    const auto &[row, card] = m_rows[size_t(index)];
+    return {{QStringLiteral("row"), row},
+            {QStringLiteral("rect"), card.rect},
+            {QStringLiteral("shear"), card.shear},
+            {QStringLiteral("radii"), card.radii},
+            {QStringLiteral("opacity"), card.opacity},
+            {QStringLiteral("reveal"), card.reveal}};
+}
+
+void CardField::setCardRect(int row, const QRectF &rect)
+{
+    if (m_mode != QStringLiteral("deck"))
+        return;
+    if (m_layout)
+        m_layout->setExternalRect(row, rect);
+    if (row == m_current)
+        publishRects({rect, m_shown.shear}, m_stageRect);
+}
+
 bool CardField::action(const QString &name)
 {
     if (!m_layout)
@@ -553,33 +592,15 @@ void CardField::keyPressEvent(QKeyEvent *event)
         QQuickItem::keyPressEvent(event);
         return;
     }
-    const int count = m_source ? m_source->cardCount() : 0;
-    LayoutContext ctx = makeContext();
     switch (event->key()) {
-    case Qt::Key_Left:
-        setCurrentIndex(m_layout->step(ctx, -1, 0));
-        break;
-    case Qt::Key_Right:
-        setCurrentIndex(m_layout->step(ctx, 1, 0));
-        break;
-    case Qt::Key_Up:
-        setCurrentIndex(m_layout->step(ctx, 0, -1));
-        break;
-    case Qt::Key_Down:
-        setCurrentIndex(m_layout->step(ctx, 0, 1));
-        break;
-    case Qt::Key_PageUp:
-        setCurrentIndex(m_current + m_layout->page(ctx, -1));
-        break;
-    case Qt::Key_PageDown:
-        setCurrentIndex(m_current + m_layout->page(ctx, 1));
-        break;
-    case Qt::Key_Home:
-        setCurrentIndex(0);
-        break;
-    case Qt::Key_End:
-        setCurrentIndex(count > 0 ? count - 1 : 0);
-        break;
+    case Qt::Key_Left: step(-1, 0); break;
+    case Qt::Key_Right: step(1, 0); break;
+    case Qt::Key_Up: step(0, -1); break;
+    case Qt::Key_Down: step(0, 1); break;
+    case Qt::Key_PageUp: page(-1); break;
+    case Qt::Key_PageDown: page(1); break;
+    case Qt::Key_Home: home(); break;
+    case Qt::Key_End: end(); break;
     default:
         QQuickItem::keyPressEvent(event);
         return;
@@ -672,12 +693,15 @@ void CardField::hoverMoveEvent(QHoverEvent *event)
     if (!m_interactive || !m_layout)
         return;
     const QPointF pos = event->position();
+    const bool moved = m_pointerInside && pos != m_pointer;
     m_pointer = pos;
     m_pointerInside = true;
     // The masthead sits over the top band; a card found under it would make the hover key
     // (and its live palette preview) churn as the pointer travels the bar, flashing the desktop.
     const bool overBar = m_barReserve.height() > 0.0 && pos.y() < m_barReserve.height();
     const int row = overBar ? -1 : m_layout->hitTest(pos);
+    if (moved)
+        emit browsed(row);
     if (row != m_hovered) {
         m_hovered = row;
         if (row >= 0) {
@@ -698,6 +722,7 @@ void CardField::hoverLeaveEvent(QHoverEvent *event)
 {
     Q_UNUSED(event)
     m_pointerInside = false;
+    emit browsed(-1);
     if (m_hovered != -1) {
         m_hovered = -1;
         emit hoveredIndexChanged();
@@ -719,7 +744,7 @@ void CardField::wheelEvent(QWheelEvent *event)
     LayoutContext ctx = makeContext();
     const int delta = m_layout->wheel(ctx, QPointF(event->angleDelta()), QPointF(event->pixelDelta()));
     if (delta != 0)
-        setCurrentIndex(m_current + delta);
+        browse(m_current + delta);
     else {
         stopPreview();
         schedulePreview();
@@ -1012,6 +1037,8 @@ void CardField::resolve(CardRenderNode *node, const LayoutContext &ctx,
 {
     int pendingShadow = -1;
     int pendingShadowRow = -1;
+    m_drawn = {m_layout->cardRect(ctx.current), m_layout->cardShear(ctx.current)};
+    m_pendingRows.clear();
     for (const CardVisual &v : m_visuals) {
         CardInstance inst = v.inst;
         const int row = v.row;
@@ -1019,9 +1046,10 @@ void CardField::resolve(CardRenderNode *node, const LayoutContext &ctx,
         if (isCard)
             resolveTexture(node, ctx, v, inst, row);
         const bool projected = (inst.misc[3] & CardFlag::Projected) != 0;
+        float roll = 1.0f;
         if (isCard && !projected) {
             const qint64 cell = cellKey(inst.rect[0], inst.rect[1]);
-            const float roll = filterRollFor(cell, inst.rect[0], inst.rect[1]);
+            roll = filterRollFor(cell, inst.rect[0], inst.rect[1]);
             geom::rollInCut(inst, roll);
             if (row == m_flippedRow && m_layout->flipsInPlace())
                 applyFlipPayload(inst, row);
@@ -1034,6 +1062,17 @@ void CardField::resolve(CardRenderNode *node, const LayoutContext &ctx,
             pendingShadowRow = row;
         }
         applyMicroAnim(inst, row, projected, ctx);
+        if (isCard && (m_pendingRows.empty() || m_pendingRows.back().first != row)) {
+            if (!projected) {
+                const QVector4D radii(inst.radii[0], inst.radii[1], inst.radii[2], inst.radii[3]);
+                m_pendingRows.push_back({row, {drawnBox(inst), QPointF(inst.params[0], inst.shape[0]),
+                                               inst.params[2], roll, radii}});
+                if (row == ctx.current)
+                    m_drawn = m_pendingRows.back().second;
+            } else if (row == ctx.current) {
+                m_drawn.opacity = inst.params[2];
+            }
+        }
         instances.push_back(inst);
     }
 }
@@ -1118,25 +1157,28 @@ void CardField::startPreview()
     m_previewActive = true;
 }
 
-void CardField::publishRects(const QRectF &current, QPointF shear, const QRectF &stage)
+void CardField::publishRects(const DrawnCard &current, const QRectF &stage)
 {
     // Signals leave sync through the event loop so bound QML never re-enters polish or sync.
-    m_pendingRect = current;
-    m_pendingShear = shear;
+    m_pending = current;
     m_pendingStage = stage;
     if (m_rectQueued)
         return;
     m_rectQueued = true;
     QMetaObject::invokeMethod(this, [this] {
         m_rectQueued = false;
-        if (m_pendingRect != m_currentRect || m_pendingShear != m_currentShear) {
-            m_currentRect = m_pendingRect;
-            m_currentShear = m_pendingShear;
+        if (m_pending != m_shown) {
+            m_shown = m_pending;
             emit currentRectChanged();
         }
         if (m_pendingStage != m_stageRect) {
             m_stageRect = m_pendingStage;
             emit stageRectChanged();
+        }
+        if (m_pendingRows != m_rows) {
+            m_rows = m_pendingRows;
+            ++m_drawnRevision;
+            emit drawnRevisionChanged();
         }
     }, Qt::QueuedConnection);
 }
@@ -1211,8 +1253,7 @@ QSGNode *CardField::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
         instances.reserve(m_visuals.size());
         resolve(node, ctx, instances);
 
-        publishRects(m_layout->cardRect(ctx.current), m_layout->cardShear(ctx.current),
-                     m_layout->stageRect(ctx));
+        publishRects(m_drawn, m_layout->stageRect(ctx));
         int visEnd = -1;
         for (const CardVisual &v : m_visuals)
             if (v.texture != CardVisual::TextureNone && v.row > visEnd)
@@ -1231,8 +1272,9 @@ QSGNode *CardField::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
         node->setScene(boundingRect(), boundingRect(), float(m_time), 1.0f);
         publishVisibleEnd(-1);
         publishScrollMetrics(0, 0);
+        m_pendingRows.clear();
         if (m_layout)
-            publishRects(m_pendingRect, m_pendingShear, m_layout->stageRect(makeContext()));
+            publishRects(m_pending, m_layout->stageRect(makeContext()));
     }
 
     if (m_decoder)

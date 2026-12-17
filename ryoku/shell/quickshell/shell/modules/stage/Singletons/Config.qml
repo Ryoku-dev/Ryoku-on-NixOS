@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "../../visualizer/Singletons" as VizCfg
 
 Singleton {
     id: root
@@ -10,15 +11,15 @@ Singleton {
     property alias editGridSize: adapter.editGridSize
     property alias editGridSnap: adapter.editGridSnap
     readonly property var modes: ["off", "depth", "parallax", "spatial"]
+    readonly property var cutModelIds: ["u2netp", "silueta", "isnet-anime",
+        "birefnet-general-lite", "birefnet-general", "birefnet-portrait"]
 
     function cutModel(mode) {
         if (mode !== "depth" && mode !== "parallax")
             return "u2netp";
         const section = adapter[mode] || {};
         const cut = section.cut || {};
-        const known = ["u2netp", "silueta", "birefnet-general-lite",
-            "birefnet-general", "birefnet-portrait"];
-        return known.indexOf(cut.model) >= 0 ? cut.model : "u2netp";
+        return root.cutModelIds.indexOf(cut.model) >= 0 ? cut.model : "u2netp";
     }
     function cutMatting(mode) {
         if (mode !== "depth" && mode !== "parallax")
@@ -27,9 +28,7 @@ Singleton {
         return !!(section.cut && section.cut.matting === true);
     }
     function setCutModel(mode, id) {
-        const known = ["u2netp", "silueta", "birefnet-general-lite",
-            "birefnet-general", "birefnet-portrait"];
-        if ((mode !== "depth" && mode !== "parallax") || known.indexOf(id) < 0)
+        if ((mode !== "depth" && mode !== "parallax") || root.cutModelIds.indexOf(id) < 0)
             return;
         const src = adapter[mode] || {};
         const next = {};
@@ -133,12 +132,31 @@ Singleton {
         if (mode !== "depth" && mode !== "parallax")
             return [];
         const section = adapter[mode] || {};
-        return Array.isArray(section.front) ? section.front : [];
+        const front = section.front;
+        // JsonAdapter can expose a saved array as an iterable Qt sequence.
+        const ids = front && typeof front === "object" && typeof front[Symbol.iterator] === "function"
+            ? Array.from(front) : [];
+        // Resolve the former shared switch to the existing instances. The
+        // next edit saves those stable keys, including any individual changes.
+        if (ids.indexOf("visualizer") >= 0) {
+            const expanded = ids.filter(id => id !== "visualizer");
+            for (let i = 0; i < VizCfg.Config.count; ++i) {
+                const key = "visualizer:" + VizCfg.Config.idAt(i);
+                if (expanded.indexOf(key) < 0)
+                    expanded.push(key);
+            }
+            return expanded;
+        }
+        return ids;
+    }
+    function frontKey(id) {
+        return id === "visualizer" ? "visualizer:" + VizCfg.Config.activeId : id;
     }
     function isFront(mode, id) {
-        return root.frontList(mode).indexOf(id) >= 0;
+        return root.frontList(mode).indexOf(root.frontKey(id)) >= 0;
     }
     function setFront(mode, id, on) {
+        id = root.frontKey(id);
         if (mode !== "depth" && mode !== "parallax")
             return;
         const src = adapter[mode] || {};
@@ -202,19 +220,19 @@ Singleton {
     }
     function setMotion(mode, key, v) {
         if (mode !== "parallax" && mode !== "spatial")
-            return;
+            return false;
         const common = ["amount", "mouse", "sensitivity", "range"];
         const parallax = ["idle", "music", "musicLevel", "speed", "backdrop"];
         if (common.indexOf(key) < 0
                 && (mode !== "parallax" || parallax.indexOf(key) < 0))
-            return;
+            return false;
         if (key === "amount" && ["subtle", "normal", "strong"].indexOf(v) < 0)
-            return;
+            return false;
         if (key === "idle" && ["none", "float", "breathe", "sway"].indexOf(v) < 0)
-            return;
+            return false;
         if (["sensitivity", "range", "musicLevel", "speed", "backdrop"].indexOf(key) >= 0
                 && !isFinite(v))
-            return;
+            return false;
         var value = v;
         if (key === "mouse" || key === "music")
             value = v === true;
@@ -236,6 +254,7 @@ Singleton {
         next.motion = motion;
         adapter[mode] = next;
         settle.restart();
+        return true;
     }
     function resetMotion(mode) {
         if (mode !== "parallax" && mode !== "spatial")

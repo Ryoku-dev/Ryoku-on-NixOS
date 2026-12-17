@@ -105,11 +105,14 @@ type step struct {
 	choices          []choice
 }
 
+var compositorChoices = []choice{
+	{"niri", "niri", "scrollable tiling · clean columns"},
+	{"hyprland", "Hyprland", "dynamic tiling · effects · broad plugin ecosystem"},
+	{"umbriel", "Umbriel", "Hyperion · scrolling, tiling and stacking"},
+}
+
 var flow = []step{
-	{key: "compositor", title: "Window manager", desc: "Choose the session Ryoku preselects. All Ryoku providers stay installed.", choices: []choice{
-		{"niri", "niri", "scrollable tiling · clean columns"},
-		{"hyprland", "Hyprland", "dynamic tiling · effects · broad plugin ecosystem"},
-	}},
+	{key: "compositor", title: "Window manager", desc: "Choose the session Ryoku preselects. All Ryoku providers stay installed.", choices: compositorChoices},
 	{key: "browser", title: "Web browser", desc: "Installed declaratively and used by Ryoku's browser role.", choices: []choice{
 		{"chromium", "Chromium", "Chromium engine · current NixOS default"},
 		{"firefox", "Firefox", "Gecko engine · Mozilla browser"},
@@ -524,7 +527,7 @@ func (m model) reviewBody() string {
 			row("browser", m.picks["browser"]), row("shell", m.picks["shell"]), row("apps", av), "",
 			fg(cGreen, "✓ disk and filesystem selection happens next"),
 			fg(cGreen, "✓ installs a flake-based NixOS target under /mnt"),
-			bold(cYell, "! the selected target disk will be erased only after exact-path confirmation"),
+			bold(cYell, "! choose automatic wiping or manual partitioning on the next screens"),
 		}
 	} else {
 		lines = []string{
@@ -689,13 +692,14 @@ func usage() {
 Interactive options:
   --flake PATH[#HOST]   NixOS flake to configure (default: /etc/nixos)
   --source REF          Ryoku flake reference
-  --iso                 Full disk installation mode used by the Ryoku ISO
+  --iso                 Disk installation mode used by the Ryoku ISO
   --dry-run             Run the backend without writing files or disks
   snapshot              Print representative screens without installing
 
 Automation / compatibility:
   --cli ...             Run ryoku-install-backend directly
   -y, --yes             Also selects the direct backend path
+  --partitioning/--root-partition/--boot-partition/--boot-action/--partition-snapshot/--confirm-root
   --disk/--filesystem/--hostname/--username/--timezone/--locale/--keyboard/--kernel/--gpu/--firmware/--config-mode/--import-flake/--import-host/--confirm-disk
                         are accepted by the direct ISO backend
   --compositor/--browser/--shell/--apps are accepted by the direct backend`)
@@ -732,7 +736,10 @@ func parseOptions(args []string) (options, bool, []string, error) {
 		case "--dry-run":
 			o.dryRun = true
 			backendArgs = append(backendArgs, a)
-		case "--compositor", "--browser", "--shell", "--apps", "--disk", "--filesystem", "--hostname", "--username", "--timezone", "--locale", "--keyboard", "--kernel", "--gpu", "--firmware", "--config-mode", "--import-flake", "--import-host", "--confirm-disk":
+		case "--list-partitions":
+			direct = true
+			backendArgs = append(backendArgs, a)
+		case "--partitioning", "--root-partition", "--boot-partition", "--boot-action", "--partition-snapshot", "--confirm-root", "--compositor", "--browser", "--shell", "--apps", "--disk", "--filesystem", "--hostname", "--username", "--timezone", "--locale", "--keyboard", "--kernel", "--gpu", "--firmware", "--config-mode", "--import-flake", "--import-host", "--confirm-disk":
 			if i+1 >= len(args) {
 				return o, false, nil, fmt.Errorf("%s requires a value", a)
 			}

@@ -1,56 +1,58 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // route = the single source of truth for which panel a keybind toggles; a wrong
 // entry silently opens the wrong surface, so pin every command.
 func TestRoute(t *testing.T) {
 	cases := []struct {
-		cmd, config, target, fn string
+		cmd, id string
 	}{
-		{"launcher", "shell", "shell", "openSurface"},
-		{"overview", "shell", "shell", "openSurface"},
-		{"visualizer", "shell", "shell", "openSurface"},
-		{"visualizer-overlay", "shell", "shell", "openSurface"},
-		{"menu app-launcher", "shell", "shell", "openSurface"},
-		{"menu quick-settings", "shell", "shell", "openSurface"},
-		{"menu theme", "shell", "shell", "openSurface"},
-		{"menu wallpaper", "shell", "shell", "openSurface"},
-		{"menu screenshot", "shell", "shell", "openSurface"},
-		{"install", "shell", "shell", "openSurface"},
-		{"compress", "shell", "shell", "openSurface"},
-		{"ask", "shell", "shell", "openSurface"},
-		{"ask chat", "shell", "shell", "openSurface"},
-		{"ask tools", "shell", "shell", "openSurface"},
-		{"bar-toggle", "shell", "shell", "openSurface"},
-		{"visualizer-place", "shell", "shell", "openSurface"},
-		{"quicksettings", "shell", "shell", "openSurface"},
-		{"wallpaper-menu", "shell", "shell", "openSurface"},
-		{"clipboard", "shell", "shell", "openSurface"},
-		{"screenshot", "shell", "shell", "openSurface"},
+		{"launcher", "launcher"},
+		{"tools", "tools"},
+		{"overview", "overview"},
+		{"visualizer", "visualizer"},
+		{"visualizer-overlay", "visualizer-overlay"},
+		{"menu app-launcher", "launcher"},
+		{"menu quick-settings", "sidebar-left"},
+		{"menu theme", "theme"},
+		{"menu wallpaper", "wallpaper"},
+		{"menu screenshot", "screenshot"},
+		{"ask", "ask"},
+		{"ask web", "ask#web"},
+		{"ask downloads", "ask#downloads"},
+		{"bar-toggle", "barToggle"},
+		{"visualizer-place", "visualizer-place"},
+		{"quicksettings", "sidebar-left"},
+		{"wallpaper-menu", "wallpaper"},
+		{"clipboard", "clipboard"},
+		{"cheatsheet", "cheatsheet"},
+		{"power", "power"},
+		{"wallpaper-picker", "wallpaper-picker"},
+		{"screenshot", "screenshot"},
+		{"subshell-settings", "subshell-settings"},
 	}
 	for _, c := range cases {
-		config, target, fn, ok := route(c.cmd)
+		id, ok := route(c.cmd)
 		if !ok {
 			t.Fatalf("route(%q) not ok", c.cmd)
 		}
-		if config != c.config || target != c.target || fn != c.fn {
-			t.Fatalf("route(%q) = (%s,%s,%s), want (%s,%s,%s)", c.cmd, config, target, fn, c.config, c.target, c.fn)
+		if id != c.id {
+			t.Fatalf("route(%q) = %q, want %q", c.cmd, id, c.id)
 		}
 	}
 	for _, cmd := range []string{
 		"link", "inbox", "mixer", "calendar", "battery",
 		"toolkit", "utilities", "system", "workspaces", "sysinfo", "peek", "hide",
 		"voice", "lock", "wallpaper", "wallpaper-switcher", "reload", "status",
-		"ping", "quit", "bogus", "", "power", "menu system", "menu recording",
-		"menu clipboard", "menu stash", "stash",
+		"ping", "quit", "bogus", "", "settings", "menu system", "menu recording",
+		"menu clipboard", "menu stash", "stash", "install", "compress", "ask chat", "ask tools",
+		"menu", "menu bogus", "menu clock extra", "bar", "bar left", "bar left toggle",
 	} {
-		if _, _, _, ok := route(cmd); ok {
-			t.Fatalf("route(%q) should not be a single IPC call", cmd)
-		}
-	}
-	for _, cmd := range []string{"menu", "menu bogus", "menu clock extra", "bar", "bar left", "bar left toggle"} {
-		if _, _, _, ok := route(cmd); ok {
+		if _, ok := route(cmd); ok {
 			t.Fatalf("route(%q) should not be a single IPC call", cmd)
 		}
 	}
@@ -78,8 +80,8 @@ func stubShellIpc(t *testing.T, calls chan<- string) {
 	t.Cleanup(func() { shellIpc = prev })
 }
 
-// dispatch routes every frame surface, the menu close-all, and the bar reveal
-// verbs onto the single shell's IpcHandler; a wrong entry opens the wrong surface.
+// dispatch routes every frame surface and the menu close-all onto the single
+// shell's IpcHandler; a wrong entry opens the wrong surface.
 func TestDispatchFrameSurface(t *testing.T) {
 	calls := make(chan string, len(frameBarMenuIDs)+2)
 	stubShellIpc(t, calls)
@@ -94,17 +96,11 @@ func TestDispatchFrameSurface(t *testing.T) {
 			t.Errorf("shell IPC = %q, want %q", got, "openSurface DP-1 "+id)
 		}
 	}
-	// menu close and bar edge toggles map to the reference close-all and the
-	// per-edge bar operations, each on its own shell function.
+	// menu close maps to the reference close-all on its own shell function.
 	if got := d.dispatch("menu close"); got != "ok" {
 		t.Errorf("dispatch(menu close) = %q, want ok", got)
 	} else if got := <-calls; got != "closeAllMenus DP-1" {
 		t.Errorf("menu close shell IPC = %q, want %q", got, "closeAllMenus DP-1")
-	}
-	if got := d.dispatch("bar left toggle"); got != "ok" {
-		t.Errorf("dispatch(bar left toggle) = %q, want ok", got)
-	} else if got := <-calls; got != "setBar DP-1 left toggle" {
-		t.Errorf("bar toggle shell IPC = %q, want %q", got, "setBar DP-1 left toggle")
 	}
 	for _, command := range []string{"bar", "bar left", "bar sideways toggle", "bar left sideways", "menu", "menu bogus", "menu clock extra"} {
 		if got := d.dispatch(command); got == "ok" {
@@ -116,12 +112,12 @@ func TestDispatchFrameSurface(t *testing.T) {
 // Malformed bar/menu input is rejected before any shell IPC is emitted, and the
 // surface/voice verbs each emit their exact openSurface call on the shell target.
 func TestDispatchSurfaceRouting(t *testing.T) {
-	t.Setenv("PATH", t.TempDir()) // no voxtype on PATH: voice falls to the "off" note
+	t.Setenv("PATH", t.TempDir()) // no engine on PATH: voice falls to the "off" note
 	calls := make(chan string, 4)
 	stubShellIpc(t, calls)
 
 	d := &daemon{sup: map[string]bool{"shell": true}, activeMon: "DP-1"}
-	for _, command := range []string{"bar", "bar left", "bar sideways toggle", "menu", "menu bogus", "menu stash", "ask web", "ask chat extra"} {
+	for _, command := range []string{"bar", "bar left", "bar sideways toggle", "menu", "menu bogus", "menu stash", "ask chat", "ask tools", "ask web extra", "install", "compress"} {
 		if got := d.dispatch(command); got == "ok" {
 			t.Errorf("dispatch(%q) = ok, want rejection", command)
 		}
@@ -144,24 +140,16 @@ func TestDispatchSurfaceRouting(t *testing.T) {
 	if got := <-calls; got != "openSurface DP-1 sidebar-left" {
 		t.Fatalf("quick-settings alias shell IPC = %q", got)
 	}
-	if got := d.dispatch("voice"); got != "ok" {
-		t.Fatalf("dispatch(voice) = %q, want ok", got)
-	}
-	if got := <-calls; got != "openSurface DP-1 voice-off" {
-		t.Fatalf("voice shell IPC = %q", got)
-	}
 }
 
-// Ask and file-picker verbs land on the requested Ask mode or tool.
+// Ask verbs land on the requested view of the Alt+Space bar.
 func TestDispatchAskRoutes(t *testing.T) {
 	calls := make(chan string, 4)
 	stubShellIpc(t, calls)
 	d := &daemon{sup: map[string]bool{"shell": true}, activeMon: "DP-1"}
 	for verb, want := range map[string]string{
-		"ask chat":  "openSurface DP-1 ask#chat",
-		"ask tools": "openSurface DP-1 ask#tools",
-		"install":   "openSurface DP-1 ask#tools/install",
-		"compress":  "openSurface DP-1 ask#tools/compress",
+		"ask web":       "openSurface DP-1 ask#web",
+		"ask downloads": "openSurface DP-1 ask#downloads",
 	} {
 		if got := d.dispatch(verb); got != "ok" {
 			t.Fatalf("dispatch(%q) = %q, want ok", verb, got)
@@ -187,9 +175,10 @@ func TestDispatchSurfaceVerbs(t *testing.T) {
 		"wallpaper-menu":     "openSurface DP-1 wallpaper",
 		"clipboard":          "openSurface DP-1 clipboard",
 		"screenshot":         "openSurface DP-1 screenshot",
+		"power":              "openSurface DP-1 power",
+		"wallpaper-picker":   "openSurface DP-1 wallpaper-picker",
 		"ask":                "openSurface DP-1 ask",
-		"compress":           "openSurface DP-1 ask#tools/compress",
-		"install":            "openSurface DP-1 ask#tools/install",
+		"subshell-settings":  "openSurface DP-1 subshell-settings",
 	}
 	calls := make(chan string, 1)
 	stubShellIpc(t, calls)
@@ -201,5 +190,22 @@ func TestDispatchSurfaceVerbs(t *testing.T) {
 		if got := <-calls; got != expect {
 			t.Fatalf("dispatch(%q) shell IPC = %q, want %q", verb, got, expect)
 		}
+	}
+}
+
+// Super+. may name the screen: subshell-settings takes one optional monitor and
+// opens there instead of the focused output; more words are refused.
+func TestDispatchSubshellSettingsMonitor(t *testing.T) {
+	calls := make(chan string, 1)
+	stubShellIpc(t, calls)
+	d := &daemon{sup: map[string]bool{"shell": true}, activeMon: "DP-1"}
+	if got := d.dispatch("subshell-settings HDMI-A-1"); got != "ok" {
+		t.Fatalf("dispatch with monitor = %q, want ok", got)
+	}
+	if got, want := <-calls, "openSurface HDMI-A-1 subshell-settings"; got != want {
+		t.Fatalf("shell IPC = %q, want %q", got, want)
+	}
+	if got := d.dispatch("subshell-settings DP-1 extra"); !strings.HasPrefix(got, "err ") {
+		t.Fatalf("dispatch with two words = %q, want an error", got)
 	}
 }

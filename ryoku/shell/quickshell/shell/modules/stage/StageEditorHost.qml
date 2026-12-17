@@ -35,6 +35,10 @@ Scope {
                 GlobalStates.editMode = false;
             }
         }
+        function onSectionRequested() {
+            if (StageCfg.StageSession.widgets)
+                root.showSection();
+        }
         function onSectionChanged() {
             if (StageCfg.StageSession.widgets)
                 root.showSection();
@@ -66,6 +70,13 @@ Scope {
                 StageCfg.StageSession.inspecting = "";
                 StageCfg.StageSession.monitor = GlobalStates.editModeMonitor;
             }
+        }
+        // Leaving the widget page ends the inspection. Settled here, beside
+        // the drawer rather than in the page, whose Loader tears it down
+        // before it could say so.
+        function onEditDrawerSectionChanged() {
+            if (GlobalStates.editDrawerSection !== "widget")
+                StageCfg.StageSession.inspecting = "";
         }
     }
 }

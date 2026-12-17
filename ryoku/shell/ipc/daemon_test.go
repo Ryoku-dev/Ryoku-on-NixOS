@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	wm "ryoku-wm"
@@ -37,6 +38,39 @@ func TestQsEnvRespectsExistingMallocConf(t *testing.T) {
 		if e == "MALLOC_CONF="+jemallocConf {
 			t.Errorf("qsEnv() overrode a user-pinned MALLOC_CONF")
 		}
+	}
+}
+
+func TestQsEnvTurnsOffIncrementalGC(t *testing.T) {
+	t.Setenv(gcTimeLimitEnv, "")
+	if err := os.Unsetenv(gcTimeLimitEnv); err != nil {
+		t.Fatal(err)
+	}
+	want := gcTimeLimitEnv + "=0"
+	n := 0
+	for _, e := range qsEnv() {
+		if e == want {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("qsEnv() has %d copies of %q, want exactly 1", n, want)
+	}
+}
+
+func TestQsEnvRespectsExistingGCTimeLimit(t *testing.T) {
+	t.Setenv(gcTimeLimitEnv, "5")
+	n := 0
+	for _, e := range qsEnv() {
+		if strings.HasPrefix(e, gcTimeLimitEnv+"=") {
+			n++
+			if e != gcTimeLimitEnv+"=5" {
+				t.Errorf("qsEnv() overrode a user-pinned %s: %q", gcTimeLimitEnv, e)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("qsEnv() has %d %s entries, want exactly 1", n, gcTimeLimitEnv)
 	}
 }
 
@@ -118,5 +152,24 @@ func TestSignatureCommandNoProvider(t *testing.T) {
 	d := &daemon{wmc: wm.OpenNamed("does-not-exist")}
 	if got := d.dispatch("signature"); got != "" {
 		t.Fatalf("dispatch(signature) with no provider = %q, want empty", got)
+	}
+}
+
+func TestStartsAtBoot(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	if err := os.MkdirAll(filepath.Join(dir, "ryoku"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !startsAtBoot(component{"shell", true}) {
+		t.Error("a persistent component starts at boot")
+	}
+	if startsAtBoot(component{"launcher", false}) {
+		t.Error("an on-demand component does not start at boot")
+	}
+	_ = os.WriteFile(filepath.Join(dir, "ryoku", "performance.json"),
+		[]byte(`{"disabledComponents":["launcher"]}`), 0o644)
+	if startsAtBoot(component{"launcher", true}) {
+		t.Error("a disabled component never starts at boot")
 	}
 }
