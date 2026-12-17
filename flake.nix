@@ -404,6 +404,7 @@ EOF
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-wm-sessions-nixos.patch
           ./nix/patches/hyperion-hub-declarative-switch.patch
+          ./nix/patches/hyperion-hub-go-security.patch
           ./nix/patches/hyperion-media-runtime-test.patch
         ];
         postPatch = (old.postPatch or "") + hyperionWmContract "vendor/ryoku-wm" + ''
@@ -514,6 +515,12 @@ EOF
         ];
       });
 
+      hyperionRyoget = hyperionRyoku.ryoget.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [
+          ./nix/patches/hyperion-ryoget-go-security.patch
+        ];
+      });
+
       hyperionComponents = map
         (p: if toString p == toString hyperionRyoku.shell then hyperionShell
             else if toString p == toString hyperionRyoku.ryogami then hyperionRyogami
@@ -521,6 +528,7 @@ EOF
             else if toString p == toString hyperionRyoku.cli then hyperionCli
             else if toString p == toString hyperionRyoku.ryostore then hyperionRyostore
             else if toString p == toString hyperionRyoku.hub then hyperionHub
+            else if toString p == toString hyperionRyoku.ryoget then hyperionRyoget
             else if toString p == toString hyperionRyoku.desktopData then hyperionDesktopData
             else if toString p == toString hyperionRyoku.qml then hyperionQmlRuntime
             else if toString p == toString hyperionRyoku.wmHyprland then hyperionWmHyprland
@@ -750,6 +758,7 @@ EOF
         ryoku-hyperion-quickshell = hyperionQuickshell;
         ryoku-hyperion-cursor-material = hyperionCursorMaterial;
         ryoku-hyperion-hub = hyperionHub;
+        ryoku-hyperion-ryoget = hyperionRyoget;
         ryoku-hyperion-shell = hyperionShell;
         ryoku-hyperion-wm-hyprland = hyperionWmHyprland;
         ryoku-hyperion-wm-niri = hyperionWmNiri;
@@ -1167,7 +1176,7 @@ EOF
         '';
 
         ryoku-hyperion-bundle-provenance = import ./nix/tests/hyperion-bundle-provenance.nix {
-          inherit pkgs hyperionRyoku hyperionShell hyperionRyogami hyperionHelpers hyperionHub hyperionCli hyperionRyostore hyperionDesktopData hyperionOptionalApps hyperionRetired hyperionModuleApps hyperionQmlRuntime hyperionWmHyprland hyperionWmNiri;
+          inherit pkgs hyperionRyoku hyperionShell hyperionRyogami hyperionHelpers hyperionHub hyperionRyoget hyperionCli hyperionRyostore hyperionDesktopData hyperionOptionalApps hyperionRetired hyperionModuleApps hyperionQmlRuntime hyperionWmHyprland hyperionWmNiri;
           hyperionPackages = ryokuHyperion.packages.${system};
           bridges = hyperionNixosBridges;
           fullBundle = ryokuHyperionNixosBundle;
