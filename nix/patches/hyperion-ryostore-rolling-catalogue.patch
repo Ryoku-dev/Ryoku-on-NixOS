@@ -1,0 +1,89 @@
+--- a/paths.go
++++ b/paths.go
+@@ -16 +16 @@
+-const defaultExtrasBase = "https://raw.githubusercontent.com/ryoku-dev/ryostore/main"
++const defaultExtrasBase = "https://raw.githubusercontent.com/Ryoku-dev/ryostore/old"
+@@ -18 +18 @@
+-const defaultRevampedBase = "https://raw.githubusercontent.com/ryoku-dev/ryostore-revamped/main"
++const defaultRevampedBase = "https://raw.githubusercontent.com/Ryoku-dev/ryostore/unstable-dev"
+@@ -42,0 +43,15 @@
++func rollingCatalogueBase(raw string) string {
++	base := strings.TrimRight(raw, "/")
++	if strings.HasSuffix(base, "/main") {
++		repo := strings.TrimSuffix(strings.TrimSuffix(base, "/main"), "/refs/heads")
++		if strings.EqualFold(repo, "https://raw.githubusercontent.com/Ryoku-dev/ryostore-revamped") {
++			return defaultRevampedBase
++		}
++	}
++	repo := strings.TrimSuffix(strings.TrimSuffix(base, "/unstable-dev"), "/refs/heads")
++	if strings.HasSuffix(base, "/unstable-dev") && strings.EqualFold(repo, "https://raw.githubusercontent.com/Ryoku-dev/ryostore") {
++		return defaultRevampedBase
++	}
++	return base
++}
++
+@@ -45 +60 @@
+-		return strings.TrimRight(b, "/")
++		return rollingCatalogueBase(b)
+@@ -48 +63 @@
+-		return strings.TrimRight(b, "/")
++		return rollingCatalogueBase(b)
+@@ -112,3 +126,0 @@
+-	if revampedBase() == defaultRevampedBase {
+-		return root
+-	}
+--- /dev/null
++++ b/nixos_rolling_catalogue_test.go
+@@ -0,0 +1,52 @@
++package main
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestNixOSRollingCatalogue(t *testing.T) {
++	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
++	t.Setenv("XDG_CACHE_HOME", t.TempDir())
++	t.Setenv("RYOSTORE_REVAMPED_BASE", "")
++	t.Setenv("RYOSTORE_BASE", "")
++	t.Setenv("RYOKU_EXTRAS_BASE", "")
++	const unstable = "https://raw.githubusercontent.com/Ryoku-dev/ryostore/unstable-dev"
++	if got := revampedBase(); got != unstable {
++		t.Fatalf("default = %q", got)
++	}
++	if got := extrasBase(); got != "https://raw.githubusercontent.com/Ryoku-dev/ryostore/old" {
++		t.Fatalf("legacy archive = %q", got)
++	}
++	legacyCache := filepath.Join(xdgCacheHome(), "ryoku", "ryostore-revamped")
++	if err := os.MkdirAll(legacyCache, 0755); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.WriteFile(filepath.Join(legacyCache, "catalog.json"), []byte("stale"), 0644); err != nil {
++		t.Fatal(err)
++	}
++	if revampedCacheDir() == legacyCache {
++		t.Fatal("retired catalogue snapshot reused")
++	}
++	config := filepath.Join(configHome(), "ryoku", "ryostore-revamped-base")
++	if err := os.MkdirAll(filepath.Dir(config), 0755); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.WriteFile(config, []byte("https://raw.githubusercontent.com/ryoku-dev/ryostore-revamped/main/\n"), 0644); err != nil {
++		t.Fatal(err)
++	}
++	if got := revampedBase(); got != unstable {
++		t.Fatalf("retired override = %q", got)
++	}
++	for _, base := range []string{
++		"https://raw.githubusercontent.com/Ryoku-dev/ryostore/main",
++		"https://raw.githubusercontent.com/someone/ryostore-revamped/main",
++		"file:///tmp/store",
++	} {
++		t.Setenv("RYOSTORE_REVAMPED_BASE", base)
++		if got := revampedBase(); got != base {
++			t.Fatalf("explicit override = %q, want %q", got, base)
++		}
++	}
++}
