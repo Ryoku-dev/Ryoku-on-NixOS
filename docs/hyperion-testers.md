@@ -49,12 +49,17 @@ your library, settings and sign-ins carry over.
 ## Update an existing Hyperion installation
 
 If your system already follows `main`, run `ryoku update`. For older installations
-following `unstable-dev` or `feature/hyperion-v2-nixos`, run the current updater
+following `unstable-dev`, `migration/single-branch` or
+`feature/hyperion-v2-nixos`, run the current updater
 directly from `main` once. This works even after the old branch disappears.
 
 ```bash
 nix run 'github:Ryoku-dev/Ryoku-on-NixOS/main?dir=nix/bootstrap' -- update
 ```
+
+After the rolling release is published on `main`, legacy installations can
+also use `ryoku update` to receive the migration. Older updaters may need to run
+it twice: first to receive the new updater, then to move the flake input.
 
 After migration, use `ryoku update` or `ryoku-v2 update` as usual.
 `ryoku-nix-update update` also works if it is already installed.

@@ -38,7 +38,7 @@ case "$MODE" in
 esac
 SH
 cat >> "$work/bin/curl" <<'SH'
-printf '2.0.0\n'
+if [ "$MODE" = oldmain ]; then printf '1.0.7\n'; else printf '2.0.0\n'; fi
 SH
 cat >> "$work/bin/nix" <<'SH'
 case "$1 $2" in
@@ -93,7 +93,7 @@ grep -Fq 'Verified Ryoku revision: bbbbbbbbb' "$work/output"
 cmp "$work/original" "$work/flake/flake.lock"
 # An old installation must reach main even after its former ref disappears.
 if [ -n "${RYOKU_NIX_FLAKE_EDITOR:-}" ]; then
-    for legacy in unstable-dev feature/hyperion-v2-nixos; do
+    for legacy in unstable-dev feature/hyperion-v2-nixos migration/single-branch; do
         make_lock "$OLD_REV" "$legacy" > "$work/flake/flake.lock"
         cat > "$work/flake/flake.nix" <<EOF
 {
@@ -106,6 +106,12 @@ EOF
         cp "$work/flake/flake.nix" "$work/before.nix"
         cp "$work/flake/ryoku.nix" "$work/before-module"
         rm -f "$work/build"
+        if MODE=oldmain bash "$helper" update > "$work/output" 2>&1; then
+            exit 1
+        fi
+        grep -q 'migration is not available yet' "$work/output"
+        test ! -e "$work/build"
+        cmp "$work/before.lock" "$work/flake/flake.lock"
         MODE=verified bash "$helper" status | jq -e '.available and (.source | endswith("/main"))' >/dev/null
         if MODE=verified bash "$helper" update > "$work/output" 2>&1; then
             exit 1

@@ -16,4 +16,6 @@ done
 for cmd in wm materialize reload doctor; do
     [ "$("$work/ryoku" "$cmd" 'test argument')" = "$(printf 'hyperion\n%s\ntest argument' "$cmd")" ]
 done
+[ "$("$work/ryoku" channel)" = NixOS ]
+[ "$("$work/ryoku" channel --json)" = '{"channel":"main","display":"NixOS","stable":false}' ]
 printf 'Hyperion CLI dispatch: PASS\n'

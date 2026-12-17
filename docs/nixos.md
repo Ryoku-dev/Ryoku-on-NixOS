@@ -281,8 +281,8 @@ manages `ryoku-shell.service`.
 
 ## Updating
 
-Systems following the retired `unstable-dev` or `feature/hyperion-v2-nixos`
-branches can use the [public migration command](hyperion-testers.md#update-an-existing-hyperion-installation)
+Systems following the retired `unstable-dev`, `migration/single-branch` or
+`feature/hyperion-v2-nixos` branches can use the [public migration command](hyperion-testers.md#update-an-existing-hyperion-installation)
 even when their installed updater predates the branch change.
 
 ### Binary cache
@@ -401,6 +401,25 @@ checks the latest successful Testing gate on upstream `unstable-dev`. The bot
 opens or refreshes a single `sync/unstable` pull request against NixOS `main`.
 A maintainer reviews and merges it. The cache workflow then builds the system
 closure for users running `ryoku update`.
+
+### Single-branch cutover
+
+Before promoting the migration, preserve the original branch tips as
+`main-old` and `unstable-old`. Keep those archives unchanged.
+
+Review the migration against both old branches and require the NixOS checks and
+a real upgrade from both channels before promoting it to `main`. Keep the old
+main history reachable in the promotion merge, even though the migration tree
+is the release content. Do not force-push either archive.
+
+Once `main` publishes the release, fast-forward `unstable-dev` to the same
+reviewed release commit. It is a frozen compatibility ref, not a development
+branch. Older installed updaters still fetch that exact ref to receive the
+migration-capable updater. Keep the migration tester ref available until its
+users have moved as well. New installs and future releases use only `main`.
+
+NixOS uses the testing RyoStore catalogue because the rolling release tracks
+upstream unstable. This does not change any other distribution's store track.
 
 The shared source tree and the packaged Hyperion desktop have separate pins.
 Review the `ryokuHyperion` input in `flake.nix` when syncing. To advance it,

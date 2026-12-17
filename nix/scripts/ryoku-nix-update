@@ -384,7 +384,7 @@ load_source() {
 
 legacy_ryoku_source() {
     [ "$source_type" = github ] && [ "$input" = ryoku ] && [ "$slug" = Ryoku-dev/Ryoku-on-NixOS ] &&
-        { [ "$channel" = unstable-dev ] || [ "$channel" = feature/hyperion-v2-nixos ]; }
+        { [ "$channel" = unstable-dev ] || [ "$channel" = feature/hyperion-v2-nixos ] || [ "$channel" = migration/single-branch ]; }
 }
 
 github_source_changed() {
@@ -620,6 +620,11 @@ update_nix() {
     load_source
 
     if legacy_ryoku_source; then
+        [ -n "$remote_rev" ] && [ -n "${remote_version:-}" ] ||
+            die "could not verify the new Ryoku release; check your connection and retry"
+        if version_is_newer "$remote_version" "$installed"; then
+            die "main is older than this installation; the migration is not available yet"
+        fi
         RYOKU_NIX_MIGRATE_FROM="$channel" track_nix main
         return
     fi
