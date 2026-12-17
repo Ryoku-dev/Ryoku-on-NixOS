@@ -60,9 +60,21 @@ func defaultSubshellPreset(id string, shell ShellManifest) (subshellPreset, erro
 }
 
 // presetSelected reports whether every component of a preset is selected now.
-func presetSelected(components map[string]string, selections shellSelections) bool {
+func presetSelected(components map[string]string, selections shellSelections, shell ShellManifest) bool {
 	byID := componentKindsByID(selections.Kinds)
 	for kindID, id := range components {
+		if byID[kindID].Family == "widgets" {
+			found := false
+			for _, row := range shell.Provides[kindID] {
+				if row.ID == id && widgetSetEnabled(selections.Widgets, row) {
+					found = true
+				}
+			}
+			if !found {
+				return false
+			}
+			continue
+		}
 		if kind, known := byID[kindID]; known && id == kind.Builtin {
 			id = ""
 		}
@@ -263,6 +275,18 @@ func writeSubshellSelections(item shellInventoryItem, preset subshellPreset, who
 	}
 	defer unlockLauncher()
 
+	unlockWidgets, err := lockConfigFile(widgetsConfigPath())
+	if err != nil {
+		return err
+	}
+	defer unlockWidgets()
+	oldWidgets, widgetsErr := os.ReadFile(widgetsConfigPath())
+	widgets, err := readConfigState(widgetsConfigPath())
+	if err != nil {
+		return err
+	}
+	widgetsChanged := false
+
 	states := map[string]map[string]any{}
 	for _, path := range []string{defaultShellConfigPath(), defaultLauncherConfigPath()} {
 		if states[path], err = readConfigState(path); err != nil {
@@ -286,6 +310,28 @@ func writeSubshellSelections(item shellInventoryItem, preset subshellPreset, who
 	launcherChanged := false
 	for kindID, value := range preset.Components {
 		kind := byID[kindID]
+		if kind.Family == "widgets" {
+			if !itemPartRunsHere(item.Shell, kindID, value) {
+				continue
+			}
+			found := false
+			for _, row := range item.Shell.Provides[kindID] {
+				if row.ID != value {
+					continue
+				}
+				found = true
+				for _, record := range row.RosterRecords {
+					if prefix, ok := record["prefix"].(string); ok && prefix != "" {
+						widgets[prefix+"Enabled"] = true
+						widgetsChanged = true
+					}
+				}
+			}
+			if !found {
+				return fmt.Errorf("%s: unknown widget set %q", item.ID, value)
+			}
+			continue
+		}
 		setting, selectable := kind.selection()
 		if !selectable {
 			return fmt.Errorf("%s: preset component %q cannot be selected", item.ID, kindID)
@@ -336,17 +382,24 @@ func writeSubshellSelections(item shellInventoryItem, preset subshellPreset, who
 		}
 		setDottedConfig(shell, key, value)
 	}
-	if launcherChanged {
-		if err := writeConfigState(defaultLauncherConfigPath(), states[defaultLauncherConfigPath()]); err != nil {
+	if widgetsChanged {
+		if err := writeConfigState(widgetsConfigPath(), widgets); err != nil {
 			return err
 		}
 	}
+	if launcherChanged {
+		if err := writeConfigState(defaultLauncherConfigPath(), states[defaultLauncherConfigPath()]); err != nil {
+			return restorePresetConfig(widgetsConfigPath(), oldWidgets, widgetsErr, err)
+		}
+	}
 	if err := writeConfigState(defaultShellConfigPath(), shell); err != nil {
-		return restorePresetConfig(defaultLauncherConfigPath(), oldLauncher, launcherErr, err)
+		err = restorePresetConfig(defaultLauncherConfigPath(), oldLauncher, launcherErr, err)
+		return restorePresetConfig(widgetsConfigPath(), oldWidgets, widgetsErr, err)
 	}
 	if _, err := runShellsSync(false); err != nil {
 		err = restorePresetConfig(defaultShellConfigPath(), oldShell, shellErr, err)
-		return restorePresetConfig(defaultLauncherConfigPath(), oldLauncher, launcherErr, err)
+		err = restorePresetConfig(defaultLauncherConfigPath(), oldLauncher, launcherErr, err)
+		return restorePresetConfig(widgetsConfigPath(), oldWidgets, widgetsErr, err)
 	}
 	return nil
 }

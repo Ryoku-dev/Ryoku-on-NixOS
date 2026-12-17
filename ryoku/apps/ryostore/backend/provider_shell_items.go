@@ -202,7 +202,7 @@ func shellItemActive(category, id string, shell ShellManifest, selections shellS
 			components[kindID] = value
 		}
 	}
-	return presetSelected(components, selections)
+	return presetSelected(components, selections, shell)
 }
 
 // installedShellItemActive is shellItemActive for what is on disk: a split

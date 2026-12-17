@@ -241,3 +241,34 @@ file = "data/presets/demo-manga.json"
 		t.Fatalf("a named preset reset a part it does not name: %v", designs)
 	}
 }
+
+func TestPresetEnablesWidgetRoster(t *testing.T) {
+	f := newShellFixture(t)
+	f.addShipped("orpheus", shippedTOML("orpheus"))
+	shell := testShellManifest()
+	shell.Provides["desktopWidgets"] = []ShellContribution{{
+		ID: "kit", Widget: "qml/Scene.qml", Roster: "qml/roster.json",
+		RosterRecords: []map[string]any{{"id": "clock", "prefix": "kitClock", "label": "Clock", "kind": "clock", "sizes": []any{}}},
+	}}
+	installTestShell(t, f, "subshells", "widgety", shell)
+	f.writeConfig("widgets.json", map[string]any{"clockEnabled": true, "kitClockEnabled": false})
+	item, err := installedPresetItem("widgety")
+	if err != nil {
+		t.Fatal(err)
+	}
+	preset := subshellPreset{Components: map[string]string{"desktopWidgets": "kit"}}
+	if err := writeSubshellSelections(item, preset, false); err != nil {
+		t.Fatal(err)
+	}
+	widgets := f.readConfig("widgets.json")
+	if widgets["kitClockEnabled"] != true || widgets["clockEnabled"] != true {
+		t.Fatalf("widgets = %v", widgets)
+	}
+	if !presetSelected(preset.Components, readShellSelections(), item.Shell) {
+		t.Fatal("preset not selected")
+	}
+	preset.Components["desktopWidgets"] = "missing"
+	if err := writeSubshellSelections(item, preset, false); err == nil {
+		t.Fatal("unknown set accepted")
+	}
+}
