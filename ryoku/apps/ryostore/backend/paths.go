@@ -20,17 +20,24 @@ const (
 	defaultExtrasBase   = storeRepository + "/old"
 )
 
-// onUnstable reports whether this machine follows a channel ahead of stable.
-// Such a machine reads the Store's unstable branch, where every addition is
-// tried before it reaches everyone. A variable so tests pick the channel.
+// NixOS has one rolling branch, named main, following upstream unstable.
 var onUnstable = sync.OnceValue(func() bool {
-	out, err := exec.Command("ryoku", "channel", "--json").Output()
+	return usesUnstableStore(isNixOS(), func() ([]byte, error) {
+		return exec.Command("ryoku", "channel", "--json").Output()
+	})
+})
+
+func usesUnstableStore(nixos bool, readChannel func() ([]byte, error)) bool {
+	if nixos {
+		return true
+	}
+	out, err := readChannel()
 	var channel struct {
 		Channel string `json:"channel"`
 		Stable  bool   `json:"stable"`
 	}
 	return err == nil && json.Unmarshal(out, &channel) == nil && channel.Channel != "" && !channel.Stable
-})
+}
 
 func officialStoreName() string {
 	if catalogBase() == unstableCatalogBase {
@@ -90,12 +97,23 @@ func catalogBaseOverride() string {
 	return os.Getenv("RYOSTORE_REVAMPED_BASE")
 }
 
+func catalogOverrideBase(raw string) string {
+	base := strings.TrimRight(raw, "/")
+	if strings.HasSuffix(base, "/main") {
+		repo := strings.TrimSuffix(strings.TrimSuffix(base, "/main"), "/refs/heads")
+		if strings.EqualFold(repo, storeRepository+"-revamped") && onUnstable() {
+			return unstableCatalogBase
+		}
+	}
+	return canonicalBase(raw)
+}
+
 func catalogBase() string {
 	if b := catalogBaseOverride(); b != "" {
-		return canonicalBase(b)
+		return catalogOverrideBase(b)
 	}
 	if b := configuredCatalogBase(); b != "" {
-		return canonicalBase(b)
+		return catalogOverrideBase(b)
 	}
 	if onUnstable() {
 		return unstableCatalogBase
