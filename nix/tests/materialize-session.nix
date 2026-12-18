@@ -58,6 +58,7 @@ let
     userQml = if hyperion then qml else null;
     ryoku = {
       inherit desktopData qml cli;
+      shell = wm "ryoku-shell";
       hub = pkgs.emptyDirectory;
       ryostore = pkgs.emptyDirectory;
       wmHyprland = wm "ryoku-wm-hyprland";
