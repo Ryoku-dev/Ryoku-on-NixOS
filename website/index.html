@@ -14,7 +14,7 @@
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
-    <a class="brand" href="./" aria-label="Ryoku on NixOS home"><span class="brand-mark">力</span><span>Ryoku <small><img class="brand-nix-logo" src="assets/branding/nixos-logomark-white.svg" alt=""> on NixOS</small></span></a>
+    <a class="brand" href="./" aria-label="Ryoku on NixOS home"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
     <button class="nav-toggle" aria-expanded="false" aria-controls="navigation" type="button">Menu</button>
     <nav id="navigation" class="nav" aria-label="Primary navigation">
       <a href="#install">Install</a><a href="showroom.html">Showroom</a><a href="patch-notes.html">Changelog</a><a href="https://ryoku.dev/">Ryoku</a><a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub ↗</a>
@@ -25,19 +25,18 @@
       <div class="room-stage" aria-hidden="true">
         <canvas id="room-canvas"></canvas>
         <div class="room-vignette"></div>
-        <div class="scene-emblem" id="scene-emblem"><img class="emblem-white" src="assets/branding/nixos-logomark-white.svg" alt=""><img class="emblem-blue" src="assets/branding/nixos-logomark.svg" alt=""></div>
-        <div class="lens" id="lens" hidden><span class="lens-label"><span class="lens-name"></span><span class="lens-role"></span></span><span class="lens-coordinates"></span><span class="lens-note"><span class="lens-quote"></span><span class="lens-context"></span></span></div>
+        <div class="lens" id="lens" hidden><span class="lens-label"><span class="lens-name-row"><img class="lens-nix-logo" src="assets/branding/nixos-logomark.svg" alt="" hidden><span class="lens-name"></span></span><span class="lens-role"></span></span><span class="lens-coordinates"></span><span class="lens-note"><span class="lens-quote"></span><span class="lens-context"></span></span></div>
         <a class="lens-link" id="lens-link" tabindex="-1" hidden></a>
       </div>
       <section class="room-panel hero" id="home">
         <div class="hero-copy quiet">
           <div class="edition"><span class="edition-mark">陽</span> Hyperion · 2.0</div>
-          <h1>Ryoku<span class="hero-nix"><img src="assets/branding/nixos-logomark.svg" alt=""> on NixOS</span></h1>
+          <h1>Ryoku<span class="hero-nix"> on NixOS</span></h1>
           <p class="hero-lead">An expressive desktop.<br>A declarative foundation.</p>
           <p class="hero-description">Ryoku's Hyperion experience, with native NixOS integration for Hyprland, Niri and Umbriel.</p>
           <div class="actions"><a class="button primary" href="#install">Get Ryoku <span>↓</span></a><a class="button" href="showroom.html">Enter the showroom <span>↗</span></a></div>
         </div>
-        <div class="room-hint quiet"><span class="crosshair">⊹</span> The Orrery · Move your cursor to reveal the story</div>
+        <div class="room-hint quiet"><span class="crosshair">⊹</span> The Astronomer · Move your cursor to reveal the story</div>
         <a class="scroll-cue quiet" href="#install">Scroll to install ↓</a>
         <noscript><p class="no-script">The artwork is available as a still image. Installation and showroom links work without JavaScript.</p></noscript>
       </section>
@@ -54,9 +53,9 @@
       </section>
     </section>
     <section class="section discoveries" id="discover">
-      <div class="section-intro" id="what"><p class="eyebrow">Within the engraving</p><h2>The Orrery.</h2><p>A room drawn together by a single light. In Ryoku’s retelling, the lecturer, scribe and curious observers represent the people and ideas behind the NixOS port.</p><p class="art-credit"><a href="https://commons.wikimedia.org/wiki/File:Wright_of_Derby,_The_Orrery.jpg">Joseph Wright of Derby, <i>A Philosopher Lecturing on the Orrery</i>, c. 1766</a><br>Derby Museum and Art Gallery · Public domain</p></div>
+      <div class="section-intro" id="what"><p class="eyebrow">Within the engraving</p><h2>The Astronomer.</h2><p>Under a familiar sky, a new understanding takes shape. In Ryoku’s retelling, the astronomer and the objects around him represent the people and ideas behind the NixOS port.</p><p class="art-credit"><a href="https://commons.wikimedia.org/wiki/File:Jan_Matejko-Astronomer_Copernicus-Conversation_with_God.jpg">Jan Matejko, <i>Astronomer Copernicus, or Conversations with God</i>, 1873</a><br>Jagiellonian University Museum · Public domain</p></div>
       <div class="discovery-grid" id="discovery-grid"></div>
-      <noscript><p>The lecturer represents aethctl, creator and lead developer. The scribe represents feelyourwarmth, lead maintainer. The observers are the testers, the Nix Snowflake is NixOS and the golden mechanism is upstream Ryoku. Visit the <a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">NixOS repository</a> and <a href="https://ryoku.dev/">upstream project</a> for contributors and features.</p></noscript>
+      <noscript><p>The astronomer represents aethctl, creator and lead developer. The compass represents feelyourwarmth, lead maintainer. The measuring instrument is the testers, the celestial diagram is NixOS and the night sky is upstream Ryoku. Visit the <a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">NixOS repository</a> and <a href="https://ryoku.dev/">upstream project</a> for contributors and features.</p></noscript>
     </section>
     <section class="showroom-teaser section" id="showcase">
       <div class="teaser-art" aria-hidden="true"></div>
@@ -76,7 +75,7 @@
   </main>
   <footer class="footer">
     <div class="frieze" aria-hidden="true"></div>
-    <div class="footer-inner"><div><a class="brand" href="./"><span class="brand-mark">力</span><span>Ryoku <small><img class="brand-nix-logo" src="assets/branding/nixos-logomark-white.svg" alt=""> on NixOS</small></span></a><p>Built by the Ryoku community.</p><p class="art-credit"><a href="assets/branding/ATTRIBUTION.txt">NixOS logo attribution</a></p></div><nav aria-label="Footer"><a href="https://ryoku.dev/">Upstream</a><a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub</a><a href="https://discord.gg/8KjBmUEyKA">Discord</a><a href="https://github.com/Ryoku-dev/NixOS-Documentation">Documentation</a></nav></div>
+    <div class="footer-inner"><div><a class="brand" href="./"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a><p>Built by the Ryoku community.</p><p class="art-credit"><a href="assets/branding/ATTRIBUTION.txt">NixOS logo attribution</a></p></div><nav aria-label="Footer"><a href="https://ryoku.dev/">Upstream</a><a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub</a><a href="https://discord.gg/8KjBmUEyKA">Discord</a><a href="https://github.com/Ryoku-dev/NixOS-Documentation">Documentation</a></nav></div>
   </footer>
 </body>
 </html>

@@ -1,6 +1,6 @@
 #version 300 es
 precision highp float;
-uniform sampler2D uOil, uDepth;
+uniform sampler2D uOil, uDepth, uGate;
 uniform vec2 uRes, uPan;
 uniform vec3 uAt, uLamp;
 uniform vec4 uLens;
@@ -9,7 +9,7 @@ uniform float uWide, uPitch, uInk, uOilOn, uDpr, uTime;
 out vec4 color;
 
 const vec3 BONE = vec3(.804, .769, .729);
-const vec2 SUN = vec2(.546, .61);
+const vec2 SUN = vec2(.358, .681);
 
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * .1031);
@@ -41,7 +41,7 @@ void main() {
   vec2 s = (view - .5) * vec2(uWide, uWide * uRes.y / uRes.x * 1.77778) + uPan;
   float lamp = uLamp.z * exp(-dot(frag - uLamp.xy, frag - uLamp.xy) / pow(.23 * min(uRes.x, uRes.y * 1.5), 2.));
 
-  // Follow the soft, hand-mapped depth field through the lecture.
+  // Follow the soft, hand-mapped depth field through the observatory.
   vec2 uv = meet(s, far(.12));
   for (int i = 0; i < 4; i++) {
     float near = texture(uDepth, uv).r;
@@ -54,14 +54,15 @@ void main() {
   float brightness = luma(oil);
   float broad = luma(textureLod(uOil, safeUv, 4.4).rgb);
   float medium = luma(textureLod(uOil, safeUv, 2.2).rgb);
-  float relief = (broad * .72 + medium * .28) * 34. + depth * 25.;
+  float relief = (broad * .72 + medium * .28) * 63. + depth * 44.;
   vec2 cut = safeUv * vec2(2880., 1620.);
   cut.y += relief + sin(safeUv.x * 14. + broad * 8.) * 2.4;
 
-  float tone = pow(clamp((brightness - .018) * 1.40, 0., 1.), .84);
+  float tone = pow(clamp((brightness - .022) * 1.28, 0., 1.), .94);
   tone = clamp(tone * 1.08 + (brightness - medium) * .42, 0., 1.);
   float edge = smoothstep(0., .025, uv.y) * smoothstep(1., .975, uv.y) *
     smoothstep(0., .025, uv.x) * smoothstep(1., .975, uv.x);
+  oil *= edge;
   tone *= inside * edge * (.94 + .24 * lamp);
   float reach = length((safeUv - SUN) * vec2(1.77778, 1.));
   float glow = exp(-reach * 16.) * (.07 + .025 * sin(uTime * .36));
@@ -77,6 +78,27 @@ void main() {
     float size = length(to / max(fwidth(p.x), .001)) / uDpr;
     dust = max(dust, smoothstep(1.5 - .28 * float(i), .55, size) * step(.76, hash(id + 5.)) *
       (.2 + .65 * lamp + .2 * hash(id + 17.)));
+  }
+
+  // The shared Hyperion gateway stands in front of the painting.
+  vec2 d2 = max(uLens.xy - frag, frag - uLens.zw);
+  float distance = max(d2.x, d2.y);
+  float ahead = .55 - uAt.z;
+  if (ahead > .02) {
+    vec2 g = .5 + (uAt.xy + s * ahead) / .87;
+    g.y -= .012;
+    vec4 stone = textureGrad(uGate, g, dFdx(g), dFdy(g));
+    float outer = step(0., g.x) * step(g.x, 1.) * step(0., g.y);
+    float a = mix(1., stone.a, outer) * smoothstep(.02, .16, ahead);
+    if (g.y > 1.) a = step(abs(g.x - .5), .3) < .5 ? 1. : 0.;
+    a *= 1. - uOilOn * step(distance, 0.);
+    float light = dot(stone.rgb, vec3(.4, .45, .15)) * outer * step(g.y, 1.);
+    float ridge = dot(textureLod(uGate, g, 4.).rgb, vec3(.4, .45, .15));
+    float edge = smoothstep(0., .06, g.x) * smoothstep(1., .94, g.x) * smoothstep(1., .86, g.y);
+    tone = mix(tone, clamp((light - .07) * 2.4, 0., .95) * edge * (.8 + .5 * lamp), a);
+    oil = mix(oil * inside, stone.rgb * 1.25 * edge, a);
+    if (a > .5) cut = vec2(g.x * 2880., g.y * 1620. + ridge * 90.);
+    dust *= mix(1., .4, a);
   }
 
   float clear = uRes.x > uRes.y
@@ -109,8 +131,6 @@ void main() {
     (2. * max(min(fwidth(phase2), .5), 1e-4)) + .5, 0., 1.);
   vec3 ink = BONE * max(max(line, cross2 * .82), dust * uInk * .7);
 
-  vec2 d2 = max(uLens.xy - frag, frag - uLens.zw);
-  float distance = max(d2.x, d2.y);
   float cell = 9. * uDpr;
   vec2 id = floor(frag / cell);
   float close = max(exp(-max(distance, 0.) / (24. * uDpr)) - .03, 0.) *
@@ -119,5 +139,5 @@ void main() {
   ink = mix(ink, BONE * mark(fract(frag / cell), hash(id + 31.)), spot);
 
   float rise = step(hash(floor(frag / (2. * uDpr))), uOilOn * 1.02) * step(distance, 0.);
-  color = vec4(mix(ink, oil * inside, rise), 1.);
+  color = vec4(mix(ink, oil, rise), 1.);
 }

@@ -31,10 +31,10 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .nav-github{border-bottom:1px solid var(--line)}
 .nav-toggle{display:none;background:var(--ink);border:1px solid var(--line);padding:8px 14px;font-family:var(--mono)}
 .room{position:relative;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;isolation:isolate;overflow:clip}
-.room-stage,.hall-stage{position:sticky;top:0;height:100svh;overflow:hidden;background:#24211d url(assets/hyperion/room-still.webp) center/cover no-repeat}
+.room-stage,.hall-stage{position:sticky;top:0;height:100svh;overflow:hidden;background:#24211d url(assets/hyperion/copernicus-still.webp) center/cover no-repeat}
 .room-stage{grid-area:1/1/3/2;align-self:start}
 .room-stage canvas,.hall-stage canvas{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .5s;display:block}
-.room-stage:not(.rendered){background-image:linear-gradient(90deg,#14120eea 0%,#14120e9c 35%,transparent 75%),url(assets/hyperion/room-still.webp)}
+.room-stage:not(.rendered){background-image:linear-gradient(90deg,#14120eea 0%,#14120e9c 35%,transparent 75%),url(assets/hyperion/copernicus-still.webp)}
 .rendered canvas{opacity:1}
 .room-vignette,.hall-vignette{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,#11100dc9,transparent 65%),linear-gradient(0deg,#11100da1,transparent 20%)}
 .room-panel{min-height:100svh;position:relative;display:flex;align-items:center;padding:100px clamp(28px,6vw,100px) 72px;pointer-events:none}
@@ -164,7 +164,7 @@ kbd{border:1px solid var(--line);padding:5px 9px;font-size:11px}
 .notes-list{padding-left:24px;color:var(--muted)}
 .notes-list li{margin:5px 0}
 @media(max-width:900px){.nav{gap:15px}.hero-copy,.install-copy{max-width:55vw}.gallery-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.faq{grid-template-columns:1fr;gap:6px}.subpage-hero{display:block}.subpage-meta{margin-top:26px;max-width:500px}}
-@media(max-width:700px){html{scroll-padding-top:64px}.site-header{height:64px;padding:0 20px}.nav-toggle{display:block}.nav{display:none;position:absolute;right:20px;top:62px;background:#191712;border:1px solid var(--line);width:min(260px,90vw);padding:12px 20px;flex-direction:column;align-items:stretch;gap:0}.nav.is-open{display:flex}.nav a{padding:13px 0;border-bottom:1px solid #393127}.nav a:last-child{border:0}.room-stage{background-position:68% center}.room-vignette{background:linear-gradient(90deg,#11100de8,#11100d65)}.room-panel{padding:100px 24px 62px}.hero-copy,.install-copy{max-width:100%}.hero h1{font-size:clamp(85px,22vw,130px)}.room-hint,.lens,.lens-link{display:none!important}.scroll-cue{left:24px;bottom:18px}.section{padding:65px 24px}.discovery-grid{grid-template-columns:1fr 1fr}.discovery-card{padding:16px;min-height:145px}.showroom-teaser{min-height:510px}.hall-stage{padding:75px 24px;align-items:end}.hall-intro,.hall-caption{max-width:100%}.hall-vignette{background:linear-gradient(0deg,#15120eea,transparent 85%)}.gallery-grid{gap:9px}.exhibit{padding:5px}.exhibit img{filter:none}.exhibit-title{font-size:21px}.exhibit-desc{font-size:10px}.footer-inner{display:block;padding:24px}.footer-inner nav{margin-top:20px;gap:15px}.docs-shell{display:block;padding:32px 24px 65px}.docs-sidebar{position:static;max-height:none;margin-bottom:40px}.docs-sidebar nav{grid-template-columns:1fr 1fr;gap:10px}.subpage-hero{padding:108px 24px 35px}.walkthrough-step{gap:10px}.release-head{align-items:start}}
+@media(max-width:700px){html{scroll-padding-top:64px}.site-header{height:64px;padding:0 20px}.nav-toggle{display:block}.nav{display:none;position:absolute;right:20px;top:62px;background:#191712;border:1px solid var(--line);width:min(260px,90vw);padding:12px 20px;flex-direction:column;align-items:stretch;gap:0}.nav.is-open{display:flex}.nav a{padding:13px 0;border-bottom:1px solid #393127}.nav a:last-child{border:0}.room-stage{background-position:54% center}.room-vignette{background:linear-gradient(90deg,#11100db8,#11100d55)}.room-panel{padding:100px 24px 62px}.hero-copy,.install-copy{max-width:100%}.hero h1{font-size:clamp(85px,22vw,130px)}.room-hint,.lens,.lens-link{display:none!important}.scroll-cue{left:24px;bottom:18px}.section{padding:65px 24px}.discovery-grid{grid-template-columns:1fr 1fr}.discovery-card{padding:16px;min-height:145px}.showroom-teaser{min-height:510px}.hall-stage{padding:75px 24px;align-items:end}.hall-intro,.hall-caption{max-width:100%}.hall-vignette{background:linear-gradient(0deg,#15120eea,transparent 85%)}.gallery-grid{gap:9px}.exhibit{padding:5px}.exhibit img{filter:none}.exhibit-title{font-size:21px}.exhibit-desc{font-size:10px}.footer-inner{display:block;padding:24px}.footer-inner nav{margin-top:20px;gap:15px}.docs-shell{display:block;padding:32px 24px 65px}.docs-sidebar{position:static;max-height:none;margin-bottom:40px}.docs-sidebar nav{grid-template-columns:1fr 1fr;gap:10px}.subpage-hero{padding:108px 24px 35px}.walkthrough-step{gap:10px}.release-head{align-items:start}}
 @media(max-width:400px){.gallery-grid,.discovery-grid{grid-template-columns:1fr}.actions .button{width:100%}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important;animation:none!important}}
 html:has(.room){scroll-padding-top:0}
@@ -200,16 +200,11 @@ html:has(.room){scroll-padding-top:0}
 .discovery-card h3{overflow-wrap:anywhere}
 @media(max-width:520px){.discovery-grid{grid-template-columns:1fr}}
 
-.brand small{display:flex;align-items:center;gap:4px}
-.brand-nix-logo{width:11px;height:11px;object-fit:contain}
-.hero-nix{display:flex;align-items:center;gap:.19em}
-.hero-nix img{width:.73em;height:.73em;object-fit:contain}
-.scene-emblem{position:absolute;display:grid;place-items:center;pointer-events:none;z-index:2}
-.scene-emblem img{grid-area:1/1;width:77%;height:77%;object-fit:contain;transition:opacity .25s ease}
-.emblem-white{opacity:.78}
-.emblem-blue{opacity:0}
-.scene-emblem.is-revealed .emblem-white{opacity:0}
-.scene-emblem.is-revealed .emblem-blue{opacity:1}
-.room-stage:not(.rendered) .scene-emblem{display:none}
+.lens-name-row{display:flex;align-items:center;gap:5px}
+.lens-nix-logo{width:34px;height:34px;margin:-8px -7px}
+.discovery-brand{display:flex;align-items:center;gap:6px}
+.discovery-logo{width:52px;height:52px;margin:-12px -10px}
 .art-credit{font:400 10px/1.6 var(--mono);color:var(--muted);margin-top:12px}
 .art-credit a{text-decoration:underline;text-underline-offset:3px}
+
+@media(max-width:700px){.room-stage:not(.rendered){background-image:linear-gradient(0deg,#14120eea 0%,#14120e60 48%,transparent 82%),url(assets/hyperion/copernicus-still.webp)}}

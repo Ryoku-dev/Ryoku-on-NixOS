@@ -1,21 +1,28 @@
 import { bitmap, texture, program, locations, clamp, smooth, mix, immersive, resize, motion } from './gl.js';
-import { hotspots } from './orrery.js';
+import { hotspots } from './copernicus.js';
 
 const room = document.querySelector('.room');
 const stage = document.querySelector('.room-stage');
 const canvas = document.querySelector('#room-canvas');
 const lens = document.querySelector('#lens');
 const lensLink = document.querySelector('#lens-link');
-const emblem = document.querySelector('#scene-emblem');
-const emblemHotspot = hotspots.find(item => item.emblem);
+const nixLogo = lens.querySelector('.lens-nix-logo');
 
 const grid = document.querySelector('#discovery-grid');
-hotspots.forEach(({name, role, quote, note, object, url}) => {
+hotspots.forEach(({name, role, quote, note, object, url, logo}) => {
   const card = document.createElement('article');
   card.className = 'discovery-card';
   const h = document.createElement('h3'), subtitle = document.createElement('p');
   const line = document.createElement('blockquote'), p = document.createElement('p'), a = document.createElement('a');
   h.textContent = name;
+  if (logo) {
+    const img = document.createElement('img');
+    img.src = new URL('../assets/branding/nixos-logomark.svg', import.meta.url).href;
+    img.className = 'discovery-logo';
+    img.alt = '';
+    h.prepend(img);
+    h.classList.add('discovery-brand');
+  }
   subtitle.className = 'discovery-role';
   subtitle.textContent = role + ' · ' + object;
   line.textContent = '“' + quote + '”';
@@ -29,7 +36,7 @@ hotspots.forEach(({name, role, quote, note, object, url}) => {
 const pointer = { x: 0, y: 0, active: false };
 let frame = 0, running = false, visible = true, failed = false;
 const reduce = motion;
-const textureNames = { uOil: 'orrery', uDepth: 'orrery-depth' };
+const textureNames = { uOil: 'copernicus', uDepth: 'copernicus-depth', uGate: 'gate' };
 
 function updatePointer(event) {
   if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
@@ -76,14 +83,14 @@ function findHotspot(c,w,h) {
 
 let box = [0,0,0,0], reveal = 0, lastHotspot = null;
 function drawLens(c, w, h, dpr, gl, u, dt) {
-  const canReveal = pointer.active && !reduce.matches && stage.getBoundingClientRect().top >= -1;
+  const ahead = .55 - c.z;
+  const sx = (pointer.x / w - .5) * c.wide + c.panX;
+  const sy = (pointer.y / h - .5) * c.wide * h / w * 16 / 9 + c.panY;
+  const gx = .5 + (c.x + sx * ahead) / .87;
+  const gy = .488 + (c.y + sy * ahead) / .87;
+  const throughGate = ahead <= .02 || (gx > .18 && gx < .82 && gy > .20);
+  const canReveal = pointer.active && throughGate && !reduce.matches && stage.getBoundingClientRect().top >= -1;
   const target = canReveal ? findHotspot(c,w,h) : null;
-  const [ex,ey,ex2,ey2] = hitbox(emblemHotspot,c,w,h);
-  emblem.style.left = ex + 'px';
-  emblem.style.top = ey + 'px';
-  emblem.style.width = Math.max(1,ex2-ex) + 'px';
-  emblem.style.height = Math.max(1,ey2-ey) + 'px';
-  emblem.classList.toggle('is-revealed',target?.item === emblemHotspot);
   const desired = target ? target.rect.map((value,i) => clamp(value, 8, i%2 ? h-8 : w-8))
     : [pointer.x-22,pointer.y-22,pointer.x+22,pointer.y+22];
   const blend = 1 - Math.exp(-dt * 18);
@@ -102,6 +109,7 @@ function drawLens(c, w, h, dpr, gl, u, dt) {
   const note = lens.querySelector('.lens-note');
   const item = target?.item;
   if (item !== lastHotspot) {
+    nixLogo.hidden = !item?.logo;
     lens.querySelector('.lens-name').textContent = item?.name ?? 'Explore';
     lens.querySelector('.lens-role').textContent = item?.role ?? '';
     lens.querySelector('.lens-role').hidden = !item;
@@ -166,7 +174,7 @@ async function init() {
     gl.useProgram(p);
     const u = locations(gl,p);
     entries.forEach(([uniform],i) => {
-      texture(gl,i,images[i],{mipmap:uniform === 'uOil'});
+      texture(gl,i,images[i],{mipmap:uniform !== 'uDepth'});
       gl.uniform1i(u(uniform),i);
       images[i].close();
     });

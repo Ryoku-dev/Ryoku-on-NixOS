@@ -60,29 +60,30 @@ assert {"top", "what", "status", "install", "showcase", "faq", "faq-flakes"} <= 
 assert "nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install" in (SITE / "index.html").read_text()
 assert "nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install -- --dry-run" in (SITE / "install.html").read_text()
 assert "v2-0-0" in pages[SITE / "patch-notes.html"].ids
-orrery = (SITE / "js/orrery.js").read_text()
-assert "name: 'aethctl', role: 'Creator & lead developer'" in orrery
-assert "name: 'feelyourwarmth', role: 'Lead maintainer'" in orrery
-assert "name: 'The testers'" in orrery
-assert "name: 'NixOS'" in orrery
-assert "name: 'Upstream Ryoku'" in orrery
-boxes = re.findall(r"box: \[([^\]]+)\], near: ([\d.]+)", orrery)
-assert len(boxes) == len(re.findall(r"quote: '", orrery)) == 9
+copernicus = (SITE / "js/copernicus.js").read_text()
+assert "name: 'aethctl', role: 'Creator & lead developer'" in copernicus
+assert "name: 'feelyourwarmth', role: 'Lead maintainer'" in copernicus
+assert "name: 'The testers'" in copernicus
+assert "name: 'NixOS'" in copernicus
+assert "name: 'Upstream Ryoku'" in copernicus
+boxes = re.findall(r"box: \[([^\]]+)\], near: ([\d.]+)", copernicus)
+assert len(boxes) == len(re.findall(r"quote: '", copernicus)) == 9
 for box, near in boxes:
     x1, y1, x2, y2 = map(float, box.split(","))
     assert 0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1 and 0 <= float(near) <= 1
-for href in re.findall(r"url: '([^']+)'", orrery):
+for href in re.findall(r"url: '([^']+)'", copernicus):
     url = urlsplit(href)
     if not url.scheme:
         page = SITE / url.path
         assert page in pages, href
         if url.fragment:
             assert url.fragment in pages[page].ids, href
-for name in ("orrery.webp", "orrery-depth.webp", "room-still.webp"):
+for name in ("copernicus.webp", "copernicus-depth.webp", "gate.webp", "copernicus-still.webp"):
     assert (SITE / "assets/hyperion" / name).is_file()
 
-assert "emblem: true" in orrery
-assert {"scene-emblem", "lens"} <= pages[SITE / "index.html"].ids
+assert "logo: true" in copernicus
+assert "scene-emblem" not in pages[SITE / "index.html"].ids
+assert "lens-nix-logo" in (SITE / "index.html").read_text()
 for name in ("nixos-logomark.svg", "nixos-logomark-white.svg", "CC-BY-4.0.txt", "ATTRIBUTION.txt"):
     assert (SITE / "assets/branding" / name).is_file()
 
