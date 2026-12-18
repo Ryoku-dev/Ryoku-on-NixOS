@@ -9,7 +9,7 @@ uniform float uWide, uPitch, uInk, uOilOn, uDpr, uTime;
 out vec4 color;
 
 const vec3 BONE = vec3(.804, .769, .729);
-const vec2 SUN = vec2(.394, .318);
+const vec2 SUN = vec2(.546, .61);
 
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * .1031);
@@ -41,7 +41,7 @@ void main() {
   vec2 s = (view - .5) * vec2(uWide, uWide * uRes.y / uRes.x * 1.77778) + uPan;
   float lamp = uLamp.z * exp(-dot(frag - uLamp.xy, frag - uLamp.xy) / pow(.23 * min(uRes.x, uRes.y * 1.5), 2.));
 
-  // Follow the soft, hand-mapped depth field through the observatory.
+  // Follow the soft, hand-mapped depth field through the lecture.
   vec2 uv = meet(s, far(.12));
   for (int i = 0; i < 4; i++) {
     float near = texture(uDepth, uv).r;
@@ -58,7 +58,7 @@ void main() {
   vec2 cut = safeUv * vec2(2880., 1620.);
   cut.y += relief + sin(safeUv.x * 14. + broad * 8.) * 2.4;
 
-  float tone = pow(clamp((brightness - .035) * 1.33, 0., 1.), .98);
+  float tone = pow(clamp((brightness - .018) * 1.40, 0., 1.), .84);
   tone = clamp(tone * 1.08 + (brightness - medium) * .42, 0., 1.);
   float edge = smoothstep(0., .025, uv.y) * smoothstep(1., .975, uv.y) *
     smoothstep(0., .025, uv.x) * smoothstep(1., .975, uv.x);

@@ -199,3 +199,17 @@ html:has(.room){scroll-padding-top:0}
 
 .discovery-card h3{overflow-wrap:anywhere}
 @media(max-width:520px){.discovery-grid{grid-template-columns:1fr}}
+
+.brand small{display:flex;align-items:center;gap:4px}
+.brand-nix-logo{width:11px;height:11px;object-fit:contain}
+.hero-nix{display:flex;align-items:center;gap:.19em}
+.hero-nix img{width:.73em;height:.73em;object-fit:contain}
+.scene-emblem{position:absolute;display:grid;place-items:center;pointer-events:none;z-index:2}
+.scene-emblem img{grid-area:1/1;width:77%;height:77%;object-fit:contain;transition:opacity .25s ease}
+.emblem-white{opacity:.78}
+.emblem-blue{opacity:0}
+.scene-emblem.is-revealed .emblem-white{opacity:0}
+.scene-emblem.is-revealed .emblem-blue{opacity:1}
+.room-stage:not(.rendered) .scene-emblem{display:none}
+.art-credit{font:400 10px/1.6 var(--mono);color:var(--muted);margin-top:12px}
+.art-credit a{text-decoration:underline;text-underline-offset:3px}

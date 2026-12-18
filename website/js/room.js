@@ -1,11 +1,13 @@
 import { bitmap, texture, program, locations, clamp, smooth, mix, immersive, resize, motion } from './gl.js';
-import { hotspots } from './foundry.js';
+import { hotspots } from './orrery.js';
 
 const room = document.querySelector('.room');
 const stage = document.querySelector('.room-stage');
 const canvas = document.querySelector('#room-canvas');
 const lens = document.querySelector('#lens');
 const lensLink = document.querySelector('#lens-link');
+const emblem = document.querySelector('#scene-emblem');
+const emblemHotspot = hotspots.find(item => item.emblem);
 
 const grid = document.querySelector('#discovery-grid');
 hotspots.forEach(({name, role, quote, note, object, url}) => {
@@ -27,7 +29,7 @@ hotspots.forEach(({name, role, quote, note, object, url}) => {
 const pointer = { x: 0, y: 0, active: false };
 let frame = 0, running = false, visible = true, failed = false;
 const reduce = motion;
-const textureNames = { uOil: 'foundry-of-winter', uDepth: 'foundry-depth' };
+const textureNames = { uOil: 'orrery', uDepth: 'orrery-depth' };
 
 function updatePointer(event) {
   if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
@@ -76,6 +78,12 @@ let box = [0,0,0,0], reveal = 0, lastHotspot = null;
 function drawLens(c, w, h, dpr, gl, u, dt) {
   const canReveal = pointer.active && !reduce.matches && stage.getBoundingClientRect().top >= -1;
   const target = canReveal ? findHotspot(c,w,h) : null;
+  const [ex,ey,ex2,ey2] = hitbox(emblemHotspot,c,w,h);
+  emblem.style.left = ex + 'px';
+  emblem.style.top = ey + 'px';
+  emblem.style.width = Math.max(1,ex2-ex) + 'px';
+  emblem.style.height = Math.max(1,ey2-ey) + 'px';
+  emblem.classList.toggle('is-revealed',target?.item === emblemHotspot);
   const desired = target ? target.rect.map((value,i) => clamp(value, 8, i%2 ? h-8 : w-8))
     : [pointer.x-22,pointer.y-22,pointer.x+22,pointer.y+22];
   const blend = 1 - Math.exp(-dt * 18);

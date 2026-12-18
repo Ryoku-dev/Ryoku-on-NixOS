@@ -1,0 +1,4 @@
+NixOS Logo by Simon Frankau, Tim Cuthbertson and Daniel Baker, maintained by the NixOS Marketing Team.
+Source: https://github.com/NixOS/branding
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+Official blue and white flat logomarks, downloaded from https://nixos.org/branding/. SVG geometry and colours are unchanged.
