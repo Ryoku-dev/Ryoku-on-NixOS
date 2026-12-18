@@ -57,13 +57,21 @@ T.Popup {
     }
     on_PChanged: _step()
 
+    // A dropdown's outside press only closes it, as each style's own menus do; without this it
+    // also landed on whatever was under the pointer. A field that keeps typing leaves it off.
+    property bool dismissOnly: false
+
     padding: 0
-    modal: false
+    modal: dismissOnly && !previewEmbedded
+    dim: false
     focus: true
     // Let the button handle a second tap. Otherwise the outside press closes
-    // this popup before the button gets its release and opens it again.
-    closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
-                 | (toggleItem ? T.Popup.CloseOnPressOutsideParent : 0)
+    // this popup before the button gets its release and opens it again. A
+    // dismissOnly popover blocks the press and closes on the release: closed
+    // on the press with no exit motion (Adwaita, reduced motion), Qt lets the
+    // press through to the item under it.
+    closePolicy: T.Popup.CloseOnEscape | (modal ? T.Popup.CloseOnReleaseOutside
+        : T.Popup.CloseOnPressOutside | (toggleItem ? T.Popup.CloseOnPressOutsideParent : 0))
     Binding {
         target: root
         property: "parent"
@@ -266,7 +274,8 @@ T.Popup {
         implicitWidth: children.length > 0 ? children[0].implicitWidth : 0
         implicitHeight: children.length > 0 ? children[0].implicitHeight : 0
         enabled: root.previewEmbedded || root.opened
-        layer.enabled: root._moving
+        // Qt's software renderer draws no shader effect, so a host on it gets the content unmasked
+        layer.enabled: root._moving && GraphicsInfo.api !== GraphicsInfo.Software
         layer.effect: MultiEffect {
             maskEnabled: true
             maskSource: unfoldMask

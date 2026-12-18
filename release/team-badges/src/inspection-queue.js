@@ -5,6 +5,9 @@ import { verifyAnimatedRecord } from './animated-record.js';
 import { handleCardSafety, expireCardSafety, assertCardWriteAllowed, cardAccountClosed } from './card-safety.js';
 
 const ARCHIVE_CAP = 8 * 1024 * 1024, BYTE_BUDGET = (512 - 48) * 1024 * 1024, JOB_CAP = 2000;
+// The inspector going quiet, or failing for its own reasons, says nothing about the pack, so a job
+// gets this many turns. A pack that really hurts the inspector still ends after the last one.
+const INSPECTION_TURNS = 3;
 // leave room for one worker's R2 objects if it dies before durable metadata lands
 const TERMINAL_RETENTION = 86400, ADMISSION_WINDOW = 86400, ACCOUNT_ADMISSIONS = 8, BODY_DEADLINE_MS = 10000;
 const terminal = state => ['cancelled', 'expired', 'failed', 'rejected', 'changes_requested', 'withdrawn'].includes(state);
@@ -69,7 +72,9 @@ function approvalPayload(job, decision, contentReviewSha) {
   return { v: 3, jobId: job.id, accountId: job.accountId, cardId: job.manifest.cardId, canonicalSha: job.outputs.canonical.sha, posterSha: job.outputs.poster.sha, previewSha: job.outputs.preview.sha, certificateSha: job.certificateSha, contentReviewSha, decisionId: decision.id, reviewerRole: signerRole(decision.role), approvedAt: decision.at };
 }
 function summary(job) {
-  return { id: job.id, state: job.state, kind: job.manifest.kind, cardId: job.manifest.cardId, accountId: job.accountId, createdAt: job.createdAt, updatedAt: job.updatedAt, expiresAt: job.expiresAt, moderation: job.inspection?.moderation ?? null, decision: job.decision ?? null, review: latestReview(job) };
+  return { id: job.id, state: job.state, kind: job.manifest.kind, cardId: job.manifest.cardId, accountId: job.accountId, createdAt: job.createdAt, updatedAt: job.updatedAt, expiresAt: job.expiresAt, moderation: job.inspection?.moderation ?? null, decision: job.decision ?? null, review: latestReview(job),
+    // why an inspection ended without a verdict: the inspector's fixed text, never kept for other endings (their reasons are people's words)
+    reason: job.state === 'failed' ? job.reason ?? null : null };
 }
 // what the author sees: the outcome and why, not which person or model it came from
 function authorSummary(job) {
@@ -105,7 +110,7 @@ export class InspectionQueue {
   async prepare(request) {
     const path = new URL(request.url).pathname;
     if (new URL(request.url).protocol !== 'https:') fail('HTTPS required');
-    if (['/internal/inspection/records/authorize', '/internal/inspection/accounts/close', '/internal/inspection/cards/erase'].includes(path)) configuredToken(this.env, 'CARD_GATE_TOKEN', request);
+    if (['/internal/inspection/records/authorize', '/internal/inspection/accounts/close', '/internal/inspection/cards/erase', '/internal/inspection/cards/delete'].includes(path)) configuredToken(this.env, 'CARD_GATE_TOKEN', request);
     else if (path.startsWith('/internal/inspection/')) configuredToken(this.env, 'INSPECTOR_WORKER_TOKEN', request);
     else if (path.startsWith('/v1/review/') || path === '/v1/design-revocations') await this.reviewer(request);
     else if (path === '/v1/submissions' && request.method === 'POST') {
@@ -194,13 +199,27 @@ export class InspectionQueue {
     const index = await this.index(); index.bytes -= job.bytes; job.bytes = 0;
     await this.save(job, { event: 'objects_deleted' }, index);
   }
+  // Back in the queue for another inspector turn: the old lease and everything stored under it go,
+  // the original stays. Committed before the deletion like discard(), so a failed delete is retried.
+  async requeue(job, why) {
+    const outputs = Object.values(job.outputs), keys = [...outputs.map(o => o.key), ...Object.keys(LIMITS).map(name => `private-inspection/${job.id}/${job.leaseSha}/${name}`)];
+    const index = await this.index(), spent = outputs.reduce((sum, o) => sum + o.bytes, 0);
+    index.bytes -= spent; job.bytes -= spent; job.outputs = {};
+    job.attempts = (job.attempts ?? 1) + 1; job.state = 'queued'; job.expiresAt = 0;
+    delete job.leaseSha; delete job.claimedAt; delete job.deadline;
+    await this.save(job, { event: 'requeued', reason: why }, index);
+    await this.env.BUCKET.delete([...new Set(keys)]);
+  }
   async expire() {
     const index = await this.index(), time = now();
     await expireCardSafety(this);
     for (const [id, entry] of Object.entries(index.active)) {
       const job = await this.job(id);
       if (entry.state === 'uploading' && job.expiresAt <= time) await this.discard(job, 'expired', 'Upload reservation expired');
-      else if (entry.state === 'inspecting' && job.expiresAt <= time) await this.discard(job, 'failed', 'Inspection lease expired; automatic retry disabled');
+      else if (entry.state === 'inspecting' && job.expiresAt <= time) {
+        if ((job.attempts ?? 1) < INSPECTION_TURNS) await this.requeue(job, 'Inspection lease expired');
+        else await this.discard(job, 'failed', `Inspection lease expired on all ${INSPECTION_TURNS} turns`);
+      }
       else if (entry.state === 'queued' && job.createdAt + 86400 <= time) await this.discard(job, 'expired', 'Inspection queue retention expired');
       else if (['needs_review', 'awaiting_signature'].includes(entry.state) && job.createdAt + 7 * 86400 <= time) await this.discard(job, 'expired', 'Unpublished review retention expired');
     }
@@ -588,7 +607,12 @@ export class InspectionQueue {
         // Heartbeats do not grow the audit log; the claim and final result are durable.
         await this.ctx.storage.put(`job:${job.id}`, job); return json({ expiresAt: job.expiresAt });
       }
-      if (action === 'failure') { fields(value, ['lease', 'reason']); text(value.reason, 256); await this.discard(job, 'failed', value.reason); return json(summary(job)); }
+      if (action === 'failure') {
+        fields(value, ['lease', 'reason'], ['retry']); text(value.reason, 256);
+        if (value.retry === true && (job.attempts ?? 1) < INSPECTION_TURNS) await this.requeue(job, value.reason);
+        else await this.discard(job, 'failed', value.reason);
+        return json(summary(job));
+      }
       if (action === 'result') {
         fields(value, ['lease', 'certificate']);
         const opened = await certificate(value.certificate, job, this.env, now());

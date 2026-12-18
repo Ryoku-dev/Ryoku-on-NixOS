@@ -424,10 +424,10 @@ func cmdWmUse(args []string) {
 		}
 		fmt.Printf(i18n.T("%s is ready.\n"), name)
 	} else {
-		// A compositor packaged in a third-party repository (Terra nightlies
-		// on Fedora, UniversalRepository on Void) needs that repository
-		// enabled before the transaction can resolve it. Arch/extra and the
-		// distro repos need nothing.
+		// A compositor packaged in a third-party repository (Terra on
+		// Fedora, UniversalRepository on Void) needs that repository enabled
+		// before the transaction can resolve it. Arch/extra and the distro
+		// repos need nothing.
 		if source := wm.CompositorPackageSource(name); source.Repo != "" {
 			if err := sys.Sudo("ryoku-host", "repo", "enable", source.Repo); err != nil {
 				die(i18n.T("could not enable the %s repository for %s: %v"), source.Description, name, err)

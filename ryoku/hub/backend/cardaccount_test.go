@@ -419,3 +419,85 @@ func TestCardAccountStatusDoesNotCreateCardIdentity(t *testing.T) {
 		t.Fatal("status did not preserve the independently created local card identity", err)
 	}
 }
+
+// The Hub's usage bar reads `account ember status` before Ryoni ever asked for a key.
+func TestAccountEmberStatusMakesTheComputerKeyOnce(t *testing.T) {
+	if os.Getenv("RYOKU_TEST_SECRET_SERVICE") != "1" {
+		t.Skip("requires isolated real Secret Service; set RYOKU_TEST_SECRET_SERVICE=1")
+	}
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	startCardAccountTestKeyring(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var minted atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "GET /v1/account":
+			json.NewEncoder(w).Encode(map[string]any{"account": map[string]string{"id": "ra_abcdefghijklmnop"}})
+		case "POST /v1/ember/device":
+			minted.Add(1)
+			json.NewEncoder(w).Encode(map[string]string{"key": "emb_private-test-device-key"})
+		case "GET /v1/ember":
+			if r.Header.Get("Authorization") != "Bearer emb_private-test-device-key" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]any{"active": true, "model": "ember", "usedPercent": 12.5})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("RYOKU_ACCOUNTS_URL", server.URL)
+	before, err := accountEmber(ctx, []string{"status"})
+	if err != nil || before.(map[string]any)["connected"] != false {
+		t.Fatal("signed out must read as not connected, not fail", before, err)
+	}
+	record := cardAccountRecord{Server: server.URL, Issuer: "https://issuer.example", Endpoint: "https://issuer.example/oauth/token", ClientID: "private-test-client", AccountID: "ra_abcdefghijklmnop", Access: "private-test-account-access", Expires: time.Now().Add(time.Hour).Unix()}
+	if err := cardAccountSecret(ctx, server.URL, "store", "tokens", record, nil); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		state, err := accountEmber(ctx, []string{"status"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status := state.(map[string]any); status["connected"] != true || status["usedPercent"] != 12.5 {
+			t.Fatal("status did not show the month's share", status)
+		}
+	}
+	if minted.Load() != 1 {
+		t.Fatal("status made a new key on every read", minted.Load())
+	}
+}
+
+// xdg-open on niri or Hyprland runs a browser that was not open yet in its own foreground;
+// sign-in must not wait on it (it hung until its deadline killed the browser).
+func TestCardAccountOpenDoesNotWaitForTheBrowser(t *testing.T) {
+	bin := t.TempDir()
+	opened := filepath.Join(bin, "opened")
+	script := "#!/bin/sh\necho \"$1\" > " + opened + "\nexec sleep 30\n"
+	if e := os.WriteFile(filepath.Join(bin, "xdg-open"), []byte(script), 0o755); e != nil {
+		t.Fatal(e)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	start := time.Now()
+	if e := cardAccountOpen(ctx, "https://accounts.example/device"); e != nil {
+		t.Fatal(e)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("waited %v for the browser", took)
+	}
+	if got, _ := os.ReadFile(opened); strings.TrimSpace(string(got)) != "https://accounts.example/device" {
+		t.Fatalf("opened %q", got)
+	}
+	if e := os.WriteFile(filepath.Join(bin, "xdg-open"), []byte("#!/bin/sh\nexit 3\n"), 0o755); e != nil {
+		t.Fatal(e)
+	}
+	if e := cardAccountOpen(ctx, "https://accounts.example/device"); e == nil {
+		t.Fatal("a missing browser was not reported")
+	}
+}

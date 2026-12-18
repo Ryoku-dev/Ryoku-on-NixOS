@@ -244,6 +244,7 @@ Scope {
         WakeMark {}
     }
     VoiceMarks { scanRoot: root }
+    AgentPresence {}
 
 
     // The administrator password card: the selected polkit contribution, else
@@ -271,6 +272,8 @@ Scope {
     Subshell.SettingsWindowHost {
         id: subshellSettingsHost
     }
+    // `ryoku-shell plugin <id>` under a style with no frame menus
+    PluginFloatHost {}
 
     // One per-monitor surface stack. Each screen gets a Scope carrying its
     // ShellState slice (st); every resident surface binds its screen and its
@@ -790,6 +793,8 @@ Scope {
             case "power":
                 powerHost.toggle(mon);
                 break;
+            // "wallpaper" is the desktop menu's and `ryoku-shell wallpaper-menu`'s id
+            case "wallpaper":
             case "wallpaper-picker":
                 wallpaperPickerHost.toggle(mon);
                 break;

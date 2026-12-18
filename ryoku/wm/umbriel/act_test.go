@@ -108,7 +108,7 @@ func wantAction(name string, fields map[string]any) map[string]any {
 // silently fall through to launching a second instance.
 func TestSummonHonoursPrefixedSelectors(t *testing.T) {
 	const windows = `[{"id":"1","app_id":"dev.ryoku.ryoport","title":"Ryoport"},
-		{"id":"2","app_id":"other","title":"Notes","focused":true}]`
+		{"id":"2","app_id":"other","title":"Notes","active":true}]`
 	cases := []struct {
 		selector string
 		window   string
@@ -290,5 +290,115 @@ func TestCursorReassertReloadsTheResolvedTheme(t *testing.T) {
 	}
 	if want := []string{`""`, `"Bibata-Material-Ryoku"`}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("themes = %q, want %q", got, want)
+	}
+}
+
+// window-toggle-fullscreen takes no selector: Umbriel 1.1.0 rejects a window
+// field with "unknown field", so window.fullscreen failed on every call. It
+// acts on the focused output, which window-focus leaves alone, so a window on
+// another display took the toggle meant for it. The window's workspace is
+// switched to, the window focused, then the bare toggle is sent.
+func TestFullscreenFocusesThenTogglesBare(t *testing.T) {
+	sent := stubIPC(t, map[string]string{
+		"windows":    `[{"id":"mine","workspace":"ws-1","active":true},{"id":"abc","workspace":"ws-4"}]`,
+		"workspaces": `[{"id":"ws-1","index":1,"output":"eDP-1","active":true},{"id":"ws-4","index":1,"output":"DP-2","active":true}]`,
+	})
+	if err := runAct([]string{"window.fullscreen", "abc"}); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{
+		wantAction("workspace-switch", map[string]any{"workspace": float64(1), "output": "DP-2"}),
+		wantAction("window-focus", map[string]any{"window": "abc"}),
+		wantAction("window-toggle-fullscreen", nil),
+	}
+	if !reflect.DeepEqual(*sent, want) {
+		t.Fatalf("sent %v, want %v", *sent, want)
+	}
+}
+
+func TestSetFloatingTogglesOnlyOnAChange(t *testing.T) {
+	const windows = `[{"id":"1","floating":true},{"id":"2","floating":false}]`
+	cases := []struct {
+		argv []string
+		want []map[string]any
+	}{
+		{[]string{"window.setFloating", "1", "on"}, nil},
+		{[]string{"window.setFloating", "2", "off"}, nil},
+		{[]string{"window.setFloating", "1", "off"}, []map[string]any{wantAction("window-toggle-floating", map[string]any{"window": "1"})}},
+		{[]string{"window.setFloating", "2", "on"}, []map[string]any{wantAction("window-toggle-floating", map[string]any{"window": "2"})}},
+	}
+	for _, tc := range cases {
+		sent := stubIPC(t, map[string]string{"windows": windows})
+		if err := runAct(tc.argv); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(*sent, tc.want) {
+			t.Fatalf("%v sent %v, want %v", tc.argv, *sent, tc.want)
+		}
+	}
+	stubIPC(t, map[string]string{"windows": windows})
+	if err := runAct([]string{"window.setFloating", "1", "maybe"}); err == nil {
+		t.Fatal("setFloating accepted a state that is not on or off")
+	}
+	if err := runAct([]string{"window.setFloating", "9", "on"}); err == nil {
+		t.Fatal("setFloating accepted an unknown window")
+	}
+}
+
+// The silent move acts on the focused window only, so the provider focuses the
+// target for it and must hand the user's focus back: the window they were in,
+// or their workspace when it held none.
+func TestMoveToWorkspaceQuietPutsFocusBack(t *testing.T) {
+	const workspaces = `[{"id":"ws-1","index":1,"output":"eDP-1","active":true},{"id":"ws-2","index":2,"output":"eDP-1"}]`
+	const outputs = `[{"name":"eDP-1","focused":true}]`
+	cases := []struct {
+		name    string
+		windows string
+		restore map[string]any
+	}{
+		{"other window focused", `[{"id":"a","active":true,"focused":true},{"id":"b"}]`,
+			wantAction("window-focus", map[string]any{"window": "a"})},
+		// "focused" is each workspace's remembered window; refocusing one on
+		// another workspace or output would take the user there.
+		{"another workspace remembers its own", `[{"id":"a","active":true,"focused":true},{"id":"b"},{"id":"c","focused":true}]`,
+			wantAction("window-focus", map[string]any{"window": "a"})},
+		{"target focused", `[{"id":"b","active":true}]`,
+			wantAction("workspace-switch", map[string]any{"workspace": float64(1), "output": "eDP-1"})},
+		{"nothing focused", `[{"id":"a","focused":true},{"id":"b"}]`,
+			wantAction("workspace-switch", map[string]any{"workspace": float64(1), "output": "eDP-1"})},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sent := stubIPC(t, map[string]string{"windows": tc.windows, "workspaces": workspaces, "outputs": outputs})
+			if err := runAct([]string{"window.moveToWorkspaceQuiet", "b", "ws-2"}); err != nil {
+				t.Fatal(err)
+			}
+			want := []map[string]any{
+				wantAction("window-focus", map[string]any{"window": "b"}),
+				wantAction("window-move-to-workspace-silent", map[string]any{"workspace": float64(2), "output": "eDP-1"}),
+				tc.restore,
+			}
+			if !reflect.DeepEqual(*sent, want) {
+				t.Fatalf("sent %v, want %v", *sent, want)
+			}
+		})
+	}
+	stubIPC(t, map[string]string{"windows": `[]`, "workspaces": workspaces, "outputs": outputs})
+	if err := runAct([]string{"window.moveToWorkspaceQuiet", "b", "ws-2"}); err == nil {
+		t.Fatal("quiet move accepted an unknown window")
+	}
+}
+
+func TestAppFocusPrefersTheFocusedMatch(t *testing.T) {
+	sent := stubIPC(t, map[string]string{"windows": `[{"id":"1","app_id":"Kitty"},{"id":"2","app_id":"kitty","active":true},{"id":"3","app_id":"foot"}]`})
+	if err := runAct([]string{"app.focus", "kitty"}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []map[string]any{wantAction("window-focus", map[string]any{"window": "2"})}; !reflect.DeepEqual(*sent, want) {
+		t.Fatalf("sent %v, want %v", *sent, want)
+	}
+	stubIPC(t, map[string]string{"windows": `[]`})
+	if err := runAct([]string{"app.focus", "kitty"}); err == nil {
+		t.Fatal("app.focus succeeded with no matching window")
 	}
 }

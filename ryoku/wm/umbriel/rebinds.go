@@ -18,6 +18,17 @@ import (
 //go:embed binds.toml
 var defaultBinds []byte
 
+// libeiGuard leads every bind Umbriel spawns. Umbriel 1.1.0 drops
+// LIBEI_SOCKET from the programs it starts and refuses it in [environment],
+// so agents there found no input; this puts it back while the session's
+// socket is up, keeping a value already set. The command follows verbatim.
+const libeiGuard = `[ -S "$XDG_RUNTIME_DIR/ryoku-eis-0" ] && ` + libeiDefault
+
+// libeiDefault leads autostart entries without the socket check: they run
+// before the shell has made the socket, so they take the session's value
+// as the session environment sets it everywhere else.
+const libeiDefault = `export LIBEI_SOCKET="${LIBEI_SOCKET:-ryoku-eis-0}"; `
+
 // familyKeys are the keys a {n} or KP_{n} bind expands to, in catalogue order.
 // Umbriel names the number pad by key position rather than digit, so the two
 // families use different spellings for the same workspace numbers.
@@ -154,12 +165,13 @@ type bindLine struct {
 }
 
 // customBind is one user shortcut from desktop.keybinds, the store list the
-// Hub's Shortcuts page writes. Release is not carried: niri drops it the same
-// way, and Umbriel fires the bind on press.
+// Hub's Shortcuts page writes. Release runs it as the keys are let go, which
+// Umbriel renders as a bind with only a release action.
 type customBind struct {
-	Keys   string
-	Action string
-	Value  string
+	Keys    string
+	Action  string
+	Value   string
+	Release bool
 }
 
 // umbrielCustomAction maps a store keybind action onto its Umbriel action
@@ -269,7 +281,11 @@ func resolvedBinds(rebinds map[string]string, disabled []string, customs []custo
 			continue
 		}
 		claimed[chord] = true
-		lines = append(lines, bindLine{chord: chord, value: tomlString(action)})
+		value := tomlString(action)
+		if k.Release {
+			value = "{ release = " + value + " }"
+		}
+		lines = append(lines, bindLine{chord: chord, value: value})
 	}
 
 	accepted := map[string]string{}
@@ -427,10 +443,14 @@ func storeNumberRow(store map[string]any) wm.NumberRow {
 func renderBinds(rebinds map[string]string, disabled []string, customs []customBind, number wm.NumberRow) (string, []wm.Unhonored) {
 	lines, effective, _, unhonored := resolvedBinds(rebinds, disabled, customs)
 	lines = layoutLines(lines, effective, number)
+	// Values are TOML text here, shipped and custom alike, so the guard goes
+	// in escaped, right after the action's "spawn ".
+	guard := tomlString(libeiGuard)
+	guard = guard[1 : len(guard)-1]
 	var b strings.Builder
 	b.WriteString("[keybinds]\n")
 	for _, l := range lines {
-		fmt.Fprintf(&b, "%q = %s\n", l.chord, l.value)
+		fmt.Fprintf(&b, "%q = %s\n", l.chord, strings.Replace(l.value, `"spawn `, `"spawn `+guard, 1))
 	}
 	return b.String(), unhonored
 }

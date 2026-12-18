@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Testing Ryotunes releases can have an empty source asset. Build a source
+# Ryotunes 2 releases can have an empty source asset. Build a source
 # archive from the exact release commit verified by the channel resolver.
 set -euo pipefail
 
@@ -10,7 +10,7 @@ repo=${RYOKU_RYOTUNES_REPO:-Ryoku-dev/ryotunes}
 die() { printf 'ryotunes-source.sh: %s\n' "$*" >&2; exit 1; }
 
 [[ $version =~ ^2\.[0-9]+\.[0-9]+$ && $commit =~ ^[0-9a-f]{40}$ ]] \
-  || die 'invalid testing release version or commit'
+  || die 'invalid Ryotunes 2 release version or commit'
 [[ $repo =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$ ]] || die 'invalid source repository'
 mkdir -p "$out"
 work=$(mktemp -d "$out/.ryotunes.XXXXXX")
@@ -24,7 +24,12 @@ git -C "$work/git" -c fetch.fsckObjects=true fetch -q --no-tags --depth=1 \
 git -C "$work/git" archive --prefix="$name/" "$commit" | tar -xf - -C "$work"
 (
   cd "$work/$name"
-  [[ $(<VERSION) == "$version" ]] || die 'VERSION differs from the selected release'
+  # Ryotunes tags a release without a commit, so VERSION holds the floor of its
+  # line. Write the tag's version, as Ryotunes' own release build does.
+  committed=$(<VERSION)
+  [[ ${committed%%.*} == 2 && $(printf '%s\n' "$committed" "$version" | sort -V | tail -n1) == "$version" ]] \
+    || die "VERSION $committed is not on the line of release $version"
+  printf '%s\n' "$version" > VERSION
   grep -qxF 'module github.com/ryoku-dev/ryotunes' go.mod || die 'unexpected Go module'
   sha256sum go.mod go.sum > ../dependencies.sha256
   export GOWORK=off GOTOOLCHAIN=local

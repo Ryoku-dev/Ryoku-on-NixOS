@@ -22,6 +22,28 @@ Singleton {
     property real gpuTempC: gpuMonitor.gpuTemp
     property bool gpuAvailable: gpuMonitor.gpuAvailable || gpuMonitor.gpuTempAvailable
 
+    readonly property var gpus: gpuMonitor.gpus || []
+
+    // Every GPU is read only while a per-GPU view is shown, so the bar's
+    // reading never wakes a sleeping second card.
+    property var allGpuOwners: []
+    function setAllGpus(owner, on) {
+        root.allGpuOwners = MenuPoll.setOwnership(root.allGpuOwners, owner, on);
+    }
+
+    property var gpuHistories: ({})
+
+    function recordGpus(devices) {
+        const next = {};
+        for (const device of devices) {
+            const history = root.gpuHistories[device.id] || [];
+            next[device.id] = device.available
+                ? history.slice(-59).concat(device.suspended ? 0 : device.percent / 100)
+                : history;
+        }
+        root.gpuHistories = next;
+    }
+
     property real downBps: monitor.networkRxBytesPerSec
     property real upBps: monitor.networkTxBytesPerSec
     property var netDownHist: monitor.networkRxHistory
@@ -31,12 +53,15 @@ Singleton {
     property real diskTotalGiB: monitor.storageTotalGiB
     property real fanRpm: monitor.fanRpm
 
-    // Only visible GPU readers subscribe to this second sampler.
+    // Only GPU readers subscribe to this second sampler.
     readonly property alias graphics: gpuMonitor
     SystemMonitor {
         id: gpuMonitor
         samplePeriodMs: root.pollMs
         gpu: true
+        allGpus: root.allGpuOwners.length > 0
+        onSamplesChanged: root.recordGpus(gpuMonitor.gpus)
+        onActiveChanged: if (!gpuMonitor.active) root.gpuHistories = ({})
         active: root.active && !Presence.dark
     }
 

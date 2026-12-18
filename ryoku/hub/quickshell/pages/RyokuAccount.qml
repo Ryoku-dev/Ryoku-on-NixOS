@@ -103,7 +103,7 @@ Item {
                 if (root.teamPending)
                     root.focusRow("this-computer");
                 else if (!root.creatorActive)
-                    root.visit("/account/billing");
+                    root.visit(root.signedIn ? "/account/billing" : "/pricing");
             }
             spacing: LithicTokens.space.s3
             Label {
@@ -125,7 +125,7 @@ Item {
                 kind: "line"
                 small: true
                 glyph: "open_in_new"
-                text: root.teamPending ? I18n.tr("Go to linking") : I18n.tr("View card updates")
+                text: root.teamPending ? I18n.tr("Go to linking") : I18n.tr("View Ryoku Ember")
                 onClicked: parent.activate()
             }
         }
@@ -166,7 +166,7 @@ Item {
                 glyph: !root.signedIn ? "login" : parent.waitsForCreator || !root.cardTermsAccepted ? "open_in_new" : "link"
                 text: !root.signedIn ? I18n.tr("Sign in to link")
                     : !root.accountTermsAccepted ? I18n.tr("Review account terms")
-                    : parent.waitsForCreator ? I18n.tr("Get card updates")
+                    : parent.waitsForCreator ? I18n.tr("Get Ryoku Ember")
                     : !root.cardTermsAccepted ? I18n.tr("Review card terms")
                     : I18n.tr("Link")
                 busy: CardAccount.job.indexOf("link") === 0 || CardAccount.job === "signin"
@@ -194,7 +194,8 @@ Item {
         Row {
             property var row: null
             readonly property bool reviewTerms: root.signedIn && !root.accountTermsAccepted
-            function activate() { root.visit(reviewTerms ? "/account/terms" : "/account/billing"); }
+            // signed out, the account pages are only a sign-in wall: show what the plan gives instead
+            function activate() { root.visit(reviewTerms ? "/account/terms" : root.signedIn ? "/account/billing" : "/pricing"); }
             spacing: LithicTokens.space.s3
             Label {
                 anchors.verticalCenter: parent.verticalCenter
@@ -205,12 +206,35 @@ Item {
                 typeRole: "label"
                 inkRole: "fg2"
             }
+            // how much of this month's assistant allowance is spent, as the website shows it
+            BladeMeter {
+                readonly property var usage: CardAccount.emberUsage
+                visible: !!usage && usage.connected === true && usage.active === true
+                anchors.verticalCenter: parent.verticalCenter
+                width: 120
+                value: visible ? Math.min(1, Number(usage.usedPercent || 0) / 100) : 0
+                alertAt: 0.85
+            }
+            Label {
+                readonly property var usage: CardAccount.emberUsage
+                visible: !!usage && usage.connected === true && usage.active === true
+                anchors.verticalCenter: parent.verticalCenter
+                // the month is counted in UTC, so the date is read in UTC too, or it shows the day before
+                readonly property var resets: visible && usage.resetsAt ? new Date(Number(usage.resetsAt)) : null
+                readonly property string resetDay: resets ? Qt.locale().monthName(resets.getUTCMonth(), Locale.ShortFormat) + " " + resets.getUTCDate() : ""
+                text: !visible ? ""
+                    : (usage.reason === "limit_reached" ? I18n.tr("Used up, resets %1") : I18n.tr("%2% used, resets %1"))
+                        .replace("%1", resetDay).replace("%2", Math.round(Number(usage.usedPercent || 0)))
+                typeRole: "label"
+                numeric: true
+                inkRole: visible && usage.usedPercent >= 85 ? "amber" : "fg2"
+            }
             Plaque {
                 anchors.verticalCenter: parent.verticalCenter
                 kind: "line"
                 small: true
                 glyph: "open_in_new"
-                text: parent.reviewTerms ? I18n.tr("Review terms") : I18n.tr("Manage")
+                text: parent.reviewTerms ? I18n.tr("Review terms") : root.signedIn ? I18n.tr("Manage") : I18n.tr("What you get")
                 onClicked: parent.activate()
             }
         }

@@ -292,6 +292,13 @@ if [[ $PAYLOAD_MODE == offline ]]; then
   RYOKU_VARIANT="$VARIANT" \
     "$PROFILE_DIR/offline-repo.sh" "$REPO_ROOT" "$AIROOTFS/usr/share/ryoku/offline/repo" \
       "$RYOKU_ISO_REPO_URL"
+  # the common Arch system prebuilt as one compressed tar (offline-image.sh); the installer
+  # unpacks it instead of installing its packages. RYOKU_OFFLINE_IMAGE=0 skips it.
+  if [[ $VARIANT == plain && ${RYOKU_OFFLINE_IMAGE:-1} == 1 ]]; then
+    log "Prebuilding the installed system -> /usr/share/ryoku/offline/image.tar.zst"
+    image=(env RYOKU_IMAGE_WORK="$STAGE_DIR" "$PROFILE_DIR/offline-image.sh" "$REPO_ROOT" "$AIROOTFS/usr/share/ryoku/offline/repo")
+    if [[ $EUID -eq 0 ]]; then "${image[@]}"; else sudo "${image[@]}"; fi
+  fi
 else
   log "Network installation: skipping the offline package repository"
   if [[ $VARIANT == universal ]]; then
@@ -301,6 +308,14 @@ else
     done
     install -m0755 "$payload/installation/iso/online/ryoku-install" "$AIROOTFS/usr/local/bin/ryoku-install"
     bash "$payload/void/iso/stage-xbps.sh" "$AIROOTFS"
+    # ryoget fetches the large packages over several connections each before
+    # pacstrap (installation/backend/lib/universal.sh: ryoku_universal_prefetch).
+    log "Building ryoget from $REPO_ROOT/ryoku/shell/ryoget"
+    ( cd "$REPO_ROOT/ryoku/shell/ryoget" && CGO_ENABLED=0 go build -mod=vendor -trimpath \
+        -tags nosqlite,purego_utp -ldflags '-s -w -buildid=' -o "$AIROOTFS/usr/bin/ryoget" . )
+    # mkarchiso copies airootfs without its modes; only this edition has ryoget,
+    # and a permission row for a file an ISO lacks fails the other builds
+    printf 'file_permissions["/usr/bin/ryoget"]="0:0:755"\n' >>"$PROFILE_STAGE/profiledef.sh"
   fi
 fi
 

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"ryoku-cli/internal/findings"
 	"ryoku-cli/internal/host"
+	"ryoku-cli/internal/ryokuapps"
 	"ryoku-cli/internal/sys"
 	"ryoku-cli/internal/vault"
 	i18n "ryoku-i18n"
@@ -660,14 +661,42 @@ func reportSystemLane(pending []updateItem) {
 		progress.detailf(i18n.T("The base system is current; nothing waiting outside the Ryoku set"))
 		return
 	}
-	command := "sudo pacman -Syu"
+	progress.logf(i18n.T("%d system package(s) waiting from your distribution (kernel included): take them with `%s`"), len(pending), systemLaneCommand(pending))
+}
+
+// systemLaneCommand is the command reportSystemLane hands the user. A plain
+// -Syu aborts on an unowned copy of a path a pending Ryoku package ships
+// (#1151); the --system lane passes the overwrite glob, so it is named instead.
+func systemLaneCommand(pending []updateItem) string {
 	switch updatePackageManager() {
 	case host.XBPS:
-		command = "sudo xbps-install -Syu"
+		return "sudo xbps-install -Syu"
 	case host.DNF:
-		command = "sudo " + host.DNFCommand() + " upgrade -y --refresh"
+		return "sudo " + host.DNFCommand() + " upgrade -y --refresh"
 	}
-	progress.logf(i18n.T("%d system package(s) waiting from your distribution (kernel included): take them with `%s`"), len(pending), command)
+	for _, p := range pending {
+		if strings.HasPrefix(p.Name, "ryoku") && unownedRyokuSeeds() {
+			return "ryoku update --system"
+		}
+	}
+	return "sudo pacman -Syu"
+}
+
+// unownedRyokuSeeds reports whether a path under the overwrite glob exists
+// that no package owns. One pacman call for every match. A var so tests stub it.
+var unownedRyokuSeeds = func() bool {
+	var paths []string
+	for _, g := range strings.Split(RyokuOverwriteGlob, ",") {
+		m, _ := filepath.Glob(g)
+		paths = append(paths, m...)
+	}
+	if len(paths) == 0 {
+		return false
+	}
+	cmd := exec.Command("pacman", append([]string{"-Qo"}, paths...)...)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	out, _ := cmd.CombinedOutput()
+	return strings.Contains(string(out), "No package owns")
 }
 
 // healPackageUpgrade recovers from a failed Ryoku upgrade in place, once. Files
@@ -828,11 +857,15 @@ func unownedFiles(paths []string) []string {
 // ryoku-wifi-powersave, ryoku-hub), their polkit rules, the Plymouth splash
 // theme, the ryoku-owned systemd units, the mkinitcpio install hooks the HOOKS
 // drop-in names, the shipped boot configs under /usr/share/ryoku/boot, the
-// logind lid-switch drop-in, the boot hook, the uinput modules-load drop-in,
-// the backlight udev rule, the lockscreen greeter bundle, the default-apps
-// mimeapps map, and the keyring's D-Bus environment drop-in and Secret Service
-// override. Every ryoku-desktop (re)install --overwrites these, or the first
-// upgrade that starts owning a seeded path aborts the whole transaction
+// logind lid-switch drop-in, the boot hook,
+// the uinput modules-load drop-in, the backlight udev rule, the lockscreen
+// greeter bundle, the default-apps mimeapps map, and the keyring's D-Bus
+// environment drop-in and Secret Service override, the profile user units and
+// polkit actions, the voice engine ryoku-dictation ships, and the service
+// manifest. Each entry stays narrow: --overwrite also lets a package replace a
+// file another package owns. Every ryoku-desktop
+// (re)install --overwrites these, or the first upgrade that starts owning a
+// seeded path aborts the whole transaction
 // ("exists in filesystem") and blocks every update until the files are removed
 // by hand. Keep in sync with the doctor's ryokuSystemGlobs, which clears the
 // same paths on an already-wedged box.
@@ -852,27 +885,50 @@ const RyokuOverwriteGlob = "/usr/bin/ryoku-*," +
 	"/usr/share/ryoku/xdg/dbus-1/services/*," +
 	"/usr/share/ryoku/brand/*," +
 	"/usr/share/ryoku/npmrc," +
-	"/usr/local/share/applications/mimeapps.list"
+	"/usr/local/share/applications/mimeapps.list," +
+	"/usr/lib/systemd/user/ryoku-*," +
+	"/usr/lib/systemd/user/*.wants/ryoku-*," +
+	"/usr/share/polkit-1/actions/dev.ryoku.*," +
+	"/usr/lib/initcpio/hooks/ryoku-*," +
+	"/usr/lib/ryoku/dictation/*," +
+	"/usr/share/doc/ryoku-*/*," +
+	"/usr/share/licenses/ryoku-*/*," +
+	"/usr/share/ryoku/services.tsv"
 
 // systemUpgradeArgs is the user's lane, run only by `ryoku update --system`:
 // the full sysupgrade, kernel included, exactly what `sudo pacman -Syu` does
 // by hand. It keeps the --overwrite glob so a seeded path a Ryoku package now
 // owns cannot abort the transaction here either.
 func systemUpgradeArgs() []string {
+	held := strings.Join(ryokuapps.OffPackages(), ",")
 	switch updatePackageManager() {
 	case host.XBPS:
 		return []string{"sudo", "env", "RYOKU_MANAGED_UPDATE=1", "xbps-install", "-Syu"}
 	case host.DNF:
-		return []string{"sudo", "env", "RYOKU_MANAGED_UPDATE=1", host.DNFCommand(), "upgrade", "-y", "--refresh"}
+		args := []string{"sudo", "env", "RYOKU_MANAGED_UPDATE=1", host.DNFCommand(), "upgrade", "-y", "--refresh"}
+		if held != "" {
+			args = append(args, "--exclude="+held)
+		}
+		return args
 	default:
-		return []string{"sudo", "env", "SNAP_PAC_SKIP=y", "RYOKU_MANAGED_UPDATE=1",
-			"pacman", "-Syu", "--noconfirm", "--overwrite", RyokuOverwriteGlob}
+		return withIgnored([]string{"sudo", "env", "SNAP_PAC_SKIP=y", "RYOKU_MANAGED_UPDATE=1",
+			"pacman", "-Syu", "--noconfirm", "--overwrite", RyokuOverwriteGlob}, held)
 	}
 }
 
-// runAURUpgrade runs `yay -Sua` under the same sleep inhibitor.
+// withIgnored keeps the Ryoku apps turned off in Settings out of a pacman or
+// yay upgrade.
+func withIgnored(args []string, held string) []string {
+	if held == "" {
+		return args
+	}
+	return append(args, "--ignore", held)
+}
+
+// runAURUpgrade runs `yay -Sua` under the same sleep inhibitor. Release-lane
+// apps are foreign packages, which yay would otherwise take from the AUR.
 func runAURUpgrade() error {
-	return runInhibited("AUR package upgrade", []string{"yay", "-Sua", "--noconfirm"})
+	return runInhibited("AUR package upgrade", withIgnored([]string{"yay", "-Sua", "--noconfirm"}, strings.Join(ryokuapps.OffPackages(), ",")))
 }
 
 // flatpakUpdatable reports whether a flatpak update is worth attempting at all:
@@ -1096,10 +1152,25 @@ func updateStage2(pre string, withSystem bool) (err error) {
 		// this boundary; already-loaded wrappers can still use the old daemon to
 		// complete their ordered unlock.
 		if err := runPowerHelper("ryoku-power-cutover", "generation-guard-start"); err != nil {
+			// Nothing has been replaced and the old shell is still up, so hand
+			// the idle and lid owners back instead of leaving the session with
+			// no idle lock until the next login.
+			if shellExpected {
+				if activateErr := activatePowerPolicy(); activateErr != nil {
+					fmt.Fprintf(os.Stderr, i18n.Tf("warning: could not restore the lid policy: %v\n", activateErr))
+				}
+			}
 			progress.fail(err)
 			return err
 		}
 		onAbort("generation-guard", func() { _ = runPowerHelper("ryoku-power-cutover", "generation-guard-stop") })
+		// onAbort runs only on a signal stop. An ordinary failure below would
+		// leave the guard holding both lockscreen locks, so release it here too.
+		defer func() {
+			if err != nil {
+				_ = runPowerHelper("ryoku-power-cutover", "generation-guard-stop")
+			}
+		}()
 	}
 	// stop the shell first: a live quickshell would hot-reload the half-copied
 	// tree mid-swap, re-instantiating the new QML against whatever plugin .so

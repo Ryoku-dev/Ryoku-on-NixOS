@@ -93,4 +93,103 @@ grep -qF 'clock skew' <<<"$out" || fail "wiring did not heal the clock on the re
 grep -qF 'CLOCK-SET' <<<"$out" || fail "wiring did not set the clock before the re-probe"
 grep -qF 'reachable' <<<"$out" || fail "the re-probe after the heal did not report the mirrors reachable"
 
+# --- live keyring made while the clock ran ahead ------------------------------
+# pacman-init builds the live keyring at boot. A hardware clock kept in local
+# time (a Windows dual boot) is hours ahead then, timesyncd steps it back, and
+# gpg refuses to sign with the master key "created in the future", so
+# pacman-key --populate ryoku died at preflight. Real gpg on a throwaway
+# keyring; pacman-key is a thin stand-in for the three calls the installer makes.
+command -v gpg >/dev/null || fail "gpg is needed for the keyring check"
+kr="$(mktemp -d)"
+trap 'gpgconf --homedir "$kr/live" --kill all 2>/dev/null; gpgconf --homedir "$kr/rel" --kill all 2>/dev/null; rm -rf "$kr"' EXIT
+mkdir -m 700 "$kr/live" "$kr/rel"
+gpg --homedir "$kr/rel" --batch --passphrase '' --quick-gen-key 'Release <rel@test>' ed25519 sign never 2>/dev/null
+gpg --homedir "$kr/rel" --armor --export >"$kr/rel.asc"
+fpr="$(gpg --homedir "$kr/rel" --with-colons --list-keys 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
+keymocks='
+pacman-key() {
+  local g=$RYOKU_LIVE_GNUPG
+  case $1 in
+    --init) gpg --homedir "$g" --batch --passphrase "" ${AHEAD:+--faked-system-time "$AHEAD!"} \
+              --quick-gen-key "Pacman Keyring Master Key <pacman@localhost>" ed25519 sign never 2>/dev/null ;;
+    --populate) gpg --homedir "$g" --batch --quiet --import "$KR/rel.asc" 2>/dev/null &&
+                printf "y\ny\n" | gpg --homedir "$g" --command-fd 0 --batch --quiet --lsign-key "$FPR" 2>/dev/null ;;
+    --list-keys) gpg --homedir "$g" --batch --list-keys 2>/dev/null ;;
+  esac
+}
+systemctl() { :; }
+'
+# boot: the clock is 19016s (IST, minus the minutes to the install) ahead
+RYOKU_LIVE_GNUPG="$kr/live" KR="$kr" FPR="$fpr" AHEAD=$(($(date +%s) + 19016)) \
+  bash -c "$keymocks pacman-key --init" || fail "could not build the ahead-of-time keyring fixture"
+if RYOKU_LIVE_GNUPG="$kr/live" KR="$kr" FPR="$fpr" bash -c "$keymocks pacman-key --populate"; then
+  fail "fixture: gpg signed with a master key from the future, so the fixture does not reproduce the bug"
+fi
+rc=0
+out="$(ROOT="$root" RYOKU_LIVE_GNUPG="$kr/live" KR="$kr" FPR="$fpr" MOCKS="$keymocks" bash -c '
+  source "$ROOT/installation/backend/lib/common.sh"
+  source "$ROOT/installation/backend/lib/pacstrap.sh"
+  eval "$MOCKS"
+  set -euo pipefail
+  ryoku_ensure_keyring
+  pacman-key --populate || { echo "POPULATE-FAILED"; exit 1; }
+' 2>&1)" || rc=$?
+[[ $rc -eq 0 ]] || fail "a keyring made while the clock ran ahead must be rebuilt so populate works (rc=$rc): $out"
+grep -qF 'system clock was ahead' <<<"$out" || fail "the keyring rebuild did not say the clock was the cause: $out"
+
+# a healthy keyring is left alone: no rebuild, no second master key
+rc=0
+out="$(ROOT="$root" RYOKU_LIVE_GNUPG="$kr/live" KR="$kr" FPR="$fpr" MOCKS="$keymocks" bash -c '
+  source "$ROOT/installation/backend/lib/common.sh"
+  source "$ROOT/installation/backend/lib/pacstrap.sh"
+  eval "$MOCKS"
+  set -euo pipefail
+  ryoku_ensure_keyring
+' 2>&1)" || rc=$?
+[[ $rc -eq 0 ]] || fail "a healthy keyring must pass (rc=$rc): $out"
+grep -qF 'rebuilding' <<<"$out" && fail "rebuilt a keyring whose master key is not from the future"
+
+# the clock moved back after the preflight check: the failure names the clock
+mkdir -m 700 "$kr/late"
+RYOKU_LIVE_GNUPG="$kr/late" KR="$kr" FPR="$fpr" AHEAD=$(($(date +%s) + 19016)) \
+  bash -c "$keymocks pacman-key --init" || fail "could not build the second ahead-of-time keyring"
+rc=0
+out="$(ROOT="$root" RYOKU_REPO="$root" RYOKU_LIVE_GNUPG="$kr/late" RYOKU_LIVE_KEYRINGS="$kr/keyrings" \
+  KR="$kr" FPR="$fpr" MOCKS="$keymocks" bash -c '
+  source "$ROOT/installation/backend/lib/common.sh"
+  source "$ROOT/installation/backend/lib/deploy.sh"
+  source "$ROOT/installation/backend/lib/pacstrap.sh"
+  eval "$MOCKS"
+  set -euo pipefail
+  ryoku_live_trust_ryoku
+' 2>&1)" || rc=$?
+gpgconf --homedir "$kr/late" --kill all 2>/dev/null || true
+[[ $rc -ne 0 ]] || fail "populate with a master key from the future must fail: $out"
+grep -qF 'system clock moved back' <<<"$out" || fail "the trust failure did not name the clock: $out"
+
+# --- the new system's keyring, made while the clock ran ahead -----------------
+# an offline install has no network to set the clock right, so pacstrap -K dated
+# the target's master key hours ahead. On the installed system, once the clock
+# was right, gpg would not sign with it and keyring updates could not trust new
+# keys. ryoku_target_keyring makes that key a day old; here the install's clock
+# is 19016s ahead and the trust step then runs on the right time.
+rc=0
+out="$(ROOT="$root" RYOKU_TARGET_GNUPG="$kr/target" bash -c '
+  source "$ROOT/installation/backend/lib/common.sh"
+  source "$ROOT/installation/backend/lib/pacstrap.sh"
+  date() { echo $(($(command date +%s) + 19016)); }
+  pacman-key() {
+    [[ $1 == --gpgdir && $3 == --init ]] && gpg --homedir "$2" --batch --passphrase "" \
+      --quick-gen-key "Pacman Keyring Master Key <pacman@localhost>" ed25519 sign never
+  }
+  set -euo pipefail
+  ryoku_target_keyring
+' 2>&1)" || rc=$?
+[[ $rc -eq 0 ]] || fail "ryoku_target_keyring failed (rc=$rc): $out"
+grep -q faked-system-time "$kr/target/gpg.conf" && fail "the target keyring kept the faked clock in gpg.conf"
+gpg --homedir "$kr/target" --batch --quiet --import "$kr/rel.asc" 2>/dev/null
+printf 'y\ny\n' | gpg --homedir "$kr/target" --command-fd 0 --batch --quiet --lsign-key "$fpr" 2>/dev/null ||
+  fail "the new system's keyring cannot trust a key once the clock is right: its master key is from the future"
+gpgconf --homedir "$kr/target" --kill all 2>/dev/null || true
+
 echo "install-clock-skew: all checks passed"

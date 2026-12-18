@@ -4,7 +4,11 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"image"
+	"image/color"
+	"image/png"
 	"math"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -46,7 +50,7 @@ func readScreenText(ctx context.Context, client *wm.Client, window wm.Window, sn
 		}
 		ref := "e" + strconv.Itoa(len(snap.Elements)+1)
 		snap.Elements = append(snap.Elements, uiElement{Ref: ref, Role: "screen text", Name: line.text, Box: b})
-		snap.Refs[ref] = uiRef{Box: b, Area: []int{shot.X + logical(b[0]), shot.Y + logical(b[1]), logical(b[2]), logical(b[3])}}
+		snap.Refs[ref] = uiRef{Name: line.text, Box: b, Area: []int{shot.X + logical(b[0]), shot.Y + logical(b[1]), logical(b[2]), logical(b[3])}}
 	}
 	if len(snap.Elements) == 0 {
 		return false
@@ -95,4 +99,126 @@ func screenLines(tsv []byte) []screenLine {
 		lines = append(lines, screenLine{text: word, box: box})
 	}
 	return lines
+}
+
+type screenWord struct {
+	text, line string
+	box        [4]int // left, top, right, bottom
+}
+
+// readWords is every word tesseract reads in a screenshot, with its line. It
+// reads a copy twice the size: at the agent's scale, small print such as an
+// infobox's "0.02" was missed or read as "0,02".
+var readWords = func(ctx context.Context, path string) []screenWord {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	big := path + ".2x.png"
+	if err := doubled(path, big); err != nil {
+		return nil
+	}
+	defer os.Remove(big)
+	tsv, err := exec.CommandContext(ctx, "tesseract", big, "stdout", "tsv").Output()
+	if err != nil {
+		return nil
+	}
+	var words []screenWord
+	scanner := bufio.NewScanner(bytes.NewReader(tsv))
+	for scanner.Scan() {
+		f := strings.SplitN(scanner.Text(), "\t", 12)
+		if len(f) != 12 || f[0] != "5" || strings.TrimSpace(f[11]) == "" {
+			continue
+		}
+		if b, err := atoiAll(f[6], f[7], f[8], f[9]); err == nil {
+			words = append(words, screenWord{text: strings.TrimSpace(f[11]), line: strings.Join(f[1:5], "/"), box: [4]int{b[0] / 2, b[1] / 2, (b[0] + b[2] + 1) / 2, (b[1] + b[3] + 1) / 2}})
+		}
+	}
+	return words
+}
+
+// snapToWords moves a located box onto the words it names. Jev lands near
+// them, not on them: asked for "Linus Torvalds" it boxed "was a computer
+// science". Of the places the words appear, the nearest one wins. A title cut
+// short in a narrow cell still matches on its first words, two at least, and
+// marks alone such as a dash are skipped on both sides.
+func snapToWords(words []screenWord, label string, near [4]int) ([4]int, bool) {
+	trim := func(s string) string {
+		return strings.ToLower(strings.TrimFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }))
+	}
+	var want []string
+	for _, w := range strings.Fields(label) {
+		if w = trim(w); w != "" {
+			want = append(want, w)
+		}
+	}
+	var seen []screenWord
+	for _, w := range words {
+		if trim(w.text) != "" {
+			seen = append(seen, w)
+		}
+	}
+	cx, cy := (near[0]+near[2])/2, (near[1]+near[3])/2
+	for n := len(want); n >= min(2, len(want)) && n > 0; n-- {
+		best, bestFar := [4]int{}, -1
+		for i := 0; i+n <= len(seen); i++ {
+			box, ok := seen[i].box, true
+			for j, w := range want[:n] {
+				got := seen[i+j]
+				if got.line != seen[i].line || !sameWord(trim(got.text), w) {
+					ok = false
+					break
+				}
+				box = [4]int{min(box[0], got.box[0]), min(box[1], got.box[1]), max(box[2], got.box[2]), max(box[3], got.box[3])}
+			}
+			if !ok {
+				continue
+			}
+			dx, dy := (box[0]+box[2])/2-cx, (box[1]+box[3])/2-cy
+			if far := dx*dx + dy*dy; bestFar < 0 || far < bestFar {
+				best, bestFar = box, far
+			}
+		}
+		if bestFar >= 0 {
+			return best, true
+		}
+	}
+	return [4]int{}, false
+}
+
+// sameWord also takes a word with a footnote stuck on: "0.02.21" is still 0.02.
+func sameWord(got, want string) bool {
+	rest, ok := strings.CutPrefix(got, want)
+	return want != "" && ok && (rest == "" || !unicode.IsLetter([]rune(rest)[0]) && !unicode.IsDigit([]rune(rest)[0]))
+}
+
+// doubled writes a grey copy of a PNG at twice its size, each pixel a 2x2 block.
+func doubled(from, to string) error {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	src, err := png.Decode(in)
+	if err != nil {
+		return err
+	}
+	b := src.Bounds()
+	big := image.NewGray(image.Rect(0, 0, b.Dx()*2, b.Dy()*2))
+	for y := 0; y < b.Dy(); y++ {
+		for x := 0; x < b.Dx(); x++ {
+			g := color.GrayModel.Convert(src.At(b.Min.X+x, b.Min.Y+y)).(color.Gray)
+			big.SetGray(2*x, 2*y, g)
+			big.SetGray(2*x+1, 2*y, g)
+			big.SetGray(2*x, 2*y+1, g)
+			big.SetGray(2*x+1, 2*y+1, g)
+		}
+	}
+	out, err := os.Create(to)
+	if err != nil {
+		return err
+	}
+	if err := png.Encode(out, big); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
 }
