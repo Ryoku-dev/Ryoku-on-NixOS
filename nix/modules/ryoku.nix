@@ -602,32 +602,39 @@ EOF
     ];
   };
 
-  qtQmlPath = lib.makeSearchPath "lib/qt-6/qml" [
-    qtPkgs.qt6.qtdeclarative
-    qtPkgs.qt6.qtmultimedia
-    qtPkgs.qt6.qtquick3d
-    qtPkgs.qt6.qtwayland
-    qtPkgs.qt6.qt5compat
-    qtPkgs.qt6.qtsvg
-    qtPkgs.qt6.qtimageformats
-    qtPkgs.kdePackages.kirigami.unwrapped
-    qtPkgs.kdePackages.syntax-highlighting
+  qtQmlPathFor = p: lib.makeSearchPath "lib/qt-6/qml" [
+    p.qt6.qtdeclarative
+    p.qt6.qtmultimedia
+    p.qt6.qtquick3d
+    p.qt6.qtwayland
+    p.qt6.qt5compat
+    p.qt6.qtsvg
+    p.qt6.qtimageformats
+    p.kdePackages.kirigami.unwrapped
+    p.kdePackages.syntax-highlighting
   ];
 
+  qtQmlPath = qtQmlPathFor qtPkgs;
+
+  # ryoku-qs uses Ryoku's locked Quickshell (0.3.2), not Hyperion's pinned
+  # 0.3.0, and matches its Qt QML and plugin paths to that package set.
+  ryokuQsPkgs = ryokuNixpkgs;
+  ryokuQsQuickshell = ryokuQsPkgs.quickshell;
+  ryokuQsQtQmlPath = qtQmlPathFor ryokuQsPkgs;
 
   # Direct QML surfaces launched by the compositor do not inherit the
   # ryoku-shell systemd unit's QML import environment. Give them one Nix-native
   # entry point backed by the exact Quickshell and QML closure of this generation.
   ryokuQs = pkgs.writeShellScriptBin "ryoku-qs" ''
-    export QML_IMPORT_PATH="${qmlRoot}:${qtQmlPath}''${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
-    export QML2_IMPORT_PATH="${qmlRoot}:${qtQmlPath}''${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}"
+    export QML_IMPORT_PATH="${qmlRoot}:${ryokuQsQtQmlPath}''${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
+    export QML2_IMPORT_PATH="${qmlRoot}:${ryokuQsQtQmlPath}''${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}"
 
-    export QT_PLUGIN_PATH="${qtPkgs.qt6.qtimageformats}/lib/qt-6/plugins:${qtPkgs.qt6.qtbase}/lib/qt-6/plugins''${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
+    export QT_PLUGIN_PATH="${ryokuQsPkgs.qt6.qtimageformats}/lib/qt-6/plugins:${ryokuQsPkgs.qt6.qtbase}/lib/qt-6/plugins''${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
 
     ${lib.optionalString cfg.softwareRendering ''
       export QT_QUICK_BACKEND=software
     ''}
-    exec ${ryokuQuickshell}/bin/qs "$@"
+    exec ${ryokuQsQuickshell}/bin/qs "$@"
   '';
 
   optionalPkg = name:
