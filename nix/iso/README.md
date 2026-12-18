@@ -148,6 +148,7 @@ From the repository root:
 
 ```bash
 nix build .#ryoku-iso
+nix build .#ryoku-iso-offline
 ```
 
 A manual run of the **NixOS ISO** workflow also uploads the image as a GitHub Actions artifact.

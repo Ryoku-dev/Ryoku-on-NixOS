@@ -143,6 +143,28 @@ func TestISOKernelChoicesMatchBackendContract(t *testing.T) {
 	}
 }
 
+func TestOfflineISOFlow(t *testing.T) {
+	m := isoModelForProfile(defaultOptions(), true)
+	m.picks["disk"] = "/dev/vda"
+	for _, want := range []string{"disk", "partitioning", "password", "review", "confirm"} {
+		if m.current().key != want {
+			t.Fatalf("expected %s, got %s", want, m.current().key)
+		}
+		m.next()
+	}
+	m.back()
+	m.back()
+	if m.current().key != "password" {
+		t.Fatal("back from review should return to password")
+	}
+	args := strings.Join(m.backendArgs(), " ")
+	for _, want := range []string{"--username ryoku", "--kernel latest", "--browser firefox", "--apps prompt,fastfetch", "--compositor niri", "--confirm-disk /dev/vda"} {
+		if !strings.Contains(args, want) {
+			t.Fatalf("missing %s in %s", want, args)
+		}
+	}
+}
+
 func TestISOBackendArgsAreFullyNonInteractive(t *testing.T) {
 	o := defaultOptions()
 	o.iso = true
@@ -478,7 +500,12 @@ func TestInstallerCompositors(t *testing.T) {
 }
 
 func TestISOPartitioning(t *testing.T) {
-	m := newISOModel(options{iso: true})
+	t.Run("online", func(t *testing.T) { testPartitioning(t, false, "filesystem") })
+	t.Run("offline", func(t *testing.T) { testPartitioning(t, true, "password") })
+}
+
+func testPartitioning(t *testing.T, offline bool, nextStep string) {
+	m := isoModelForProfile(options{iso: true}, offline)
 	m.disks = []isoDisk{{Path: "/dev/vda", Size: minISODiskBytes}}
 	m.gotoKey("disk")
 	key := func(k string) {
@@ -490,7 +517,7 @@ func TestISOPartitioning(t *testing.T) {
 		t.Fatal("missing partitioning choices")
 	}
 	key("enter")
-	if m.current().key != "filesystem" {
+	if m.current().key != nextStep {
 		t.Fatal("wipe must skip individual partitions")
 	}
 	key("esc")
@@ -506,7 +533,7 @@ func TestISOPartitioning(t *testing.T) {
 	key("enter")
 	key("enter")
 	args := strings.Join(m.backendArgs(), " ")
-	if m.current().key != "filesystem" || strings.Contains(args, "--confirm-disk") {
+	if m.current().key != nextStep || strings.Contains(args, "--confirm-disk") {
 		t.Fatal(args)
 	}
 	for _, want := range []string{"--partitioning manual", "--root-partition /dev/vda3", "--boot-partition /dev/vda1", "--boot-action reuse", "--partition-snapshot layout", "--confirm-root /dev/vda3"} {

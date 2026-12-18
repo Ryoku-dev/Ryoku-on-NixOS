@@ -465,6 +465,7 @@ exit 0
 """,
     "lsblk": r"""
 case "$*" in
+  -dnro\ PARTUUID\ *) echo '00112233-4455-6677-8899-aabbccddeeff' ;;
   *PARTUUID*)
     if [ -n "$STUB_CHANGED" ] && grep -q 'nix build' "$STUB_LOG"; then
       echo "$STUB_CHANGED"
@@ -551,7 +552,7 @@ class ISOPreflightPlanTests(unittest.TestCase):
         return result.stdout + result.stderr, self.log.read_text()
 
     def manual(self, fs="vfat", action="reuse", root="/dev/fakedisk3",
-               confirm="/dev/fakedisk3", size=45, **env):
+               confirm="/dev/fakedisk3", size=45, profile=None, **env):
         self.plan.write_text(plan_text(["etc"], "10.0 GiB"))
         part = dict(type="part", pkname="fakedisk", ro=False)
         devices = [
@@ -573,7 +574,7 @@ class ISOPreflightPlanTests(unittest.TestCase):
         inventory = json.loads(scan.stdout)
         self.assertNotIn("/dev/fakedisk2", str(inventory))
         result = subprocess.run(args + [
-            "--yes", "--gpu", "none", "--apps", "none", "--partitioning", "manual",
+            "--yes", "--gpu", "none", *(profile or ["--apps", "none"]), "--partitioning", "manual",
             "--root-partition", root, "--boot-partition", "/dev/fakedisk1",
             "--boot-action", action, "--confirm-root", confirm,
             "--partition-snapshot", inventory["snapshot"],
@@ -585,6 +586,50 @@ class ISOPreflightPlanTests(unittest.TestCase):
         for unexpected in ("parted", "sgdisk", "/dev/fakedisk2"):
             self.assertNotIn(unexpected, calls)
         return result.stdout + result.stderr, calls
+
+    def test_offline_payload_before_erase_and_install_without_flake(self):
+        payload = self.tmp / "payload"
+        switch = payload / "system/bin/switch-to-configuration"
+        switch.parent.mkdir(parents=True)
+        switch.touch(mode=0o755)
+        for name in ("hardware-configuration.nix", "install-values.nix", "flake.lock"):
+            (payload / name).write_text("# bundled\n")
+        self.script.write_text(self.script.read_text()
+                               .replace("/etc/ryoku/offline", str(payload))
+                               .replace("/sys/firmware/efi", str(payload)))
+        for name in ("mount", "umount", "install", "chown", "sync", "nixos-install", "nix", "curl"):
+            stub = self.tmp / "stubs" / name
+            stub.write_text(f'#!{shutil.which("bash")}\necho "{name} $*" >> "$STUB_LOG"\n'
+                            + ('exit "$VERIFY_RC"\n' if name == "nix" else 'exit 0\n'))
+            stub.chmod(0o755)
+        profile = ["--kernel", "latest", "--compositor", "niri", "--browser", "firefox",
+                   "--apps", "prompt,fastfetch"]
+        args = [shutil.which("bash"), str(self.script), "--iso", "--yes", "--disk", "/dev/fakedisk",
+                "--confirm-disk", "/dev/fakedisk", *profile]
+        for rc in (1, 0):
+            self.log.write_text("")
+            result = subprocess.run(args, env=dict(self.env, VERIFY_RC=str(rc), STUB_DISK_RC="0"),
+                                    capture_output=True, text=True, timeout=30)
+            calls = self.log.read_text()
+            self.assertIn("nix store verify --offline --recursive", calls, result.stderr)
+            self.assertNotIn("curl ", calls)
+            self.assertNotIn("flake", calls)
+            if rc:
+                self.assertNotIn("wipefs", calls)
+                self.assertNotEqual(result.returncode, 0)
+            else:
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("mkfs.ext4 -F -L RYOKU_ROOT", calls)
+                self.assertIn("mkfs.fat -F 32 -n RYOKU_ESP", calls)
+                self.assertIn(f"--system {payload}/system --no-channel-copy", calls)
+
+        self.log.write_text("")
+        output, calls = self.manual(profile=profile, VERIFY_RC="0")
+        self.assertIn("@@RYOKU_DONE", output)
+        self.assertIn("mkfs.ext4 -F -L RYOKU_ROOT /dev/fakedisk3", calls)
+        self.assertNotIn("mkfs.fat", calls)
+        self.assertIn("/etc/ryoku/esp-partuuid", calls)
+        self.assertIn(f"--system {payload}/system", calls)
 
     def test_manual_reuses_efi_and_formats_only_root(self):
         output, calls = self.manual()

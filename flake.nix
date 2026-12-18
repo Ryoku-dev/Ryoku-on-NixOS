@@ -679,6 +679,21 @@ EOF
         modules = [ ./nix/iso ];
       };
 
+      offlineTarget = nixpkgs.lib.nixosSystem {
+        inherit system;
+        specialArgs = {
+          inputs = { };
+          install = import ./nix/iso/offline-values.nix;
+        };
+        modules = [
+          ryokuNixosModule
+          ./nix/iso-configs/ryoku.nix
+          ./nix/iso-configs/configuration.nix
+          ./nix/iso/offline-hardware.nix
+          { disabledModules = [ ./nix/iso-configs/hardware-configuration.nix ./nix/iso-configs/pkgs.nix ]; }
+        ];
+      };
+
       mkIsoConfigSystem = {
         gpuVendors ? [ ],
         firmware ? "uefi",
@@ -722,6 +737,10 @@ EOF
 
       # Keep the previous ISO output as an alias for existing build scripts.
       nixosConfigurations.ryoku-iso = mkRyokuIso "main";
+      nixosConfigurations.ryoku-iso-offline = (mkRyokuIso "main").extendModules {
+        specialArgs.offlineSystem = offlineTarget.config.system.build.toplevel;
+        modules = [ ./nix/iso/offline.nix ];
+      };
       nixosConfigurations.ryoku-iso-stable = self.nixosConfigurations.ryoku-iso;
 
       # Evaluation-only configuration: never activated by the installer.
@@ -786,6 +805,22 @@ EOF
         ryoku-install = ryokuInstall;
         ryoku-install-backend = ryokuInstallBackend;
         ryoku-iso = self.nixosConfigurations.ryoku-iso.config.system.build.isoImage;
+        ryoku-iso-offline = let
+          live = self.nixosConfigurations.ryoku-iso-offline.config;
+          isoName = "${live.image.baseName}-offline.iso";
+        in live.system.build.isoImage.overrideAttrs (old: {
+          inherit isoName;
+          name = isoName;
+          buildCommandPath = pkgs.writeText "make-offline-iso.sh" ''
+            source ${old.buildCommandPath}
+            bytes=$(stat -c %s "$out/iso/$isoName")
+            echo "Offline ISO: $bytes bytes"
+            if (( bytes > 7000000000 )); then
+              echo "Offline ISO exceeds 7 GB" >&2
+              exit 1
+            fi
+          '';
+        });
         ryoku-iso-stable = self.nixosConfigurations.ryoku-iso-stable.config.system.build.isoImage;
         # The system a default install builds; nix-cache.yml pushes it to the
         # binary cache so installs and updates download Ryoku instead of
