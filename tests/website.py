@@ -60,4 +60,25 @@ assert {"top", "what", "status", "install", "showcase", "faq", "faq-flakes"} <= 
 assert "nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install" in (SITE / "index.html").read_text()
 assert "nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install -- --dry-run" in (SITE / "install.html").read_text()
 assert "v2-0-0" in pages[SITE / "patch-notes.html"].ids
-print(f"Checked {len(pages)} pages, {len(exhibits)} exhibits, local links, shaders and installer commands.")
+foundry = (SITE / "js/foundry.js").read_text()
+assert "name: 'aethctl', role: 'Creator & lead developer'" in foundry
+assert "name: 'feelyourwarmth', role: 'Lead maintainer'" in foundry
+assert "name: 'The testers'" in foundry
+assert "name: 'NixOS'" in foundry
+assert "name: 'Upstream Ryoku'" in foundry
+boxes = re.findall(r"box: \[([^\]]+)\], near: ([\d.]+)", foundry)
+assert len(boxes) == len(re.findall(r"quote: '", foundry)) == 9
+for box, near in boxes:
+    x1, y1, x2, y2 = map(float, box.split(","))
+    assert 0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1 and 0 <= float(near) <= 1
+for href in re.findall(r"url: '([^']+)'", foundry):
+    url = urlsplit(href)
+    if not url.scheme:
+        page = SITE / url.path
+        assert page in pages, href
+        if url.fragment:
+            assert url.fragment in pages[page].ids, href
+for name in ("foundry-of-winter.webp", "foundry-depth.webp", "room-still.webp"):
+    assert (SITE / "assets/hyperion" / name).is_file()
+
+print(f"Checked {len(pages)} pages, {len(exhibits)} exhibits, {len(boxes)} story hotspots, local links, shaders and installer commands.")

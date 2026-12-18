@@ -1,42 +1,33 @@
 import { bitmap, texture, program, locations, clamp, smooth, mix, immersive, resize, motion } from './gl.js';
+import { hotspots } from './foundry.js';
 
 const room = document.querySelector('.room');
 const stage = document.querySelector('.room-stage');
 const canvas = document.querySelector('#room-canvas');
 const lens = document.querySelector('#lens');
 const lensLink = document.querySelector('#lens-link');
-const hotspots = [
-  { name: 'aethctl', note: 'Lead maintainer of Ryoku on NixOS.', url: 'https://github.com/aethctl', box: [.904,.074,.995,.552], near: .212 },
-  { name: 'neur0map', note: 'Explore the upstream project and its contributors.', url: 'https://github.com/neur0map', box: [.532,.096,.664,.308], near: .42 },
-  { name: 'dodo986', note: 'Part of the Ryoku community behind Hyperion.', url: 'https://github.com/dodo986', box: [.832,.098,.902,.534], near: .212 },
-  { name: 'NixOS', note: 'Reproducible desktop configuration through the Nix flake.', url: 'install.html', box: [.42,.865,.575,.99], near: .5 },
-  { name: 'The collection', note: 'Explore subshells, themes, cards and community desktops.', url: 'showroom.html', box: [.637,.312,.684,.38], near: .41 },
-  { name: 'Generations', note: 'NixOS keeps system generations available when you rebuild.', url: 'install.html#update', box: [.643,.78,.716,.945], near: .55 },
-  { name: 'Subshells', note: 'Different ways to inhabit the same desktop.', url: 'showroom.html#gallery', box: [.285,.692,.408,.84], near: .388 },
-  { name: 'Hyperion', note: 'Ryoku v2 brings a new desktop experience to NixOS.', url: 'https://ryoku.dev/', box: [.398,.295,.504,.425], near: .01 },
-  { name: 'Your configuration', note: 'Your hardware and system configuration remain yours to manage.', url: 'install.html#before', box: [.565,.475,.64,.625], near: .45 }
-];
 
 const grid = document.querySelector('#discovery-grid');
-hotspots.forEach(({name, note, url}) => {
+hotspots.forEach(({name, role, quote, note, object, url}) => {
   const card = document.createElement('article');
   card.className = 'discovery-card';
-  const h = document.createElement('h3'), p = document.createElement('p'), a = document.createElement('a');
+  const h = document.createElement('h3'), subtitle = document.createElement('p');
+  const line = document.createElement('blockquote'), p = document.createElement('p'), a = document.createElement('a');
   h.textContent = name;
+  subtitle.className = 'discovery-role';
+  subtitle.textContent = role + ' · ' + object;
+  line.textContent = '“' + quote + '”';
   p.textContent = note;
   a.textContent = 'Learn more ↗';
   a.href = url;
-  card.append(h, p, a);
+  card.append(h, subtitle, line, p, a);
   grid.append(card);
 });
 
 const pointer = { x: 0, y: 0, active: false };
 let frame = 0, running = false, visible = true, failed = false;
 const reduce = motion;
-const textureNames = {
-  uTone: 'tone', uToneRoom: 'tone-room', uToneWall: 'tone-wall', uMaps: 'maps',
-  uCuts: 'cuts', uGate: 'gate', uOil: 'painting-2048', uWall: 'wall'
-};
+const textureNames = { uOil: 'foundry-of-winter', uDepth: 'foundry-depth' };
 
 function updatePointer(event) {
   if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
@@ -57,7 +48,7 @@ function camera(w, h, t) {
   const nx = pointer.active ? (pointer.x / w - .5) * .062 : 0;
   const ny = pointer.active ? (pointer.y / h - .5) * .03 : 0;
   return {
-    x: mix(0, -.03, t) + nx, y: mix(.034, .05, t) + ny, z: .44 * t,
+    x: mix(0, -.03, t) + nx, y: mix(.034, .05, t) + ny, z: .40 * t,
     wide: mix(homeWidth, installWidth, t),
     panX: mix(.4965 - homeWidth / 2, .42 - installWidth / 2, t),
     panY: mix(Math.min(0, (1 - aspect * homeWidth) / 2) - .018, .42 * aspect * installWidth - .545, t)
@@ -81,9 +72,9 @@ function findHotspot(c,w,h) {
   ).sort((a,b) => (a.rect[2]-a.rect[0])*(a.rect[3]-a.rect[1]) - (b.rect[2]-b.rect[0])*(b.rect[3]-b.rect[1]))[0];
 }
 
-let box = [0,0,0,0], reveal = 0, lastHotspot;
+let box = [0,0,0,0], reveal = 0, lastHotspot = null;
 function drawLens(c, w, h, dpr, gl, u, dt) {
-  const canReveal = pointer.active && !reduce.matches;
+  const canReveal = pointer.active && !reduce.matches && stage.getBoundingClientRect().top >= -1;
   const target = canReveal ? findHotspot(c,w,h) : null;
   const desired = target ? target.rect.map((value,i) => clamp(value, 8, i%2 ? h-8 : w-8))
     : [pointer.x-22,pointer.y-22,pointer.x+22,pointer.y+22];
@@ -99,19 +90,51 @@ function drawLens(c, w, h, dpr, gl, u, dt) {
   lens.style.top = box[1] + 'px';
   lens.style.width = Math.max(1,box[2]-box[0]) + 'px';
   lens.style.height = Math.max(1,box[3]-box[1]) + 'px';
-  lens.querySelector('.lens-label').textContent = target ? target.item.name : 'Explore';
-  lens.querySelector('.lens-coordinates').textContent = target ? 'Open ↗' :
-    Math.round(pointer.x / w * 2880) + ' · ' + Math.round(pointer.y / h * 1620);
-  lens.querySelector('.lens-note').textContent = target?.item.note ?? '';
-  lens.querySelector('.lens-note').hidden = !target;
-  lensLink.hidden = !target || !canReveal;
-  if (target && canReveal) {
-    lensLink.style.cssText = 'left:'+box[0]+'px;top:'+box[1]+'px;width:'+Math.max(1,box[2]-box[0])+'px;height:'+Math.max(1,box[3]-box[1])+'px';
-    if (lastHotspot !== target.item) {
-      lensLink.href = target.item.url;
-      lensLink.setAttribute('aria-label', target.item.name);
-      lastHotspot = target.item;
+  const label = lens.querySelector('.lens-label');
+  const note = lens.querySelector('.lens-note');
+  const item = target?.item;
+  if (item !== lastHotspot) {
+    lens.querySelector('.lens-name').textContent = item?.name ?? 'Explore';
+    lens.querySelector('.lens-role').textContent = item?.role ?? '';
+    lens.querySelector('.lens-role').hidden = !item;
+    lens.querySelector('.lens-quote').textContent = item ? '“' + item.quote + '”' : '';
+    lens.querySelector('.lens-context').textContent = item?.note ?? '';
+    if (item) {
+      lensLink.href = item.url;
+      lensLink.setAttribute('aria-label', item.name + ', ' + item.role);
     }
+    lastHotspot = item;
+  }
+  label.style.top = box[1] < 125 ? (box[3] - box[1]) + 'px' : '0';
+  label.style.transform = box[1] < 125 ? 'none' : 'translateY(-100%)';
+  const coordinates = lens.querySelector('.lens-coordinates');
+  coordinates.textContent = item ? 'Open ↗' :
+    Math.round(pointer.x / w * 2880) + ' · ' + Math.round(pointer.y / h * 1620);
+  coordinates.hidden = false;
+  note.hidden = !item;
+  if (item) {
+    const noteWidth = Math.min(270,w*.3);
+    note.style.width = noteWidth + 'px';
+    const noteHeight = note.offsetHeight;
+    const right = box[2]+12, left = box[0]-noteWidth-12;
+    let noteX, noteY;
+    if (right+noteWidth <= w-12) {
+      noteX = right;
+      noteY = clamp(box[1]+20,82,Math.max(82,h-noteHeight-16));
+    } else if (left >= 12) {
+      noteX = left;
+      noteY = clamp(box[1]+20,82,Math.max(82,h-noteHeight-16));
+    } else {
+      noteX = clamp(box[0],12,w-noteWidth-12);
+      noteY = box[3]+noteHeight+52 < h ? box[3]+45 :
+        Math.max(82,box[1]-noteHeight-48);
+    }
+    note.style.left = (noteX-box[0])+'px';
+    note.style.top = (noteY-box[1])+'px';
+  }
+  lensLink.hidden = !item || !canReveal;
+  if (item && canReveal) {
+    lensLink.style.cssText = 'left:'+box[0]+'px;top:'+box[1]+'px;width:'+Math.max(1,box[2]-box[0])+'px;height:'+Math.max(1,box[3]-box[1])+'px';
   }
 }
 
@@ -135,7 +158,7 @@ async function init() {
     gl.useProgram(p);
     const u = locations(gl,p);
     entries.forEach(([uniform],i) => {
-      texture(gl,i,images[i],{mipmap:uniform !== 'uMaps'});
+      texture(gl,i,images[i],{mipmap:uniform === 'uOil'});
       gl.uniform1i(u(uniform),i);
       images[i].close();
     });
