@@ -76,8 +76,9 @@ on:
 permissions:
   contents: read
 
+# A push to main must not cancel a manual ISO build that is hours in.
 concurrency:
-  group: nix-iso-${{ github.ref }}
+  group: nix-iso-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
