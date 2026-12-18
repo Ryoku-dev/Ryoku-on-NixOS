@@ -22,14 +22,11 @@ cd "$repo"
 # legitimate copies of the wm module, and the standalone apps in apps/ run on
 # any desktop, so they probe compositors on purpose.
 ex=(
-<<<<<<< port (main)
 	# The host selects and starts the compositor. Its tests assert that choice.
 	':(exclude)nix/modules/ryoku.nix'
 	':(exclude)nix/tests/'
 	':(exclude)website/'
-=======
 	':(exclude)apps/*'
->>>>>>> upstream Ryoku 2.0.2 (3e6d1ca)
 	':(exclude)bin/ryoku-dev-verify-wm-isolation'
 	':(exclude)*.md'
 	':(exclude)*CHANGELOG*'

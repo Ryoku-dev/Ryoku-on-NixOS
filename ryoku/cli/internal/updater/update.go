@@ -857,13 +857,6 @@ func unownedFiles(paths []string) []string {
 // ryoku-wifi-powersave, ryoku-hub), their polkit rules, the Plymouth splash
 // theme, the ryoku-owned systemd units, the mkinitcpio install hooks the HOOKS
 // drop-in names, the shipped boot configs under /usr/share/ryoku/boot, the
-<<<<<<< port (main)
-// logind lid-switch drop-in, the boot hook, the uinput modules-load drop-in,
-// the backlight udev rule, the lockscreen greeter bundle, the default-apps
-// mimeapps map, and the keyring's D-Bus environment drop-in and Secret Service
-// override. Every ryoku-desktop (re)install --overwrites these, or the first
-// upgrade that starts owning a seeded path aborts the whole transaction
-=======
 // logind lid-switch drop-in, the boot hook,
 // the uinput modules-load drop-in, the backlight udev rule, the lockscreen
 // greeter bundle, the default-apps mimeapps map, and the keyring's D-Bus
@@ -873,7 +866,6 @@ func unownedFiles(paths []string) []string {
 // file another package owns. Every ryoku-desktop
 // (re)install --overwrites these, or the first upgrade that starts owning a
 // seeded path aborts the whole transaction
->>>>>>> upstream Ryoku 2.0.2 (3e6d1ca)
 // ("exists in filesystem") and blocks every update until the files are removed
 // by hand. Keep in sync with the doctor's ryokuSystemGlobs, which clears the
 // same paths on an already-wedged box.
