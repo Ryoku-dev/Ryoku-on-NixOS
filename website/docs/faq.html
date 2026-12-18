@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#12110f">
+  <meta name="description" content="Answers to the questions people actually ask.">
+  <title>Questions people have actually asked · Ryoku on NixOS</title>
+  <link rel="stylesheet" href="../hyperion.css">
+  <link rel="stylesheet" href="../handbook.css">
+  <link rel="icon" href="../assets/sigil.svg" type="image/svg+xml">
+  <script type="module" src="../js/site.js"></script>
+  <script type="module" src="../js/handbook.js"></script>
+</head>
+<body class="handbook-body">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="../" aria-label="Ryoku on NixOS home"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <button class="nav-toggle" aria-expanded="false" aria-controls="navigation" type="button">Menu</button>
+    <nav id="navigation" class="nav" aria-label="Primary navigation"><a href="../install.html">Install</a><a href="../showroom.html">Showroom</a>
+      <a href="index.html">Docs</a><a href="faq.html" aria-current="page">FAQ</a>
+      <a href="../patch-notes.html">Changelog</a><a href="https://ryoku.dev/">Ryoku</a>
+      <a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub ↗</a></nav>
+  </header>
+  <main id="main" class="handbook-layout">
+    <aside class="handbook-sidebar">
+      <a class="handbook-back" href="index.html">← All documentation</a>
+      <div class="handbook-search">
+      <form class="handbook-search-form" role="search">
+        <label class="search-label" for="handbook-search">Search documentation</label>
+        <input id="handbook-search" class="handbook-query" type="search" placeholder="Find a topic…" autocomplete="off" aria-controls="handbook-results">
+        <kbd>/</kbd>
+      </form>
+      <div class="handbook-results" id="handbook-results" hidden>
+        <p class="search-status" role="status" aria-live="polite"></p>
+        <ul class="search-results"></ul>
+      </div>
+    </div>
+      <button class="handbook-nav-toggle" type="button" aria-expanded="false" aria-controls="handbook-topics">Browse topics +</button>
+      <nav id="handbook-topics" aria-label="Documentation topics" class="handbook-nav"><div class="handbook-nav-group"><h2>Getting started</h2><a href="start-here.html">Start here</a><a href="before-you-install.html">Before you install</a><a href="install.html">Install Ryoku on NixOS</a><a href="install-from-iso.html">Installing from a USB drive</a></div><div class="handbook-nav-group"><h2>Make it yours</h2><a href="first-boot.html">Your first 10 minutes</a><a href="personalise.html">Make Ryoku yours</a><a href="applications.html">Apps and software</a></div><div class="handbook-nav-group"><h2>NixOS reference</h2><a href="updates.html">Updates and rebuilds</a><a href="commands.html">Commands that matter</a><a href="glossary.html">Words explained simply</a></div><div class="handbook-nav-group"><h2>Help and recovery</h2><a href="faq.html" aria-current="page">Questions people have actually asked</a><a href="troubleshooting.html">Fix common problems</a><a href="recovery.html">Recovering a broken system</a><a href="contributing.html">Contributing to the Ryoku on NixOS handbook</a></div></nav>
+    </aside>
+    <article class="handbook-article">
+      <header class="handbook-article-head">
+        <a class="handbook-breadcrumb" href="index.html">Documentation</a><span aria-hidden="true"> › </span><span>Help and recovery</span>
+        <h1>Questions people have actually asked</h1>
+      </header>
+      <nav class="handbook-mobile-toc" aria-label="On this page"><details><summary>On this page</summary><a class="toc-level-2" href="#can-i-install-ryoku-from-windows-by-opening-an-exe">Can I install Ryoku from Windows by opening an .exe?</a><a class="toc-level-2" href="#will-it-delete-windows">Will it delete Windows?</a><a class="toc-level-2" href="#do-i-have-to-know-how-to-code">Do I have to know how to code?</a><a class="toc-level-2" href="#what-is-a-flake-and-why-does-the-installer-need-one">What is a flake, and why does the installer need one?</a><a class="toc-level-2" href="#is-nixos-the-same-as-arch-linux">Is NixOS the same as Arch Linux?</a><a class="toc-level-2" href="#which-is-better-hyprland-or-niri">Which is better, Hyprland or Niri?</a><a class="toc-level-2" href="#can-i-use-nvidia-graphics">Can I use NVIDIA graphics?</a><a class="toc-level-2" href="#can-i-undo-an-update">Can I undo an update?</a><a class="toc-level-2" href="#how-do-i-update-ryoku">How do I update Ryoku?</a><a class="toc-level-2" href="#where-can-i-ask-for-help">Where can I ask for help?</a></details></nav>
+      <div class="handbook-prose"><h2 id="can-i-install-ryoku-from-windows-by-opening-an-exe">Can I install Ryoku from Windows by opening an <code>.exe</code>?</h2>
+<p>No. Ryoku on NixOS is a Linux desktop, not a Windows application. If you're on Windows, read <a href="before-you-install.html">Before you install</a> first.</p>
+<h2 id="will-it-delete-windows">Will it delete Windows?</h2>
+<p>The <strong>guided Ryoku installer for an existing NixOS system</strong> does not format disks or install a new operating system. The separate .iso erases the disk you select. These are different processes. See <a href="install-from-iso.html">The installer USB</a>.</p>
+<h2 id="do-i-have-to-know-how-to-code">Do I have to know how to code?</h2>
+<p>No. You can use the desktop and personalise much of it through Ryoku Hub and RyoStore. Understanding a few configuration basics becomes useful when you want to manage system packages or customise NixOS itself.</p>
+<h2 id="what-is-a-flake-and-why-does-the-installer-need-one">What is a flake, and why does the installer need one?</h2>
+<p>A flake describes your Nix configuration and records the revisions of its dependencies. The guided Ryoku installer currently targets an <strong>existing flake-based NixOS installation</strong>. Read <a href="glossary.html">Words explained simply</a>.</p>
+<h2 id="is-nixos-the-same-as-arch-linux">Is NixOS the same as Arch Linux?</h2>
+<p>No. Ryoku aims to provide the same desktop experience on both, but Arch uses Pacman and its own system tools while NixOS uses Nix packages and declarative system configurations.</p>
+<h2 id="which-is-better-hyprland-or-niri">Which is better, Hyprland or Niri?</h2>
+<p>Neither is universally better. Both are tiling window managers, and Ryoku supports both. Choose whichever layout you prefer, then learn it gradually.</p>
+<h2 id="can-i-use-nvidia-graphics">Can I use NVIDIA graphics?</h2>
+<p>The port aims to support supported Linux graphics hardware, including NVIDIA systems, but a particular card and driver setup may need additional NixOS configuration. The guided Ryoku installer does not take ownership of your existing graphics driver configuration. Check your hardware before assuming everything will work.</p>
+<h2 id="can-i-undo-an-update">Can I undo an update?</h2>
+<p>NixOS often keeps older system generations that can be selected during boot or used for recovery. They're not a substitute for personal file backups. Read <a href="recovery.html">Recovery</a>.</p>
+<h2 id="how-do-i-update-ryoku">How do I update Ryoku?</h2>
+<p>For a standard installer managed setup, use <code>ryoku update</code>. See <a href="updates.html">Updates and rebuilds</a> for what that does and when to use NixOS rebuild commands instead.</p>
+<h2 id="where-can-i-ask-for-help">Where can I ask for help?</h2>
+<p>Use the <a href="https://discord.gg/xvr69NRsmt">Ryoku Discord</a> (recommended) or <a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS/issues">open an issue</a> with your hardware, steps to reproduce and an exact error message. Hide passwords, tokens and other private information from screenshots and logs.</p>
+</div>
+      <nav class="handbook-next" aria-label="Related topics"><a href="glossary.html"><small>Previous</small><strong>← Words explained simply</strong></a><a href="troubleshooting.html"><small>Next</small><strong>Fix common problems →</strong></a></nav>
+      <div class="handbook-attribution">
+        <a href="https://github.com/Ryoku-dev/NixOS-Documentation/blob/a86917950766cbe02912baec5eb2d0f28507d46f/guides/faq.md">View source ↗</a>
+        <a href="https://github.com/Ryoku-dev/NixOS-Documentation/edit/main/guides/faq.md">Improve this page ↗</a>
+        <a href="sources/guides/faq.md.txt">Markdown source</a>
+      </div>
+    </article>
+    <aside class="handbook-outline"><h2>On this page</h2><nav aria-label="On this page"><a class="toc-level-2" href="#can-i-install-ryoku-from-windows-by-opening-an-exe">Can I install Ryoku from Windows by opening an .exe?</a><a class="toc-level-2" href="#will-it-delete-windows">Will it delete Windows?</a><a class="toc-level-2" href="#do-i-have-to-know-how-to-code">Do I have to know how to code?</a><a class="toc-level-2" href="#what-is-a-flake-and-why-does-the-installer-need-one">What is a flake, and why does the installer need one?</a><a class="toc-level-2" href="#is-nixos-the-same-as-arch-linux">Is NixOS the same as Arch Linux?</a><a class="toc-level-2" href="#which-is-better-hyprland-or-niri">Which is better, Hyprland or Niri?</a><a class="toc-level-2" href="#can-i-use-nvidia-graphics">Can I use NVIDIA graphics?</a><a class="toc-level-2" href="#can-i-undo-an-update">Can I undo an update?</a><a class="toc-level-2" href="#how-do-i-update-ryoku">How do I update Ryoku?</a><a class="toc-level-2" href="#where-can-i-ask-for-help">Where can I ask for help?</a></nav></aside>
+  </main>
+  <footer class="handbook-footer">
+    <a class="brand" href="../"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <nav aria-label="Footer">
+      <a href="index.html">Handbook</a><a href="faq.html">FAQ</a>
+      <a href="https://github.com/Ryoku-dev/NixOS-Documentation">Source repository</a><a href="LICENSE.txt">GPL-3.0</a>
+      <a href="https://discord.gg/xvr69NRsmt">Discord ↗</a>
+    </nav>
+  </footer>
+</body>
+</html>

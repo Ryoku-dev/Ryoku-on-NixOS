@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#12110f">
+  <meta name="description" content="Add Ryoku to an existing flake-based NixOS system.">
+  <title>Install Ryoku on NixOS · Ryoku on NixOS</title>
+  <link rel="stylesheet" href="../hyperion.css">
+  <link rel="stylesheet" href="../handbook.css">
+  <link rel="icon" href="../assets/sigil.svg" type="image/svg+xml">
+  <script type="module" src="../js/site.js"></script>
+  <script type="module" src="../js/handbook.js"></script>
+</head>
+<body class="handbook-body">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="../" aria-label="Ryoku on NixOS home"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <button class="nav-toggle" aria-expanded="false" aria-controls="navigation" type="button">Menu</button>
+    <nav id="navigation" class="nav" aria-label="Primary navigation"><a href="../install.html">Install</a><a href="../showroom.html">Showroom</a>
+      <a href="index.html" aria-current="page">Docs</a><a href="faq.html">FAQ</a>
+      <a href="../patch-notes.html">Changelog</a><a href="https://ryoku.dev/">Ryoku</a>
+      <a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub ↗</a></nav>
+  </header>
+  <main id="main" class="handbook-layout">
+    <aside class="handbook-sidebar">
+      <a class="handbook-back" href="index.html">← All documentation</a>
+      <div class="handbook-search">
+      <form class="handbook-search-form" role="search">
+        <label class="search-label" for="handbook-search">Search documentation</label>
+        <input id="handbook-search" class="handbook-query" type="search" placeholder="Find a topic…" autocomplete="off" aria-controls="handbook-results">
+        <kbd>/</kbd>
+      </form>
+      <div class="handbook-results" id="handbook-results" hidden>
+        <p class="search-status" role="status" aria-live="polite"></p>
+        <ul class="search-results"></ul>
+      </div>
+    </div>
+      <button class="handbook-nav-toggle" type="button" aria-expanded="false" aria-controls="handbook-topics">Browse topics +</button>
+      <nav id="handbook-topics" aria-label="Documentation topics" class="handbook-nav"><div class="handbook-nav-group"><h2>Getting started</h2><a href="start-here.html">Start here</a><a href="before-you-install.html">Before you install</a><a href="install.html" aria-current="page">Install Ryoku on NixOS</a><a href="install-from-iso.html">Installing from a USB drive</a></div><div class="handbook-nav-group"><h2>Make it yours</h2><a href="first-boot.html">Your first 10 minutes</a><a href="personalise.html">Make Ryoku yours</a><a href="applications.html">Apps and software</a></div><div class="handbook-nav-group"><h2>NixOS reference</h2><a href="updates.html">Updates and rebuilds</a><a href="commands.html">Commands that matter</a><a href="glossary.html">Words explained simply</a></div><div class="handbook-nav-group"><h2>Help and recovery</h2><a href="faq.html">Questions people have actually asked</a><a href="troubleshooting.html">Fix common problems</a><a href="recovery.html">Recovering a broken system</a><a href="contributing.html">Contributing to the Ryoku on NixOS handbook</a></div></nav>
+    </aside>
+    <article class="handbook-article">
+      <header class="handbook-article-head">
+        <a class="handbook-breadcrumb" href="index.html">Documentation</a><span aria-hidden="true"> › </span><span>Getting started</span>
+        <h1>Install Ryoku on NixOS</h1>
+      </header>
+      <nav class="handbook-mobile-toc" aria-label="On this page"><details><summary>On this page</summary><a class="toc-level-2" href="#before-touching-anything">Before touching anything</a><a class="toc-level-2" href="#open-the-guided-installer">Open the guided installer</a><a class="toc-level-2" href="#what-changes-on-your-computer">What changes on your computer?</a><a class="toc-level-2" href="#installing-from-a-usb-drive">Installing from a USB drive</a><a class="toc-level-2" href="#after-installation">After installation</a><a class="toc-level-2" href="#non-standard-setups">Non-standard setups</a></details></nav>
+      <div class="handbook-prose"><p>This is the recommended route when <strong>NixOS is already installed</strong> and you use a <strong>flake-based NixOS configuration</strong>.</p>
+<h2 id="before-touching-anything">Before touching anything</h2>
+<ol>
+<li>Make sure your NixOS machine can connect to the internet, use tools like <code>nmtui, nmcli or iwctl</code> if not.</li>
+<li>Have a working backup of your NixOS configuration and important personal files.</li>
+<li>Confirm that your <code>/etc/nixos</code> configuration uses a <code>flake.nix</code>. If you use a custom flake in another directory, use the advanced option in the upstream guide.</li>
+<li>Open a terminal. It is the app where you type commands, a bit like PowerShell on Windows.</li>
+</ol>
+<h2 id="open-the-guided-installer">Open the guided installer</h2>
+<p>Paste this command <strong>without <code>sudo</code></strong>:</p>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install
+</code></pre></div>
+<p><strong>What it does:</strong> Nix downloads the Ryoku installer from the NixOS repo and opens an interactive setup screen. It does not format your disk.</p>
+<p>The installer asks you to choose:</p>
+<ul>
+<li><strong>Window manager:</strong> Hyprland or Niri. Both control where app windows appear.</li>
+<li><strong>Browser:</strong> Chromium or Firefox.</li>
+<li><strong>Shell:</strong> Fish or Zsh. This mostly affects the experience inside the terminal, this can be changed at any point with <code>chsh -s</code></li>
+<li><strong>Optional apps:</strong> Extra tools you can choose to include or leave out.</li>
+</ul>
+<p>Use the arrow keys to move, <strong>Enter</strong> to continue, <strong>Space</strong> to tick options, and <strong>Esc</strong> to go back. Read the final review before continuing.</p>
+<h2 id="what-changes-on-your-computer">What changes on your computer?</h2>
+<p>The installer integrates the Ryoku flake input and module into your existing NixOS setup, writes its managed <code>ryoku.nix</code>, updates the lock file and builds a new NixOS generation and it only switches to the new generation when the build succeeds. It keeps installer configuration backups under <code>/var/backups/ryoku-nixos/</code>.</p>
+<h2 id="installing-from-a-usb-drive">Installing from a USB drive</h2>
+<p>For the bootable image, follow <a href="install-from-iso.html">Installing from a USB drive</a>. It covers the disk-erasure warning and installation steps.</p>
+<h2 id="after-installation">After installation</h2>
+<p>When the build and switch have succeeded, log out and choose <strong>Hyprland</strong> or <strong>Niri</strong> from your login screen, then sign in. You should see Ryoku's desktop and panels.</p>
+<p>If anything looks unfamiliar, follow <a href="first-boot.html">Your first 10 minutes</a>. If the session fails to open, use <a href="troubleshooting.html">troubleshooting</a>.</p>
+<h2 id="non-standard-setups">Non-standard setups</h2>
+<p>Custom flake paths and multi host installations need different arguments. See the repos <a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS/blob/main/docs/nixos.md">authoritative NixOS guide</a></p>
+</div>
+      <nav class="handbook-next" aria-label="Related topics"><a href="before-you-install.html"><small>Previous</small><strong>← Before you install</strong></a><a href="install-from-iso.html"><small>Next</small><strong>Installing from a USB drive →</strong></a></nav>
+      <div class="handbook-attribution">
+        <a href="https://github.com/Ryoku-dev/NixOS-Documentation/blob/a86917950766cbe02912baec5eb2d0f28507d46f/guides/install.md">View source ↗</a>
+        <a href="https://github.com/Ryoku-dev/NixOS-Documentation/edit/main/guides/install.md">Improve this page ↗</a>
+        <a href="sources/guides/install.md.txt">Markdown source</a>
+      </div>
+    </article>
+    <aside class="handbook-outline"><h2>On this page</h2><nav aria-label="On this page"><a class="toc-level-2" href="#before-touching-anything">Before touching anything</a><a class="toc-level-2" href="#open-the-guided-installer">Open the guided installer</a><a class="toc-level-2" href="#what-changes-on-your-computer">What changes on your computer?</a><a class="toc-level-2" href="#installing-from-a-usb-drive">Installing from a USB drive</a><a class="toc-level-2" href="#after-installation">After installation</a><a class="toc-level-2" href="#non-standard-setups">Non-standard setups</a></nav></aside>
+  </main>
+  <footer class="handbook-footer">
+    <a class="brand" href="../"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <nav aria-label="Footer">
+      <a href="index.html">Handbook</a><a href="faq.html">FAQ</a>
+      <a href="https://github.com/Ryoku-dev/NixOS-Documentation">Source repository</a><a href="LICENSE.txt">GPL-3.0</a>
+      <a href="https://discord.gg/xvr69NRsmt">Discord ↗</a>
+    </nav>
+  </footer>
+</body>
+</html>

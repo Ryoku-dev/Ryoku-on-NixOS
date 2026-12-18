@@ -1,6 +1,6 @@
 # Ryoku on NixOS website
 
-The Pages workflow publishes this directory unchanged. No Node dependencies, framework or build step are needed.
+The site is static and has no Node dependencies or framework. The Pages workflow rebuilds the handbook from its source repository before validating and publishing the site.
 
 From the repository root:
 
@@ -20,3 +20,18 @@ Run the static checks from the repository root:
 
     python3 tests/website.py
     for file in website/js/*.js; do node --check "$file"; done
+
+## NixOS handbook
+
+The documentation source of truth is https://github.com/Ryoku-dev/NixOS-Documentation.
+The committed HTML and full-text search index in docs are a generated snapshot for local previews. Do not edit those pages by hand.
+
+To refresh them from a checkout of the source repository:
+
+    python3 -m venv /tmp/ryoku-handbook-venv
+    /tmp/ryoku-handbook-venv/bin/pip install markdown-it-py==4.0.0 mdurl==0.1.2
+    /tmp/ryoku-handbook-venv/bin/python bin/ryoku-build-handbook /path/to/NixOS-Documentation
+
+The generator renders the Markdown without active HTML, resolves internal links, provides heading anchors and produces the search index. It maps the renamed install page, delegates the duplicate USB-install section to the dedicated ISO guide, and replaces the historical two-channel update section only when that outdated wording is present. The unchanged Markdown source and upstream GPL-3.0 licence are included in the generated output.
+
+The Pages workflow checks out the current handbook main branch, builds it and validates the exact artifact it deploys. In addition to website changes and manual runs, the workflow rebuilds nightly so docs-only changes are published without a second content edit. The source commit is recorded in docs/source.json and linked from each article.

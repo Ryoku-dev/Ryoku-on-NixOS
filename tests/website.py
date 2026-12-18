@@ -87,4 +87,36 @@ assert "lens-nix-logo" in (SITE / "index.html").read_text()
 for name in ("nixos-logomark.svg", "nixos-logomark-white.svg", "CC-BY-4.0.txt", "ATTRIBUTION.txt"):
     assert (SITE / "assets/branding" / name).is_file()
 
+handbook = SITE / "docs"
+manifest = json.loads((handbook / "source.json").read_text())
+assert manifest["repository"] == "https://github.com/Ryoku-dev/NixOS-Documentation"
+assert re.fullmatch(r"[0-9a-f]{40}", manifest["revision"])
+topics = set(manifest["topics"])
+assert {"start-here", "before-you-install", "install", "install-from-iso", "first-boot",
+        "personalise", "applications", "updates", "commands", "glossary", "faq",
+        "troubleshooting", "recovery", "contributing"} <= topics
+entries = json.loads((handbook / "search.json").read_text())
+indexed = set()
+for entry in entries:
+    url = urlsplit(entry["url"])
+    assert not url.scheme and not url.netloc
+    target = handbook / url.path
+    assert target in pages
+    if url.fragment:
+        assert url.fragment in pages[target].ids, entry
+    indexed.add(target.stem)
+    assert entry["title"]
+assert indexed == topics
+for topic in topics:
+    assert handbook / (topic + ".html") in pages
+    source = "sources/CONTRIBUTING.md.txt" if topic == "contributing" else f"sources/guides/{topic}.md.txt"
+    assert (handbook / source).is_file()
+assert (handbook / "LICENSE.txt").is_file()
+assert "ryoku track stable" not in (handbook / "updates.html").read_text()
+assert "handbook-warning" in (handbook / "install-from-iso.html").read_text()
+assert "nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install" in (handbook / "install.html").read_text()
+for name in ("index.html", "install.html", "showroom.html", "patch-notes.html"):
+    assert {"docs/index.html", "docs/faq.html"} <= set(pages[SITE / name].links)
+
+print(f"Checked {len(topics)} handbook topics and {len(entries)} search sections.")
 print(f"Checked {len(pages)} pages, {len(exhibits)} exhibits, {len(boxes)} story hotspots, local links, shaders and installer commands.")

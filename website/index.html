@@ -17,7 +17,7 @@
     <a class="brand" href="./" aria-label="Ryoku on NixOS home"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
     <button class="nav-toggle" aria-expanded="false" aria-controls="navigation" type="button">Menu</button>
     <nav id="navigation" class="nav" aria-label="Primary navigation">
-      <a href="#install">Install</a><a href="showroom.html">Showroom</a><a href="patch-notes.html">Changelog</a><a href="https://ryoku.dev/">Ryoku</a><a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub ↗</a>
+      <a href="#install">Install</a><a href="showroom.html">Showroom</a><a href="docs/index.html">Docs</a><a href="docs/faq.html">FAQ</a><a href="patch-notes.html">Changelog</a><a href="https://ryoku.dev/">Ryoku</a><a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub ↗</a>
     </nav>
   </header>
   <main id="main"><span id="top"></span>
@@ -46,9 +46,9 @@
           <h2>Make it yours.</h2>
           <p>Already running NixOS? Install Ryoku using the native flake. Run as your normal user with flakes enabled.</p>
           <div class="command"><pre><code>nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install</code></pre><button class="copy" type="button">Copy</button></div>
-          <div class="actions"><a class="button primary" href="install.html">Installation guide <span>↗</span></a><a class="button" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS/blob/main/nix/iso/README.md">NixOS live ISO guide <span>↗</span></a></div>
+          <div class="actions"><a class="button primary" href="install.html">Installation guide <span>↗</span></a><a class="button" href="docs/install-from-iso.html">NixOS live ISO guide <span>↗</span></a></div>
           <p class="small" id="status">Hyperion 2.0 is the current rolling desktop on <code>main</code>.</p>
-          <p class="small">New to NixOS? Start with the <a href="install.html#before">beginner guide</a>, or explore <a href="https://ryoku.dev/#install">other Ryoku editions</a>.</p>
+          <p class="small">New to NixOS? Start with the <a href="docs/start-here.html">beginner guide</a>, or explore <a href="https://ryoku.dev/#install">other Ryoku editions</a>.</p>
         </div>
       </section>
     </section>
@@ -70,12 +70,13 @@
         <details><summary>Can I preview the installer?</summary><p>Yes. Run <code>nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install -- --dry-run</code>.</p></details>
         <details><summary>How do I update?</summary><p>Run <code>ryoku update</code>. Updating uses your NixOS system's generation-based rebuild process.</p></details>
         <details><summary>Where can I get help?</summary><p>Join the <a href="https://discord.gg/8KjBmUEyKA">Ryoku Discord</a> or open an issue in the <a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS/issues">NixOS repository</a>.</p></details>
+        <a class="button" href="docs/faq.html">All frequently asked questions <span>↗</span></a>
       </div>
     </section>
   </main>
   <footer class="footer">
     <div class="frieze" aria-hidden="true"></div>
-    <div class="footer-inner"><div><a class="brand" href="./"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a><p>Built by the Ryoku community.</p><p class="art-credit"><a href="assets/branding/ATTRIBUTION.txt">NixOS logo attribution</a></p></div><nav aria-label="Footer"><a href="https://ryoku.dev/">Upstream</a><a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub</a><a href="https://discord.gg/8KjBmUEyKA">Discord</a><a href="https://github.com/Ryoku-dev/NixOS-Documentation">Documentation</a></nav></div>
+    <div class="footer-inner"><div><a class="brand" href="./"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a><p>Built by the Ryoku community.</p><p class="art-credit"><a href="assets/branding/ATTRIBUTION.txt">NixOS logo attribution</a></p></div><nav aria-label="Footer"><a href="https://ryoku.dev/">Upstream</a><a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub</a><a href="https://discord.gg/8KjBmUEyKA">Discord</a><a href="docs/index.html">Documentation</a></nav></div>
   </footer>
 </body>
 </html>

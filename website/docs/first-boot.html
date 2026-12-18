@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#12110f">
+  <meta name="description" content="Find your way around the desktop and Ryoku Hub.">
+  <title>Your first 10 minutes · Ryoku on NixOS</title>
+  <link rel="stylesheet" href="../hyperion.css">
+  <link rel="stylesheet" href="../handbook.css">
+  <link rel="icon" href="../assets/sigil.svg" type="image/svg+xml">
+  <script type="module" src="../js/site.js"></script>
+  <script type="module" src="../js/handbook.js"></script>
+</head>
+<body class="handbook-body">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="../" aria-label="Ryoku on NixOS home"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <button class="nav-toggle" aria-expanded="false" aria-controls="navigation" type="button">Menu</button>
+    <nav id="navigation" class="nav" aria-label="Primary navigation"><a href="../install.html">Install</a><a href="../showroom.html">Showroom</a>
+      <a href="index.html" aria-current="page">Docs</a><a href="faq.html">FAQ</a>
+      <a href="../patch-notes.html">Changelog</a><a href="https://ryoku.dev/">Ryoku</a>
+      <a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub ↗</a></nav>
+  </header>
+  <main id="main" class="handbook-layout">
+    <aside class="handbook-sidebar">
+      <a class="handbook-back" href="index.html">← All documentation</a>
+      <div class="handbook-search">
+      <form class="handbook-search-form" role="search">
+        <label class="search-label" for="handbook-search">Search documentation</label>
+        <input id="handbook-search" class="handbook-query" type="search" placeholder="Find a topic…" autocomplete="off" aria-controls="handbook-results">
+        <kbd>/</kbd>
+      </form>
+      <div class="handbook-results" id="handbook-results" hidden>
+        <p class="search-status" role="status" aria-live="polite"></p>
+        <ul class="search-results"></ul>
+      </div>
+    </div>
+      <button class="handbook-nav-toggle" type="button" aria-expanded="false" aria-controls="handbook-topics">Browse topics +</button>
+      <nav id="handbook-topics" aria-label="Documentation topics" class="handbook-nav"><div class="handbook-nav-group"><h2>Getting started</h2><a href="start-here.html">Start here</a><a href="before-you-install.html">Before you install</a><a href="install.html">Install Ryoku on NixOS</a><a href="install-from-iso.html">Installing from a USB drive</a></div><div class="handbook-nav-group"><h2>Make it yours</h2><a href="first-boot.html" aria-current="page">Your first 10 minutes</a><a href="personalise.html">Make Ryoku yours</a><a href="applications.html">Apps and software</a></div><div class="handbook-nav-group"><h2>NixOS reference</h2><a href="updates.html">Updates and rebuilds</a><a href="commands.html">Commands that matter</a><a href="glossary.html">Words explained simply</a></div><div class="handbook-nav-group"><h2>Help and recovery</h2><a href="faq.html">Questions people have actually asked</a><a href="troubleshooting.html">Fix common problems</a><a href="recovery.html">Recovering a broken system</a><a href="contributing.html">Contributing to the Ryoku on NixOS handbook</a></div></nav>
+    </aside>
+    <article class="handbook-article">
+      <header class="handbook-article-head">
+        <a class="handbook-breadcrumb" href="index.html">Documentation</a><span aria-hidden="true"> › </span><span>Make it yours</span>
+        <h1>Your first 10 minutes</h1>
+      </header>
+      <nav class="handbook-mobile-toc" aria-label="On this page"><details><summary>On this page</summary><a class="toc-level-2" href="#1-find-your-way-around">1. Find your way around</a><a class="toc-level-2" href="#2-try-opening-an-application">2. Try opening an application</a><a class="toc-level-2" href="#3-open-ryoku-hub">3. Open Ryoku Hub</a><a class="toc-level-2" href="#4-make-one-noticeable-change">4. Make one noticeable change</a><a class="toc-level-2" href="#5-learn-one-safety-habit">5. Learn one safety habit</a><a class="toc-level-2" href="#next">Next</a></details></nav>
+      <div class="handbook-prose"><p>Once you have Ryoku Nix installed, here are some useful things to do to make the experience easier for new users.</p>
+<h2 id="1-find-your-way-around">1. Find your way around</h2>
+<ul>
+<li><strong>App launcher:</strong> Opens a searchable list of programs, by default the shortcut is <strong>Super + Space</strong>. The Super key is the key with the Windows logo, on  MacBooks, iMacs and other Apple computers this is the <strong>Command Key</strong></li>
+<li><strong>Ryoku Hub:</strong> The central place for all desktop settings, customization including animations, compositor, barstyles, notification sounds and appearance settings.</li>
+<li><strong>Quick settings:</strong> A panel for everyday controls, such as audio, in depth CPU, RAM, Network charts, connectivity and session actions. This menu is opened via the <strong>Super + Esc</strong> keys.</li>
+<li><strong>RyoStore:</strong> A community made store made for the sole purpose of making Ryoku the most customisable shell to ever exist including, Bars, Fastfetches, Lockscreen and other Ryoku customisations.</li>
+</ul>
+<h2 id="2-try-opening-an-application">2. Try opening an application</h2>
+<p>Open the application launcher, type the name of an installed program and select it. The app launcher is like the Windows Start menu with more search options and functions similarly to the alt + space runner found on Microsoft Powertoys but faster and more in depth.</p>
+<h2 id="3-open-ryoku-hub">3. Open Ryoku Hub</h2>
+<p>The Ryoku Hub is the one single app that controls all of Ryoku, there are alot of pages and tweaking you can do here but start off simple and understand what each thing does before tweaking every single aspect of the shell and getting confused. We recommend the first things to look at is the Profile and Keybinds tab.</p>
+<h2 id="4-make-one-noticeable-change">4. Make one noticeable change</h2>
+<p>Use <strong>Ryogami</strong> with <strong>Super + W</strong>, pick a wallpaper, rice, theme or even a Wallpaper Engine wallpaper, once it is applied you may notice alot of the desktop has also changed colours such as the terminal, Ryoku apps etc. This is called <code>Matugen</code> and it completely themes your entire desktop around a chosen wallpaper.</p>
+<h2 id="5-learn-one-safety-habit">5. Learn one safety habit</h2>
+<p>On NixOS, configuration changes can create <strong>generations</strong>, or saved system versions you can return to. Read <a href="updates.html">Updates and rebuilds</a> and <a href="recovery.html">Recovery</a> before a major system update.</p>
+<h2 id="next">Next</h2>
+<p>See <a href="personalise.html">Make it yours</a> for theming, or <a href="applications.html">Apps and software</a> for installing everyday programs.</p>
+</div>
+      <nav class="handbook-next" aria-label="Related topics"><a href="install-from-iso.html"><small>Previous</small><strong>← Installing from a USB drive</strong></a><a href="personalise.html"><small>Next</small><strong>Make Ryoku yours →</strong></a></nav>
+      <div class="handbook-attribution">
+        <a href="https://github.com/Ryoku-dev/NixOS-Documentation/blob/a86917950766cbe02912baec5eb2d0f28507d46f/guides/first-boot.md">View source ↗</a>
+        <a href="https://github.com/Ryoku-dev/NixOS-Documentation/edit/main/guides/first-boot.md">Improve this page ↗</a>
+        <a href="sources/guides/first-boot.md.txt">Markdown source</a>
+      </div>
+    </article>
+    <aside class="handbook-outline"><h2>On this page</h2><nav aria-label="On this page"><a class="toc-level-2" href="#1-find-your-way-around">1. Find your way around</a><a class="toc-level-2" href="#2-try-opening-an-application">2. Try opening an application</a><a class="toc-level-2" href="#3-open-ryoku-hub">3. Open Ryoku Hub</a><a class="toc-level-2" href="#4-make-one-noticeable-change">4. Make one noticeable change</a><a class="toc-level-2" href="#5-learn-one-safety-habit">5. Learn one safety habit</a><a class="toc-level-2" href="#next">Next</a></nav></aside>
+  </main>
+  <footer class="handbook-footer">
+    <a class="brand" href="../"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <nav aria-label="Footer">
+      <a href="index.html">Handbook</a><a href="faq.html">FAQ</a>
+      <a href="https://github.com/Ryoku-dev/NixOS-Documentation">Source repository</a><a href="LICENSE.txt">GPL-3.0</a>
+      <a href="https://discord.gg/xvr69NRsmt">Discord ↗</a>
+    </nav>
+  </footer>
+</body>
+</html>

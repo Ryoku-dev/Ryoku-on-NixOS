@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#12110f">
+  <meta name="description" content="Diagnose login, desktop, audio and display problems.">
+  <title>Fix common problems · Ryoku on NixOS</title>
+  <link rel="stylesheet" href="../hyperion.css">
+  <link rel="stylesheet" href="../handbook.css">
+  <link rel="icon" href="../assets/sigil.svg" type="image/svg+xml">
+  <script type="module" src="../js/site.js"></script>
+  <script type="module" src="../js/handbook.js"></script>
+</head>
+<body class="handbook-body">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="../" aria-label="Ryoku on NixOS home"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <button class="nav-toggle" aria-expanded="false" aria-controls="navigation" type="button">Menu</button>
+    <nav id="navigation" class="nav" aria-label="Primary navigation"><a href="../install.html">Install</a><a href="../showroom.html">Showroom</a>
+      <a href="index.html" aria-current="page">Docs</a><a href="faq.html">FAQ</a>
+      <a href="../patch-notes.html">Changelog</a><a href="https://ryoku.dev/">Ryoku</a>
+      <a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub ↗</a></nav>
+  </header>
+  <main id="main" class="handbook-layout">
+    <aside class="handbook-sidebar">
+      <a class="handbook-back" href="index.html">← All documentation</a>
+      <div class="handbook-search">
+      <form class="handbook-search-form" role="search">
+        <label class="search-label" for="handbook-search">Search documentation</label>
+        <input id="handbook-search" class="handbook-query" type="search" placeholder="Find a topic…" autocomplete="off" aria-controls="handbook-results">
+        <kbd>/</kbd>
+      </form>
+      <div class="handbook-results" id="handbook-results" hidden>
+        <p class="search-status" role="status" aria-live="polite"></p>
+        <ul class="search-results"></ul>
+      </div>
+    </div>
+      <button class="handbook-nav-toggle" type="button" aria-expanded="false" aria-controls="handbook-topics">Browse topics +</button>
+      <nav id="handbook-topics" aria-label="Documentation topics" class="handbook-nav"><div class="handbook-nav-group"><h2>Getting started</h2><a href="start-here.html">Start here</a><a href="before-you-install.html">Before you install</a><a href="install.html">Install Ryoku on NixOS</a><a href="install-from-iso.html">Installing from a USB drive</a></div><div class="handbook-nav-group"><h2>Make it yours</h2><a href="first-boot.html">Your first 10 minutes</a><a href="personalise.html">Make Ryoku yours</a><a href="applications.html">Apps and software</a></div><div class="handbook-nav-group"><h2>NixOS reference</h2><a href="updates.html">Updates and rebuilds</a><a href="commands.html">Commands that matter</a><a href="glossary.html">Words explained simply</a></div><div class="handbook-nav-group"><h2>Help and recovery</h2><a href="faq.html">Questions people have actually asked</a><a href="troubleshooting.html" aria-current="page">Fix common problems</a><a href="recovery.html">Recovering a broken system</a><a href="contributing.html">Contributing to the Ryoku on NixOS handbook</a></div></nav>
+    </aside>
+    <article class="handbook-article">
+      <header class="handbook-article-head">
+        <a class="handbook-breadcrumb" href="index.html">Documentation</a><span aria-hidden="true"> › </span><span>Help and recovery</span>
+        <h1>Fix common problems</h1>
+      </header>
+      <nav class="handbook-mobile-toc" aria-label="On this page"><details><summary>On this page</summary><a class="toc-level-2" href="#ryoku-doesnt-appear-at-the-login-screen">Ryoku doesn&#x27;t appear at the login screen</a><a class="toc-level-2" href="#login-returns-immediately-to-the-login-screen">Login returns immediately to the login screen</a><a class="toc-level-2" href="#your-compositor-starts-but-ryoku-doesnt">Your compositor starts, but Ryoku doesn&#x27;t</a><a class="toc-level-2" href="#the-desktop-loads-but-a-launcher-or-panel-is-missing">The desktop loads, but a launcher or panel is missing</a><a class="toc-level-2" href="#no-sound-or-an-audio-device-is-missing">No sound or an audio device is missing</a><a class="toc-level-2" href="#the-display-is-black-flickering-or-wrong-sized">The display is black, flickering or wrong-sized</a><a class="toc-level-2" href="#what-to-include-in-a-useful-report">What to include in a useful report</a><a class="toc-level-2" href="#still-stuck">Still stuck?</a></details></nav>
+      <div class="handbook-prose"><p><strong>Start here:</strong> run <code>ryoku doctor</code> before trying anything else.</p>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">ryoku doctor --check
+</code></pre></div>
+<p><strong>What it does:</strong> Checks your setup for common issues and reports what it finds. Run this first, since it may point you straight to the fix.</p>
+<h2 id="ryoku-doesnt-appear-at-the-login-screen">Ryoku doesn't appear at the login screen</h2>
+<ul>
+<li>Check that the guided installer completed its build and switch, not just the initial download.</li>
+<li>Confirm you're looking for the session choices at your display manager, such as Hyprland or Niri.</li>
+<li>If your login screen behaves unexpectedly, don't reinstall the whole operating system as your first step.</li>
+</ul>
+<h2 id="login-returns-immediately-to-the-login-screen">Login returns immediately to the login screen</h2>
+<p>A session may be crashing before the desktop finishes loading. If you can switch to a text console (TTY) with ctrl + alt + F key, check the relevant user service and session logs rather than repeatedly signing in.</p>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">systemctl --user status ryoku-shell.service
+</code></pre></div>
+<p><strong>What it does:</strong> Displays the current status of Ryoku's user-level shell service. It does not restart or modify it.</p>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">journalctl --user -u ryoku-shell.service -b --no-pager -n 80
+</code></pre></div>
+<p><strong>What it does:</strong> Shows the latest 80 error log lines for Ryoku's shell service from the current boot. An error mentioning a QML file and line number can be particularly useful.</p>
+<h2 id="your-compositor-starts-but-ryoku-doesnt">Your compositor starts, but Ryoku doesn't</h2>
+<p>If Hyprland or Niri loads but you get a bare session without Ryoku, the Ryoku services may not be enabled. Try running:</p>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">systemctl --user enable --now ryoku-shell ryogami ryoku-session.target
+sudo reboot
+</code></pre></div>
+<p><strong>What it does:</strong> Enables and starts the Ryoku shell, Ryogami and the Ryoku session target for your user, then reboots so the session starts cleanly.</p>
+<h2 id="the-desktop-loads-but-a-launcher-or-panel-is-missing">The desktop loads, but a launcher or panel is missing</h2>
+<ul>
+<li>Check the option you've selected in Ryoku Hub.</li>
+<li>If you recently installed a bar or launcher product, confirm that it is installed rather than merely visible in a catalogue.</li>
+<li>Reload the relevant Ryoku component only after checking the logs. On NixOS, avoid making manual copies into immutable Nix store paths.</li>
+</ul>
+<h2 id="no-sound-or-an-audio-device-is-missing">No sound or an audio device is missing</h2>
+<p>Check whether the device appears in your audio settings. USB headsets may fail for firmware or pairing reasons even if PipeWire is working. Avoid reinstalling audio services before checking whether the hardware is recognised.
+If pipewire is failing the fix for that is</p>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">systemctl --user restart pipewire pipewire-pulse wireplumber
+</code></pre></div>
+<p>Then just reset the affected apps after running this command.</p>
+<h2 id="the-display-is-black-flickering-or-wrong-sized">The display is black, flickering or wrong-sized</h2>
+<p>Graphics drivers, Wayland compatibility matter. Record the GPU model, monitor connection and whether the problem occurs in Hyprland, Niri or both.</p>
+<h2 id="what-to-include-in-a-useful-report">What to include in a useful report</h2>
+<ol>
+<li>NixOS version and GPU model.</li>
+<li>Hyprland or Niri.</li>
+<li>What you expected and what happened instead.</li>
+<li>Whether this started after an update or a setting change.</li>
+<li>The smallest relevant error excerpt, with private details removed.</li>
+</ol>
+<p>Report issues in the <a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS/issues">Ryoku on NixOS repository</a> or ask in <a href="https://discord.gg/xvr69NRsmt">Discord</a>.</p>
+<h2 id="still-stuck">Still stuck?</h2>
+<p>If it started immediately after a system update, go to <a href="recovery.html">Recovery</a> before trying anything destructive.</p>
+</div>
+      <nav class="handbook-next" aria-label="Related topics"><a href="faq.html"><small>Previous</small><strong>← Questions people have actually asked</strong></a><a href="recovery.html"><small>Next</small><strong>Recovering a broken system →</strong></a></nav>
+      <div class="handbook-attribution">
+        <a href="https://github.com/Ryoku-dev/NixOS-Documentation/blob/a86917950766cbe02912baec5eb2d0f28507d46f/guides/troubleshooting.md">View source ↗</a>
+        <a href="https://github.com/Ryoku-dev/NixOS-Documentation/edit/main/guides/troubleshooting.md">Improve this page ↗</a>
+        <a href="sources/guides/troubleshooting.md.txt">Markdown source</a>
+      </div>
+    </article>
+    <aside class="handbook-outline"><h2>On this page</h2><nav aria-label="On this page"><a class="toc-level-2" href="#ryoku-doesnt-appear-at-the-login-screen">Ryoku doesn&#x27;t appear at the login screen</a><a class="toc-level-2" href="#login-returns-immediately-to-the-login-screen">Login returns immediately to the login screen</a><a class="toc-level-2" href="#your-compositor-starts-but-ryoku-doesnt">Your compositor starts, but Ryoku doesn&#x27;t</a><a class="toc-level-2" href="#the-desktop-loads-but-a-launcher-or-panel-is-missing">The desktop loads, but a launcher or panel is missing</a><a class="toc-level-2" href="#no-sound-or-an-audio-device-is-missing">No sound or an audio device is missing</a><a class="toc-level-2" href="#the-display-is-black-flickering-or-wrong-sized">The display is black, flickering or wrong-sized</a><a class="toc-level-2" href="#what-to-include-in-a-useful-report">What to include in a useful report</a><a class="toc-level-2" href="#still-stuck">Still stuck?</a></nav></aside>
+  </main>
+  <footer class="handbook-footer">
+    <a class="brand" href="../"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <nav aria-label="Footer">
+      <a href="index.html">Handbook</a><a href="faq.html">FAQ</a>
+      <a href="https://github.com/Ryoku-dev/NixOS-Documentation">Source repository</a><a href="LICENSE.txt">GPL-3.0</a>
+      <a href="https://discord.gg/xvr69NRsmt">Discord ↗</a>
+    </nav>
+  </footer>
+</body>
+</html>

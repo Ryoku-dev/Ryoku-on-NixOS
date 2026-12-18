@@ -65,7 +65,7 @@ export const hotspots = [
     object: 'The open book',
     quote: 'What one discovers, the next need not learn alone.',
     note: 'The guides and knowledge shared by the NixOS community.',
-    url: 'https://github.com/Ryoku-dev/NixOS-Documentation',
+    url: 'docs/index.html',
     box: [.719,.574,.868,.696], near: .52
   },
   {
