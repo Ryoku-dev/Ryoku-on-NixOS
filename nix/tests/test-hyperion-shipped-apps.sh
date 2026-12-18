@@ -16,6 +16,9 @@ echo "\$*" >> "$work/nix.log"
 case "\$1 \$2" in
   "profile list") cat "\$profile" ;;
   "profile add")
+    # Refuse stale branch metadata, as when Ryoni first appeared in main.
+    [ "\$3" = --refresh ] || exit 3
+    shift
     [ -e "$work/offline" ] && exit 1
     name="\${3#*#}"; url="\${3%#*}"; url="\${url//feature\/hyperion/feature%2Fhyperion}"
     jq --arg n "\$name" --arg u "\$url" '.elements[\$n]={active:true,originalUrl:\$u}' "\$profile" > "\$profile.new" && mv "\$profile.new" "\$profile" ;;

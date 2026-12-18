@@ -57,7 +57,8 @@ for app in "$@"; do
     esac
 
     printf 'ryoku: installing %s\n' "$app"
-    if "${nix_cmd[@]}" profile add "${profile_args[@]}" "$ref#$app"; then
+    # New app outputs may not exist in Nix's cached branch revision yet.
+    if "${nix_cmd[@]}" profile add --refresh "${profile_args[@]}" "$ref#$app"; then
         record "$app"
     else
         printf 'ryoku: could not install %s; it will be retried at the next login\n' "$app" >&2
