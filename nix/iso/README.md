@@ -148,10 +148,11 @@ From the repository root:
 
 ```bash
 nix build .#ryoku-iso
+```
+or
+```bash
 nix build .#ryoku-iso-offline
 ```
-
-A manual run of the **NixOS ISO** workflow also uploads the image as a GitHub Actions artifact.
 
 The resulting local ISO is under `result/iso/`. Its name carries the channel and the
 source revision, for example

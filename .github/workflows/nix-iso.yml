@@ -72,6 +72,20 @@ on:
       - 'nix/sync/run-checks'
       - '.github/workflows/nix-iso.yml'
   workflow_dispatch:
+    inputs:
+      variant:
+        description: 'ISO image to build'
+        required: true
+        default: online
+        type: choice
+        options:
+          - online
+          - offline
+      publish:
+        description: 'Upload the offline ISO to Cloudflare R2 (offline variant only)'
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -84,7 +98,7 @@ jobs:
   validate:
     name: Validate NixOS installer and ISO
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 300
 
     steps:
       - name: Checkout
@@ -139,15 +153,115 @@ jobs:
           nix build --dry-run --no-link .#ryoku-iso
           nix eval --raw .#nixosConfigurations.ryoku-iso-stable.config.system.build.isoImage.drvPath >/dev/null
 
-      - name: Build VM test image
-        if: github.event_name == 'workflow_dispatch'
-        run: nix build .#ryoku-iso
+      - name: Verify R2 secrets are present
+        if: github.event_name == 'workflow_dispatch' && inputs.variant == 'offline' && inputs.publish
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -n "$R2_ACCESS_KEY_ID" ]] || missing+=("R2_ACCESS_KEY_ID")
+          [[ -n "$R2_SECRET_ACCESS_KEY" ]] || missing+=("R2_SECRET_ACCESS_KEY")
+          [[ -n "$R2_ENDPOINT" ]] || missing+=("R2_ENDPOINT")
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::Missing required secrets: ${missing[*]}"
+            exit 1
+          fi
 
-      - name: Upload VM test image
+      - name: Free build disk space
+        if: github.event_name == 'workflow_dispatch' && inputs.variant == 'offline'
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache /usr/local/share/boost
+          docker system prune -af --volumes || true
+          df -h /
+
+      - name: Build ISO image
+        id: build
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          variant="${{ inputs.variant || 'online' }}"
+          if [[ "$variant" == offline ]]; then
+            nix build -L .#ryoku-iso-offline
+          else
+            nix build -L .#ryoku-iso
+          fi
+          iso="$(ls result/iso/*.iso)"
+          test -s "$iso"
+          echo "path=$iso" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$iso")" >> "$GITHUB_OUTPUT"
+          ls -lh "$iso"
+
+      - name: Generate checksum and sign ISO
+        if: github.event_name == 'workflow_dispatch' && inputs.variant == 'offline' && inputs.publish
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          iso="${{ steps.build.outputs.path }}"
+          name="${{ steps.build.outputs.name }}"
+          dist="$RUNNER_TEMP/ryoku-iso-dist"
+          mkdir -p "$dist"
+          echo "RYOKU_ISO_DIST=$dist" >> "$GITHUB_ENV"
+          (cd "$(dirname "$iso")" && sha256sum "$name") > "$dist/$name.sha256"
+
+          if [[ -z "${GPG_PRIVATE_KEY:-}" ]]; then
+            echo "::notice::GPG_PRIVATE_KEY is not configured; publishing without a signature"
+            exit 0
+          fi
+
+          export GNUPGHOME
+          GNUPGHOME="$(mktemp -d)"
+          chmod 700 "$GNUPGHOME"
+          echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+          if [[ -n "${GPG_PASSPHRASE:-}" ]]; then
+            echo "$GPG_PASSPHRASE" | gpg --batch --pinentry-mode loopback \
+              --passphrase-fd 0 --output "$dist/$name.sig" --detach-sign "$iso"
+          else
+            gpg --batch --output "$dist/$name.sig" --detach-sign "$iso"
+          fi
+          gpg --verify "$dist/$name.sig" "$iso"
+
+      - name: Install rclone
+        if: github.event_name == 'workflow_dispatch' && inputs.variant == 'offline' && inputs.publish
+        run: |
+          if ! command -v rclone >/dev/null 2>&1; then
+            curl -fsSL https://rclone.org/install.sh | sudo bash
+          fi
+
+      - name: Upload offline ISO to Cloudflare R2
+        if: github.event_name == 'workflow_dispatch' && inputs.variant == 'offline' && inputs.publish
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          ./bin/ryoku-r2-config
+          dest="${R2_BUCKET:-ryoku}"
+          iso="${{ steps.build.outputs.path }}"
+          name="${{ steps.build.outputs.name }}"
+          dist="$RUNNER_TEMP/ryoku-iso-dist"
+
+          rclone copy "$iso" "Ryoku:$dest/" -P
+          rclone copy "$dist/$name.sha256" "Ryoku:$dest/" -P
+          if [[ -f "$dist/$name.sig" ]]; then
+            rclone copy "$dist/$name.sig" "Ryoku:$dest/" -P
+            rclone copy keys/ryoku-release-key.pub.asc "Ryoku:$dest/" -P
+          fi
+          echo "::notice::Uploaded $name to R2 path Ryoku:$dest/"
+
+      - name: Upload ISO image
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ryoku-nixos-${{ github.sha }}
+          name: ryoku-nixos-${{ inputs.variant || 'online' }}-${{ github.sha }}
           path: result/iso/*.iso
           compression-level: 0
           if-no-files-found: error
