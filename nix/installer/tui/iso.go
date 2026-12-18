@@ -31,12 +31,16 @@ type isoStep struct {
 	desc  string
 }
 
+var (
+	partitionStep = isoStep{key: "partitioning", title: "Partitioning", desc: "Choose how to use the selected disk."}
+	rootStep      = isoStep{key: "root", title: "Root partition", desc: "Choose the partition to format for Ryoku (/)."}
+	bootStep      = isoStep{key: "boot", title: "Boot partition", desc: "Choose the boot partition on the same disk."}
+)
+
 var isoFlow = []isoStep{
 	{key: "network", title: "Network", desc: "Ryoku verifies HTTPS access to the Nix binary cache before installation."},
 	{key: "disk", title: "Installation disk", desc: "Choose the disk to install on. You will choose how to partition it next."},
-	{key: "partitioning", title: "Partitioning", desc: "Choose how to use the selected disk."},
-	{key: "root", title: "Root partition", desc: "Choose the partition to format for Ryoku (/)."},
-	{key: "boot", title: "Boot partition", desc: "Choose the boot partition on the same disk."},
+	partitionStep, rootStep, bootStep,
 	{key: "filesystem", title: "Filesystem", desc: "Choose the filesystem for the new NixOS root."},
 	{key: "username", title: "Username", desc: "Create the primary Ryoku user."},
 	{key: "hostname", title: "Hostname", desc: "Name this machine on your local network."},
@@ -54,6 +58,14 @@ var isoFlow = []isoStep{
 	{key: "confirm", title: "Final confirmation", desc: "Check the target before continuing."},
 }
 
+var offlineFlow = []isoStep{
+	{key: "disk", title: "Offline installation · UEFI", desc: "Choose a disk for Ryoku. The root partition will be formatted as ext4."},
+	partitionStep, rootStep, bootStep,
+	{key: "password", title: "Password for ryoku", desc: "Set the password for the ryoku administrator account. Keyboard: US."},
+	{key: "review", title: "Review offline installation", desc: "Check the target disk and prebuilt settings."},
+	{key: "confirm", title: "Final confirmation", desc: "Check the target before continuing."},
+}
+
 type isoDisk struct {
 	Path  string
 	Model string
@@ -63,6 +75,8 @@ type isoDisk struct {
 type isoModel struct {
 	w, h, page int
 	opts       options
+	offline    bool
+	flow       []isoStep
 
 	idx       int
 	cursor    int
@@ -164,12 +178,18 @@ func (s *isoInstallStream) kill() {
 }
 
 func newISOModel(opts options) isoModel {
+	_, err := os.Stat("/etc/ryoku/offline")
+	return isoModelForProfile(opts, err == nil)
+}
+
+func isoModelForProfile(opts options, offline bool) isoModel {
 	keep := map[string]bool{}
 	for _, app := range optionalApps() {
 		keep[app.ID] = true
 	}
-	return isoModel{
+	m := isoModel{
 		opts: opts,
+		flow: isoFlow,
 		picks: map[string]string{
 			"partitioning":  "wipe",
 			"filesystem":    "ext4",
@@ -193,9 +213,21 @@ func newISOModel(opts options) isoModel {
 			"disk-confirm": "",
 		},
 	}
+	if offline {
+		m.offline = true
+		m.flow = offlineFlow
+		m.picks["kernel"] = "latest"
+		m.picks["browser"] = "firefox"
+		m.text["username"] = "ryoku"
+		m.keep = map[string]bool{"prompt": true, "fastfetch": true}
+	}
+	return m
 }
 
 func (m isoModel) Init() tea.Cmd {
+	if m.offline {
+		return isoLoadDisksCmd()
+	}
 	return tea.Batch(
 		isoCheckNetworkCmd(),
 		isoLoadDisksCmd(),
@@ -387,11 +419,11 @@ func isoHashPasswordCmd(password string) tea.Cmd {
 }
 
 func (m isoModel) current() isoStep {
-	return isoFlow[clamp(m.idx, 0, len(isoFlow)-1)]
+	return m.flow[clamp(m.idx, 0, len(m.flow)-1)]
 }
 
 func (m *isoModel) gotoKey(key string) {
-	for i, step := range isoFlow {
+	for i, step := range m.flow {
 		if step.key == key {
 			m.idx = i
 			m.cursor = 0
@@ -400,10 +432,17 @@ func (m *isoModel) gotoKey(key string) {
 	}
 }
 
+func (m isoModel) afterStorage() string {
+	if m.offline {
+		return "password"
+	}
+	return "filesystem"
+}
+
 func (m *isoModel) next() {
 	key := m.current().key
 	if (key == "network" && m.opts.dryRun && m.syntheticDisk) || (key == "partitioning" && m.picks[key] == "wipe") {
-		m.gotoKey("filesystem")
+		m.gotoKey(m.afterStorage())
 		return
 	}
 	if key == "configuration" && m.picks["configuration"] == "ryoku" {
@@ -418,7 +457,7 @@ func (m *isoModel) next() {
 		m.gotoKey("confirm")
 		return
 	}
-	if m.idx < len(isoFlow)-1 {
+	if m.idx < len(m.flow)-1 {
 		m.idx++
 		m.cursor = 0
 	}
@@ -430,11 +469,11 @@ func (m *isoModel) back() {
 		m.gotoKey("network")
 		return
 	}
-	if key == "filesystem" && m.picks["partitioning"] == "wipe" {
+	if key == m.afterStorage() && m.picks["partitioning"] == "wipe" {
 		m.gotoKey("partitioning")
 		return
 	}
-	if key == "review" && m.picks["configuration"] == "ryoku" {
+	if !m.offline && key == "review" && m.picks["configuration"] == "ryoku" {
 		m.gotoKey("configuration")
 		return
 	}
@@ -1381,13 +1420,21 @@ func isoInstallSteps() []string {
 	return []string{"Resolve flake inputs", "Validate target config", "Partition disk", "Create filesystems", "Write configuration", "Install NixOS", "Finalize"}
 }
 
-func (m isoModel) installScreen() (string, int) {
-	// Keep the actions close to the output even on a tall framebuffer.
-	w, h := panelWidth(m.w), min(m.h, 32)
+func (m isoModel) installSteps() []string {
 	steps := isoInstallSteps()
+	if m.offline {
+		steps[0], steps[1] = "Read bundled profile", "Verify offline system"
+	}
 	if m.picks["partitioning"] == "manual" {
 		steps[2] = "Use selected partitions"
 	}
+	return steps
+}
+
+func (m isoModel) installScreen() (string, int) {
+	// Keep the actions close to the output even on a tall framebuffer.
+	w, h := panelWidth(m.w), min(m.h, 32)
+	steps := m.installSteps()
 	at := clamp(m.installAt, 0, len(steps)-1)
 	status := fmt.Sprintf("Stage %d / %d", at+1, len(steps))
 	heading := bold(cBrand, steps[at]) + "\n" + progressBar(at, len(steps), w)
@@ -1420,10 +1467,7 @@ func (m isoModel) failedBody() string {
 	var b strings.Builder
 	b.WriteString(bold(cRed, "Ryoku installation failed") + "\n\n")
 	b.WriteString(fg(cText, fmt.Sprint(m.err)) + "\n\n")
-	steps := isoInstallSteps()
-	if m.picks["partitioning"] == "manual" {
-		steps[2] = "Use selected partitions"
-	}
+	steps := m.installSteps()
 	if m.installAt >= 0 && m.installAt < len(steps) {
 		b.WriteString(fg(cSub, "Last stage: ") + fg(cText, steps[m.installAt]) + "\n")
 	}
@@ -1566,7 +1610,10 @@ func (m isoModel) layout() (string, int) {
 		}
 		rail = sectionRail([]string{"Network & storage", "Account & region", "Desktop & software", "Configuration", "Review & install"}, section)
 		var current, total int
-		for i, step := range isoFlow {
+		if m.offline {
+			rail = sectionRail([]string{"Disk", "Password", "Review & install"}, min(section, 2))
+		}
+		for i, step := range m.flow {
 			if (step.key == "import-path" || step.key == "import-host") && m.picks["configuration"] != "import" {
 				continue
 			}
@@ -1582,6 +1629,9 @@ func (m isoModel) layout() (string, int) {
 			}
 		}
 		status = fmt.Sprintf("Step %d / %d", current, total)
+	}
+	if m.offline {
+		status = "Offline   " + status
 	}
 	if m.opts.dryRun {
 		status = "Preview   " + status

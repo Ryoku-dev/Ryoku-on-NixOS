@@ -745,8 +745,19 @@ plan_target_install() {
 
 install_iso() {
   local firmware password_hash typed
-  local root_part boot_part manual_root_bytes boot_fs
+  local root_part boot_part manual_root_bytes boot_fs esp_uuid
   local target_source_ref target_nixpkgs_ref
+  local payload=/etc/ryoku/offline offline_system='' root_label=nixos boot_label=EFI
+
+  if [ -d "$payload" ]; then
+    [ "$config_mode" = ryoku ] && [ "$source_explicit" = 0 ] ||
+      die "offline media supports only the bundled system"
+    offline_system="$(readlink -e "$payload/system")" || die "offline system missing"
+    [ -x "$offline_system/bin/switch-to-configuration" ] || die "invalid offline system"
+    root_label=RYOKU_ROOT
+    boot_label=RYOKU_ESP
+    gpu_spec=none
+  fi
 
   if [ -z "$install_disk" ]; then
     if [ "$assume_yes" -eq 1 ]; then
@@ -854,6 +865,14 @@ install_iso() {
     *) die "invalid configuration mode: $config_mode (expected ryoku or import)" ;;
   esac
 
+  if [ -n "$offline_system" ]; then
+    [ "$firmware" = uefi ] || die "boot the offline ISO in UEFI mode"
+    [ "$dry_run" = 1 ] || [ -d /sys/firmware/efi ] || die "UEFI boot required"
+    [ "$filesystem:$target_hostname:$target_username:$target_timezone:$target_locale:$target_keyboard" = 'ext4:ryoku:ryoku:UTC:en_US.UTF-8:us' ] &&
+      [ "$kernel_choice:$compositor:$browser:$shell_choice:$apps_spec" = 'latest:niri:firefox:fish:prompt,fastfetch' ] ||
+      die "offline media requires the prebuilt profile; run ryoku-install --iso"
+  fi
+
   resolve_gpu_vendors
   for item in "${gpu_vendors[@]}"; do
     if [ "$item" = "nvidia" ]; then
@@ -928,6 +947,11 @@ install_iso() {
     render_import_target "$iso_work"
   else
     render_iso_target "$iso_work" "$firmware" "$password_hash"
+    if [ -n "$offline_system" ]; then
+      cp "$payload/hardware-configuration.nix" "$payload/install-values.nix" "$payload/flake.lock" "$iso_work/"
+      sed -i 's|^    nixpkgs.url = .*|    nixpkgs.follows = "ryoku/nixpkgs";|' "$iso_work/flake.nix"
+      printf '{ ... }: { }\n' > "$iso_work/pkgs.nix"
+    fi
   fi
 
   printf '\nRyoku NixOS full installation\n'
@@ -998,46 +1022,58 @@ install_iso() {
   fi
 
   echo "@@RYOKU_STEP lock"
-  local -a lock_args=(nix flake lock "path:$iso_work")
-  # The generated Ryoku configuration deliberately pins both installer inputs.
-  # An imported flake keeps the user's nixpkgs and other inputs untouched.
-  if [ "$config_mode" = "ryoku" ]; then
-    lock_args+=(--override-input nixpkgs "$target_nixpkgs_ref")
-    if [ "$target_source_ref" != "path:./ryoku-source" ]; then
-      lock_args+=(--override-input ryoku "$target_source_ref")
+  if [ -n "$offline_system" ]; then
+    echo "@@RYOKU_STEP validate"
+    printf 'Verifying bundled NixOS system before disk changes…\n'
+    nix store verify --offline --recursive --no-trust "$offline_system" || die "offline system verification failed"
+    local existing_root="/dev/disk/by-label/$root_label"
+    if [ -e "$existing_root" ]; then
+      if [ "$partitioning" = manual ]; then
+        [ "$existing_root" -ef "$manual_root" ] || die "another partition already uses label $root_label"
+      else
+        [ "$(lsblk -ndo PKNAME "$existing_root")" = "${install_disk##*/}" ] ||
+          die "another disk already uses label $root_label"
+      fi
     fi
-  fi
-  if ! "${lock_args[@]}"; then
-    die "flake input resolution failed before disk changes; check the network and input references, then retry"
-  fi
+  else
+    local -a lock_args=(nix flake lock "path:$iso_work")
+    # An imported flake keeps the user's nixpkgs and other inputs untouched.
+    if [ "$config_mode" = "ryoku" ]; then
+      lock_args+=(--override-input nixpkgs "$target_nixpkgs_ref")
+      if [ "$target_source_ref" != "path:./ryoku-source" ]; then
+        lock_args+=(--override-input ryoku "$target_source_ref")
+      fi
+    fi
+    if ! "${lock_args[@]}"; then
+      die "flake input resolution failed before disk changes; check the network and input references, then retry"
+    fi
 
-  echo "@@RYOKU_STEP validate"
-  local target_drv
-  if ! target_drv="$(nix eval --raw \
-    "path:$iso_work#nixosConfigurations.$install_host.config.system.build.toplevel.drvPath")"
-  then
-    die "target NixOS configuration does not evaluate; no disk changes were made"
-  fi
-
-  # Evaluation alone cannot expose an out-of-tree kernel module that fails at
-  # compile time. On NVIDIA targets, realize the combined kernel module tree
-  # before the destructive confirmation. This catches driver/kernel ABI
-  # breakage while the installation disk is still completely untouched.
-  if [[ " ${gpu_vendors[*]} " == *" nvidia "* ]]; then
-    printf '\nValidating NVIDIA kernel modules against the selected kernel...\n'
-    if ! nix build \
-      "${build_limits[@]}" \
-      --no-link \
-      --no-write-lock-file \
-      "${bootstrap_cache[@]}" \
-      "path:$iso_work#nixosConfigurations.$install_host.config.system.modulesTree"
+    echo "@@RYOKU_STEP validate"
+    local target_drv
+    if ! target_drv="$(nix eval --raw \
+      "path:$iso_work#nixosConfigurations.$install_host.config.system.build.toplevel.drvPath")"
     then
-      die "NVIDIA kernel-module preflight failed before disk changes; retry with --kernel default or another NVIDIA-compatible kernel"
+      die "target NixOS configuration does not evaluate; no disk changes were made"
     fi
-  fi
 
-  check_substituters
-  plan_target_install "$target_drv" "$firmware"
+    # Evaluation alone cannot expose an out-of-tree kernel module that fails at
+    # compile time. Realize the module tree before the destructive confirmation.
+    if [[ " ${gpu_vendors[*]} " == *" nvidia "* ]]; then
+      printf '\nValidating NVIDIA kernel modules against the selected kernel...\n'
+      if ! nix build \
+        "${build_limits[@]}" \
+        --no-link \
+        --no-write-lock-file \
+        "${bootstrap_cache[@]}" \
+        "path:$iso_work#nixosConfigurations.$install_host.config.system.modulesTree"
+      then
+        die "NVIDIA kernel-module preflight failed before disk changes; retry with --kernel default or another NVIDIA-compatible kernel"
+      fi
+    fi
+
+    check_substituters
+    plan_target_install "$target_drv" "$firmware"
+  fi
 
   if [ "$partitioning" = manual ]; then
     printf 'WARNING: Formatting %s as %s. Boot partition: %s (%s).\n' "$manual_root" "$filesystem" "$manual_boot" "$boot_action"
@@ -1115,6 +1151,12 @@ install_iso() {
 
   fi
 
+  if [ -n "$offline_system" ]; then
+    esp_uuid="$(lsblk -dnro PARTUUID "$boot_part")"
+    [[ "$esp_uuid" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]] ||
+      die "cannot identify EFI partition $boot_part"
+  fi
+
   echo "@@RYOKU_STEP filesystems"
   printf 'Creating the %s root filesystem on %s.\n' "$filesystem" "$root_part"
   # On reused partitions mkfs can leave a second, conflicting signature.
@@ -1123,13 +1165,13 @@ install_iso() {
     run_root wipefs --all "$root_part"
   fi
   if [ "$filesystem" = "ext4" ]; then
-    run_root mkfs.ext4 -F -L nixos "$root_part"
+    run_root mkfs.ext4 -F -L "$root_label" "$root_part"
   else
     run_root mkfs.btrfs -f -L nixos "$root_part"
   fi
 
   if [ "$firmware" = "uefi" ] && [ "$boot_action" != reuse ]; then
-    run_root mkfs.fat -F 32 -n EFI "$boot_part"
+    run_root mkfs.fat -F 32 -n "$boot_label" "$boot_part"
   fi
 
   run_root mkdir -p "$target_root"
@@ -1149,7 +1191,9 @@ install_iso() {
   echo "@@RYOKU_STEP configuration"
   printf 'Generating hardware configuration under %s/etc/nixos.\n' "$target_root"
   run_root mkdir -p "$target_root/etc/nixos"
-  run_root nixos-generate-config --root "$target_root" --show-hardware-config > "$iso_work/hardware-configuration.nix"
+  if [ -z "$offline_system" ]; then
+    run_root nixos-generate-config --root "$target_root" --show-hardware-config > "$iso_work/hardware-configuration.nix"
+  fi
   run_root cp -a "$iso_work/." "$target_root/etc/nixos/"
   # The staging tree belongs to the live `nixos` user. `cp -a` would preserve
   # that numeric ownership into the installed system, making /etc/nixos
@@ -1162,18 +1206,27 @@ install_iso() {
     local password_file="$iso_work/user-password.hash"
     (umask 077; printf '%s\n' "$password_hash" > "$password_file")
     run_root mkdir -p "$target_root/etc/ryoku"
+    if [ -n "$offline_system" ]; then
+      printf '%s\n' "$esp_uuid" > "$iso_work/esp-partuuid"
+      run_root install -m 0644 -o root -g root "$iso_work/esp-partuuid" "$target_root/etc/ryoku/esp-partuuid"
+    fi
     run_root install -m 0600 -o root -g root "$password_file" \
       "$target_root/etc/ryoku/user-password.hash"
   fi
 
   echo "@@RYOKU_STEP install"
   printf 'Installing NixOS configuration %s into %s.\n' "$install_host" "$target_root"
-  run_root nixos-install \
-    "${build_limits[@]}" \
-    --root "$target_root" \
-    --flake "path:$target_root/etc/nixos#$install_host" \
-    --no-root-passwd \
-    "${bootstrap_cache[@]}"
+  if [ -z "$offline_system" ]; then
+    run_root nixos-install \
+      "${build_limits[@]}" \
+      --root "$target_root" \
+      --flake "path:$target_root/etc/nixos#$install_host" \
+      --no-root-passwd \
+      "${bootstrap_cache[@]}"
+  else
+    run_root nixos-install --root "$target_root" --system "$offline_system" \
+      --no-channel-copy --no-root-passwd --substituters ''
+  fi
 
   echo "@@RYOKU_STEP finalize"
   printf 'Syncing the filesystem and unmounting %s.\n' "$target_root"
