@@ -238,13 +238,7 @@ Item {
             omarchyListProc.running = true;
     }
     function browseStore() {
-        Spawn.runApp(["ryostore", "open", pg.tab === "Bundles" ? "bundles" : "discover"], { label: "ryostore" });
-    }
-    function browseBundles() {
-        Spawn.runApp(["ryostore", "open", "bundles"], { label: "ryostore" });
-    }
-    function browseOmarchyMarket() {
-        Spawn.runApp(["ryostore", "open", "omarchy-plugins"], { label: "ryostore" });
+        Spawn.runApp(["ryostore", "open", "discover"], { label: "ryostore" });
     }
     function requestPluginRemove(id, name) {
         pg.confirmKind = "plugin";
@@ -1083,8 +1077,8 @@ Item {
                         countText: (pg.bundles.length === 1
                             ? I18n.tr("%1 BUNDLE") : I18n.tr("%1 BUNDLES"))
                             .arg(pg.bundles.length)
-                        actionText: I18n.tr("BROWSE BUNDLES")
-                        onActionRequested: pg.browseBundles()
+                        actionText: I18n.tr("BROWSE RYOSTORE")
+                        onActionRequested: pg.browseStore()
                         onRefreshRequested: pg.loadBundles()
                     }
 
@@ -1152,8 +1146,8 @@ Item {
                         countText: (pg.omarchyPlugins.length === 1
                             ? I18n.tr("%1 ADD-ON") : I18n.tr("%1 ADD-ONS"))
                             .arg(pg.omarchyPlugins.length)
-                        actionText: I18n.tr("OPEN MARKET")
-                        onActionRequested: pg.browseOmarchyMarket()
+                        actionText: I18n.tr("BROWSE RYOSTORE")
+                        onActionRequested: pg.browseStore()
                         onRefreshRequested: pg.loadOmarchy()
                     }
 

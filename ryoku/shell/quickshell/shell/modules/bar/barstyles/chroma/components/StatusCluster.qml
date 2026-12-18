@@ -46,7 +46,7 @@ Rectangle {
             label: root.notificationCount > 0 ? String(root.notificationCount) : ""
             active: root.notificationCount > 0
             accentIndex: 0
-            onClicked: ShellState.requestSurfaceActive("quick-settings#notifications", undefined)
+            onClicked: ShellState.requestSurfaceActive("sidebar-left", undefined)
         }
 
         C.UtilityButton {
@@ -67,7 +67,7 @@ Rectangle {
             icon: Network.kind === "ethernet" ? "lan" : Network.kind === "wifi" ? "wifi" : "wifi_off"
             active: Network.kind !== ""
             accentIndex: 3
-            onClicked: ShellState.requestSurfaceActive("network", undefined)
+            onClicked: ShellState.requestSurfaceActive("sidebar-left#wifi", undefined)
         }
 
         C.UtilityButton {
@@ -83,7 +83,7 @@ Rectangle {
             label: Math.round(root.outputVolume * 100) + "%"
             scrollable: true
             accentIndex: 5
-            onClicked: ShellState.requestSurfaceActive("audio", undefined)
+            onClicked: ShellState.requestSurfaceActive("sidebar-left", undefined)
             onScrolled: steps => Quickshell.execDetached(["ryoku-shell", "audio", steps > 0 ? "up" : "down"])
         }
 
@@ -96,7 +96,7 @@ Rectangle {
             label: Battery.pct + "%"
             active: Battery.low
             accentIndex: 0
-            onClicked: ShellState.requestSurfaceActive("battery", undefined)
+            onClicked: ShellState.requestSurfaceActive("sidebar-left", undefined)
         }
 
         C.UtilityButton {
@@ -106,7 +106,7 @@ Rectangle {
             s: root.s
             icon: "tune"
             accentIndex: 4
-            onClicked: ShellState.requestSurfaceActive("quick-settings", undefined)
+            onClicked: ShellState.requestSurfaceActive("sidebar-left", undefined)
         }
     }
 }

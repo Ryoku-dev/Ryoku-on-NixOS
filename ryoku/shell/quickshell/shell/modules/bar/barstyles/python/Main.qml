@@ -112,7 +112,7 @@ PanelWindow {
             }
 
             if (cmd === "settings" || targetWidget === "settings" || cmd === "guide") {
-                RyokuServices.ShellState.requestSurface("python-settings", Wm.focusedOutput, undefined);
+                masterWindow.handleEmbeddedSettings(cmd === "open" || cmd === "close" ? cmd : "toggle", arg);
                 return;
             }
 
