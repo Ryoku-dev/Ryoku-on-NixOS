@@ -589,10 +589,13 @@ class ISOPreflightPlanTests(unittest.TestCase):
 
     def test_offline_payload_before_erase_and_install_without_flake(self):
         payload = self.tmp / "payload"
-        switch = payload / "system/bin/switch-to-configuration"
-        switch.parent.mkdir(parents=True)
-        switch.touch(mode=0o755)
-        for name in ("hardware-configuration.nix", "install-values.nix", "flake.lock"):
+        for compositor in ("niri", "umbriel"):
+            switch = payload / "profiles" / compositor / "system/bin/switch-to-configuration"
+            switch.parent.mkdir(parents=True)
+            switch.touch(mode=0o755)
+            (payload / "profiles" / compositor / "install-values.nix").write_text(
+                f'{{\n  compositor = "{compositor}";\n}}\n')
+        for name in ("hardware-configuration.nix", "flake.lock"):
             (payload / name).write_text("# bundled\n")
         self.script.write_text(self.script.read_text()
                                .replace("/etc/ryoku/offline", str(payload))
@@ -621,7 +624,18 @@ class ISOPreflightPlanTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn("mkfs.ext4 -F -L RYOKU_ROOT", calls)
                 self.assertIn("mkfs.fat -F 32 -n RYOKU_ESP", calls)
-                self.assertIn(f"--system {payload}/system --no-channel-copy", calls)
+                self.assertIn(f"--system {payload}/profiles/niri/system --no-channel-copy", calls)
+
+        umbriel = [value if value != "niri" else "umbriel" for value in profile]
+        self.log.write_text("")
+        result = subprocess.run(
+            [shutil.which("bash"), str(self.script), "--iso", "--yes", "--disk", "/dev/fakedisk",
+             "--confirm-disk", "/dev/fakedisk", *umbriel],
+            env=dict(self.env, VERIFY_RC="0", STUB_DISK_RC="0"),
+            capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = self.log.read_text()
+        self.assertIn(f"--system {payload}/profiles/umbriel/system", calls)
 
         self.log.write_text("")
         output, calls = self.manual(profile=profile, VERIFY_RC="0")
@@ -629,7 +643,7 @@ class ISOPreflightPlanTests(unittest.TestCase):
         self.assertIn("mkfs.ext4 -F -L RYOKU_ROOT /dev/fakedisk3", calls)
         self.assertNotIn("mkfs.fat", calls)
         self.assertIn("/etc/ryoku/esp-partuuid", calls)
-        self.assertIn(f"--system {payload}/system", calls)
+        self.assertIn(f"--system {payload}/profiles/niri/system", calls)
 
     def test_manual_reuses_efi_and_formats_only_root(self):
         output, calls = self.manual()

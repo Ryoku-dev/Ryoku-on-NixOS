@@ -679,20 +679,24 @@ EOF
         modules = [ ./nix/iso ];
       };
 
-      offlineTarget = nixpkgs.lib.nixosSystem {
-        inherit system;
-        specialArgs = {
-          inputs = { };
-          install = import ./nix/iso/offline-values.nix;
-        };
-        modules = [
-          ryokuNixosModule
-          ./nix/iso-configs/ryoku.nix
-          ./nix/iso-configs/configuration.nix
-          ./nix/iso/offline-hardware.nix
-          { disabledModules = [ ./nix/iso-configs/hardware-configuration.nix ./nix/iso-configs/pkgs.nix ]; }
-        ];
-      };
+      offlineValues = compositor:
+        (import ./nix/iso/offline-values.nix) // { inherit compositor; };
+
+      offlineTargets = nixpkgs.lib.genAttrs [ "niri" "hyprland" "umbriel" ] (compositor:
+        nixpkgs.lib.nixosSystem {
+          inherit system;
+          specialArgs = {
+            inputs = { };
+            install = offlineValues compositor;
+          };
+          modules = [
+            ryokuNixosModule
+            ./nix/iso-configs/ryoku.nix
+            ./nix/iso-configs/configuration.nix
+            ./nix/iso/offline-hardware.nix
+            { disabledModules = [ ./nix/iso-configs/hardware-configuration.nix ./nix/iso-configs/pkgs.nix ]; }
+          ];
+        });
 
       mkIsoConfigSystem = {
         gpuVendors ? [ ],
@@ -738,7 +742,10 @@ EOF
       # Keep the previous ISO output as an alias for existing build scripts.
       nixosConfigurations.ryoku-iso = mkRyokuIso "main";
       nixosConfigurations.ryoku-iso-offline = (mkRyokuIso "main").extendModules {
-        specialArgs.offlineSystem = offlineTarget.config.system.build.toplevel;
+        specialArgs.offlineProfiles = nixpkgs.lib.mapAttrs (compositor: target: {
+          system = target.config.system.build.toplevel;
+          values = offlineValues compositor;
+        }) offlineTargets;
         modules = [ ./nix/iso/offline.nix ];
       };
       nixosConfigurations.ryoku-iso-stable = self.nixosConfigurations.ryoku-iso;

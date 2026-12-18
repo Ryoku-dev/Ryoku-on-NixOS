@@ -747,13 +747,19 @@ install_iso() {
   local firmware password_hash typed
   local root_part boot_part manual_root_bytes boot_fs esp_uuid
   local target_source_ref target_nixpkgs_ref
-  local payload=/etc/ryoku/offline offline_system='' root_label=nixos boot_label=EFI
+  local payload=/etc/ryoku/offline offline_system='' offline_install_values=''
+  local root_label=nixos boot_label=EFI
 
   if [ -d "$payload" ]; then
     [ "$config_mode" = ryoku ] && [ "$source_explicit" = 0 ] ||
       die "offline media supports only the bundled system"
-    offline_system="$(readlink -e "$payload/system")" || die "offline system missing"
+    local profile="$payload/profiles/$compositor"
+    [ -d "$profile" ] ||
+      die "offline media has no prebuilt profile for compositor: $compositor"
+    offline_system="$(readlink -e "$profile/system")" || die "offline system missing"
     [ -x "$offline_system/bin/switch-to-configuration" ] || die "invalid offline system"
+    offline_install_values="$profile/install-values.nix"
+    [ -f "$offline_install_values" ] || die "offline install values missing for compositor: $compositor"
     root_label=RYOKU_ROOT
     boot_label=RYOKU_ESP
     gpu_spec=none
@@ -869,7 +875,7 @@ install_iso() {
     [ "$firmware" = uefi ] || die "boot the offline ISO in UEFI mode"
     [ "$dry_run" = 1 ] || [ -d /sys/firmware/efi ] || die "UEFI boot required"
     [ "$filesystem:$target_hostname:$target_username:$target_timezone:$target_locale:$target_keyboard" = 'ext4:ryoku:ryoku:UTC:en_US.UTF-8:us' ] &&
-      [ "$kernel_choice:$compositor:$browser:$shell_choice:$apps_spec" = 'latest:niri:firefox:fish:prompt,fastfetch' ] ||
+      [ "$kernel_choice:$browser:$shell_choice:$apps_spec" = 'latest:firefox:fish:prompt,fastfetch' ] ||
       die "offline media requires the prebuilt profile; run ryoku-install --iso"
   fi
 
@@ -948,7 +954,7 @@ install_iso() {
   else
     render_iso_target "$iso_work" "$firmware" "$password_hash"
     if [ -n "$offline_system" ]; then
-      cp "$payload/hardware-configuration.nix" "$payload/install-values.nix" "$payload/flake.lock" "$iso_work/"
+      cp "$payload/hardware-configuration.nix" "$offline_install_values" "$payload/flake.lock" "$iso_work/"
       sed -i 's|^    nixpkgs.url = .*|    nixpkgs.follows = "ryoku/nixpkgs";|' "$iso_work/flake.nix"
       printf '{ ... }: { }\n' > "$iso_work/pkgs.nix"
     fi

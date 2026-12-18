@@ -62,6 +62,7 @@ var offlineFlow = []isoStep{
 	{key: "disk", title: "Offline installation · UEFI", desc: "Choose a disk for Ryoku. The root partition will be formatted as ext4."},
 	partitionStep, rootStep, bootStep,
 	{key: "password", title: "Password for ryoku", desc: "Set the password for the ryoku administrator account. Keyboard: US."},
+	{key: "compositor", title: "Window manager", desc: "Choose the prebuilt Ryoku compositor selected on first boot."},
 	{key: "review", title: "Review offline installation", desc: "Check the target disk and prebuilt settings."},
 	{key: "confirm", title: "Final confirmation", desc: "Check the target before continuing."},
 }
@@ -1611,7 +1612,16 @@ func (m isoModel) layout() (string, int) {
 		rail = sectionRail([]string{"Network & storage", "Account & region", "Desktop & software", "Configuration", "Review & install"}, section)
 		var current, total int
 		if m.offline {
-			rail = sectionRail([]string{"Disk", "Password", "Review & install"}, min(section, 2))
+			offlineSection := 0
+			switch m.current().key {
+			case "password":
+				offlineSection = 1
+			case "compositor":
+				offlineSection = 2
+			case "review", "confirm":
+				offlineSection = 3
+			}
+			rail = sectionRail([]string{"Disk", "Password", "Desktop", "Review & install"}, offlineSection)
 		}
 		for i, step := range m.flow {
 			if (step.key == "import-path" || step.key == "import-host") && m.picks["configuration"] != "import" {
