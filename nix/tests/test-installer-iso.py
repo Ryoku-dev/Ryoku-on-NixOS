@@ -593,8 +593,7 @@ class ISOPreflightPlanTests(unittest.TestCase):
             switch = payload / "profiles" / compositor / "system/bin/switch-to-configuration"
             switch.parent.mkdir(parents=True)
             switch.touch(mode=0o755)
-            (payload / "profiles" / compositor / "install-values.nix").write_text(
-                f'{{\n  compositor = "{compositor}";\n}}\n')
+            (payload / "profiles" / compositor / "reserved-users").write_text("root\nnobody\n")
         for name in ("hardware-configuration.nix", "flake.lock"):
             (payload / name).write_text("# bundled\n")
         self.script.write_text(self.script.read_text()
@@ -605,10 +604,16 @@ class ISOPreflightPlanTests(unittest.TestCase):
             stub.write_text(f'#!{shutil.which("bash")}\necho "{name} $*" >> "$STUB_LOG"\n'
                             + ('exit "$VERIFY_RC"\n' if name == "nix" else 'exit 0\n'))
             stub.chmod(0o755)
+        (self.tmp / "stubs/install").write_text(
+            f'#!{shutil.which("bash")}\necho "install $*" >> "$STUB_LOG"\ncp "${{@: -2}}"\n')
         profile = ["--kernel", "latest", "--compositor", "niri", "--browser", "firefox",
                    "--apps", "prompt,fastfetch"]
         args = [shutil.which("bash"), str(self.script), "--iso", "--yes", "--disk", "/dev/fakedisk",
-                "--confirm-disk", "/dev/fakedisk", *profile]
+                "--confirm-disk", "/dev/fakedisk", "--username", "alex", "--hostname", "studio-1", *profile]
+        reserved = subprocess.run([*args, "--username", "root"], env=self.env,
+                                  capture_output=True, text=True, timeout=30)
+        self.assertIn("username reserved", reserved.stderr)
+        self.assertNotIn("wipefs", self.log.read_text())
         for rc in (1, 0):
             self.log.write_text("")
             result = subprocess.run(args, env=dict(self.env, VERIFY_RC=str(rc), STUB_DISK_RC="0"),
@@ -625,6 +630,12 @@ class ISOPreflightPlanTests(unittest.TestCase):
                 self.assertIn("mkfs.ext4 -F -L RYOKU_ROOT", calls)
                 self.assertIn("mkfs.fat -F 32 -n RYOKU_ESP", calls)
                 self.assertIn(f"--system {payload}/profiles/niri/system --no-channel-copy", calls)
+                target = self.tmp / "mnt/etc"
+                values = (target / "nixos/install-values.nix").read_text()
+                self.assertIn('username = "alex";', values)
+                self.assertIn('hostname = "studio-1";', values)
+                self.assertEqual((target / "hostname").read_text(), "studio-1\n")
+                self.assertEqual((target / "ryoku/username").read_text(), "alex\n")
 
         umbriel = [value if value != "niri" else "umbriel" for value in profile]
         self.log.write_text("")

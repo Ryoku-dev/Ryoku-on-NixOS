@@ -436,6 +436,10 @@ EOF
           ./nix/patches/hyperion-home-facts.patch
         ];
         postPatch = (old.postPatch or "") + ''
+          # The Hyperion pin predates Qylock's render-loop and DPMS fixes.
+          lock=ryoku/lockscreen/qylock/quickshell-lockscreen/lock.sh
+          cp "${self}/$lock" "$lock"
+
           # Keep Kit's phone panel on the shared Ryoku source. Hyperion's
           # pinned desktop still only exposes the KDE Connect pages, while
           # the shared panel also contains the Ryoku Hub QR pairing flow.
@@ -687,14 +691,28 @@ EOF
           inherit system;
           specialArgs = {
             inputs = { };
-            install = offlineValues compositor;
+            install = (offlineValues compositor) // { prebuilt = true; };
           };
           modules = [
             ryokuNixosModule
             ./nix/iso-configs/ryoku.nix
             ./nix/iso-configs/configuration.nix
             ./nix/iso/offline-hardware.nix
-            { disabledModules = [ ./nix/iso-configs/hardware-configuration.nix ./nix/iso-configs/pkgs.nix ]; }
+            ({ lib, pkgs, ... }: {
+              disabledModules = [ ./nix/iso-configs/hardware-configuration.nix ./nix/iso-configs/pkgs.nix ];
+              # The prebuilt initrd has no hostname. Use the installer-written
+              # file rather than /etc/static/hostname or a DHCP-provided name.
+              systemd.services.systemd-hostnamed.environment.SYSTEMD_ETC_HOSTNAME = lib.mkForce "/etc/hostname";
+              networking.networkmanager.settings.main.hostname-mode = "none";
+              systemd.services.ryoku-offline-hostname = {
+                wantedBy = [ "multi-user.target" ];
+                before = [ "NetworkManager.service" "display-manager.service" ];
+                serviceConfig = {
+                  Type = "oneshot";
+                  ExecStart = "${pkgs.hostname}/bin/hostname -F /etc/hostname";
+                };
+              };
+            })
           ];
         });
 
@@ -744,7 +762,7 @@ EOF
       nixosConfigurations.ryoku-iso-offline = (mkRyokuIso "main").extendModules {
         specialArgs.offlineProfiles = nixpkgs.lib.mapAttrs (compositor: target: {
           system = target.config.system.build.toplevel;
-          values = offlineValues compositor;
+          reservedUsers = builtins.attrNames target.config.users.users;
         }) offlineTargets;
         modules = [ ./nix/iso/offline.nix ];
       };
@@ -1113,6 +1131,7 @@ EOF
         ryoku-iso-configs =
           let
             generic = mkIsoConfigSystem { };
+            offline = offlineTargets.niri.config;
             nvidia = mkIsoConfigSystem { gpuVendors = [ "nvidia" ]; };
             nvidiaLegacy580 = mkIsoConfigSystem {
               gpuVendors = [ "nvidia" ];
@@ -1132,6 +1151,14 @@ EOF
             zenKernel = mkIsoConfigSystem { kernel = "zen"; };
           in
           assert generic.config.networking.hostName == "ryoku-ci";
+          assert generic.config.users.users.ryoku.isNormalUser;
+          assert offline.networking.hostName == "" && !(offline.environment.etc ? hostname);
+          assert offline.systemd.services.systemd-hostnamed.environment.SYSTEMD_ETC_HOSTNAME == "/etc/hostname";
+          assert offline.networking.networkmanager.settings.main.hostname-mode == "none";
+          assert offline.users.mutableUsers && !(offline.users.users ? ryoku);
+          assert offline.system.activationScripts ? offlineAccount;
+          assert builtins.all (group: builtins.hasAttr group offline.users.groups)
+            [ "users" "audio" "input" "networkmanager" "video" "wheel" ];
           assert generic.config.programs.ryoku.enable;
           assert generic.config.nix.package == nixpkgs.legacyPackages.${system}.nixVersions.latest;
           assert nvidia.config.services.xserver.videoDrivers == [ "nvidia" ];
@@ -1698,6 +1725,11 @@ EOF
           "ryoku-qylock-pam-materialization-check"
           { nativeBuildInputs = [ pkgs.python3 ]; }
           ''
+            # Nix rewrites the shebang; the rest must match the local lock runtime.
+            lock=${hyperionDesktopData}/share/ryoku/lockscreen/qylock/quickshell-lockscreen/lock.sh
+            test -x "$lock"
+            cmp <(tail -n +2 ${./ryoku/lockscreen/qylock/quickshell-lockscreen/lock.sh}) <(tail -n +2 "$lock")
+
             RYOKU_QYLOCK_NIX_MODULE=${./nix/modules/ryoku.nix} \
               python3 ${./nix/tests/test-qylock-pam-materialization.py}
 

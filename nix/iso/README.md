@@ -43,7 +43,11 @@ the live image; use Ethernet or USB tethering for them.
 
 ## Guided installation
 
-The ISO uses one continuous Bubble Tea wizard for installation.
+The offline ISO asks for a username, hostname and password after partitioning.
+Both names default to `ryoku`. The prebuilt system uses the selected identity
+on first boot, and `/etc/nixos/install-values.nix` records it for rebuilds.
+
+The online ISO uses one continuous Bubble Tea wizard for installation.
 The backend receives a fully validated non-interactive install plan; it does not
 fall back to shell prompts halfway through the installation. The wizard covers:
 

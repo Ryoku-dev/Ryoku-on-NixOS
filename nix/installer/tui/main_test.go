@@ -146,7 +146,7 @@ func TestISOKernelChoicesMatchBackendContract(t *testing.T) {
 func TestOfflineISOFlow(t *testing.T) {
 	m := isoModelForProfile(defaultOptions(), true)
 	m.picks["disk"] = "/dev/vda"
-	for _, want := range []string{"disk", "partitioning", "password", "compositor", "review", "confirm"} {
+	for _, want := range []string{"disk", "partitioning", "username", "hostname", "password", "compositor", "review", "confirm"} {
 		if m.current().key != want {
 			t.Fatalf("expected %s, got %s", want, m.current().key)
 		}
@@ -161,8 +161,9 @@ func TestOfflineISOFlow(t *testing.T) {
 		t.Fatalf("offline compositor choices = %d, want 3", len(got))
 	}
 	m.picks["compositor"] = "umbriel"
+	m.text["username"], m.text["hostname"] = "alex", "studio-1"
 	args := strings.Join(m.backendArgs(), " ")
-	for _, want := range []string{"--username ryoku", "--kernel latest", "--browser firefox", "--apps prompt,fastfetch", "--compositor umbriel", "--confirm-disk /dev/vda"} {
+	for _, want := range []string{"--username alex", "--hostname studio-1", "--kernel latest", "--browser firefox", "--apps prompt,fastfetch", "--compositor umbriel", "--confirm-disk /dev/vda"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("missing %s in %s", want, args)
 		}
@@ -505,7 +506,7 @@ func TestInstallerCompositors(t *testing.T) {
 
 func TestISOPartitioning(t *testing.T) {
 	t.Run("online", func(t *testing.T) { testPartitioning(t, false, "filesystem") })
-	t.Run("offline", func(t *testing.T) { testPartitioning(t, true, "password") })
+	t.Run("offline", func(t *testing.T) { testPartitioning(t, true, "username") })
 }
 
 func testPartitioning(t *testing.T, offline bool, nextStep string) {

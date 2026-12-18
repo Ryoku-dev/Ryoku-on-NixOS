@@ -5,6 +5,8 @@
 { lib, pkgs, install, ... }:
 
 let
+  prebuilt = install.prebuilt or false;
+  adminGroups = [ "audio" "input" "networkmanager" "video" "wheel" ];
   gpuModule = vendor: ./hardware/gpu/${vendor}.nix;
 in
 {
@@ -77,16 +79,28 @@ in
   # ──────────────────────────────────────────────────────────────────────────
   # User
   # ──────────────────────────────────────────────────────────────────────────
-  users.users.${install.username} = {
+  # The offline generation is built before the account name is known.
+  # Subsequent rebuilds use the normal declarative account below.
+  system.activationScripts.offlineAccount = lib.mkIf prebuilt {
+    deps = [ "users" "etc" ];
+    text = ''
+      if [ -f /etc/ryoku/username ]; then
+        (
+          set -e
+          read -r login < /etc/ryoku/username
+          ${pkgs.shadow}/bin/useradd -m -d "/home/$login" -N -g users -G ${lib.concatStringsSep "," adminGroups} \
+            -s ${pkgs.fish}/bin/fish -c "$login" "$login"
+          printf '%s:%s\n' "$login" "$(< /etc/ryoku/user-password.hash)" | ${pkgs.shadow}/bin/chpasswd -e
+          rm /etc/ryoku/username
+        )
+      fi
+    '';
+  };
+
+  users.users.${install.username} = lib.mkIf (!prebuilt) {
     isNormalUser = true;
     description = install.username;
-    extraGroups = [
-      "audio"
-      "input"
-      "networkmanager"
-      "video"
-      "wheel"
-    ];
+    extraGroups = adminGroups;
     # Keep the password hash out of the world-readable Nix store. The ISO
     # installer writes this root-only file before the first activation.
     hashedPasswordFile = "/etc/ryoku/user-password.hash";

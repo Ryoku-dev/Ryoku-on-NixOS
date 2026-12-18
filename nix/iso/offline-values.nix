@@ -1,5 +1,5 @@
 {
-  hostname = "ryoku";
+  hostname = ""; # The installer supplies /etc/hostname for the prebuilt generation.
   username = "ryoku";
   firmware = "uefi";
   gpuVendors = [ ];

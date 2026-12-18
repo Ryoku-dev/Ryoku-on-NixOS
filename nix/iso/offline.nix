@@ -12,7 +12,7 @@
     }
     // lib.concatMapAttrs (compositor: profile: {
       "ryoku/offline/profiles/${compositor}/system".source = profile.system;
-      "ryoku/offline/profiles/${compositor}/install-values.nix".text =
-        lib.generators.toPretty { multiline = true; } profile.values;
+      "ryoku/offline/profiles/${compositor}/reserved-users".text =
+        lib.concatLines profile.reservedUsers;
     }) offlineProfiles;
 }

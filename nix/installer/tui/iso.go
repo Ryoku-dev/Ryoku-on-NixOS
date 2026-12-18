@@ -32,6 +32,8 @@ type isoStep struct {
 }
 
 var (
+	usernameStep  = isoStep{key: "username", title: "Username", desc: "Create the primary Ryoku user."}
+	hostnameStep  = isoStep{key: "hostname", title: "Hostname", desc: "Name this machine on your local network."}
 	partitionStep = isoStep{key: "partitioning", title: "Partitioning", desc: "Choose how to use the selected disk."}
 	rootStep      = isoStep{key: "root", title: "Root partition", desc: "Choose the partition to format for Ryoku (/)."}
 	bootStep      = isoStep{key: "boot", title: "Boot partition", desc: "Choose the boot partition on the same disk."}
@@ -42,8 +44,7 @@ var isoFlow = []isoStep{
 	{key: "disk", title: "Installation disk", desc: "Choose the disk to install on. You will choose how to partition it next."},
 	partitionStep, rootStep, bootStep,
 	{key: "filesystem", title: "Filesystem", desc: "Choose the filesystem for the new NixOS root."},
-	{key: "username", title: "Username", desc: "Create the primary Ryoku user."},
-	{key: "hostname", title: "Hostname", desc: "Name this machine on your local network."},
+	usernameStep, hostnameStep,
 	{key: "password", title: "Password", desc: "The plaintext password stays inside this process. Only its yescrypt hash reaches the backend."},
 	{key: "timezone", title: "Timezone", desc: "Search and select your IANA timezone."},
 	{key: "kernel", title: "Kernel", desc: "Choose a kernel policy from the ISO's pinned nixpkgs revision."},
@@ -61,7 +62,8 @@ var isoFlow = []isoStep{
 var offlineFlow = []isoStep{
 	{key: "disk", title: "Offline installation · UEFI", desc: "Choose a disk for Ryoku. The root partition will be formatted as ext4."},
 	partitionStep, rootStep, bootStep,
-	{key: "password", title: "Password for ryoku", desc: "Set the password for the ryoku administrator account. Keyboard: US."},
+	usernameStep, hostnameStep,
+	{key: "password", title: "Password", desc: "Set the administrator password. Keyboard: US."},
 	{key: "compositor", title: "Window manager", desc: "Choose the prebuilt Ryoku compositor selected on first boot."},
 	{key: "review", title: "Review offline installation", desc: "Check the target disk and prebuilt settings."},
 	{key: "confirm", title: "Final confirmation", desc: "Check the target before continuing."},
@@ -435,7 +437,7 @@ func (m *isoModel) gotoKey(key string) {
 
 func (m isoModel) afterStorage() string {
 	if m.offline {
-		return "password"
+		return "username"
 	}
 	return "filesystem"
 }
@@ -1614,14 +1616,14 @@ func (m isoModel) layout() (string, int) {
 		if m.offline {
 			offlineSection := 0
 			switch m.current().key {
-			case "password":
+			case "username", "hostname", "password":
 				offlineSection = 1
 			case "compositor":
 				offlineSection = 2
 			case "review", "confirm":
 				offlineSection = 3
 			}
-			rail = sectionRail([]string{"Disk", "Password", "Desktop", "Review & install"}, offlineSection)
+			rail = sectionRail([]string{"Disk", "Account", "Desktop", "Review & install"}, offlineSection)
 		}
 		for i, step := range m.flow {
 			if (step.key == "import-path" || step.key == "import-host") && m.picks["configuration"] != "import" {
