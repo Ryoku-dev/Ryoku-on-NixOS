@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# ryoku-subtree-imports: list the app history git subtree brought in.
+#
+# `git subtree add` makes a merge with a git-subtree-dir: trailer; the commits
+# that arrive only through its second parent are the app's own history, already
+# released from the app's repository. A later `git subtree pull` or merge adds no
+# trailer, so its mirror commits are found by ancestry instead: they grew from
+# the imported tip without passing through the import merge. Release notes,
+# superseded versions, the Discord feed and the pre-push hook leave them out.
+#
+#   ryoku-subtree-imports [<rev-list args>...]         imported commits (default HEAD)
+#   ryoku-subtree-imports --dirs [<rev-list args>...]  each subtree merge's folder
+#
+# Runs against the repository of the current directory.
+set -euo pipefail
+
+dirs=0
+if [[ ${1:-} == --dirs ]]; then
+  dirs=1
+  shift
+fi
+(($#)) || set -- HEAD
+
+trailer='^git-subtree-dir: '
+if ((dirs)); then
+  git log --merges --grep="$trailer" --format=%B "$@" \
+    | sed -n 's|^git-subtree-dir: *\(.*[^/]\)/*$|\1|p' | sort -u
+  exit 0
+fi
+
+mapfile -t tips < <(git rev-parse --revs-only "$@" | grep -v '^\^' || true)
+((${#tips[@]})) || exit 0
+# imports behind the tips count even when the range starts after them
+comm -12 <(git rev-list "$@" | sort) <(
+  git log --merges --grep="$trailer" --format='%H %P' "${tips[@]}" | while read -r merge _ app _; do
+    git rev-list "$merge^1..$app"
+    for tip in "${tips[@]}"; do
+      comm -23 <(git rev-list --ancestry-path "$app..$tip" | sort) \
+        <({ echo "$merge"; git rev-list --ancestry-path "$merge..$tip"; } | sort)
+    done
+  done | sort -u
+)

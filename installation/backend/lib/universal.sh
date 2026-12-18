@@ -64,7 +64,8 @@ ryoku_universal_resolve() (
   mkdir -m 0711 "$db/sync" || die 'Cannot prepare the temporary sync directory.'
   local -a pm=(pacman --config "$RYOKU_PACMAN_CONF" --dbpath "$db" --noconfirm --noprogressbar)
   "${pm[@]}" -Sy >&2 || die 'Cannot sync the selected package repositories. Check the network and signing keys.'
-  pm+=(-Sp --print-format '%n %v')
+  # name, version, size, URL; the last two feed ryoku_universal_prefetch
+  pm+=(-Sp --print-format '%n %v %s %l')
   if ! resolved=$("${pm[@]}" "$@" 2>&1); then
     # The headers sometimes need a newer pahole than Arch serves. Only
     # qualify that package if pacman rejects the Arch-first transaction.
@@ -75,6 +76,11 @@ ryoku_universal_resolve() (
       die 'The selected packages cannot be installed together: %s' "$resolved"
     fi
   fi
+  printf '%s\n' "$resolved" >"$RYOKU_PREFETCH_LIST" 2>/dev/null || true
+  # the names pacstrap installs; ryoku_universal_prefetch fetches them first.
+  # base is the caller's (ryoku_universal_preflight) array.
+  "${pm[@]}" "${base[@]}" ${override:+"$override"} 2>/dev/null |
+    awk '{print $1}' >"$RYOKU_PREFETCH_LIST.base" 2>/dev/null || true
   desktop=$(awk '$1=="ryoku-desktop" {print $2; exit}' <<<"$resolved")
   desktop=${desktop#*:}
   core=$(<"$RYOKU_REPO/VERSION")
@@ -82,6 +88,113 @@ ryoku_universal_resolve() (
     die 'The selected repository does not provide a matching Ryoku %s desktop.' "$core"
   printf '%s' "$override"
 )
+
+RYOKU_PREFETCH_LIST=${RYOKU_PREFETCH_LIST:-/run/ryoku-prefetch.list}
+
+# ryoku_universal_prefetch PART: ryoget fetches the resolved packages of 8 MiB or
+# more, several connections at a time, into the target's pacman cache. PART base
+# is what pacstrap installs, fetched before it; PART desktop is the rest, fetched
+# in the background while pacstrap unpacks (ryoku_universal_prefetch_start).
+# pacman still checks each signature and fetches what ryoget missed, so this is
+# best effort and never fails the install.
+ryoku_universal_prefetch() {
+  local part=${1:-base}
+  command -v ryoget >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 0
+  if [[ -n ${RYOKU_DRYRUN:-} ]]; then
+    log 'DRYRUN: ryoget fetches the %s packages of 8 MiB or more into /mnt/var/cache/pacman/pkg' "$part"
+    return 0
+  fi
+  [[ -s $RYOKU_PREFETCH_LIST && -f $RYOKU_PREFETCH_LIST.base ]] || return 0
+  local root=${RYOKU_PREFETCH_ROOT:-/mnt} home=${RYOKU_PREFETCH_HOME:-/run/ryoku-ryoget}-$part
+  local stage=$root/var/cache/pacman/ryoget-$part cache=$root/var/cache/pacman/pkg
+  local -a urls=()
+  # FILENAME, not NR==FNR: an empty base list would read as the main list
+  mapfile -t urls < <(awk -v want="$part" '
+    FILENAME == ARGV[1] { base[$1]; next }
+    (($1 in base) ? "base" : "desktop") == want && $3 >= 8388608 && $4 ~ /^https?:\/\// { print $4 }
+  ' "$RYOKU_PREFETCH_LIST.base" "$RYOKU_PREFETCH_LIST")
+  ((${#urls[@]})) || return 0
+  mkdir -p "$home/config/ryoku" "$stage" "$cache" || return 0
+  printf '{"dir":"%s","maxActive":8,"connections":8,"minSplitMiB":4,"seed":false,"dht":false,"notify":false,"resumeOnStart":false,"ytdlpFallback":false,"sortByType":false}\n' \
+    "$stage" >"$home/config/ryoku/downloads.json"
+  log 'ryoget: fetching %d large %s packages' "${#urls[@]}" "$part"
+  (
+    export HOME=$home XDG_RUNTIME_DIR=$home XDG_CONFIG_HOME=$home/config XDG_STATE_HOME=$home/state
+    ryoget serve >/dev/null 2>&1 &
+    local daemon=$! _
+    # || true: a failed kill (the daemon never started) would become the exit code
+    trap 'kill "$daemon" 2>/dev/null || true' EXIT
+    for _ in {1..50}; do [[ -S $home/ryoget.sock ]] && break; sleep 0.1; done
+    printf '%s\n' "${urls[@]}" | ryoget add - --dir "$stage" >/dev/null || exit 0
+    # stop when nothing is left to fetch, after a minute without progress, or
+    # when the installer itself has exited ($$ is the installer, even here)
+    local json got=0 last=-1 stalled=$SECONDS
+    while json=$(ryoget list --json 2>/dev/null); do
+      kill -0 "$$" 2>/dev/null || exit 0
+      jq -e 'any(.[]; .state == "queued" or .state == "resolving" or .state == "active")' \
+        <<<"$json" >/dev/null || break
+      got=$(jq '[.[].done] | add // 0' <<<"$json")
+      ((got == last)) || { last=$got; stalled=$SECONDS; }
+      ((SECONDS - stalled < 60)) || { log 'ryoget: stalled; pacman fetches the rest'; break; }
+      sleep 1
+    done
+    # pacman looks packages up by file name, so file each one under its URL's name
+    jq -r '.[] | select(.state == "done") | [.path, (.url | split("/") | last)] | @tsv' <<<"$json" |
+      while IFS=$'\t' read -r path name; do mv -f -- "$path" "$cache/$name"; done
+  )
+  log 'ryoget: %s packages ready in the cache' "$(find "$cache" -maxdepth 1 -name '*.pkg.tar.*' | wc -l)"
+  rm -rf --one-file-system -- "${stage:?}" "${home:?}"
+}
+
+# The desktop set downloads while pacstrap unpacks the base, so its download no
+# longer waits in line. ryoku_universal_prefetch_wait joins it before the deploy.
+RYOKU_PREFETCH_PID=
+ryoku_universal_prefetch_start() {
+  if [[ -n ${RYOKU_DRYRUN:-} ]]; then ryoku_universal_prefetch desktop; return 0; fi
+  ryoku_universal_prefetch desktop &
+  RYOKU_PREFETCH_PID=$!
+}
+ryoku_universal_prefetch_wait() {
+  [[ -n $RYOKU_PREFETCH_PID ]] || return 0
+  wait "$RYOKU_PREFETCH_PID" || true
+  RYOKU_PREFETCH_PID=
+}
+
+# The online Arch install unpacks the same prebuilt system the offline ISO
+# carries, from parts matching a list the release key signs (ryoku-image-fetch);
+# pacstrap -u then brings it current. With no list, network or room it installs
+# package by package as before. An explicit RYOKU_IMAGE_BASE (the VM test) must work.
+ryoku_universal_image() {
+  [[ ${RYOKU_UNIVERSAL:-0} == 1 && $RYOKU_VARIANT == plain ]] || return 0
+  local fetch=${RYOKU_IMAGE_FETCH:-ryoku-image-fetch} ram=${RYOKU_IMAGE_RAM:-/run/ryoku-image}
+  local dir=/mnt/var/cache/ryoku-image
+  if [[ -n ${RYOKU_DRYRUN:-} ]]; then
+    log 'DRYRUN: would unpack the prebuilt system from the signed image list'
+    return 0
+  fi
+  command -v "$fetch" >/dev/null || return 0
+  # the boot-time download (ryoku-image-fetch.service) used memory when it had
+  # room; the fetch waits for it. Otherwise download onto the new disk.
+  if mountpoint -q "$ram"; then dir=$ram; else ryoku_universal_image_drop "$ram"; fi
+  if ! "$fetch" "$dir"; then
+    ryoku_universal_image_drop "$dir"
+    [[ -z ${RYOKU_IMAGE_BASE:-} ]] || die 'online install: the prebuilt system at %s did not download.' "$RYOKU_IMAGE_BASE"
+    log 'online: no prebuilt system; installing package by package'
+    return 0
+  fi
+  log 'online: unpacking the prebuilt system'
+  ryoku_image_unpack "$dir" /mnt ||
+    die 'online install: the prebuilt system did not unpack. Check the disk and run the installer again.'
+  systemd-machine-id-setup --root=/mnt >/dev/null || die 'online install: could not write a machine id.'
+  # shellcheck disable=SC2034  # read by lib/pacstrap.sh and ryoku-install
+  RYOKU_IMAGE_USED=1
+  ryoku_universal_image_drop "$dir"
+}
+ryoku_universal_image_drop() {
+  systemctl stop ryoku-image-fetch.service 2>/dev/null || true
+  umount -q -- "$1" 2>/dev/null || true
+  rm -rf --one-file-system -- "${1:?}" "$1.lock"
+}
 
 ryoku_universal_preflight() {
   local list=${RYOKU_CACHYOS_MIRRORLIST:-/etc/pacman.d/cachyos-mirrorlist}

@@ -73,7 +73,7 @@ func TestSettingsBindIgnoresDisable(t *testing.T) {
 	}
 	rebinds, disabled, customs, _ := storeBinds(parsed)
 	table, _ := renderBinds(rebinds, disabled, customs, wm.NumberRowFor("us", ""))
-	if !strings.Contains(table, `"Mod+Comma" = "spawn ryoku-shell hub open"`) {
+	if !strings.Contains(table, `"Mod+Comma" = "spawn `+libeiTOML+`ryoku-shell hub open"`) {
 		t.Fatalf("Super+, missing from the table:\n%s", table)
 	}
 }
@@ -91,7 +91,7 @@ func TestSubshellSettingsBindIgnoresDisable(t *testing.T) {
 	}
 	rebinds, disabled, customs, _ := storeBinds(parsed)
 	table, _ := renderBinds(rebinds, disabled, customs, wm.NumberRowFor("us", ""))
-	if !strings.Contains(table, `"Mod+Period" = "spawn ryoku-shell subshell-settings"`) {
+	if !strings.Contains(table, `"Mod+Period" = "spawn `+libeiTOML+`ryoku-shell subshell-settings"`) {
 		t.Fatalf("Super+. missing from the table:\n%s", table)
 	}
 }
@@ -164,6 +164,58 @@ func TestLegendListsCustomBinds(t *testing.T) {
 	}
 	if r := rows["custom.1"]; r.Unhonored == "" {
 		t.Fatalf("unexpressible custom bind must say why: %+v", r)
+	}
+}
+
+// The seam asks for the legend with no store path, so the provider must read the
+// user's store itself or the Hub shows shipped chords and no custom binds.
+func TestLegendReadsTheUserStoreByDefault(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	read := func() map[string]wm.BindRow {
+		var buf bytes.Buffer
+		old := stdout
+		stdout = bufio.NewWriter(&buf)
+		defer func() { stdout = old }()
+		if err := runBinds(nil); err != nil {
+			t.Fatal(err)
+		}
+		stdout.Flush()
+		var rows []wm.BindRow
+		if err := json.Unmarshal(buf.Bytes(), &rows); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]wm.BindRow{}
+		for _, r := range rows {
+			out[r.ID] = r
+		}
+		return out
+	}
+	if r := read()["window.close"]; r.Chord != "SUPER + Q" {
+		t.Fatalf("no store yet must read as the shipped chords: %+v", r)
+	}
+	store := `{"desktop": {"keybindRebinds": {"SUPER + Q": "SUPER + W"},
+		"keybinds": [{"keys": "SUPER + slash", "action": "exec", "value": "oni-helper toggle"}]}}`
+	if err := os.MkdirAll(filepath.Join(cfg, "ryoku"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg, "ryoku", "desktop.json"), []byte(store), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rows := read()
+	if r := rows["window.close"]; r.Chord != "SUPER + W" {
+		t.Fatalf("the user's rebind is missing from the default legend: %+v", r)
+	}
+	if r := rows["custom.0"]; r.Chord != "SUPER + slash" || r.Unhonored != "" {
+		t.Fatalf("the user's custom bind is missing from the default legend: %+v", r)
+	}
+	// A store that does not parse still leaves the shipped legend, as on niri
+	// and Hyprland, not an empty Hub page and Super+K sheet.
+	if err := os.WriteFile(filepath.Join(cfg, "ryoku", "desktop.json"), []byte("{ broken"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r := read()["window.close"]; r.Chord != "SUPER + Q" {
+		t.Fatalf("a broken store must read as the shipped chords: %+v", r)
 	}
 }
 

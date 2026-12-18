@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell.Io
+import Ryoku.Ui.Singletons
 import shell.services
 import "../kit" as K
 
@@ -11,6 +13,10 @@ Item {
     property bool shown: false
     property var args: ({})
     property bool profileClaimed: false
+    readonly property bool lidLoaded: LidPolicy.loaded
+    readonly property bool keepRunningWithLidClosed: LidPolicy.keepRunningOnAc
+    readonly property bool onlyWhenPluggedIn: LidPolicy.onlyWhenPluggedIn
+    property string lidError: ""
 
     implicitWidth: sheet.implicitWidth
     implicitHeight: sheet.implicitHeight
@@ -58,9 +64,43 @@ Item {
         PowerProfiles.setActive(root, enabled);
     }
 
-    onShownChanged: setProfileClaim(shown)
-    Component.onCompleted: setProfileClaim(shown)
+    function refreshLid() {
+        if (shown)
+            LidPolicy.refresh();
+    }
+
+    function setLid(key, enabled) {
+        // Running on battery with the lid shut is chosen in Settings, beside its warning.
+        if (!lidLoaded || LidPolicy.refreshing || lidWrite.running || key !== "keepRunningOnAc")
+            return;
+        lidError = "";
+        lidWrite.command = ["ryoku-hub", "cpu", "set", "lid", key,
+            enabled ? "on" : "off"];
+        lidWrite.running = true;
+    }
+
+    onShownChanged: {
+        setProfileClaim(shown);
+        if (shown) {
+            lidError = "";
+            refreshLid();
+        }
+    }
+    Component.onCompleted: {
+        setProfileClaim(shown);
+        refreshLid();
+    }
     Component.onDestruction: setProfileClaim(false)
+
+    Process {
+        id: lidWrite
+        command: []
+        onExited: code => {
+            if (code !== 0)
+                root.lidError = I18n.tr("Could not save lid settings");
+            root.refreshLid();
+        }
+    }
 
     K.Sheet {
         id: sheet
@@ -127,6 +167,7 @@ Item {
 
                 K.Label {
                     id: healthValue
+                    objectName: "batteryHealthValue"
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     text: Battery.healthSupported ? Battery.health + "%" : "Unavailable"
@@ -152,8 +193,57 @@ Item {
                 onPicked: value => PowerProfiles.setProfile(value)
             }
 
+            K.Section {
+                visible: Battery.present
+                width: parent.width
+
+                Item {
+                    id: lidRow
+                    objectName: "lidRow"
+                    width: parent.width
+                    implicitHeight: K.Style.rowH + K.Style.s2
+                    enabled: root.lidLoaded && !LidPolicy.refreshing && !lidWrite.running
+                    opacity: enabled ? 1 : 0.38
+
+                    K.Label {
+                        anchors.left: parent.left
+                        anchors.right: lidSwitch.left
+                        anchors.rightMargin: K.Style.s3
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: I18n.tr("Keep running with lid closed")
+                        role: "body"
+                    }
+
+                    K.Switch {
+                        id: lidSwitch
+                        objectName: "lidSwitch"
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        checked: root.keepRunningWithLidClosed
+                        onToggled: value => root.setLid("keepRunningOnAc", value)
+                    }
+                }
+
+                K.Label {
+                    objectName: "lidBatteryNote"
+                    visible: root.keepRunningWithLidClosed && !root.onlyWhenPluggedIn
+                    width: parent.width
+                    text: I18n.tr("Also on battery, set in Power settings")
+                    role: "caption"
+                    tone: "variant"
+                }
+
+                K.Label {
+                    visible: root.lidError.length > 0 || LidPolicy.error.length > 0
+                    width: parent.width
+                    text: root.lidError || LidPolicy.error
+                    role: "caption"
+                    tone: "alert"
+                }
+            }
+
             K.Button {
-                width: implicitWidth
+                width: parent.width
                 text: "Power settings"
                 icon: "settings"
                 variant: "outline"

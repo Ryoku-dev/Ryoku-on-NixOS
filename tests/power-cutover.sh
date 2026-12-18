@@ -1001,7 +1001,7 @@ DEAD_SESSION=8 CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
   XDG_RUNTIME_DIR="$tmp/runtime-user" PATH="$tmp/bin:$PATH" \
   bash -c 'source "$1"; start_login_session 8 && schedule_session_rebind 8 "$1"' _ "$helper" ||
   fail "removed session did not finish its startup and rebind cleanly"
-if grep -Ev '^loginctl show-session 8( |$)' "$tmp/calls" | grep -q .; then
+if grep -Evq '^loginctl show-session 8( |$)' "$tmp/calls"; then
   fail "removed session scheduled a new rebind or guard"
 fi
 
@@ -1613,6 +1613,38 @@ wallpaper_restart_line=$(grep -nF 'systemctl --user restart ryogami.service' \
    $wallpaper_reset_line -lt $wallpaper_restart_line ]] ||
   fail "target session did not reset each service immediately before restart"
 
+# Materialize runs the ryoku CLI beside the cutover helper, not an older home
+# build that may sit earlier on the session's PATH.
+mkdir -p "$tmp/cutover-root" "$tmp/path-shadow"
+cat >"$tmp/cutover-root/ryoku" <<'EOF'
+#!/usr/bin/env bash
+printf 'cutover-root-ryoku %s\n' "$*" >>"$CUTOVER_LOG"
+EOF
+cat >"$tmp/path-shadow/ryoku" <<'EOF'
+#!/usr/bin/env bash
+printf 'stale-path-ryoku %s\n' "$*" >>"$CUTOVER_LOG"
+EOF
+chmod +x "$tmp/cutover-root/ryoku" "$tmp/path-shadow/ryoku"
+: >"$tmp/calls"
+rm -f "$tmp/state/stopped" "$tmp/state/started"
+CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
+  RYOKU_CUTOVER_TARGET_ROOT="$tmp/cutover-root" \
+  RYOKU_CUTOVER_PROVIDER_ROOT="$tmp/bin" \
+  RYOKU_CUTOVER_INSTALLED_HELPER="$tmp/missing-cutover-helper" \
+  RYOKU_QYLOCK_INSTALLER="$tmp/missing-qylock-installer" \
+  PATH="$tmp/path-shadow:$tmp/bin:$PATH" bash -c 'source "$1"
+    target_policy_present() { return 0; }
+    start_session_lifecycle() { return 0; }
+    start_target_idle() { return 0; }
+    reload_wm_config() { return 0; }
+    start_target_clamshell() { return 0; }
+    start_target_session' _ "$helper"
+grep -qxF 'cutover-root-ryoku materialize' "$tmp/calls" \
+  || fail "target session materialized with a stale ryoku from PATH"
+if grep -q '^stale-path-ryoku ' "$tmp/calls"; then
+  fail "target session ran the PATH ryoku instead of the helper's own"
+fi
+
 : >"$tmp/calls"
 if SHELL_RESTART_FAIL=1 CUTOVER_LOG="$tmp/calls" CUTOVER_STATE="$tmp/state" \
     PATH="$tmp/bin:$PATH" bash -c 'source "$1"; restart_shell_owner' _ "$helper"; then
@@ -1726,5 +1758,76 @@ wait "$lg_pid" 2>/dev/null || true
 flock -n "$tmp/l-launch" -c true \
   || fail "a surviving keep-alive pinned the launch lock"
 kill -9 "$lg_keepalive" 2>/dev/null || true
+
+# A guard still queued when the wait gives up must not stay queued: it would
+# take both locks at the next unlock and never let go, so no lock screen could
+# start again.
+mkdir -p "$tmp/stuck-bin" "$tmp/stuck-runtime"
+cat >"$tmp/stuck-bin/systemctl" <<'EOS'
+#!/bin/sh
+case "$2" in
+  is-active)
+    if [ -e "$STUCK_UNIT" ]; then [ "$3" = --quiet ] || echo active; exit 0; fi
+    [ "$3" = --quiet ] || echo inactive
+    exit 3 ;;
+  stop) rm -f "$STUCK_UNIT" ;;
+esac
+EOS
+printf '#!/bin/sh\n: >"$STUCK_UNIT"\n' >"$tmp/stuck-bin/systemd-run"
+printf '#!/bin/sh\n' >"$tmp/stuck-bin/sleep" # collapse the 30 s wait
+chmod +x "$tmp/stuck-bin"/*
+stuck_guard() {
+  STUCK_UNIT="$tmp/stuck-unit" XDG_RUNTIME_DIR="$tmp/stuck-runtime" \
+    PATH="$tmp/stuck-bin:$PATH" "$helper" "$1" >"$tmp/stuck.log" 2>&1
+}
+stuck_guard generation-guard-start && fail "generation-guard-start succeeded without readiness"
+grep -q 'did not become ready' "$tmp/stuck.log" ||
+  fail "generation-guard-start did not reach its readiness timeout"
+[[ ! -e $tmp/stuck-unit ]] ||
+  fail "timed-out generation-guard-start left its guard queued"
+# The deferred cutover queues the guard before its waiter runs. The waiter stops
+# after three starts, so a guard it leaves queued has no owner left.
+: >"$tmp/stuck-unit"
+stuck_guard wait-qylock && fail "wait-qylock succeeded on a guard that never got ready"
+grep -q 'did not become ready' "$tmp/stuck.log" ||
+  fail "wait-qylock did not reach the guard readiness timeout"
+[[ ! -e $tmp/stuck-unit ]] ||
+  fail "timed-out wait-qylock left the deferred cutover's guard queued"
+# ryoku-qylock-activate --prepare-stop (the shell's stop step) holds the
+# mutation lock while it starts the guard, so withdrawing a timed-out guard
+# must not wait on that lock again, or stopping the shell while locked hangs.
+mkdir -p "$tmp/stuck-home/.local/bin"
+ln -sf "$helper" "$tmp/stuck-home/.local/bin/ryoku-power-cutover"
+: >"$tmp/stuck-unit"
+stuck_rc=0
+HOME="$tmp/stuck-home" STUCK_UNIT="$tmp/stuck-unit" \
+  XDG_RUNTIME_DIR="$tmp/stuck-runtime" PATH="$tmp/stuck-bin:$PATH" \
+  timeout 20 "$here/../ryoku/lockscreen/ryoku-qylock-activate" --prepare-stop \
+  >"$tmp/stuck.log" 2>&1 || stuck_rc=$?
+(( stuck_rc != 124 )) || fail "a timed-out guard waited on its caller's mutation lock"
+(( stuck_rc != 0 )) || fail "--prepare-stop went on without the generation guard"
+[[ ! -e $tmp/stuck-unit ]] ||
+  fail "timed-out guard under --prepare-stop stayed queued"
+
+# Inside the install chroot the guard and the cutover used to retry against the
+# live ISO's logind and fail after seconds, on every install. They must skip.
+mkdir -p "$tmp/chroot-bin"
+printf '#!/bin/sh\n[ "$1" = --chroot ]\n' >"$tmp/chroot-bin/systemd-detect-virt"
+printf '#!/bin/sh\n: >"$CHROOT_TOUCHED"\nexit 1\n' >"$tmp/chroot-bin/systemd-run"
+chmod +x "$tmp/chroot-bin"/*
+for fn in _pre_upgrade_power_guard _schedule_power_cutover; do
+  CHROOT_TOUCHED="$tmp/chroot-touched" \
+    RYOKU_SYSTEMD_RUNTIME_DIR="$tmp/systemd-runtime" \
+    RYOKU_POWER_CUTOVER_HELPER="$tmp/cutover-helper" \
+    RYOKU_POWER_CUTOVER_MARKER="$tmp/no-marker" PATH="$tmp/chroot-bin:$PATH" \
+    sh -c '. "$1"; "$2"' _ \
+      "$here/../release/packages/ryoku-desktop/ryoku-desktop.install" "$fn" \
+    || fail "$fn failed inside a chroot instead of skipping"
+done
+for cmd in prepare-package package package-deferred; do
+  CHROOT_TOUCHED="$tmp/chroot-touched" PATH="$tmp/chroot-bin:$PATH" \
+    "$helper" "$cmd" || fail "ryoku-power-cutover $cmd failed inside a chroot"
+done
+[[ ! -e $tmp/chroot-touched ]] || fail "the chroot skip still started a systemd unit"
 
 echo "power-cutover: ok"

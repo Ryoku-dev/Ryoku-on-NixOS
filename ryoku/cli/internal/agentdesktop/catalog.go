@@ -2,6 +2,9 @@ package agentdesktop
 
 import (
 	"context"
+	"fmt"
+	"os/exec"
+	"strings"
 
 	wm "ryoku-wm"
 )
@@ -92,7 +95,8 @@ var catalog = []operation{
 	windowOperation("keyboard.next", "Switch to the next keyboard layout", change, wm.ActionKeyboardCycleLayout),
 	windowOperation("pointer.location", "Read the pointer’s output and position", read, wm.ActionPointerLocate),
 	windowOperation("session.end", "End the graphical session", confirm, wm.ActionSessionExit),
-	commandOperation("app.launch", "Launch an installed application", change, "gtk-launch", nil, arg("desktopId", "desktop-id")),
+	{ID: "app.launch", Label: "Launch an installed application", Access: change, Source: "desktop",
+		Arguments: []parameter{arg("desktopId", "desktop-id")}, program: "gtk-launch", execute: launchApp},
 	commandOperation("app.ryoku-list", "List installed Ryoku apps and available versions", read, "ryoku", []string{"apps", "list", "--json"}),
 	{
 		ID: "music.play", Label: "Open Ryotunes and play a song or artist", Access: change, Source: "desktop",
@@ -187,14 +191,24 @@ var catalog = []operation{
 		choices("direction", "up", "down", "left", "right"), arg("amount", "count")),
 	computerOperation("keyboard.key", "Press a key or shortcut in the focused window", change, "wtype", "Takes a chord such as ctrl+s, enter or alt+tab. Super shortcuts are refused: use an operation.", runKey, arg("keys", "keys")),
 	computerOperation("keyboard.type", "Type text into the focused window", change, "wtype", "Focus the field first. For secrets the owner should type themselves.", runType, arg("text", "text")),
-	computerOperation("screen.annotate", "Draw on the screen to show the user something", read, "", "Circles, points an arrow at, underlines or writes a note beside a box of the newest screenshot, in its pixels, as a teacher would; the text may be empty for shapes. It draws only and takes no input; notes fade after 20 s.", annotate,
-		choices("kind", "circle", "arrow", "underline", "note"), arg("x", "coordinate"), arg("y", "coordinate"), arg("w", "coordinate"), arg("h", "coordinate"), arg("text", "text")),
+	computerOperation("screen.annotate", "Draw on the screen to show the user something", read, "", "Circles, boxes, points an arrow at, underlines, writes a note beside, or writes in handwriting at (write, w wraps it) a box of the newest screenshot, in its pixels, as a teacher would; the text may be empty for shapes. It draws only and takes no input; notes fade after 20 s.", annotate,
+		choices("kind", "circle", "box", "arrow", "underline", "note", "write"), arg("x", "coordinate"), arg("y", "coordinate"), arg("w", "coordinate"), arg("h", "coordinate"), arg("text", "text")),
 	computerOperation("screen.clear-notes", "Remove what was drawn on the screen", read, "", "", clearNotes),
-	computerOperation("ui.locate", "Find something on screen by how it looks", read, "grim", "Sends a screenshot of the focused display to TypeSafe Jev, which boxes the described thing. Prints its centre in that screenshot's pixels, for pointer.click, or refuses when Jev does not see it. For apps ui.snapshot cannot read. Needs the owner's TypeSafe key.", locateOnScreen, arg("description", "text")),
+	computerOperation("ui.locate", "Find something on screen by how it looks", read, "grim", "Sends a screenshot of the focused display to Jev, which boxes the described thing. Prints its centre and box in that screenshot's pixels, for pointer.click or annotate, or refuses when Jev does not see it. For apps ui.snapshot cannot read. Needs Ryoku Ember or the owner's TypeSafe key.", locateOnScreen, arg("description", "text")),
 	computerOperation("ui.snapshot", "Read the controls of the focused window", read, "", "Lists buttons, fields and menus as refs like e12 from the app's accessibility tree, or its on-screen words read by OCR when it has none, with screenshot boxes when known.", readUI),
 	computerOperation("ui.snapshot-window", "Read the controls of one window", read, "", "Takes a window ID from agent state windows.", readUI, windowID),
 	computerOperation("ui.click", "Click a control from the last ui.snapshot", change, "", "Runs the control's own action, so it works wherever the window is.", elementAction("click"), arg("element", "element")),
 	computerOperation("ui.focus", "Focus a control from the last ui.snapshot", change, "", "", elementAction("focus"), arg("element", "element")),
 	computerOperation("ui.set", "Replace the text of a field from the last ui.snapshot", change, "", "", elementAction("set"), arg("element", "element"), arg("text", "text")),
 	computerOperation("ui.action", "Run a named action of a control", change, "", "An error lists the actions the control offers.", elementAction("action"), arg("element", "element"), arg("action", "identifier")),
+}
+
+// launchApp returns once gtk-launch has handed the app off. The app inherits
+// gtk-launch's stdout, so reading that pipe lasted as long as the app ran and
+// stalled every agent tool call behind it.
+func launchApp(ctx context.Context, argv []string) (string, error) {
+	if err := exec.CommandContext(ctx, "gtk-launch", argv...).Run(); err != nil {
+		return "", fmt.Errorf("could not start %s: %w", strings.Join(argv, " "), err)
+	}
+	return "", nil
 }

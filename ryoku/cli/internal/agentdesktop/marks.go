@@ -1,9 +1,14 @@
 package agentdesktop
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/draw"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -433,19 +438,25 @@ func pointerOnOutput(ctx context.Context, client *wm.Client, name string) (*poin
 	if session.client, err = openPointer(); err != nil {
 		return nil, err
 	}
+	session.at, session.known = agentPoint()
 	return session, nil
 }
 
 // agentNote is one mark an agent draws to show the owner something, as
 // Skydive circles where to click: in output-local logical pixels.
 type agentNote struct {
-	Output string `json:"output"`
-	Kind   string `json:"kind"`
-	X      int    `json:"x"`
-	Y      int    `json:"y"`
-	W      int    `json:"w"`
-	H      int    `json:"h"`
-	Text   string `json:"text,omitempty"`
+	Output string   `json:"output"`
+	Kind   string   `json:"kind"`
+	X      int      `json:"x"`
+	Y      int      `json:"y"`
+	W      int      `json:"w"`
+	H      int      `json:"h"`
+	Text   string   `json:"text,omitempty"`
+	N      int      `json:"n,omitempty"`
+	Size   int      `json:"size,omitempty"`
+	Points [][2]int `json:"points,omitempty"`
+	Ink    string   `json:"ink,omitempty"`
+	Edge   string   `json:"edge,omitempty"`
 }
 
 // drawNote and eraseNotes are how the shell is told; tests swap them.
@@ -461,31 +472,122 @@ var eraseNotes = func() error {
 	return exec.Command("ryoku-shell", "ipc", "call", "voicemarks", "erase").Run()
 }
 
-// annotate draws over a box of the newest screenshot; it points, it never clicks.
-func annotate(_ context.Context, argv []string) (string, error) {
-	if err := allowComputer(false); err != nil {
-		return "", err
-	}
-	kind, text := argv[0], strings.TrimSpace(argv[5])
-	if !slices.Contains([]string{"circle", "arrow", "underline", "note"}, kind) {
-		return "", errors.New("draw a circle, arrow, underline or note")
-	}
-	if kind == "note" && text == "" {
-		return "", errors.New("a note needs its words")
-	}
+var noteKinds = []string{"circle", "arrow", "underline", "note", "box", "step", "pen", "write"}
+
+// annotate is the catalog's form: kind x y w h text, in screenshot pixels.
+func annotate(ctx context.Context, argv []string) (string, error) {
 	n, err := atoiAll(argv[1:5]...)
 	if err != nil {
 		return "", err
+	}
+	return drawOnShot(agentNote{Kind: argv[0], X: n[0], Y: n[1], W: n[2], H: n[3], Text: strings.TrimSpace(argv[5])})
+}
+
+// drawOnShot draws a note given in pixels of the newest screenshot; it
+// points, it never clicks.
+func drawOnShot(note agentNote) (string, error) {
+	if err := allowComputer(false); err != nil {
+		return "", err
+	}
+	if !slices.Contains(noteKinds, note.Kind) {
+		return "", errors.New("draw a circle, arrow, underline, note, box, step, pen or write")
+	}
+	if (note.Kind == "note" || note.Kind == "write") && note.Text == "" {
+		return "", errors.New("a " + note.Kind + " needs its words")
+	}
+	if note.Kind == "step" && (note.N < 1 || note.N > 99) {
+		return "", errors.New("a step needs its number n, 1 to 99")
+	}
+	if note.Kind == "pen" && (len(note.Points) < 2 || len(note.Points) > 400) {
+		return "", errors.New("a pen stroke needs 2 to 400 points")
 	}
 	shot, err := lastCapture()
 	if err != nil {
 		return "", err
 	}
-	x, y := shot.logical(n[0], n[1])
-	right, bottom := shot.logical(n[0]+n[2], n[1]+n[3])
-	return "drew a " + kind, drawNote(agentNote{Output: shot.Output, Kind: kind, X: x, Y: y, W: right - x, H: bottom - y, Text: text})
+	drew := "drew a " + note.Kind
+	if note.Kind != "step" && note.Kind != "note" {
+		if img, err := readShot(shot.Path); err == nil {
+			if placeAndInk(inkedSince(img, shot.Path), &note, shot.Scale) {
+				drew = "drew a " + note.Kind + ", moved to a clear spot at " + strconv.Itoa(note.X) + "," + strconv.Itoa(note.Y)
+			}
+			if note.Kind == "write" {
+				inked.rects = append(inked.rects, textBox(note, cmp.Or(note.Size, int(math.Round(30*shot.Scale)))))
+			}
+		}
+	}
+	if note.Kind == "pen" {
+		lo, hi := [2]int{math.MaxInt, math.MaxInt}, [2]int{math.MinInt, math.MinInt}
+		for i, p := range note.Points {
+			x, y := shot.logical(p[0], p[1])
+			note.Points[i] = [2]int{x, y}
+			lo, hi = [2]int{min(lo[0], x), min(lo[1], y)}, [2]int{max(hi[0], x), max(hi[1], y)}
+		}
+		note.X, note.Y, note.W, note.H = lo[0], lo[1], hi[0]-lo[0], hi[1]-lo[1]
+	} else {
+		x, y := shot.logical(note.X, note.Y)
+		right, bottom := shot.logical(note.X+note.W, note.Y+note.H)
+		note.X, note.Y, note.W, note.H = x, y, right-x, bottom-y
+	}
+	if note.Size > 0 {
+		note.Size = max(1, int(math.Round(float64(note.Size)/shot.Scale)))
+	}
+	note.Output = shot.Output
+	return drew, drawNote(note)
 }
 
 func clearNotes(context.Context, []string) (string, error) {
+	inked.rects = nil
 	return "cleared the notes", eraseNotes()
+}
+
+// Notes written since the newest screenshot are not in it, so two notes in a row
+// landed on each other. They count as taken until the next screenshot shows them.
+var inked struct {
+	path  string
+	rects []image.Rectangle
+}
+
+func inkedSince(img image.Image, path string) image.Image {
+	if inked.path != path {
+		inked.path, inked.rects = path, nil
+	}
+	if len(inked.rects) == 0 {
+		return img
+	}
+	out := image.NewRGBA(img.Bounds())
+	draw.Draw(out, out.Bounds(), img, img.Bounds().Min, draw.Src)
+	for _, r := range inked.rects {
+		r = r.Intersect(out.Bounds())
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				if (x+y)%2 == 0 {
+					out.Set(x, y, color.Black)
+				} else {
+					out.Set(x, y, color.White)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// findToMark boxes a described thing on a fresh screenshot, which drawOnShot
+// then reads, so the mark lands on it instead of on the model's guess.
+var findToMark = func(ctx context.Context, what string) (x, y, w, h int, err error) {
+	found, err := locateOnScreen(ctx, []string{what})
+	if err != nil {
+		return 0, 0, 0, 0, err
+	}
+	var spot screenSpot
+	if err = json.Unmarshal([]byte(found), &spot); err != nil {
+		return 0, 0, 0, 0, err
+	}
+	b := spot.Box
+	if label := labelOf(what); label != "" {
+		if words, ok := snapToWords(readWords(ctx, spot.Path), label, b); ok {
+			b = words
+		}
+	}
+	return b[0], b[1], b[2] - b[0], b[3] - b[1], nil
 }

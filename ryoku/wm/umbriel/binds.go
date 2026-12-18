@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -29,17 +30,20 @@ var unboundReasons = map[string]string{
 // rejected, or a disabled chord, is reported the same way here, so the Hub and
 // Super+K show what the compositor actually does.
 func runBinds(args []string) error {
-	path := ""
-	if len(args) > 0 {
-		path = args[0]
-	}
 	store := map[string]any{}
-	if path != "" {
-		s, err := readStore(path)
+	if len(args) > 0 {
+		s, err := readStore(args[0])
 		if err != nil {
 			return err
 		}
 		store = s
+	} else if dir := umbrielConfigDir(); dir != "" {
+		// The seam asks with no path, as on niri: read the user's store, so the
+		// Hub and Super+K see their rebinds and custom binds. A missing or
+		// unreadable store leaves the shipped legend, as niri and Hyprland do.
+		if s, err := readStore(filepath.Join(filepath.Dir(dir), "ryoku", "desktop.json")); err == nil {
+			store = s
+		}
 	}
 	rebinds, disabled, customs, malformed := storeBinds(store)
 	_, effective, accepted, unhonored := resolvedBinds(rebinds, disabled, customs)

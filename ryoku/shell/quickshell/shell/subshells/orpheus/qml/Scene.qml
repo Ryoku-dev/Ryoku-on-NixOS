@@ -162,6 +162,8 @@ Item {
     }
 
     function cardMaxHeightFor(key) {
+        if (normalKey(key) === "system" && scene.screen)
+            return Math.max(0, scene.screen.height - K.Style.barH);
         return normalKey(key) === "launcher" ? scene.launcherMaxHeight : scene.cardMaxHeight;
     }
     function surfaceIsFull() {
@@ -640,6 +642,11 @@ Item {
         ShellState.requestSurface("ask", scene.screenName, undefined);
     }
 
+    // The shell's quick settings, the panel Super+Escape opens, on this screen.
+    function toggleQuickSettings() {
+        ShellState.requestSurface("sidebar-left", scene.screenName, undefined);
+    }
+
     function openHub(section) {
         Bus.run(["hub", "open", section].join(" "));
     }
@@ -671,6 +678,9 @@ Item {
         case "hub":
             openHub("");
             break;
+        case "quicksettings":
+            toggleQuickSettings();
+            break;
         }
     }
 
@@ -684,6 +694,7 @@ Item {
         case "capture": return "Screen capture";
         case "wallpaper": return "Wallpaper picker";
         case "hub": return "Ryoku Settings";
+        case "quicksettings": return "Quick settings";
         default: return "Shortcut";
         }
     }

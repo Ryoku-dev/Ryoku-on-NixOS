@@ -35,6 +35,18 @@ type Cache struct {
 	source string
 	mu     sync.Mutex
 	memo   map[string]memoEntry
+	// pins sends each tracked item's files, by item path, to the catalogue
+	// commit its track names (tracks.go); tracks reads tracks.json.
+	pins     map[string]itemPin
+	pinned   map[string]*Cache
+	tracks   *Cache
+	noTracks bool
+	// dropGone forgets a file the source answers is gone instead of serving
+	// its disk copy offline; only tracks.json, whose removal is a rollback.
+	dropGone bool
+	// bodyLimit replaces maxBody when set; only tracks.json, which holds two
+	// rows per item.
+	bodyLimit int
 }
 
 // memoEntry is a path's answer for this process: the bytes plus the source state
@@ -120,6 +132,9 @@ func (c *Cache) Fetch(ctx context.Context, rel string, refresh bool) ([]byte, So
 	if rel == "" || rel == "." || !filepath.IsLocal(rel) || filepath.Clean(rel) != rel {
 		return nil, SourceState{}, fmt.Errorf("invalid cache key %q", rel)
 	}
+	if pinned := c.route(rel); pinned != c {
+		return pinned.Fetch(ctx, rel, refresh)
+	}
 	if !refresh {
 		c.mu.Lock()
 		e, ok := c.memo[rel]
@@ -134,11 +149,15 @@ func (c *Cache) Fetch(ctx context.Context, rel string, refresh bool) ([]byte, So
 		c.setMemo(rel, b, SourceState{})
 		return b, SourceState{}, nil
 	}
+	if c.dropGone && sourceSaysGone(ferr) {
+		c.forget(rel)
+		return nil, SourceState{}, ferr
+	}
 	// A dead or stale configured override self-heals to the canonical source
 	// before the (possibly wrong) disk archive, so the store shows fresh, correct
 	// data instead of getting stranded on a source that no longer answers.
 	if c.fallback != "" {
-		if fb, err := getFrom(ctx, c.client, c.fallback, rel); err == nil {
+		if fb, err := getFromLimit(ctx, c.client, c.fallback, rel, c.limit()); err == nil {
 			c.writeDisk(rel, fb)
 			c.setMemo(rel, fb, SourceState{})
 			return fb, SourceState{}, nil
@@ -178,17 +197,28 @@ func (c *Cache) readDisk(rel string) ([]byte, SourceState, bool) {
 // past maxBody is an error, not a truncated success, so it never replaces a
 // valid cache. Fetch layers the fallback source and disk archive on top.
 func (c *Cache) get(ctx context.Context, rel string) ([]byte, error) {
-	return getFrom(ctx, c.client, c.base, rel)
+	return getFromLimit(ctx, c.client, c.base, rel, c.limit())
+}
+
+func (c *Cache) limit() int {
+	if c.bodyLimit > 0 {
+		return c.bodyLimit
+	}
+	return maxBody
 }
 
 func getFrom(ctx context.Context, client *http.Client, base, rel string) ([]byte, error) {
+	return getFromLimit(ctx, client, base, rel, maxBody)
+}
+
+func getFromLimit(ctx context.Context, client *http.Client, base, rel string, limit int) ([]byte, error) {
 	if root, ok := localBase(base); ok {
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 		if err != nil {
 			return nil, err
 		}
-		if len(data) > maxBody {
-			return nil, fmt.Errorf("%s: response exceeds %d bytes", rel, maxBody)
+		if len(data) > limit {
+			return nil, fmt.Errorf("%s: response exceeds %d bytes", rel, limit)
 		}
 		return data, nil
 	}
@@ -210,12 +240,12 @@ func getFrom(ctx context.Context, client *http.Client, base, rel string) ([]byte
 	if resp.StatusCode != http.StatusOK {
 		return nil, &HTTPStatusError{URL: url, Status: resp.StatusCode}
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(b) > maxBody {
-		return nil, fmt.Errorf("%s: response exceeds %d bytes", url, maxBody)
+	if len(b) > limit {
+		return nil, fmt.Errorf("%s: response exceeds %d bytes", url, limit)
 	}
 	return b, nil
 }

@@ -41,6 +41,8 @@ Singleton {
     property string factsError: ""
     readonly property bool dryRun: root.facts ? root.facts.dryRun === true : false
     readonly property bool online: root.facts ? root.facts.online === true : false
+    // answers this image cannot change (the NixOS offline image's prebuilt setup)
+    readonly property var fixed: root.facts?.fixed || ({})
 
     // see the contract's install.answers; seeded from the facts' defaults when they arrive,
     // over the answers a relaunch restored. Replace it whole (set/setComponent do) so every
@@ -75,6 +77,11 @@ Singleton {
     property string reason: ""
     // the install log: from done/failed, or from the facts when another process runs the install
     property string logPath: ""
+    // what the install did for Secure Boot: "enrolled" (the firmware took this
+    // machine's keys), "signed" (it kept its factory keys) or ""
+    property string secureBootResult: ""
+    // Restart on the last page opens the firmware settings instead
+    property bool restartToFirmware: false
     // cancel() was asked before the failed event arrived
     property bool cancelled: false
     // another process holds the install lock (facts.installRunning): this GUI only watches
@@ -89,6 +96,8 @@ Singleton {
     // ───────────── public API ─────────────
 
     function set(key, value) {
+        if (key in root.fixed)
+            return;
         const next = Object.assign({}, root.answers);
         next[key] = value;
         root.answers = next;
@@ -248,7 +257,7 @@ Singleton {
     }
 
     function power(action) {
-        root.call("power", { action: action === "poweroff" ? "poweroff" : "reboot" }, null);
+        root.call("power", { action: action === "poweroff" || action === "firmware" ? action : "reboot" }, null);
     }
 
     // the host calls this on every page change, so a relaunch comes back to the same page
@@ -336,6 +345,7 @@ Singleton {
             root._flushLog();
             if (typeof e.logPath === "string" && e.logPath.length > 0)
                 root.logPath = e.logPath;
+            root.secureBootResult = typeof e.secureBoot === "string" ? e.secureBoot : "";
             root.stepIndex = root.stepCount;
             root.progress = 1;
             root.phase = "done";
@@ -469,7 +479,7 @@ Singleton {
             delete a.layout;
         if (!has("hostname"))
             a.hostname = String(f.hostnameGuess || "ryoku");
-        return a;
+        return Object.assign(a, f.fixed || {});
     }
 
     function _loadFacts() {

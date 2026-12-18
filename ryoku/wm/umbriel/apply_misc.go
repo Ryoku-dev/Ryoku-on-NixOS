@@ -2,8 +2,11 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/BurntSushi/toml"
 
 	wm "ryoku-wm"
 )
@@ -112,11 +115,14 @@ func miscSettings(store map[string]any) (map[string]map[string]string, []wm.Unho
 		}
 	}
 
-	// Autostart commands start with the session.
+	// Autostart commands start with the session. settings.toml is read after
+	// autostart.toml and its list replaces the shipped one, so the shipped
+	// session helpers are carried ahead of the user's own commands.
 	if v, ok := storeGet(store, "desktop.autostart"); ok {
 		mapped["desktop.autostart"] = true
 		if list, isList := v.([]any); isList {
 			var cmds []string
+			helpers := shippedAutostart()
 			for i, item := range list {
 				entry, isMap := item.(map[string]any)
 				if !isMap {
@@ -130,10 +136,13 @@ func miscSettings(store map[string]any) (map[string]map[string]string, []wm.Unho
 				if strings.TrimSpace(cmd) == "" {
 					continue
 				}
-				cmds = append(cmds, tomlString(cmd))
+				cmds = append(cmds, tomlString(libeiDefault+cmd))
 			}
 			if len(cmds) > 0 {
-				put("general", "autostart", "["+strings.Join(cmds, ", ")+"]")
+				for i, cmd := range helpers {
+					helpers[i] = tomlString(libeiDefault + cmd)
+				}
+				put("general", "autostart", "["+strings.Join(append(helpers, cmds...), ", ")+"]")
 			}
 		}
 	}
@@ -219,4 +228,18 @@ func miscSettings(store map[string]any) (map[string]map[string]string, []wm.Unho
 	}
 
 	return sections, unhonored, mapped
+}
+
+// shippedAutostart is the helper list of the deployed autostart.toml, the file
+// the update owns. Missing or unreadable, there is nothing to carry.
+func shippedAutostart() []string {
+	var file struct {
+		General struct {
+			Autostart []string `toml:"autostart"`
+		} `toml:"general"`
+	}
+	if _, err := toml.DecodeFile(filepath.Join(umbrielConfigDir(), "autostart.toml"), &file); err != nil {
+		return nil
+	}
+	return file.General.Autostart
 }

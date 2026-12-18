@@ -92,6 +92,10 @@ for variant in plain cachyos; do
     fail "$variant installed an additional desktop"
   fi
   grep -qx '@@RYOKU_DONE' "$output" || fail "$variant Umbriel install did not finish"
+  # the image also ships Hyprland's session, so the greeter must be told (#1161)
+  grep -qF '| /usr/share/wayland-sessions/umbriel.desktop' \
+    <<<"$(grep -A1 -F 'DRYRUN: write /mnt/var/lib/ryoku/greeter-session:' "$output")" \
+    || fail "$variant Umbriel install left the login screen on another session"
 done
 
 # Auto cannot be resolved without probing a real ESP, so an alongside dry-run
@@ -293,7 +297,7 @@ cat >"$tmp/fake-kernel-chroot" <<'EOF'
 set -euo pipefail
 target=$1
 shift
-[[ $* == '/usr/share/libalpm/scripts/mkinitcpio install' ]]
+[[ $* == '/usr/bin/env PATH=/usr/bin:/usr/sbin /usr/share/libalpm/scripts/mkinitcpio install' ]]
 cat >"$RYOKU_HOOK_STDIN"
 while IFS= read -r source; do
   module_dir=${source%/vmlinuz}
@@ -311,7 +315,7 @@ chmod +x "$tmp/fake-kernel-chroot"
   RYOKU_DRYRUN='' \
     RYOKU_CACHYOS_TARGET_ROOT="$kernel_target" \
     RYOKU_TARGET_CHROOT="$tmp/fake-kernel-chroot" \
-    ryoku_cachyos_refresh_kernel_assets
+    ryoku_refresh_kernel_assets
 ) || fail "CachyOS layer kernel hook replay failed"
 grep -qxF 'usr/lib/modules/6.12-arch/vmlinuz' "$hook_input" \
   || fail "kernel hook replay omitted upgraded stock linux"
@@ -351,6 +355,9 @@ install_dryrun_run void "$void_out" \
 out=$(<"$void_out")
 grep -qF 'CachyOS layer is not available on Void' <<<"$out" \
   || fail "Void did not ignore the CachyOS layer"
+grep -qF '| /usr/share/wayland-sessions/niri.desktop' \
+  <<<"$(grep -A1 -F 'DRYRUN: write /mnt/var/lib/ryoku/greeter-session:' <<<"$out")" \
+  || fail "Void niri install did not preselect the niri session"
 grep -qF 'DRYRUN: set thunar as the default file manager (inode/directory + desktop.apps.files)' <<<"$out" \
   || fail "Void did not set the selected file-manager role"
 grep -qF 'ryotunes' <<<"$out" && grep -qF 'Thunar' <<<"$out" \

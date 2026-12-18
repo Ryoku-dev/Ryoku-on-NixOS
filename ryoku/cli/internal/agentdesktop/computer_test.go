@@ -57,6 +57,22 @@ func TestVoiceStepsAndTasks(t *testing.T) {
 	if !voiceTask("open firefox and make a post about ryoku rices on x", rule) {
 		t.Error("a task with a step the grammar lacks must go to the agent, not open an app by that name")
 	}
+	// a long job that starts like a command typed itself into the find bar
+	for _, job := range []string{"find the GitHub pages for the niri and Hyprland compositors and tell me which one has more stars",
+		"open the youtube studio page of my channel and list my best videos", "search for the three best rated wayland compositors and tell me their licences",
+		"go to hacker news, open the top three stories one at a time, and write each title with its points as a handwritten note"} {
+		if voiceSteps(job) != nil {
+			t.Errorf("%q split into commands", job)
+		}
+		if rule, _, _ := findVoiceRule(job); !voiceTask(job, rule) {
+			t.Errorf("%q kept by a command rule", job)
+		}
+	}
+	for _, short := range []string{"find next", "type I will be there in ten minutes and then we can go", "play bohemian rhapsody by queen", "open firefox"} {
+		if rule, _, _ := findVoiceRule(short); voiceTask(short, rule) {
+			t.Errorf("%q handed to the agent", short)
+		}
+	}
 	rule, _, _ = findVoiceRule("search for cats and dogs")
 	if voiceTask("search for cats and dogs", rule) {
 		t.Error("a search for two words is still a search")
@@ -399,7 +415,8 @@ func TestJevLocatePrefersTheNamedLabel(t *testing.T) {
 		t.Errorf("spot %+v, %v", spot, err)
 	}
 	for what, want := range map[string]string{"the blue Post button": "Post", `the button that says "Save as"`: "Save as",
-		"Log Out": "Log Out", "the text box for writing the post": "", "the search field": ""} {
+		"Log Out": "Log Out", "the text box for writing the post": "", "the search field": "",
+		"1991 in the sentence describing the announcement": "1991", "version 0.02 in the first official version sentence": "0.02"} {
 		if got := labelOf(what); got != want {
 			t.Errorf("labelOf(%q) = %q, want %q", what, got, want)
 		}
@@ -471,4 +488,232 @@ func TestControlCriteriaTellsRepeatsApart(t *testing.T) {
 	if labels["d"] != "Delete" || controls["none"] == "" || len(controls) != 7 {
 		t.Fatalf("labels or options wrong: %v %v", labels, controls)
 	}
+}
+
+// The glide eases in and out and lands exactly on the target; a tiny move
+// is one step.
+func TestGlidePathEases(t *testing.T) {
+	path := glidePath([2]int{0, 0}, [2]int{1200, -600})
+	if len(path) != glideSteps || path[len(path)-1] != [2]int{1200, -600} {
+		t.Fatalf("path %v", path)
+	}
+	first, middle := path[0][0], path[glideSteps/2][0]-path[glideSteps/2-1][0]
+	if first >= middle {
+		t.Errorf("no ease in: first step %d, middle step %d", first, middle)
+	}
+	for i := 1; i < len(path); i++ {
+		if path[i][0] < path[i-1][0] || path[i][1] > path[i-1][1] {
+			t.Errorf("went back at %d: %v", i, path)
+		}
+	}
+	if got := glidePath([2]int{5, 5}, [2]int{6, 7}); len(got) != 1 {
+		t.Errorf("a short move glides: %v", got)
+	}
+}
+
+// An accessibility action shows the agent cursor on the control's middle,
+// in output pixels, named after it; key and type show where it was last.
+func TestCursorAnnouncements(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	if err := setAgentSetting("computer_use", "true"); err != nil {
+		t.Fatal(err)
+	}
+	ownerWatching.Do(func() {})
+	ownerInputAt.Store(0)
+	dir, _ := agentRuntime()
+	body, _ := json.Marshal(capture{Output: "DP-1", Width: 1920, Height: 1080, ImageWidth: 3840, ImageHeight: 2160, Scale: 2})
+	if err := os.WriteFile(filepath.Join(dir, "screen.json"), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var seen []cursorEvent
+	announce := announceCursor
+	t.Cleanup(func() { announceCursor = announce })
+	announceCursor = func(e cursorEvent) { seen = append(seen, e) }
+
+	showRef("click", "e4", uiRef{Name: "Post", Box: []int{1600, 860, 48, 40}})
+	showRef("set", "e5", uiRef{Box: []int{0, 0, 10, 10}})
+	showRef("action", "e6", uiRef{Name: "Menu", Box: []int{0, 0, 10, 10}})
+	showAtCursor("type", clip("a long sentence typed into the field by the agent", 30))
+	showAtCursor("key", "ctrl+s")
+	want := []cursorEvent{
+		{Output: "DP-1", X: 812, Y: 440, Action: "click", Label: "Post"},
+		{Output: "DP-1", X: 3, Y: 3, Action: "type", Label: "e5"},
+		{Output: "DP-1", X: 3, Y: 3, Action: "type", Label: "a long sentence typed into th…"},
+		{Output: "DP-1", X: 3, Y: 3, Action: "key", Label: "ctrl+s"},
+	}
+	if !slices.Equal(seen, want) {
+		t.Errorf("announced %+v\nwant %+v", seen, want)
+	}
+	if raw, _ := json.Marshal(want[0]); string(raw) != `{"output":"DP-1","x":812,"y":440,"action":"click","label":"Post"}` {
+		t.Errorf("cursor JSON %s", raw)
+	}
+	// a stopped agent shows nothing
+	seen = nil
+	if err := stopComputerUse(); err != nil {
+		t.Fatal(err)
+	}
+	showAtCursor("key", "enter")
+	if len(seen) != 0 {
+		t.Errorf("announced while stopped: %+v", seen)
+	}
+}
+
+// open, clipboard and save_screenshot are listed, gated, and open refuses
+// schemes that would start an arbitrary handler.
+func TestShareTools(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	names := []string{}
+	for _, tool := range mcpTools() {
+		names = append(names, tool.Name)
+	}
+	for _, want := range []string{"open", "clipboard", "save_screenshot", "annotate"} {
+		if !slices.Contains(names, want) {
+			t.Errorf("tools lack %s", want)
+		}
+	}
+	if _, err := openTarget("https://ryoku.dev"); err != errComputerOff {
+		t.Errorf("open with computer use off = %v", err)
+	}
+	if err := setAgentSetting("computer_use", "true"); err != nil {
+		t.Fatal(err)
+	}
+	ownerWatching.Do(func() {})
+	ownerInputAt.Store(0)
+	var opened []string
+	var copied []string
+	open, cp := xdgOpen, wlCopy
+	t.Cleanup(func() { xdgOpen, wlCopy = open, cp })
+	xdgOpen = func(target string) error { opened = append(opened, target); return nil }
+	wlCopy = func(mime string, data io.Reader) error {
+		body, _ := io.ReadAll(data)
+		copied = append(copied, mime+" "+string(body[:min(len(body), 4)]))
+		return nil
+	}
+	file := filepath.Join(t.TempDir(), "notes.txt")
+	_ = os.WriteFile(file, []byte("hi"), 0o600)
+	for _, ok := range []string{"https://ryoku.dev/x?y=1", "http://localhost:8080", "mailto:someone@example.com", file, "file://" + file} {
+		if _, err := openTarget(ok); err != nil {
+			t.Errorf("open %q: %v", ok, err)
+		}
+	}
+	// opening a launcher or a program runs it
+	launcher, program := filepath.Join(t.TempDir(), "x.desktop"), filepath.Join(t.TempDir(), "run.sh")
+	_ = os.WriteFile(launcher, []byte("[Desktop Entry]"), 0o600)
+	_ = os.WriteFile(program, []byte("#!/bin/sh"), 0o700)
+	for _, bad := range []string{"javascript:alert(1)", "steam://run/1", "ftp://host/x", "notes.txt", "-h", "/no/such/file", "https://", launcher, "file://" + program} {
+		if _, err := openTarget(bad); err == nil {
+			t.Errorf("open %q must be refused", bad)
+		}
+	}
+	if len(opened) != 5 {
+		t.Errorf("opened %q", opened)
+	}
+	png := filepath.Join(t.TempDir(), "a.png")
+	_ = os.WriteFile(png, append([]byte("\x89PNG\r\n\x1a\n"), 0), 0o600)
+	if _, err := setClipboard("hello", ""); err != nil {
+		t.Error(err)
+	}
+	if _, err := setClipboard("", png); err != nil {
+		t.Error(err)
+	}
+	if _, err := setClipboard("", file); err == nil {
+		t.Error("a text file copied as an image")
+	}
+	if _, err := setClipboard("a", png); err == nil {
+		t.Error("text and image at once")
+	}
+	if !slices.Equal(copied, []string{"text/plain;charset=utf-8 hell", "image/png \x89PNG"}) {
+		t.Errorf("copied %q", copied)
+	}
+}
+
+// A launched app keeps gtk-launch's stdout open. app.launch must return once
+// gtk-launch exits, or every tool call after it waits for the app to close.
+func TestAppLaunchDoesNotWaitForTheApp(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\n[ \"$1\" = missing.desktop ] && exit 1\nsleep 30 &\n"
+	if err := os.WriteFile(filepath.Join(bin, "gtk-launch"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var launch operation
+	for _, op := range catalog {
+		if op.ID == "app.launch" {
+			launch = op
+		}
+	}
+	if launch.execute == nil {
+		t.Fatal("app.launch has no executor")
+	}
+	start := time.Now()
+	if _, err := launch.execute(context.Background(), []string{"app.desktop"}); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("app.launch waited %s for the app", took)
+	}
+	if _, err := launch.execute(context.Background(), []string{"missing.desktop"}); err == nil {
+		t.Fatal("a failed launch must report an error")
+	}
+}
+
+// A saved screenshot is for keeping or posting: the agent's own pointer and
+// pill must be off the screen while grim captures, and back afterwards.
+func TestSavedShotHidesTheAgent(t *testing.T) {
+	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "calls")
+	for name, line := range map[string]string{"ryoku-shell": "shell $4", "grim": "grim"} {
+		script := "#!/bin/sh\necho " + line + " >> " + log + "\n"
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	frame := tuckFrame
+	t.Cleanup(func() { tuckFrame = frame })
+	tuckFrame = 0
+	if _, err := cleanShot(context.Background(), "-g", "0,0 10x10", "x.png"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(log)
+	if string(got) != "shell tuck\ngrim\nshell untuck\n" {
+		t.Errorf("calls %q", got)
+	}
+}
+
+// wtype uploads a keymap and sends the first key at once, and Umbriel 1.1.0
+// dropped about half of those keys. Every wtype call settles first.
+func TestWtypeSettlesBeforeTheFirstKey(t *testing.T) {
+	for _, args := range [][]string{chordArgs([]string{"ctrl"}, "a", 2), typeArgs} {
+		if len(args) < 2 || args[0] != "-s" || args[1] != keymapSettleMs {
+			t.Errorf("wtype %q does not wait for its keymap first", args)
+		}
+	}
+	if got := chordArgs([]string{"ctrl", "shift"}, "t", 1); !slices.Equal(got, []string{"-s", keymapSettleMs, "-M", "ctrl", "-M", "shift", "-k", "t", "-m", "shift", "-m", "ctrl"}) {
+		t.Errorf("chord = %q", got)
+	}
+}
+
+// A freehand stroke in a drawing app needs up to 40 points; past that the
+// drag is refused before the pointer moves.
+func TestDragTakesAFreehandStroke(t *testing.T) {
+	for _, tool := range mcpTools() {
+		if tool.Name != "drag" {
+			continue
+		}
+		path := tool.InputSchema["properties"].(map[string]any)["path"].(map[string]any)
+		if path["maxItems"] != 40 {
+			t.Fatalf("drag advertises %v points", path["maxItems"])
+		}
+		long := make([]any, 41)
+		for i := range long {
+			long[i] = []any{float64(i), float64(i)}
+		}
+		if _, err := tool.run(context.Background(), map[string]any{"path": long}); err == nil || !strings.Contains(err.Error(), "2 to 40") {
+			t.Fatalf("41 points: %v", err)
+		}
+		return
+	}
+	t.Fatal("no drag tool")
 }

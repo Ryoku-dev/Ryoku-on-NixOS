@@ -138,7 +138,10 @@ var rows = [
       detail: "0 means never", keywords: ["sleep", "suspend", "plugged in", "ac"], control: "stepper", unit: "min" },
 
     { id: "lid-keep-running", section: "lid", lid: "keepRunningOnAc", label: "Keep running with the lid closed",
-      detail: "When plugged in, closing the lid locks the computer and turns the built-in screen off instead of sleeping. On battery it still sleeps",
+      detail: "Closing the lid locks the computer and turns the built-in screen off instead of sleeping. More options controls whether this also works on battery",
       keywords: ["lid", "clamshell", "closed lid", "lid switch", "keep awake", "plugged in", "ac", "suspend"],
-      control: "toggle" }
+      control: "toggle" },
+    { id: "lid-only-when-plugged-in", section: "lid", more: true, lid: "onlyWhenPluggedIn", label: "Only when plugged in",
+      detail: "Turned off, a shut laptop also keeps running on battery. It drains the battery and can overheat in a bag, so leave this on unless you need it",
+      keywords: ["lid", "charger", "plugged in", "ac only", "battery", "sleep"], control: "toggle" }
 ];

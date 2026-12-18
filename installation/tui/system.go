@@ -7,6 +7,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -1183,6 +1184,15 @@ func keymapRelaunch(code string) bool {
 // test can see what would run instead of rebooting the machine it runs on.
 var exitCommand = exec.Command
 
+// secureBootResultPath is where backend/lib/secureboot.sh writes "enrolled" or
+// "signed". A var so a test can point it at a temp file.
+var secureBootResultPath = "/run/ryoku-secureboot"
+
+func secureBootResult() string {
+	b, _ := os.ReadFile(secureBootResultPath)
+	return strings.TrimSpace(string(b))
+}
+
 // applyExit runs the post-install action chosen on the done screen. Plain
 // reboot and poweroff exist on every live medium: systemd links them to
 // systemctl, and the Void ISO's runit, which has no systemctl, hands them to
@@ -1191,6 +1201,14 @@ var exitCommand = exec.Command
 func applyExit(action string) {
 	if os.Getenv("RYOKU_DRYRUN") != "" {
 		return
+	}
+	if action == "firmware" {
+		// Secure Boot is switched on in the firmware; a machine that cannot open
+		// its settings this way still restarts
+		if exitCommand("systemctl", "reboot", "--firmware-setup").Run() == nil {
+			return
+		}
+		action = "reboot"
 	}
 	if action != "reboot" && action != "poweroff" {
 		return
@@ -1724,7 +1742,44 @@ var (
 var (
 	archOfflineRepoPath = "/usr/share/ryoku/offline/repo"
 	voidOfflineRepoPath = voidLiveMount + "/ryoku/repo"
+	// Ryoku-on-NixOS offline images carry one prebuilt system and the answers
+	// it was built from (install-values.json, from the port's offline-values.nix).
+	nixOfflinePath = "/etc/ryoku/offline"
 )
+
+// nixOffline is the one setup a NixOS offline image installs. Nothing else
+// can be built without a network, so the GUI offers exactly these answers.
+type nixOffline struct {
+	Hostname       string   `json:"hostname"`
+	Username       string   `json:"username"`
+	TimeZone       string   `json:"timeZone"`
+	Locale         string   `json:"locale"`
+	KeyboardLayout string   `json:"keyboardLayout"`
+	Compositor     string   `json:"compositor"`
+	Browser        string   `json:"browser"`
+	Shell          string   `json:"shell"`
+	OptionalApps   []string `json:"optionalApps"`
+}
+
+func readNixOffline() (nixOffline, bool) {
+	var p nixOffline
+	if f, err := os.Stat(filepath.Join(nixOfflinePath, "system/bin/switch-to-configuration")); err != nil || f.IsDir() {
+		return p, false
+	}
+	data, err := os.ReadFile(filepath.Join(nixOfflinePath, "install-values.json"))
+	if err != nil || json.Unmarshal(data, &p) != nil || p.Username == "" || p.Compositor == "" {
+		return nixOffline{}, false
+	}
+	return p, true
+}
+
+// nixOffline is the prebuilt setup when this is a NixOS offline image.
+func (m model) nixOffline() (nixOffline, bool) {
+	if m.variant != variantNixOS || m.source.repo != nixOfflinePath {
+		return nixOffline{}, false
+	}
+	return readNixOffline()
+}
 
 // An empty repo and no problem means a deliberately networked image. An
 // offline image with missing packages must never silently switch sources.
@@ -1742,6 +1797,15 @@ func probeInstallSource(variant string) installSource {
 		case "mode=offline":
 			offline = true
 		}
+	}
+	if variant == variantNixOS {
+		if !offline {
+			return installSource{}
+		}
+		if _, ok := readNixOffline(); ok {
+			return installSource{repo: nixOfflinePath}
+		}
+		return installSource{problem: i18n.T("The offline package set is missing or damaged. Recreate the installer USB.")}
 	}
 	path, index := archOfflineRepoPath, "offline.db"
 	if isVoidVariant(variant) {

@@ -12,6 +12,7 @@
 # else TCG (slow). See docs/updates.md.
 import argparse
 import base64
+import collections
 import os
 import shutil
 import shlex
@@ -23,6 +24,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import traceback
 
 import pexpect
 
@@ -120,12 +122,22 @@ def spawn_qemu(cmd, timeout, log_path, mode):
     return child
 
 
-def serial_tail(log_path):
+SERIAL_TAIL_LINES = 200
+
+
+def serial_tail(log_path, lines=SERIAL_TAIL_LINES):
     try:
-        with open(log_path) as serial:
-            return serial.read()[-4000:]
+        with open(log_path, errors="replace") as serial:
+            return "".join(collections.deque(serial, lines))
     except OSError as error:
         return f"(could not read {log_path}: {error})"
+
+
+# every failure path prints this: CI keeps only the step output unless the
+# workflow uploads serial.log, and an intermittent failure needs both.
+def report_serial(log_path):
+    print(f"--- serial tail (last {SERIAL_TAIL_LINES} lines; full log: {log_path}) ---\n"
+          f"{serial_tail(log_path)}", file=sys.stderr)
 
 
 def hmp_command(work, command, timeout=10):
@@ -237,7 +249,7 @@ def fail_installed_boot(child, log_path, work, message):
     if child is not None:
         close_qemu(child)
     print(f"\ninstall-vm: {message}", file=sys.stderr)
-    print(f"--- serial tail ---\n{serial_tail(log_path)}", file=sys.stderr)
+    report_serial(log_path)
     shots = screendumps(work)
     print("--- unlock screendumps ---", file=sys.stderr)
     if shots:
@@ -270,6 +282,7 @@ def boot_installed(work, args, log_path):
                                    pexpect.TIMEOUT], timeout=wait)
             if result == 0:
                 print("install-vm: installed system reached ryoku-test login:")
+                check_memory_rules(child, work, args, log_path)
                 close_qemu(child)
                 return
             if result == 1:
@@ -299,6 +312,7 @@ def boot_installed(work, args, log_path):
                                    pexpect.TIMEOUT], timeout=wait)
             if result == 0:
                 print("install-vm: installed system reached ryoku-test login:")
+                check_memory_rules(child, work, args, log_path)
                 close_qemu(child)
                 return
             if result == 1:
@@ -312,12 +326,31 @@ def boot_installed(work, args, log_path):
                             f"could not drive the installed boot: {error}")
 
 
+def check_memory_rules(child, work, args, log_path):
+    """Log in on the booted target: systemd-oomd runs and every parent grants
+    the session its 768M (system/memory), held without swap."""
+    child.sendline(args.user)
+    child.expect(r"Password:", timeout=60)
+    child.sendline("test")
+    # ME''M: fish echoes the typed line in an OSC 133 sequence, so only the
+    # output may spell the marker whole.
+    child.sendline("bash -c 'echo ME''M_$(systemctl is-active systemd-oomd)"
+                   "_$(systemctl show -p MemoryLow --value user.slice)"
+                   "_$(systemctl --user show -p MemorySwapMax --value session.slice)_END'")
+    i = child.expect([r"MEM_active_805306368_0_END", r"MEM_[\w-]*_\w*_\w*_END", pexpect.TIMEOUT],
+                     timeout=120)
+    if i != 0:
+        fail_installed_boot(child, log_path, work,
+                            f"memory rules not in effect: {child.after!r}")
+    print("install-vm: systemd-oomd active, session keeps 768M without swap")
+
+
 def fail(child, msg):
+    log_path = getattr(child.logfile, "name", None)
+    close_qemu(child)
     print(f"\ninstall-vm: {msg}", file=sys.stderr)
-    try:
-        child.close(force=True)
-    except Exception:
-        pass
+    if log_path:
+        report_serial(log_path)
     sys.exit(1)
 
 
@@ -382,9 +415,14 @@ def main():
                     help="installed-system boot timeout in seconds (default: 600)")
     ap.add_argument("--payload-dir", default=None,
                     help="overlay installation/backend and system from this checkout")
+    ap.add_argument("--image-dir", default=None,
+                    help="serve the signed prebuilt Arch system (arch-image-<channel>.asc and "
+                         "arch-image/) the online install must unpack")
     args = ap.parse_args()
     if args.online_target and (args.payload_dir or args.repo_dir):
         ap.error("--online-target needs the universal image and its signed channel")
+    if args.image_dir and not args.online_target:
+        ap.error("--image-dir is for --online-target")
     if args.prompt_wait < 0:
         ap.error("--prompt-wait must not be negative")
     if args.boot_timeout <= 0:
@@ -489,6 +527,12 @@ def main():
         payload_url = "http://10.0.2.2:8711/payload.tar"
         print(f"install-vm: serving installer payload from {payload_dir} at "
               f"{payload_url}")
+    if args.image_dir:
+        servers.append(subprocess.Popen(
+            ["python3", "-m", "http.server", "8712", "--bind", "127.0.0.1",
+             "--directory", os.path.abspath(args.image_dir)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        print(f"install-vm: serving the prebuilt system from {args.image_dir}")
     print(f"install-vm: booting {args.iso} (KVM={'yes' if os.path.exists('/dev/kvm') else 'no, TCG'}); log -> {log}")
     child = spawn_qemu(qemu_cmd(work, args.iso, with_iso=True, offline=args.offline),
                        args.timeout, log, "w")
@@ -573,6 +617,8 @@ def main():
             variant, kernel = args.online_target.split("-", 1)
             env += (f" RYOKU_UNIVERSAL=1 RYOKU_ONLINE=1 RYOKU_VARIANT={variant}"
                     f" RYOKU_KERNEL={kernel}")
+            if args.image_dir:
+                env += " RYOKU_IMAGE_BASE=http://10.0.2.2:8712"
         if args.offline and not baked:
             fail(child, "requested offline install but the image has no package index")
         if baked:
@@ -616,6 +662,12 @@ def main():
         child.expect(r"BACKEND_EXIT:0", timeout=120)
         child.expect(r"# ", timeout=60)
         print("install-vm: @@RYOKU_DONE, backend exit 0")
+        with open(log, errors="replace") as serial:
+            times = re.findall(r"^  time: (.+?) ([0-9.]+)s\r?$", serial.read(), re.M)
+        if not any(name == "ryoku_pacstrap" for name, _ in times):
+            fail(child, "the install log has no stage times")
+        for name, secs in sorted(times, key=lambda t: -float(t[1]))[:12]:
+            print(f"install-vm: stage {secs:>7}s  {name}")
         if args.dry:
             child.sendline("poweroff")
             child.expect(pexpect.EOF, timeout=120)
@@ -691,6 +743,16 @@ def main():
         ]:
             if "KBOK" not in sh(child, cmd):
                 missing.append("keymap: " + desc)
+        if "enabled" not in sh(child, "systemctl --root=/mnt2 is-enabled systemd-oomd 2>&1"):
+            missing.append("systemd-oomd not enabled (nothing stops one app freezing the desktop)")
+        if baked:
+            # The image's packages are read in place; a copy here is gigabytes
+            # written during the install and left on the user's disk.
+            cached = sh(child, f"mount -o subvol=@pkg {root_device} /mnt2/var/cache/pacman/pkg"
+                        " && echo CACHED_$(find /mnt2/var/cache/pacman/pkg -name '*.pkg.tar.*' | wc -l)_END")
+            if "CACHED_0_END" not in cached:
+                missing.append("offline install copied packages into /var/cache/pacman/pkg: "
+                               + cached.strip().splitlines()[-1])
         mimeapps = f"/mnt2/home/{args.user}/.config/mimeapps.list"
         app_choice_check = (
             f"grep -qx 'x-scheme-handler/http=chromium.desktop' {mimeapps}"
@@ -798,18 +860,17 @@ def main():
             print("install-vm: installed tree is missing:", file=sys.stderr)
             for item in missing:
                 print(f"  {item}", file=sys.stderr)
+            report_serial(log)
             sys.exit(1)
         print("install-vm: installed tree verified")
         if args.boot_installed:
             boot_installed(work, args, log)
-    except (pexpect.TIMEOUT, pexpect.EOF) as error:
-        try:
-            if child.logfile:
-                child.logfile.flush()
-        except Exception:
-            pass
-        print(f"\ninstall-vm: {type(error).__name__}\n--- serial tail ---\n"
-              f"{serial_tail(log)}", file=sys.stderr)
+    except Exception as error:
+        close_qemu(child)
+        if not isinstance(error, (pexpect.TIMEOUT, pexpect.EOF)):
+            traceback.print_exc()
+        print(f"\ninstall-vm: {type(error).__name__}", file=sys.stderr)
+        report_serial(log)
         sys.exit(1)
     finally:
         for server in servers:
