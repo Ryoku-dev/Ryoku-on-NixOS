@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 cli = str(Path(sys.argv[1]).resolve())
+expected_version = f"v{sys.argv[2]}"
 ansi = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 def terminal(args, env, width=70):
@@ -89,15 +90,15 @@ esac
     assert "config base:" in plain and "installed:     2.0.0" in plain and not ansi.search(plain), plain
     report = json.loads(piped(["status", "--json"], env))
     assert report["installedVersion"] == "2.0.0" and report["backend"] == "nix"
-    assert piped(["version"], env).strip() == "v2.0.0"
+    assert piped(["version"], env).strip() == expected_version
     assert "Usage:" in piped(["help"], env)
     rc, output = terminal(["status"], env)
     assert rc == 0 and "\x1b[38;2;18;52;86m" in output, output
     assert "You're up to date" in output and "config base:" not in output
     rc, output = terminal(["version"], env)
-    assert rc == 0 and "v2.0.0" in output and "main" in output, output
+    assert rc == 0 and expected_version in output and "main" in output, output
     rc, output = terminal(["version", "--raw"], env)
-    assert rc == 0 and output.strip() == "v2.0.0", output
+    assert rc == 0 and output.strip() == expected_version, output
     rc, output = terminal(["status", "--json"], env)
     assert rc == 0 and json.loads(output) == report, output
     rc, output = terminal(["status", "--verbose"], env)

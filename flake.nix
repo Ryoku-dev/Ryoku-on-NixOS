@@ -1229,7 +1229,7 @@ EOF
 
         ryoku-hyperion-cli-lithic = pkgs.runCommand "ryoku-hyperion-cli-lithic-check"
           { nativeBuildInputs = [ pkgs.python3 pkgs.bash ]; } ''
-            python3 ${./nix/tests/test-hyperion-cli-lithic.py} ${hyperionCli}/bin/ryoku
+            python3 ${./nix/tests/test-hyperion-cli-lithic.py} ${hyperionCli}/bin/ryoku ${hyperionChannelCli.version}
             touch "$out"
           '';
 
