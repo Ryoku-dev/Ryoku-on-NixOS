@@ -327,11 +327,11 @@
     "ryostoreUnified": {
       "flake": false,
       "locked": {
-        "lastModified": 1797484101,
-        "narHash": "sha256-I68tUp2SmdcOrzCSkYjkJnNhwHmdDroeHa5cP9m0ytk=",
+        "lastModified": 1797623088,
+        "narHash": "sha256-OXBZ7U/54xkQCkKxrk4mhIttvsv28qmbTqCsQblrQGc=",
         "ref": "unstable-dev",
-        "rev": "c38cf19643dee633f3fa79da5f5f9c598c6645b0",
-        "revCount": 146,
+        "rev": "ddcfa0a8df6c0753c1297710fbceefc0404ccdee",
+        "revCount": 156,
         "type": "git",
         "url": "https://github.com/Ryoku-dev/ryostore-app.git"
       },
