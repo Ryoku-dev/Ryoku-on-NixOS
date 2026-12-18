@@ -5,33 +5,25 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="theme-color" content="#000000" />
   <meta name="description" content="Step-by-step beginner installation guide for Ryoku on NixOS." />
-  <title>Install Ryoku on NixOS — Step by Step</title>
-  <link rel="stylesheet" href="styles-v2-4.css" />
+  <title>Install Ryoku on NixOS · Step by Step</title>
+  <link rel="stylesheet" href="hyperion.css" />
+  <link rel="icon" href="assets/sigil.svg" type="image/svg+xml">
 </head>
 <body class="subpage-body">
-  <div class="page-progress" aria-hidden="true"><span></span></div>
-  <div class="grain" aria-hidden="true"></div>
-
-  <header class="site-header scrolled">
-    <a class="brand" href="index.html" aria-label="Ryoku on NixOS home">
-      <span class="brand-mark">力</span>
-      <span class="brand-text">RYOKU // NIXOS</span>
-    </a>
-    <button class="nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false"><span></span><span></span></button>
-    <nav class="nav" aria-label="Primary navigation">
-      <a href="index.html#showcase">Showcase</a>
-      <a class="active" href="install.html">Install guide</a>
-      <a href="patch-notes.html">Patch notes</a>
-      <a href="index.html#faq">FAQ</a>
-      <a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS" target="_blank" rel="noreferrer">GitHub ↗</a>
+  <a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+    <a class="brand" href="./" aria-label="Ryoku on NixOS home"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <button class="nav-toggle" aria-expanded="false" aria-controls="navigation" type="button">Menu</button>
+    <nav id="navigation" class="nav" aria-label="Primary navigation">
+      <a href="install.html" aria-current="page">Install</a><a href="showroom.html">Showroom</a><a href="patch-notes.html">Changelog</a><a href="https://ryoku.dev/">Ryoku</a><a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub ↗</a>
     </nav>
   </header>
 
-  <main>
+  <main id="main">
     <section class="subpage-hero">
       <div class="subpage-hero-copy reveal visible">
-        <div class="subpage-kicker">入 // BEGINNER INSTALLATION</div>
-        <h1>INSTALL<em>RYOKU.</em></h1>
+        <div class="subpage-kicker">BEGINNER INSTALLATION</div>
+        <h1>Install Ryoku.</h1>
         <p>A fresh-NixOS walkthrough written for people who have never used flakes before. Follow it in order; every command tells you exactly where it belongs.</p>
       </div>
       <dl class="subpage-meta reveal visible">
@@ -44,7 +36,7 @@
 
     <div class="docs-shell">
       <aside class="docs-sidebar">
-        <div class="docs-sidebar-title">INSTALL // INDEX</div>
+        <div class="docs-sidebar-title">INDEX</div>
         <nav>
           <a href="#before"><span>00</span>Before you start</a>
           <a href="#flakes"><span>01</span>Enable flakes</a>
@@ -60,21 +52,21 @@
 
       <div class="docs-content">
         <section id="before" class="docs-section">
-          <div class="eyebrow">00 // BEFORE YOU START</div>
+          <div class="eyebrow">BEFORE YOU START</div>
           <h2>You only need a normal NixOS install.</h2>
           <p>You should already be booted into NixOS, connected to the internet, and able to use <code>sudo</code>. Your normal configuration should exist at <code>/etc/nixos/configuration.nix</code>.</p>
           <div class="docs-callout"><strong>Already using flakes?</strong> Skip straight to <a href="#preview">Preview Ryoku</a>. You do not need to convert your system again.</div>
         </section>
 
         <section id="flakes" class="docs-section">
-          <div class="eyebrow">01 // ENABLE FLAKES</div>
+          <div class="eyebrow">ENABLE FLAKES</div>
           <h2>Turn on the Nix features Ryoku needs.</h2>
 
           <div class="walkthrough-step">
             <div class="walkthrough-number">01.A</div>
             <div>
               <h3>Open your NixOS configuration.</h3>
-              <pre><code>sudo nano /etc/nixos/configuration.nix</code><button class="copy" data-copy="sudo nano /etc/nixos/configuration.nix">COPY</button></pre>
+              <pre><code>sudo nano /etc/nixos/configuration.nix</code><button class="copy">Copy</button></pre>
             </div>
           </div>
 
@@ -85,7 +77,7 @@
               <pre><code>nix.settings.experimental-features = [
   "nix-command"
   "flakes"
-];</code><button class="copy" data-copy='nix.settings.experimental-features = [\n  "nix-command"\n  "flakes"\n];'>COPY</button></pre>
+];</code><button class="copy">Copy</button></pre>
               <p>Do not paste it above the opening <code>{</code> or below the final <code>}</code>.</p>
             </div>
           </div>
@@ -102,14 +94,14 @@
             <div class="walkthrough-number">01.D</div>
             <div>
               <h3>Apply the change.</h3>
-              <pre><code>sudo nixos-rebuild switch</code><button class="copy" data-copy="sudo nixos-rebuild switch">COPY</button></pre>
+              <pre><code>sudo nixos-rebuild switch</code><button class="copy">Copy</button></pre>
               <p>If this finishes successfully, flakes are enabled.</p>
             </div>
           </div>
         </section>
 
         <section id="flake-file" class="docs-section">
-          <div class="eyebrow">02 // CREATE FLAKE.NIX</div>
+          <div class="eyebrow">CREATE FLAKE.NIX</div>
           <h2>Make the system itself flake-based.</h2>
           <p>Create one new file alongside your existing NixOS configuration. Your existing <code>configuration.nix</code> and <code>hardware-configuration.nix</code> stay where they are.</p>
 
@@ -117,7 +109,7 @@
             <div class="walkthrough-number">02.A</div>
             <div>
               <h3>Create the file.</h3>
-              <pre><code>sudo nano /etc/nixos/flake.nix</code><button class="copy" data-copy="sudo nano /etc/nixos/flake.nix">COPY</button></pre>
+              <pre><code>sudo nano /etc/nixos/flake.nix</code><button class="copy">Copy</button></pre>
             </div>
           </div>
 
@@ -141,7 +133,7 @@
       ];
     };
   };
-}</code></pre>
+}</code><button class="copy" type="button">Copy</button></pre>
               <p>This creates a flake target called <code>nixos</code>, which is why the rebuild command below ends in <code>#nixos</code>.</p>
             </div>
           </div>
@@ -156,37 +148,37 @@
         </section>
 
         <section id="test" class="docs-section">
-          <div class="eyebrow">03 // TEST YOUR FLAKE</div>
+          <div class="eyebrow">TEST YOUR FLAKE</div>
           <h2>Make sure NixOS rebuilds before adding Ryoku.</h2>
-          <pre><code>sudo nixos-rebuild switch --flake /etc/nixos#nixos</code><button class="copy" data-copy="sudo nixos-rebuild switch --flake /etc/nixos#nixos">COPY</button></pre>
+          <pre><code>sudo nixos-rebuild switch --flake /etc/nixos#nixos</code><button class="copy">Copy</button></pre>
           <div class="docs-callout"><strong>Stop here if this fails.</strong> Ryoku should only be installed after your own flake can rebuild successfully. Fix the NixOS error first rather than stacking another change on top.</div>
         </section>
 
         <section id="preview" class="docs-section">
-          <div class="eyebrow">04 // PREVIEW RYOKU</div>
+          <div class="eyebrow">PREVIEW RYOKU</div>
           <h2>See what the installer will do first.</h2>
           <p>Run this as your normal user. Do <strong>not</strong> put <code>sudo</code> in front of it; the installer asks for elevated access only when it actually needs it.</p>
-          <pre><code>nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install -- --dry-run</code><button class="copy" data-copy="nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install -- --dry-run">COPY</button></pre>
+          <pre><code>nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install -- --dry-run</code><button class="copy">Copy</button></pre>
           <p>The dry run does not install Ryoku. It gives you a chance to inspect the planned integration first.</p>
         </section>
 
         <section id="install" class="docs-section">
-          <div class="eyebrow">05 // INSTALL</div>
+          <div class="eyebrow">INSTALL</div>
           <h2>Install Ryoku.</h2>
-          <pre><code>nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install</code><button class="copy" data-copy="nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install">COPY</button></pre>
+          <pre><code>nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install</code><button class="copy">Copy</button></pre>
           <p>The installer integrates Ryoku into your existing flake, builds a new NixOS generation, and switches only after that build succeeds.</p>
           <div class="docs-callout"><strong>Ryoku does not reinstall NixOS.</strong> It does not repartition your drives, replace your bootloader, or take ownership of your hardware-specific GPU configuration.</div>
         </section>
 
         <section id="update" class="docs-section">
-          <div class="eyebrow">06 // UPDATE LATER</div>
+          <div class="eyebrow">UPDATE LATER</div>
           <h2>Future updates are one command.</h2>
-          <pre><code>ryoku update</code><button class="copy" data-copy="ryoku update">COPY</button></pre>
+          <pre><code>ryoku update</code><button class="copy">Copy</button></pre>
           <p>Ryoku advances its Nix flake input, builds a new NixOS generation, and switches to it. You do not need to reinstall or clone the repository again.</p>
         </section>
 
         <section id="help" class="docs-section">
-          <div class="eyebrow">07 // IF SOMETHING FAILS</div>
+          <div class="eyebrow">IF SOMETHING FAILS</div>
           <h2>Do not panic-reinstall.</h2>
           <p>NixOS gives us a much better failure model than destructive package replacement. A failed build should be diagnosed from the exact error first.</p>
           <div class="docs-callout"><strong>Useful support information:</strong> copy the final error from your terminal, say which step of this guide you were on, and include whether your system rebuilt successfully with <code>/etc/nixos#nixos</code> before Ryoku.</div>
@@ -200,10 +192,9 @@
   </main>
 
   <footer class="footer">
-    <div><span>力</span><strong>RYOKU // NIXOS</strong></div>
-    <nav><a href="index.html">Home</a><a href="patch-notes.html">Patch notes</a><a href="https://ryoku.dev" target="_blank" rel="noreferrer">Ryoku ↗</a></nav>
-    <small>力と美のために · For the sake of power and beauty.</small>
+    <div class="frieze" aria-hidden="true"></div>
+    <div class="footer-inner"><div><a class="brand" href="./"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a><p>Built by the Ryoku community.</p></div><nav aria-label="Footer"><a href="https://ryoku.dev/">Upstream</a><a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub</a><a href="https://discord.gg/8KjBmUEyKA">Discord</a><a href="https://github.com/Ryoku-dev/NixOS-Documentation">Documentation</a></nav></div>
   </footer>
-  <script src="script-v2-4.js"></script>
+  <script type="module" src="js/site.js"></script>
 </body>
 </html>

@@ -7,19 +7,38 @@ on:
     paths:
       - "website/**"
       - ".github/workflows/pages.yml"
+      - "tests/website.py"
+  pull_request:
+    paths:
+      - "website/**"
+      - ".github/workflows/pages.yml"
+      - "tests/website.py"
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate static site
+        run: |
+          python3 tests/website.py
+          for file in website/js/*.js; do node --check "$file"; done
+
   deploy:
+    if: github.event_name != 'pull_request'
+    needs: validate
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#12110f">
+  <meta name="description" content="Explore Ryoku Hyperion desktops, subshells and community configurations on NixOS.">
+  <title>Showroom · Ryoku on NixOS</title>
+  <link rel="stylesheet" href="hyperion.css">
+  <link rel="icon" href="assets/sigil.svg" type="image/svg+xml">
+  <script type="module" src="js/site.js"></script>
+  <script type="module" src="js/showroom.js"></script>
+</head>
+<body class="showroom-page">
+  <a class="skip-link" href="#gallery">Skip to gallery</a>
+  <header class="site-header">
+    <a class="brand" href="./" aria-label="Ryoku on NixOS home"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <button class="nav-toggle" aria-expanded="false" aria-controls="navigation" type="button">Menu</button>
+    <nav id="navigation" class="nav" aria-label="Primary navigation">
+      <a href="index.html#install">Install</a><a href="showroom.html" aria-current="page">Showroom</a><a href="patch-notes.html">Changelog</a><a href="https://ryoku.dev/">Ryoku</a><a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub ↗</a>
+    </nav>
+  </header>
+  <main>
+    <section class="hall" id="hall">
+      <div class="hall-stage">
+        <canvas id="hall-canvas" aria-hidden="true"></canvas>
+        <div class="hall-vignette" aria-hidden="true"></div>
+        <div class="hall-intro quiet" id="hall-intro">
+          <p class="eyebrow">Ryoku on NixOS</p><h1>Showroom.</h1><p>Explore the Hyperion collection below.</p>
+          <a href="#gallery" class="button">View all exhibits ↓</a>
+        </div>
+        <div class="hall-caption quiet" id="hall-caption" hidden><p class="eyebrow" id="plate-number"></p><h2 id="plate-name"></h2><p id="plate-description"></p><button type="button" class="button" id="open-plate">View image ↗</button></div>
+        <div class="hall-caption quiet" id="hall-finale" hidden><p class="eyebrow">The final exhibit</p><h2>Hyperion in motion.</h2><p>Watch a desktop tour from Ryoku on NixOS.</p><button type="button" class="button" id="film-toggle">Pause film</button><a class="button" href="#tour">Watch with controls ↓</a></div>
+        <nav class="hall-rail quiet" aria-label="Showroom exhibits" id="hall-rail" hidden></nav>
+        <div class="hall-controls quiet" id="hall-controls" hidden><button class="button" id="prev-plate" type="button" aria-label="Previous exhibit">↑</button><button class="button" id="next-plate" type="button" aria-label="Next exhibit">↓</button></div>
+      </div>
+    </section>
+    <section class="section gallery-section" id="gallery">
+      <div class="section-intro"><p class="eyebrow">The collection</p><h2>Look closer.</h2><p>Real captures from the NixOS port. Select an exhibit to see it at full size.</p></div>
+      <div class="gallery-grid" id="gallery-grid"></div>
+      <noscript><p>All captures are available in the <a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS/tree/main/docs/readme/assets">repository showcase</a>.</p></noscript>
+    </section>
+    <section class="section tour-section" id="tour">
+      <div class="section-intro"><p class="eyebrow">In motion</p><h2>The Hyperion tour.</h2></div>
+      <video controls playsinline preload="none" poster="assets/showroom/tour-poster.webp" src="assets/showroom/tour.mp4"></video>
+      <a class="button primary" href="index.html#install">Get Ryoku <span>↗</span></a>
+    </section>
+  </main>
+  <dialog id="exhibit-dialog" aria-labelledby="dialog-name"><div class="dialog-head"><h2 id="dialog-name"></h2><button class="button" id="close-exhibit" type="button">Close ×</button></div><img id="dialog-image" alt=""><p id="dialog-description"></p></dialog>
+  <footer class="footer"><div class="frieze" aria-hidden="true"></div><div class="footer-inner"><div><a class="brand" href="./"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a><p>Built by the Ryoku community.</p></div><nav aria-label="Footer"><a href="https://ryoku.dev/">Upstream</a><a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub</a><a href="https://discord.gg/8KjBmUEyKA">Discord</a></nav></div></footer>
+</body>
+</html>
