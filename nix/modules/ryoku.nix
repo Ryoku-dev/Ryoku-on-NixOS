@@ -2210,7 +2210,7 @@ in
 
     # Hyperion's optional apps live in the user's Nix profile, managed by
     # RyoMarket. Like Arch Hyperion's doctor, deliver the shipped ones once
-    # and never bring back one the user removed. Ryotunes and Ryoport carry
+    # and never bring back one the user removed. Ryotunes, Ryoni and Ryoport carry
     # their own release lines on Arch and are delivered with Ryoku v2 too.
     systemd.user.services.ryoku-hyperion-apps = lib.mkIf cfg.hyperionPackages.enable {
       description = "Deliver Ryoku Hyperion's shipped apps once";
@@ -2228,6 +2228,7 @@ in
             "github:Ryoku-dev/Ryoku-on-NixOS/main"
             "ryotunes"
             "ryoport"
+            "ryoni"
             "ryomanager"
             "waifu2x-ncnn-vulkan"
           ];

@@ -12,6 +12,10 @@ instead of Pacman, the AUR, mkinitcpio or an Arch-specific boot stack.
 
 ## Optional applications
 
+On Hyperion, the first online login after upgrading installs Ryoni in your
+Nix profile. Remove or reinstall it through RyoStore. Removing it persists
+across logins. To try it from a local checkout, run `nix run .#ryoni`.
+
 The Ryoku module installs RyoMarket by default. Use it to install Ryotunes,
 RyoManager, RyoStore, RyoMotion, Rashin and Ryoport when needed. The marketplace
 is pinned through this flake's lock file, with its own package set. Its optional

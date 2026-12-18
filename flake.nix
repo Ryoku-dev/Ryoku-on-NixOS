@@ -799,6 +799,7 @@ EOF
         ryomarket-hyperion = hyperionRyoMarket;
         ryostore-unified = hyperionRyoMarket;
         ryotunes = hyperionRyotunes;
+        ryoni = hyperionPkgs.callPackage ./nix/packages/ryoni.nix { };
         ryostore = hyperionRyostore;
         ryoport = hyperionRyoportPackage;
         ryomanager = hyperionRyoManager;

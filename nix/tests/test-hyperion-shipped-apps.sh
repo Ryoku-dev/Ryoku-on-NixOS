@@ -25,7 +25,7 @@ case "\$1 \$2" in
 esac
 SH
 chmod +x "$work/bin/nix"
-run() { PATH="$work/bin:$PATH" bash "$script" "$ref" ryotunes ryoport ryomanager waifu2x-ncnn-vulkan; }
+run() { PATH="$work/bin:$PATH" bash "$script" "$ref" ryotunes ryoport ryoni ryomanager waifu2x-ncnn-vulkan; }
 has() { jq -e --arg n "$1" '.elements[$n]' "$work/profile.json" >/dev/null; }
 fail() { printf 'shipped-apps: %s\n' "$*" >&2; cat "$work/nix.log" >&2; exit 1; }
 
@@ -39,7 +39,7 @@ grep -qx ryoport "$XDG_STATE_HOME/ryoku/nix/hyperion-shipped-apps" && fail "fail
 rm "$work/offline"
 
 run >/dev/null || fail "online run failed"
-for app in ryotunes ryoport ryomanager waifu2x-ncnn-vulkan; do has "$app" || fail "$app not delivered"; done
+for app in ryotunes ryoport ryoni ryomanager waifu2x-ncnn-vulkan; do has "$app" || fail "$app not delivered"; done
 [ "$(jq -r .elements.ryotunes.originalUrl "$work/profile.json")" = "${ref/feature\/hyperion/feature%2Fhyperion}" ] || fail "legacy Ryotunes not replaced"
 [ "$(grep -c 'profile add.*ryomanager' "$work/nix.log")" = 0 ] || fail "adopted app reinstalled"
 

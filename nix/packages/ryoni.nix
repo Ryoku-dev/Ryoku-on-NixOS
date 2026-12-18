@@ -1,0 +1,61 @@
+{ lib, stdenv, fetchurl, autoPatchelfHook, alsa-lib, at-spi2-core, cairo
+, cups, dbus, expat, glib, gtk3, libgbm, nspr, nss, pango, systemd
+, libxkbcommon, libX11, libxcb, libXcomposite, libXdamage, libXext
+, libXfixes, libXrandr, libGL, wayland }:
+
+stdenv.mkDerivation (finalAttrs: {
+  pname = "ryoni";
+  version = "0.3.12";
+  src = fetchurl {
+    url = "https://github.com/Ryoku-dev/ryoni/releases/download/ryoni-v${finalAttrs.version}/ryoni-linux-x86_64.tar.gz";
+    hash = "sha256-TvSL8xEBSAYbAo/I/v3/owluzNnqRmICe9txajPwIJk=";
+  };
+
+  nativeBuildInputs = [ autoPatchelfHook ];
+  buildInputs = [
+    stdenv.cc.cc.lib alsa-lib at-spi2-core cairo cups dbus expat glib gtk3
+    libgbm nspr nss pango systemd libxkbcommon libX11 libxcb libXcomposite
+    libXdamage libXext libXfixes libXrandr
+  ];
+  runtimeDependencies = [ libGL wayland ];
+  # The standalone OMP executable carries its application in the binary.
+  dontStrip = true;
+
+  installPhase = ''
+    runHook preInstall
+    root=$out/lib/ryoni
+    mkdir -p "$root" "$out/bin"
+    cp -a bin desktop electron engine oni-helper runtime skills units LICENSE "$root/"
+    # Host audio libraries can require a newer glibc than the pinned runtime.
+    substituteInPlace "$root/bin/ryoku-ryoni" \
+      --replace-fail 'unset ELECTRON_RUN_AS_NODE' 'unset LD_LIBRARY_PATH ELECTRON_RUN_AS_NODE'
+    substituteInPlace "$root/units/ryoni-runtime.service" \
+      --replace-fail '/usr/bin/env ryoku-ryoni-engine' 'ryoku-ryoni-engine' \
+      --replace-fail '%h/.local/bin:/usr/local/bin:/usr/bin' '%h/.nix-profile/bin:/etc/profiles/per-user/%u/bin:/run/current-system/sw/bin'
+    ln -s "$root"/bin/ryoku-ryoni{,-engine} "$out/bin/"
+    ln -s ryoku-ryoni "$out/bin/ryoni"
+    install -Dm644 ryoku-ryoni.desktop "$out/share/applications/ryoku-ryoni.desktop"
+    install -Dm644 ryoni.png "$out/share/icons/hicolor/256x256/apps/ryoni.png"
+    runHook postInstall
+  '';
+
+  # Adding an RPATH breaks the embedded Bun executable. OMP only needs glibc.
+  dontAutoPatchelf = true;
+  postFixup = ''
+    mv "$out/lib/ryoni/runtime/omp" "$TMPDIR/omp"
+    autoPatchelf "$out"
+    patchelf --set-interpreter "$(cat "$NIX_CC/nix-support/dynamic-linker")" \
+      --output "$out/lib/ryoni/runtime/omp" "$TMPDIR/omp"
+  '';
+  doInstallCheck = true;
+  installCheckPhase = ''
+    HOME="$TMPDIR" "$out/lib/ryoni/runtime/omp" --version
+    ELECTRON_RUN_AS_NODE=1 "$out/lib/ryoni/electron/electron" -p process.versions.electron
+  '';
+
+  meta = {
+    mainProgram = "ryoni";
+    platforms = [ "x86_64-linux" ];
+    homepage = "https://github.com/Ryoku-dev/ryoni";
+  };
+})
