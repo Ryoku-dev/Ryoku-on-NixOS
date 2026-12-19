@@ -27,10 +27,10 @@
         <p>Hyperion release notes and the historical NixOS archive.</p>
       </div>
       <dl class="subpage-meta reveal visible">
-        <div><dt>Current</dt><dd>2.0.0 · Hyperion</dd></div>
-        <div><dt>Previous</dt><dd>Historical releases below</dd></div>
-        <div><dt>Order</dt><dd>Newest first</dd></div>
-        <div><dt>Archive</dt><dd>Persistent</dd></div>
+        <div><dt>Desktop</dt><dd>2.0.4 · Hyperion</dd></div>
+        <div><dt>NixOS version</dt><dd>2.0.2</dd></div>
+        <div><dt>Channel</dt><dd>main · rolling</dd></div>
+        <div><dt>Updated</dt><dd>19 Dec 2026</dd></div>
       </dl>
     </section>
 
@@ -38,6 +38,7 @@
       <aside class="docs-sidebar">
         <div class="docs-sidebar-title">INDEX</div>
         <nav>
+          <a href="#v2-0-4">Hyperion 2.0.4</a>
           <a href="#v2-0-0">Hyperion 2.0.0</a>
           <a href="#v0-73-6-beta-20"><span>01</span>Musubi 0.73.6-beta.20</a>
           <a href="#v0-70-3-beta-19"><span>02</span>UNSTABLE 0.70.3-beta.19</a>
@@ -51,6 +52,35 @@
       </aside>
 
       <div class="docs-content patch-notes-content">
+
+        <article id="v2-0-4" class="release-entry">
+          <p class="eyebrow">Hyperion · Upstream sync</p>
+          <header class="release-head"><h2 class="release-version">2.0.4</h2><div class="release-date">19 Dec 2026</div></header>
+          <p class="release-summary">Hyperion 2.0.4 is now integrated into the rolling NixOS branch, bringing the latest desktop, Store and wallpaper changes together with native NixOS packaging. This is an upstream desktop sync, not a new standalone NixOS release.</p>
+          <section class="notes-group"><h3>Added</h3><ul class="notes-list">
+            <li>Kit Tools (<kbd>Super + K</kbd>) brings local installer discovery, a manual file picker, image and video previews, live progress and media compression with a Discord size target. Installer support depends on the host and file format.</li>
+            <li>The optional RyoManager package follows upstream&#x27;s new native Qt implementation.</li>
+            <li>Ryogami&#x27;s updated wallpaper picker includes the latest transition catalogue and shared desktop shader resources.</li>
+          </ul></section>
+          <section class="notes-group"><h3>Changed</h3><ul class="notes-list">
+            <li>Ryostore resumes interrupted downloads and fetches products in parallel. Paused or temporarily unavailable bars and subshells keep their current selection instead of falling back to Orpheus.</li>
+            <li>Rice exports no longer include private Oni history, phone, audio, clipboard, battery alert or sound settings. Applying a rice no longer changes the keyboard layout or Num Lock preference.</li>
+            <li>The NixOS package bundle follows the same pinned upstream revision as the synced desktop source while retaining the rolling catalogue, NixOS widget roster activation and declarative compositor sessions.</li>
+          </ul></section>
+          <section class="notes-group"><h3>Fixed</h3><ul class="notes-list">
+            <li>Per-display bar visibility works across bar styles, and Add app in the desktop context menu opens the app picker again.</li>
+            <li>The dock stays visible after desktop folders are created or deleted, and changing tray pixmap icons refresh correctly.</li>
+            <li>Trusted Bluetooth devices reconnect after login, and joining a 5 GHz Wi-Fi network no longer pins the wrong band.</li>
+            <li>Kairos weather conditions and city labels are translated, and the Hub reports when Oni Helper is switching on or off.</li>
+            <li>Niri key sounds no longer leak into Hyprland after applying a rice, and Doctor recognises audio routed through Easy Effects.</li>
+            <li>The Hyperion CLI&#x27;s <code>materialize --help</code> displays usage rather than applying configuration changes. Store widget presets retain upstream&#x27;s application fixes and the NixOS roster integration.</li>
+            <li>Installer file previews use a generic icon rather than executing an AppImage just to read its metadata.</li>
+          </ul></section>
+          <section class="notes-group"><h3>Known issue</h3><ul class="notes-list">
+            <li>The fresh Niri-only materialization check still fails because an Umbriel configuration tree is created when it should be absent. Full NixOS validation is not yet complete.</li>
+          </ul></section>
+          <p><a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS/pull/146">Upstream sync and NixOS port ↗</a> · <a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS/blob/main/CHANGELOG.md">Repository changelog ↗</a></p>
+        </article>
 
         <article id="v2-0-0" class="release-entry">
           <p class="eyebrow">Hyperion · Rolling</p>

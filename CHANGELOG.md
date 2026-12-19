@@ -6,6 +6,60 @@ additional implementation detail.
 
 ## Unreleased
 
+### Hyperion 2.0.4 upstream sync (2026-12-19)
+
+Hyperion 2.0.4 is now integrated into the rolling NixOS branch, bringing the
+latest desktop, Store and wallpaper changes together with native NixOS
+packaging. This is an upstream desktop sync, not a new standalone NixOS release.
+
+#### Added
+
+- Kit Tools (`Super + K`) brings local installer discovery, a manual file
+  picker, image and video previews, live progress and media compression with a
+  Discord size target. Installer support depends on the host and file format.
+- The optional RyoManager package follows upstream's new native Qt
+  implementation.
+- Ryogami's updated wallpaper picker includes the latest transition catalogue
+  and shared desktop shader resources.
+
+#### Changed
+
+- Ryostore resumes interrupted downloads and fetches products in parallel.
+  Paused or temporarily unavailable bars and subshells keep their current
+  selection instead of falling back to Orpheus.
+- Rice exports no longer include private Oni history, phone, audio, clipboard,
+  battery alert or sound settings. Applying a rice no longer changes the
+  keyboard layout or Num Lock preference.
+- The NixOS package bundle follows the same pinned upstream revision as the
+  synced desktop source while retaining the rolling catalogue, NixOS widget
+  roster activation and declarative compositor sessions.
+
+#### Fixed
+
+- Per-display bar visibility works across bar styles, and Add app in the desktop
+  context menu opens the app picker again.
+- The dock stays visible after desktop folders are created or deleted, and
+  changing tray pixmap icons refresh correctly.
+- Trusted Bluetooth devices reconnect after login, and joining a 5 GHz Wi-Fi
+  network no longer pins the wrong band.
+- Kairos weather conditions and city labels are translated, and the Hub reports
+  when Oni Helper is switching on or off.
+- Niri key sounds no longer leak into Hyprland after applying a rice, and Doctor
+  recognises audio routed through Easy Effects.
+- The Hyperion CLI's `materialize --help` displays usage rather than applying
+  configuration changes. Store widget presets retain upstream's application
+  fixes and the NixOS roster integration.
+- Installer file previews use a generic icon rather than executing an AppImage
+  just to read its metadata.
+
+#### Known issue
+
+- The fresh Niri-only materialization check still fails because an Umbriel
+  configuration tree is created when it should be absent. Full NixOS validation
+  is not yet complete.
+
+Port: [#146](https://github.com/Ryoku-dev/Ryoku-on-NixOS/pull/146).
+
 ### Fixed
 
 - Hyperion's Phone Link status now reads the NixOS phone module, and Resolver
