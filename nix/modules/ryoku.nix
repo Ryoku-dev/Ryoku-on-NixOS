@@ -1594,7 +1594,7 @@ in
       ([ pkgs.iwd ] ++ lib.optional withUmbriel legacyRyokuPkgs.umbriel)
     );
 
-    environment.pathsToLink = [ "/share/xfce4/helpers" ] ++ lib.optional withUmbriel "/share/umbriel/effects";
+    environment.pathsToLink = [ "/share/xfce4/helpers" "/share/ryoku/vault" ] ++ lib.optional withUmbriel "/share/umbriel/effects";
 
     systemd.user.services.umbriel = lib.mkIf withUmbriel {
       restartIfChanged = false;
@@ -1875,6 +1875,8 @@ in
       RYOKU_DOCKER_HOST_MANAGED = "1";
       RYOKU_DEFAULT_BROWSER = if cfg.browser == null then "" else cfg.browser;
       RYOKU_UPDATE_BACKEND = "nix";
+      # Vault wiring persists symlinks; keep them valid across rebuilds and GC.
+      RYOKU_VAULT_SHARE = "/run/current-system/sw/share/ryoku/vault";
       RYOKU_I18N_DIR = "${ryokuDesktopData}/share/ryoku/i18n";
       RYOKU_NOMARCHY_SOURCE = lib.mkIf (!cfg.hyperionPackages.enable) ryokuNomarchySource;
       RYOKU_NIX_FLAKE = cfg.updateFlake;

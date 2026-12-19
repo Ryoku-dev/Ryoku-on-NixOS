@@ -218,6 +218,8 @@ printf 'new elsewhere\n' >"$upstream/elsewhere/new.txt"
 printf 'upstream guide\n' >"$upstream/guide.md"
 printf 'new upstream doc\n' >"$upstream/elsewhere/new.md"
 printf 'upstream wiki\n' >"$upstream/ryoku/rashin/wiki/page.md"
+mkdir -p "$upstream/ryoku/vault/skills/ryoku-styles"
+printf 'style skill\n' >"$upstream/ryoku/vault/skills/ryoku-styles/SKILL.md"
 git -C "$upstream" rm -q -r retiring
 git -C "$upstream" rm -q upstream-drops.txt
 mkdir -p "$upstream/docs/readme/assets"
@@ -262,6 +264,7 @@ assert_file_at "$runner" "$clean_sync" retired.txt 'retired upstream provider'
 assert_file_at "$runner" "$clean_sync" guide.md 'base guide'
 assert_absent_at "$runner" "$clean_sync" elsewhere/new.md
 assert_file_at "$runner" "$clean_sync" ryoku/rashin/wiki/page.md 'upstream wiki'
+assert_file_at "$runner" "$clean_sync" ryoku/vault/skills/ryoku-styles/SKILL.md 'style skill'
 assert_absent_at "$runner" "$clean_sync" retiring/README.md
 assert_absent_at "$runner" "$clean_sync" retiring/code.txt
 [[ $(<"$gh_state/unstable.body") == *'Left out: 2 upstream changes to paths in `nix/sync/ignore`'* ]] \

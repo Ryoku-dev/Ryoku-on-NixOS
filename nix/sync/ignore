@@ -2,7 +2,7 @@
 # copy, or goes without the file. Rules read like upstream-wins.
 *.md
 # Markdown the Nix packages install, embed or read at runtime.
-!ryoku/rashin/skills/
+!ryoku/vault/skills/
 !ryoku/rashin/wiki/
 !ryoku/cli/plugin_template/
 !ryoku/hub/backend/assets/

@@ -332,6 +332,8 @@
         '';
         postPatch = (old.postPatch or "") + hyperionWmContract "vendor/ryoku-wm" + ''
           cp ${./ryoku/cli/internal/sys/lithic.go} internal/sys/lithic.go
+          # The pinned CLI only wires the original ryoku skill.
+          cp ${./ryoku/cli/internal/vault/wire.go} internal/vault/wire.go
         '';
         installPhase = builtins.replaceStrings
           [ (toString hyperionRyoku.desktopData) ]
@@ -476,6 +478,7 @@ EOF
         postInstall = (old.postInstall or "") + ''
           cfg="$out/share/ryoku/config"
           cp -r ${umbrielRyokuSrc}/ryoku/umbriel "$cfg/umbriel"
+          cp -r ${./ryoku/vault/skills}/. "$out/share/ryoku/vault/skills/"
           install -Dm644 ${./ryoku/apps/xfce4/helpers.rc} "$cfg/xfce4/helpers.rc"
           install -Dm644 ${./ryoku/apps/xfce4/helpers/ryoku-terminal.desktop} \
             "$out/share/xfce4/helpers/ryoku-terminal.desktop"
@@ -1160,6 +1163,8 @@ EOF
           assert builtins.all (group: builtins.hasAttr group offline.users.groups)
             [ "users" "audio" "input" "networkmanager" "video" "wheel" ];
           assert generic.config.programs.ryoku.enable;
+          assert builtins.elem "/share/ryoku/vault" generic.config.environment.pathsToLink;
+          assert generic.config.environment.sessionVariables.RYOKU_VAULT_SHARE == "/run/current-system/sw/share/ryoku/vault";
           assert generic.config.nix.package == nixpkgs.legacyPackages.${system}.nixVersions.latest;
           assert nvidia.config.services.xserver.videoDrivers == [ "nvidia" ];
           assert nvidia.config.hardware.nvidia.modesetting.enable;
@@ -1257,6 +1262,20 @@ EOF
         ryoku-hyperion-cli-lithic = pkgs.runCommand "ryoku-hyperion-cli-lithic-check"
           { nativeBuildInputs = [ pkgs.python3 pkgs.bash ]; } ''
             python3 ${./nix/tests/test-hyperion-cli-lithic.py} ${hyperionCli}/bin/ryoku ${hyperionChannelCli.version}
+
+            # Agent links must keep the profile path across generation switches.
+            export HOME="$TMPDIR/home"
+            export RYOKU_VAULT_SHARE="$TMPDIR/profile/share/ryoku/vault"
+            ln -s ${hyperionDesktopData} "$TMPDIR/profile"
+            mkdir -p "$HOME"/{.agents,.claude,.hermes}
+            ${hyperionCli}/bin/ryoku vault wire
+            for agent in .agents .claude .hermes; do
+              for skill in ryoku ryoku-styles; do
+                link="$HOME/$agent/skills/$skill"
+                test -s "$link/SKILL.md"
+                test "$(readlink "$link")" = "$RYOKU_VAULT_SHARE/skills/$skill"
+              done
+            done
             touch "$out"
           '';
 

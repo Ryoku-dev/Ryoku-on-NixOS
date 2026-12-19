@@ -36,6 +36,9 @@ pkgs.stdenv.mkDerivation {
       "$out/share/icons/hicolor/scalable/apps" \
       "$out/share/ryoku"
 
+    mkdir -p "$out/share/ryoku/vault"
+    cp -r ryoku/vault/skills "$out/share/ryoku/vault/"
+
     # ── Hyprland ───────────────────────────────────────────────
 
     mkdir -p "$cfg/hypr"
