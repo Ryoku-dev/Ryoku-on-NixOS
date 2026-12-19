@@ -242,6 +242,7 @@ file = "data/presets/demo-manga.json"
 	}
 }
 
+<<<<<<< port (main)
 func TestPresetEnablesWidgetRoster(t *testing.T) {
 	f := newShellFixture(t)
 	f.addShipped("orpheus", shippedTOML("orpheus"))
@@ -270,5 +271,30 @@ func TestPresetEnablesWidgetRoster(t *testing.T) {
 	preset.Components["desktopWidgets"] = "missing"
 	if err := writeSubshellSelections(item, preset, false); err == nil {
 		t.Fatal("unknown set accepted")
+=======
+// Chroma's preset names its desktop widget set. Widgets are switched on per
+// widget, not by one setting, so the apply skips that kind and writes the
+// rest instead of failing with "cannot be selected", and the preset then
+// reads as the one in use.
+func TestShellsApplyPresetNamingDesktopWidgetsAppliesTheRest(t *testing.T) {
+	f, _ := namedPresetFixture(t)
+	writeShellTestFile(t, filepath.Join(f.shipped, "subshells", "demo", "data", "presets", "demo-manga.json"),
+		`{"components":{"bar":"demo","launcher":"demo-search","desktopWidgets":"demo-widgets"}}`, 0o644)
+	if err := runInternal([]string{"shells-apply", "demo", "demo-manga"}); err != nil {
+		t.Fatal(err)
+	}
+	if shell, launcher := f.readConfig("shell.json"), f.readConfig("launcher.json"); shell["barStyle"] != "demo" || launcher["variant"] != "demo-search" {
+		t.Fatalf("preset parts not written: shell=%v launcher=%v", shell, launcher)
+	}
+	components := map[string]string{"bar": "demo", "launcher": "demo-search", "desktopWidgets": "demo-widgets"}
+	if !presetSelected(components, readShellSelections()) {
+		t.Fatal("the applied preset does not read as selected")
+	}
+	// a kind components.json does not know is still refused
+	writeShellTestFile(t, filepath.Join(f.shipped, "subshells", "demo", "data", "presets", "demo-manga.json"),
+		`{"components":{"launcher":"demo-search","nosuchkind":"x"}}`, 0o644)
+	if err := runInternal([]string{"shells-apply", "demo", "demo-manga"}); err == nil {
+		t.Fatal("a preset naming an unknown kind applied")
+>>>>>>> upstream Ryoku 2.0.4 (a541903)
 	}
 }

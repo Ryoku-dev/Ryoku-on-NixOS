@@ -63,6 +63,7 @@ func defaultSubshellPreset(id string, shell ShellManifest) (subshellPreset, erro
 func presetSelected(components map[string]string, selections shellSelections, shell ShellManifest) bool {
 	byID := componentKindsByID(selections.Kinds)
 	for kindID, id := range components {
+<<<<<<< port (main)
 		if byID[kindID].Family == "widgets" {
 			found := false
 			for _, row := range shell.Provides[kindID] {
@@ -76,6 +77,13 @@ func presetSelected(components map[string]string, selections shellSelections, sh
 			continue
 		}
 		if kind, known := byID[kindID]; known && id == kind.Builtin {
+=======
+		kind, known := byID[kindID]
+		if _, selectable := kind.selection(); known && !selectable {
+			continue
+		}
+		if known && id == kind.Builtin {
+>>>>>>> upstream Ryoku 2.0.4 (a541903)
 			id = ""
 		}
 		if selections.Parts[kindID] != id {
@@ -309,6 +317,7 @@ func writeSubshellSelections(item shellInventoryItem, preset subshellPreset, who
 	byID := componentKindsByID(kinds)
 	launcherChanged := false
 	for kindID, value := range preset.Components {
+<<<<<<< port (main)
 		kind := byID[kindID]
 		if kind.Family == "widgets" {
 			if !itemPartRunsHere(item.Shell, kindID, value) {
@@ -332,9 +341,17 @@ func writeSubshellSelections(item shellInventoryItem, preset subshellPreset, who
 			}
 			continue
 		}
+=======
+		kind, known := byID[kindID]
+>>>>>>> upstream Ryoku 2.0.4 (a541903)
 		setting, selectable := kind.selection()
-		if !selectable {
+		if !known {
 			return fmt.Errorf("%s: preset component %q cannot be selected", item.ID, kindID)
+		}
+		// desktop widgets are switched on per widget, not by one setting; a
+		// preset naming its set (Chroma's) applies the rest instead of failing
+		if !selectable {
+			continue
 		}
 		// a part of the item written for another window manager keeps the
 		// current selection, as if the preset did not name it
