@@ -8,31 +8,6 @@ const lens = document.querySelector('#lens');
 const lensLink = document.querySelector('#lens-link');
 const nixLogo = lens.querySelector('.lens-nix-logo');
 
-const grid = document.querySelector('#discovery-grid');
-hotspots.forEach(({name, role, quote, note, object, url, logo}) => {
-  const card = document.createElement('article');
-  card.className = 'discovery-card';
-  const h = document.createElement('h3'), subtitle = document.createElement('p');
-  const line = document.createElement('blockquote'), p = document.createElement('p'), a = document.createElement('a');
-  h.textContent = name;
-  if (logo) {
-    const img = document.createElement('img');
-    img.src = new URL('../assets/branding/nixos-logomark.svg', import.meta.url).href;
-    img.className = 'discovery-logo';
-    img.alt = '';
-    h.prepend(img);
-    h.classList.add('discovery-brand');
-  }
-  subtitle.className = 'discovery-role';
-  subtitle.textContent = role + ' · ' + object;
-  line.textContent = '“' + quote + '”';
-  p.textContent = note;
-  a.textContent = 'Learn more ↗';
-  a.href = url;
-  card.append(h, subtitle, line, p, a);
-  grid.append(card);
-});
-
 const pointer = { x: 0, y: 0, active: false };
 let frame = 0, running = false, visible = true, failed = false;
 const reduce = motion;
@@ -50,17 +25,16 @@ document.addEventListener('pointermove', updatePointer, { passive: true });
 document.addEventListener('pointerleave', () => { pointer.active = false; });
 document.addEventListener('pointerout', event => { if (!event.relatedTarget) pointer.active = false; });
 
-function camera(w, h, t) {
+function camera(w, h) {
   const aspect = h / w * 16 / 9;
-  const homeWidth = clamp(1.07 / aspect, .985, 1.4);
-  const installWidth = clamp(1 / aspect, .98, 1.16);
+  const wide = clamp(1.07 / aspect, .985, 1.4);
   const nx = pointer.active ? (pointer.x / w - .5) * .062 : 0;
   const ny = pointer.active ? (pointer.y / h - .5) * .03 : 0;
   return {
-    x: mix(0, -.03, t) + nx, y: mix(.034, .05, t) + ny, z: .40 * t,
-    wide: mix(homeWidth, installWidth, t),
-    panX: mix(.4965 - homeWidth / 2, .42 - installWidth / 2, t),
-    panY: mix(Math.min(0, (1 - aspect * homeWidth) / 2) - .018, .42 * aspect * installWidth - .545, t)
+    x: nx, y: .034 + ny, z: 0,
+    wide,
+    panX: .4965 - wide / 2,
+    panY: Math.min(0, (1 - aspect * wide) / 2) - .018
   };
 }
 function project(u, v, near, c, w, h) {
@@ -190,8 +164,7 @@ async function init() {
       if (slow > 25 && resolution > 520000) { resolution *= .8; slow = 0; }
       if (!immersive()) { stage.classList.remove('rendered'); lens.hidden = lensLink.hidden = true; running = false; return; }
       const {w,h,width,height,dpr} = resize(gl,canvas,resolution);
-      const t = smooth(clamp(-room.getBoundingClientRect().top / Math.max(1,h)));
-      const wanted = camera(w,h,t);
+      const wanted = camera(w,h);
       if (!pose) pose = wanted;
       else Object.keys(wanted).forEach(key => { pose[key] = mix(pose[key],wanted[key],1-Math.exp(-dt*9)); });
       gl.uniform2f(u('uRes'),width,height);

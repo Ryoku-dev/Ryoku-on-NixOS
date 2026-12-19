@@ -12,7 +12,7 @@ The gateway texture and projection, gallery hall shader, stone textures and frie
 
 The showroom pictures and silent, compressed tour are derived from the NixOS repository's docs/readme/assets captures. The two scene stills were rendered from the NixOS website itself. Font licences are included in assets/fonts.
 
-Hotspots for the painting live in js/copernicus.js, with boxes in normalized image coordinates and a nearby depth value matching copernicus-depth.webp. The official NixOS logomark appears only in the contextual NixOS reveal and corresponding story card, not in the original artwork. The unchanged official SVG variants and their attribution and licence are in assets/branding. The depth map is a technical texture, not a separate illustration.
+Hotspots for the painting live in js/copernicus.js, with boxes in normalized image coordinates and a nearby depth value matching copernicus-depth.webp. The official NixOS logomark appears only in the contextual NixOS reveal, not in the original artwork. The unchanged official SVG variants and their attribution and licence are in assets/branding. The depth map is a technical texture, not a separate illustration. The painting retains its framing when scrolling between the homepage panels. The credits use the contributors' public GitHub profile images.
 
 Add or reorder exhibits in js/exhibits.js and assets/showroom. The hall's length and navigation are computed from the exhibit count. Narrow, touch, reduced-motion and unsupported WebGL devices use the static artwork and ordinary gallery, without a scroll-driven corridor.
 

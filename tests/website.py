@@ -60,6 +60,15 @@ assert {"top", "what", "status", "install", "showcase", "faq", "faq-flakes"} <= 
 assert "nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install" in (SITE / "index.html").read_text()
 assert "nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install -- --dry-run" in (SITE / "install.html").read_text()
 assert "v2-0-0" in pages[SITE / "patch-notes.html"].ids
+homepage = pages[SITE / "index.html"]
+assert "discover" in homepage.ids
+assert "discovery-grid" not in homepage.ids
+for name in ("aethctl", "feelyourwarmth"):
+    assert f"https://github.com/{name}" in homepage.links
+    assert f"assets/credits/{name}.webp" in homepage.links
+assert "Creator &amp; lead developer" in homepage.path.read_text()
+assert "Lead maintainer" in homepage.path.read_text()
+
 copernicus = (SITE / "js/copernicus.js").read_text()
 assert "name: 'aethctl', role: 'Creator & lead developer'" in copernicus
 assert "name: 'feelyourwarmth', role: 'Lead maintainer'" in copernicus

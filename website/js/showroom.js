@@ -243,6 +243,13 @@ async function init() {
     hall.classList.add('immersive');
     intro.querySelector('p:not(.eyebrow)').textContent = 'Sixteen glimpses into Hyperion. Scroll to wander through the gallery.';
     hall.style.height = 'calc(100svh + '+count*74+'svh)';
+    if (location.hash === '#gallery' || location.hash === '#tour') {
+      requestAnimationFrame(() => {
+        if (location.hash === '#gallery' || location.hash === '#tour') {
+          document.querySelector(location.hash).scrollIntoView({behavior:'instant'});
+        }
+      });
+    }
     rail.hidden = controls.hidden = false;
     setActive(0);
     let cam, last = performance.now(), filmTime = -1, resolution = 1500000, slow = 0, shadeSide = 0;
