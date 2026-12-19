@@ -44,6 +44,10 @@ stdenv.mkDerivation (finalAttrs: {
   postFixup = ''
     mv "$out/lib/ryoni/runtime/omp" "$TMPDIR/omp"
     autoPatchelf "$out"
+    # ANGLE loads native EGL from a shared library, outside Electron's RUNPATH.
+    for library in "$out"/lib/ryoni/electron/{libEGL,libGLESv2}.so; do
+      patchelf --add-rpath "${lib.makeLibraryPath [ libGL wayland ]}" "$library"
+    done
     patchelf --set-interpreter "$(cat "$NIX_CC/nix-support/dynamic-linker")" \
       --output "$out/lib/ryoni/runtime/omp" "$TMPDIR/omp"
   '';
