@@ -7,6 +7,10 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/config/hypr" "$tmp/config/niri" "$tmp/config/umbriel" "$tmp/sessions" "$tmp/home"
 
+touch "$tmp/config/hypr/hyprland.lua"
+touch "$tmp/config/niri/"{config,monitors,gpu,keyboard,user,monitors_user,settings,rebinds}.kdl
+touch "$tmp/config/umbriel/"{config,keyboard,gpu,monitors,user,settings,rebinds}.toml
+
 cat > "$tmp/bin/provider" <<STUB
 #!$BASH
 printf '{}\n'
@@ -39,7 +43,7 @@ switch_to() { PATH="$tmp/bin" "$cli" wm use "$@"; }
 
 for target in hyprland niri umbriel; do
   if [ "$target" = hyprland ]; then export RYOKU_WM=niri; else export RYOKU_WM=hyprland; fi
-  printf '[Desktop Entry]\nExec=/nix/store/test-session\n' > "$tmp/sessions/ryoku-$target.desktop"
+  printf '[Desktop Entry]\nExec=%s/bin/provider\n' "$tmp" > "$tmp/sessions/ryoku-$target.desktop"
   rm -f "$WM_TEST_HOST_LOG"
   if [ -n "${RYOKU_TEST_HUB:-}" ]; then
     PATH="$tmp/bin" "$RYOKU_TEST_HUB" wm preview "$target" > "$tmp/preview" 2>&1 || fail "Hub preview failed"
@@ -58,6 +62,23 @@ for target in hyprland niri umbriel; do
   grep -qx "$target" "$WM_TEST_SESSION_LOG" || fail "$target was not preselected with removal flag"
   [ ! -s "$WM_TEST_HOST_LOG" ] || fail "removal flag consulted the package manager"
 
+  case "$target" in
+    hyprland) required=hypr/hyprland.lua ;;
+    niri) required=niri/settings.kdl ;;
+    umbriel) required=umbriel/rebinds.toml ;;
+  esac
+  mv "$tmp/config/$required" "$tmp/missing-config"
+  rm -f "$WM_TEST_HOST_LOG" "$WM_TEST_SESSION_LOG"
+  if switch_to "$target" > "$tmp/output" 2>&1; then fail "missing $target config accepted"; fi
+  [ ! -e "$WM_TEST_SESSION_LOG" ] || fail "incomplete config preselected"
+  [ ! -s "$WM_TEST_HOST_LOG" ] || fail "incomplete config consulted the package manager"
+  if [ -n "${RYOKU_TEST_HUB:-}" ]; then
+    PATH="$tmp/bin" "$RYOKU_TEST_HUB" wm preview "$target" > "$tmp/preview" 2>&1 || fail "Hub incomplete config preview failed"
+    grep -Eq '"selectable"[[:space:]]*:[[:space:]]*false' "$tmp/preview" || fail "Hub accepted incomplete $target config"
+    [ ! -s "$WM_TEST_HOST_LOG" ] || fail "Hub consulted the package manager for incomplete config"
+  fi
+  mv "$tmp/missing-config" "$tmp/config/$required"
+
   rm "$tmp/sessions/ryoku-$target.desktop"
   rm -f "$WM_TEST_SESSION_LOG"
   if switch_to "$target" > "$tmp/output" 2>&1; then fail "missing $target session accepted"; fi
@@ -74,7 +95,7 @@ done
 
 # Failure to preselect leaves the deployed compositor usable with manual login.
 export RYOKU_WM=hyprland WM_TEST_SESSION_STATUS=1
-printf '[Desktop Entry]\n' > "$tmp/sessions/ryoku-niri.desktop"
+printf '[Desktop Entry]\nExec=%s/bin/provider\n' "$tmp" > "$tmp/sessions/ryoku-niri.desktop"
 switch_to niri > "$tmp/output" 2>&1 || fail "preselection failure rejected ready compositor"
 grep -q 'Select niri manually' "$tmp/output" || fail "missing manual selection fallback"
 

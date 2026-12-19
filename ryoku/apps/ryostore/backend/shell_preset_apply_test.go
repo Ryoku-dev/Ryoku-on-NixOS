@@ -272,3 +272,47 @@ func TestPresetEnablesWidgetRoster(t *testing.T) {
 		t.Fatal("unknown set accepted")
 	}
 }
+
+// A preset activates its widget roster alongside its single-selection parts.
+func TestShellsApplyPresetNamingDesktopWidgetsAppliesTheRest(t *testing.T) {
+	f, _ := namedPresetFixture(t)
+	f.addShipped("demo", defaultPresetTOML("demo", `
+[[provides.preset]]
+id = "demo-manga"
+name = "Manga"
+file = "data/presets/demo-manga.json"
+
+[[provides.desktopWidgets]]
+id = "demo-widgets"
+widget = "qml/Scene.qml"
+roster = "qml/roster.json"
+`))
+	writeShellTestFile(t, filepath.Join(f.shipped, "subshells", "demo", "qml", "roster.json"),
+		`[{"id":"clock","prefix":"demoClock","label":"Clock","kind":"clock","sizes":[]}]`, 0o644)
+	f.writeConfig("widgets.json", map[string]any{"demoClockEnabled": false})
+	writeShellTestFile(t, filepath.Join(f.shipped, "subshells", "demo", "data", "presets", "demo-manga.json"),
+		`{"components":{"bar":"demo","launcher":"demo-search","desktopWidgets":"demo-widgets"}}`, 0o644)
+	if err := runInternal([]string{"shells-apply", "demo", "demo-manga"}); err != nil {
+		t.Fatal(err)
+	}
+	if shell, launcher := f.readConfig("shell.json"), f.readConfig("launcher.json"); shell["barStyle"] != "demo" || launcher["variant"] != "demo-search" {
+		t.Fatalf("preset parts not written: shell=%v launcher=%v", shell, launcher)
+	}
+	components := map[string]string{"bar": "demo", "launcher": "demo-search", "desktopWidgets": "demo-widgets"}
+	if widgets := f.readConfig("widgets.json"); widgets["demoClockEnabled"] != true {
+		t.Fatalf("widget set not enabled: %v", widgets)
+	}
+	item, err := installedPresetItem("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !presetSelected(components, readShellSelections(), item.Shell) {
+		t.Fatal("the applied preset does not read as selected")
+	}
+	// a kind components.json does not know is still refused
+	writeShellTestFile(t, filepath.Join(f.shipped, "subshells", "demo", "data", "presets", "demo-manga.json"),
+		`{"components":{"launcher":"demo-search","nosuchkind":"x"}}`, 0o644)
+	if err := runInternal([]string{"shells-apply", "demo", "demo-manga"}); err == nil {
+		t.Fatal("a preset naming an unknown kind applied")
+	}
+}

@@ -89,8 +89,8 @@ assert outs (lib.take bridgeCount fullBundle.paths) == outs bridges;
 assert lib.assertMsg (sorted fullComponents == sorted expectedFull)
   "full Hyperion bundle no longer matches upstream's bundle without the optional apps";
 assert has fullComponents hyperionWmHyprland;
-assert !(has fullComponents hyperionRyoku.wmHyprland);
-assert !(has fullComponents hyperionRyoku.wmNiri);
+assert out hyperionWmHyprland == out hyperionRyoku.wmHyprland;
+assert out hyperionWmNiri == out hyperionRyoku.wmNiri;
 assert !(has fullComponents hyperionRyoku.qml);
 
 # Niri-only is exactly that minus wmHyprland.

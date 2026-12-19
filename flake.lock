@@ -17,23 +17,6 @@
         "type": "github"
       }
     },
-    "hyperionRyomanagerSrc": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1796703581,
-        "narHash": "sha256-DEmmRSFL1fT9pceIvfyXG7hJrIj/79qcZc9WXQuagHk=",
-        "owner": "Ryoku-dev",
-        "repo": "ryomanager",
-        "rev": "2eb028929d4e58e45c780d1db8fcce8653deb38a",
-        "type": "github"
-      },
-      "original": {
-        "owner": "Ryoku-dev",
-        "repo": "ryomanager",
-        "rev": "2eb028929d4e58e45c780d1db8fcce8653deb38a",
-        "type": "github"
-      }
-    },
     "hyperionRyoport": {
       "inputs": {
         "nixpkgs": [
@@ -193,7 +176,6 @@
     "root": {
       "inputs": {
         "bibataMaterialSrc": "bibataMaterialSrc",
-        "hyperionRyomanagerSrc": "hyperionRyomanagerSrc",
         "hyperionRyoport": "hyperionRyoport",
         "hyperionRyotunesSrc": "hyperionRyotunesSrc",
         "hyprglassSrc": "hyprglassSrc",
@@ -229,17 +211,17 @@
         "skwdWall": "skwdWall"
       },
       "locked": {
-        "lastModified": 1796537315,
-        "narHash": "sha256-xW9HvLftHtSH4eTB9E9p7uBagVIjvc9psA06mueRrKo=",
+        "lastModified": 1797693799,
+        "narHash": "sha256-BnqtFqoFS2zq4PCIk482Bxy313uQDXjAU/NQ4lNUOSE=",
         "owner": "Ryoku-dev",
         "repo": "ryoku",
-        "rev": "1275af127286299d58b923498cfd527d86210ec4",
+        "rev": "a54190351d265fce981ffaa496f8c19ae9e7ca3c",
         "type": "github"
       },
       "original": {
         "owner": "Ryoku-dev",
         "repo": "ryoku",
-        "rev": "1275af127286299d58b923498cfd527d86210ec4",
+        "rev": "a54190351d265fce981ffaa496f8c19ae9e7ca3c",
         "type": "github"
       }
     },
@@ -262,17 +244,17 @@
     "ryomanagerSrc": {
       "flake": false,
       "locked": {
-        "lastModified": 1792184455,
-        "narHash": "sha256-69+vyEh4V/YqqAGNScnjA0I92qdSyxHeQJqcNIbgMMg=",
-        "owner": "aethctl",
+        "lastModified": 1797299218,
+        "narHash": "sha256-AUanTm59TQiYTOv1vpEKrCCPYU8DONI8GIGfc6q+Lu0=",
+        "owner": "Ryoku-dev",
         "repo": "ryomanager",
-        "rev": "459c6714e31276f73025369e722cf4ab48eccbc3",
+        "rev": "751bd026ec4bc91c338ce577882ebc4f26409cf5",
         "type": "github"
       },
       "original": {
-        "owner": "aethctl",
+        "owner": "Ryoku-dev",
         "repo": "ryomanager",
-        "rev": "459c6714e31276f73025369e722cf4ab48eccbc3",
+        "rev": "751bd026ec4bc91c338ce577882ebc4f26409cf5",
         "type": "github"
       }
     },
@@ -310,16 +292,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1794185021,
-        "narHash": "sha256-tvI9Axqd/H8lkOzG7z5EkbBEagvyjkv2GX1IEjjrux8=",
+        "lastModified": 1797218939,
+        "narHash": "sha256-o8xB1Ieszio3Ce0aoDutxhEKfwNJF689TwEVElo8Q3o=",
         "owner": "Ryoku-dev",
         "repo": "ryoport",
-        "rev": "3faac2be70c31a9760b6625dc78af4a12cf1368d",
+        "rev": "6d3e62f338e09ea1a6595387f59db60bf2b02cbc",
         "type": "github"
       },
       "original": {
         "owner": "Ryoku-dev",
-        "ref": "v1.0.0",
+        "ref": "v2.0.1",
         "repo": "ryoport",
         "type": "github"
       }

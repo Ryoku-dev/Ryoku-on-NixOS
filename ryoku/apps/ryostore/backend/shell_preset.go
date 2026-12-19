@@ -63,7 +63,8 @@ func defaultSubshellPreset(id string, shell ShellManifest) (subshellPreset, erro
 func presetSelected(components map[string]string, selections shellSelections, shell ShellManifest) bool {
 	byID := componentKindsByID(selections.Kinds)
 	for kindID, id := range components {
-		if byID[kindID].Family == "widgets" {
+		kind, known := byID[kindID]
+		if known && kind.Family == "widgets" {
 			found := false
 			for _, row := range shell.Provides[kindID] {
 				if row.ID == id && widgetSetEnabled(selections.Widgets, row) {
@@ -75,7 +76,10 @@ func presetSelected(components map[string]string, selections shellSelections, sh
 			}
 			continue
 		}
-		if kind, known := byID[kindID]; known && id == kind.Builtin {
+		if _, selectable := kind.selection(); known && !selectable {
+			continue
+		}
+		if known && id == kind.Builtin {
 			id = ""
 		}
 		if selections.Parts[kindID] != id {
@@ -309,7 +313,10 @@ func writeSubshellSelections(item shellInventoryItem, preset subshellPreset, who
 	byID := componentKindsByID(kinds)
 	launcherChanged := false
 	for kindID, value := range preset.Components {
-		kind := byID[kindID]
+		kind, known := byID[kindID]
+		if !known {
+			return fmt.Errorf("%s: preset component %q cannot be selected", item.ID, kindID)
+		}
 		if kind.Family == "widgets" {
 			if !itemPartRunsHere(item.Shell, kindID, value) {
 				continue
@@ -333,8 +340,9 @@ func writeSubshellSelections(item shellInventoryItem, preset subshellPreset, who
 			continue
 		}
 		setting, selectable := kind.selection()
+		// Data contributions have no selection setting.
 		if !selectable {
-			return fmt.Errorf("%s: preset component %q cannot be selected", item.ID, kindID)
+			continue
 		}
 		// a part of the item written for another window manager keeps the
 		// current selection, as if the preset did not name it
