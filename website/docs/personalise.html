@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#12110f">
+  <meta name="description" content="Change your appearance, bars, launchers and desktop experience.">
+  <title>Make Ryoku yours · Ryoku on NixOS</title>
+  <link rel="stylesheet" href="../hyperion.css">
+  <link rel="stylesheet" href="../handbook.css">
+  <link rel="icon" href="../assets/sigil.svg" type="image/svg+xml">
+  <script type="module" src="../js/site.js"></script>
+  <script type="module" src="../js/handbook.js"></script>
+</head>
+<body class="handbook-body">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="../" aria-label="Ryoku on NixOS home"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <button class="nav-toggle" aria-expanded="false" aria-controls="navigation" type="button">Menu</button>
+    <nav id="navigation" class="nav" aria-label="Primary navigation"><a href="../install.html">Install</a><a href="../showroom.html">Showroom</a>
+      <a href="index.html" aria-current="page">Docs</a><a href="faq.html">FAQ</a>
+      <a href="../patch-notes.html">Changelog</a><a href="https://ryoku.dev/">Ryoku</a>
+      <a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub ↗</a></nav>
+  </header>
+  <main id="main" class="handbook-layout">
+    <aside class="handbook-sidebar">
+      <a class="handbook-back" href="index.html">← All documentation</a>
+      <div class="handbook-search">
+      <form class="handbook-search-form" role="search">
+        <label class="search-label" for="handbook-search">Search documentation</label>
+        <input id="handbook-search" class="handbook-query" type="search" placeholder="Find a topic…" autocomplete="off" aria-controls="handbook-results">
+        <kbd>/</kbd>
+      </form>
+      <div class="handbook-results" id="handbook-results" hidden>
+        <p class="search-status" role="status" aria-live="polite"></p>
+        <ul class="search-results"></ul>
+      </div>
+    </div>
+      <button class="handbook-nav-toggle" type="button" aria-expanded="false" aria-controls="handbook-topics">Browse topics +</button>
+      <nav id="handbook-topics" aria-label="Documentation topics" class="handbook-nav"><div class="handbook-nav-group"><h2>Getting started</h2><a href="start-here.html">Start here</a><a href="before-you-install.html">Before you install</a><a href="install.html">Install Ryoku on NixOS</a><a href="install-from-iso.html">Installing from a USB drive</a></div><div class="handbook-nav-group"><h2>Make it yours</h2><a href="first-boot.html">Your first 10 minutes</a><a href="personalise.html" aria-current="page">Make Ryoku yours</a><a href="applications.html">Apps and software</a></div><div class="handbook-nav-group"><h2>NixOS reference</h2><a href="updates.html">Updates and rebuilds</a><a href="commands.html">Commands that matter</a><a href="glossary.html">Words explained simply</a></div><div class="handbook-nav-group"><h2>Help and recovery</h2><a href="faq.html">Questions people have actually asked</a><a href="troubleshooting.html">Fix common problems</a><a href="recovery.html">Recovering a broken system</a><a href="contributing.html">Contributing to the Ryoku on NixOS handbook</a></div></nav>
+    </aside>
+    <article class="handbook-article">
+      <header class="handbook-article-head">
+        <a class="handbook-breadcrumb" href="index.html">Documentation</a><span aria-hidden="true"> › </span><span>Make it yours</span>
+        <h1>Make Ryoku yours</h1>
+      </header>
+      <nav class="handbook-mobile-toc" aria-label="On this page"><details><summary>On this page</summary><a class="toc-level-2" href="#wallpapers-and-colours">Wallpapers and colours</a><a class="toc-level-2" href="#bars-and-launchers">Bars and launchers</a><a class="toc-level-2" href="#ryostore">Ryostore</a><a class="toc-level-2" href="#hyprland-or-niri">Hyprland or Niri?</a><a class="toc-level-2" href="#next">Next</a></details></nav>
+      <div class="handbook-prose"><p>Ryoku is designed to be customised from the desktop. You can change an insane amount without ever opening a configuration file or writing a single line of code.</p>
+<h2 id="wallpapers-and-colours">Wallpapers and colours</h2>
+<p>Open <strong>Ryogami</strong> and choose an image, apply it and the supported UI colours adapt. The automatic palette called <code>Matugen</code> takes colours from your wallpaper so panels, widgets and accents and applications match the chosen wallpaper.</p>
+<h2 id="bars-and-launchers">Bars and launchers</h2>
+<p>Use <strong>Ryoku Hub</strong> to find the settings for your bar and app launcher. The available options depend on which RyoStore products are installed.</p>
+<p>A <strong>bar</strong> is the strip of controls and information on your desktop. An <strong>app launcher</strong> is the menu or screen used to open programs. They are separate things, even if a particular bar comes with its own launcher design.</p>
+<h2 id="ryostore">Ryostore</h2>
+<p>RyoStore is Ryoku's catalogue of visual extras, browse by category and read what an item changes before applying it. Some items add custom appearances, others need platform specific packages. Ryoku developers do not maintain the Ryostore as it is community led, any issues with a specific add-on should be given to the creator/ maintainer of that specific Ryostore item.</p>
+<blockquote>
+<p><strong>NixOS detail:</strong> Content such as themes is often shared with Ryoku on Arch, but system packages are managed differently. Don't blindly follow Pacman or AUR instructions on NixOS as they will <strong>not work</strong>.</p>
+</blockquote>
+<h2 id="hyprland-or-niri">Hyprland or Niri?</h2>
+<p>Both are <strong>tiling window managers</strong>. They decide where windows appear and how they move. Ryoku supports both, but not every layout setting has a matching option in both.</p>
+<p>You don't have to learn both. Start with the one selected during installation and switch only when you have a reason.</p>
+<h2 id="next">Next</h2>
+<p>Learn how to <a href="applications.html">install applications</a>, or head to <a href="troubleshooting.html">troubleshooting</a> if an appearance change misbehaves.</p>
+</div>
+      <nav class="handbook-next" aria-label="Related topics"><a href="first-boot.html"><small>Previous</small><strong>← Your first 10 minutes</strong></a><a href="applications.html"><small>Next</small><strong>Apps and software →</strong></a></nav>
+      <div class="handbook-attribution">
+        <a href="https://github.com/Ryoku-dev/NixOS-Documentation/blob/a86917950766cbe02912baec5eb2d0f28507d46f/guides/personalise.md">View source ↗</a>
+        <a href="https://github.com/Ryoku-dev/NixOS-Documentation/edit/main/guides/personalise.md">Improve this page ↗</a>
+        <a href="sources/guides/personalise.md.txt">Markdown source</a>
+      </div>
+    </article>
+    <aside class="handbook-outline"><h2>On this page</h2><nav aria-label="On this page"><a class="toc-level-2" href="#wallpapers-and-colours">Wallpapers and colours</a><a class="toc-level-2" href="#bars-and-launchers">Bars and launchers</a><a class="toc-level-2" href="#ryostore">Ryostore</a><a class="toc-level-2" href="#hyprland-or-niri">Hyprland or Niri?</a><a class="toc-level-2" href="#next">Next</a></nav></aside>
+  </main>
+  <footer class="handbook-footer">
+    <a class="brand" href="../"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <nav aria-label="Footer">
+      <a href="index.html">Handbook</a><a href="faq.html">FAQ</a>
+      <a href="https://github.com/Ryoku-dev/NixOS-Documentation">Source repository</a><a href="LICENSE.txt">GPL-3.0</a>
+      <a href="https://discord.gg/xvr69NRsmt">Discord ↗</a>
+    </nav>
+  </footer>
+</body>
+</html>

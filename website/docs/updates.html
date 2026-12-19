@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#12110f">
+  <meta name="description" content="Update Ryoku, rebuild your system and understand generations.">
+  <title>Updates and rebuilds · Ryoku on NixOS</title>
+  <link rel="stylesheet" href="../hyperion.css">
+  <link rel="stylesheet" href="../handbook.css">
+  <link rel="icon" href="../assets/sigil.svg" type="image/svg+xml">
+  <script type="module" src="../js/site.js"></script>
+  <script type="module" src="../js/handbook.js"></script>
+</head>
+<body class="handbook-body">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="../" aria-label="Ryoku on NixOS home"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <button class="nav-toggle" aria-expanded="false" aria-controls="navigation" type="button">Menu</button>
+    <nav id="navigation" class="nav" aria-label="Primary navigation"><a href="../install.html">Install</a><a href="../showroom.html">Showroom</a>
+      <a href="index.html" aria-current="page">Docs</a><a href="faq.html">FAQ</a>
+      <a href="../patch-notes.html">Changelog</a><a href="https://ryoku.dev/">Ryoku</a>
+      <a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub ↗</a></nav>
+  </header>
+  <main id="main" class="handbook-layout">
+    <aside class="handbook-sidebar">
+      <a class="handbook-back" href="index.html">← All documentation</a>
+      <div class="handbook-search">
+      <form class="handbook-search-form" role="search">
+        <label class="search-label" for="handbook-search">Search documentation</label>
+        <input id="handbook-search" class="handbook-query" type="search" placeholder="Find a topic…" autocomplete="off" aria-controls="handbook-results">
+        <kbd>/</kbd>
+      </form>
+      <div class="handbook-results" id="handbook-results" hidden>
+        <p class="search-status" role="status" aria-live="polite"></p>
+        <ul class="search-results"></ul>
+      </div>
+    </div>
+      <button class="handbook-nav-toggle" type="button" aria-expanded="false" aria-controls="handbook-topics">Browse topics +</button>
+      <nav id="handbook-topics" aria-label="Documentation topics" class="handbook-nav"><div class="handbook-nav-group"><h2>Getting started</h2><a href="start-here.html">Start here</a><a href="before-you-install.html">Before you install</a><a href="install.html">Install Ryoku on NixOS</a><a href="install-from-iso.html">Installing from a USB drive</a></div><div class="handbook-nav-group"><h2>Make it yours</h2><a href="first-boot.html">Your first 10 minutes</a><a href="personalise.html">Make Ryoku yours</a><a href="applications.html">Apps and software</a></div><div class="handbook-nav-group"><h2>NixOS reference</h2><a href="updates.html" aria-current="page">Updates and rebuilds</a><a href="commands.html">Commands that matter</a><a href="glossary.html">Words explained simply</a></div><div class="handbook-nav-group"><h2>Help and recovery</h2><a href="faq.html">Questions people have actually asked</a><a href="troubleshooting.html">Fix common problems</a><a href="recovery.html">Recovering a broken system</a><a href="contributing.html">Contributing to the Ryoku on NixOS handbook</a></div></nav>
+    </aside>
+    <article class="handbook-article">
+      <header class="handbook-article-head">
+        <a class="handbook-breadcrumb" href="index.html">Documentation</a><span aria-hidden="true"> › </span><span>NixOS reference</span>
+        <h1>Updates and rebuilds</h1>
+      </header>
+      <nav class="handbook-mobile-toc" aria-label="On this page"><details><summary>On this page</summary><a class="toc-level-2" href="#the-simple-version">The simple version</a><a class="toc-level-2" href="#updating-ryoku">Updating Ryoku</a><a class="toc-level-3" href="#the-update-channel">The update channel</a><a class="toc-level-2" href="#applying-your-own-nixos-changes">Applying your own NixOS changes</a><a class="toc-level-2" href="#previewing-or-testing">Previewing or testing</a><a class="toc-level-2" href="#if-an-update-causes-a-problem">If an update causes a problem</a></details></nav>
+      <div class="handbook-prose"><p>Updates are less scary once you know what NixOS is doing behind the scenes.</p>
+<h2 id="the-simple-version">The simple version</h2>
+<p>A <strong>rebuild</strong> takes the settings you've declared, prepares the matching packages and activates that system setup. A <strong>generation</strong> is a saved version of that setup.</p>
+<p>This doesn't mean every file on your computer is saved. Personal documents are not backed up by a NixOS generation.</p>
+<h2 id="updating-ryoku">Updating Ryoku</h2>
+<p>On an ordinary installer managed Ryoku on NixOS setup, the native updater is:</p>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">ryoku update
+</code></pre></div>
+<p><strong>What it does:</strong> The NixOS update backend advances the configured Ryoku flake input, builds a new system generation and switches to it if the process succeeds. It does not use Pacman, DNF, XBPS, APT or any non native NixOS package manager.</p>
+<p>If your flake uses a local path the updater intentionally leaves that source alone. Such setups should update their local checkout and rebuild through their own workflow.</p>
+<h3 id="the-update-channel">The update channel</h3>
+<blockquote>
+<p><strong>Current NixOS port:</strong> Ryoku on NixOS uses one rolling branch, main. The former stable and unstable channel instructions do not apply to this release. See the <a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS/blob/main/docs/nixos.md#updating">maintained NixOS update reference</a> if you need to migrate an older installation.</p>
+</blockquote>
+<h2 id="applying-your-own-nixos-changes">Applying your own NixOS changes</h2>
+<p>For a typical flake stored in <code>/etc/nixos/flake.nix</code>, an example is:</p>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">sudo nixos-rebuild switch --flake /etc/nixos#my-host
+</code></pre></div>
+<p>Replace <code>my-host</code> with <strong>your actual NixOS configuration name</strong>. It isn't meant to be typed literally.</p>
+<ul>
+<li><code>sudo</code> - run the command with administrator privileges.</li>
+<li><code>nixos-rebuild</code> - build and activate a NixOS system configuration.</li>
+<li><code>switch</code> - make the new configuration active now and use it by default on future boots.</li>
+<li><code>--flake /etc/nixos#my-host</code> - choose the configuration to build.</li>
+</ul>
+<blockquote class="handbook-warning">
+<p><strong>WARNING</strong> <code>switch</code> changes your active system. Make a configuration backup and review edits first. Builds may fail, which is useful feedback rather than a reason to blindly delete files.</p>
+</blockquote>
+<h2 id="previewing-or-testing">Previewing or testing</h2>
+<p><code>nixos-rebuild build</code> builds a system without activating it. <code>nixos-rebuild test</code> activates a system without making it the default boot choice. These are useful for more cautious workflows. See the <a href="https://wiki.nixos.org/wiki/Nixos-rebuild">official rebuild documentation</a>.</p>
+<h2 id="if-an-update-causes-a-problem">If an update causes a problem</h2>
+<p>Dont make unrelated changes. Go to <a href="recovery.html">Recovery</a> and return to a known working generation if needed.</p>
+</div>
+      <nav class="handbook-next" aria-label="Related topics"><a href="applications.html"><small>Previous</small><strong>← Apps and software</strong></a><a href="commands.html"><small>Next</small><strong>Commands that matter →</strong></a></nav>
+      <div class="handbook-attribution">
+        <a href="https://github.com/Ryoku-dev/NixOS-Documentation/blob/a86917950766cbe02912baec5eb2d0f28507d46f/guides/updates.md">View source ↗</a>
+        <a href="https://github.com/Ryoku-dev/NixOS-Documentation/edit/main/guides/updates.md">Improve this page ↗</a>
+        <a href="sources/guides/updates.md.txt">Markdown source</a>
+      </div>
+    </article>
+    <aside class="handbook-outline"><h2>On this page</h2><nav aria-label="On this page"><a class="toc-level-2" href="#the-simple-version">The simple version</a><a class="toc-level-2" href="#updating-ryoku">Updating Ryoku</a><a class="toc-level-3" href="#the-update-channel">The update channel</a><a class="toc-level-2" href="#applying-your-own-nixos-changes">Applying your own NixOS changes</a><a class="toc-level-2" href="#previewing-or-testing">Previewing or testing</a><a class="toc-level-2" href="#if-an-update-causes-a-problem">If an update causes a problem</a></nav></aside>
+  </main>
+  <footer class="handbook-footer">
+    <a class="brand" href="../"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <nav aria-label="Footer">
+      <a href="index.html">Handbook</a><a href="faq.html">FAQ</a>
+      <a href="https://github.com/Ryoku-dev/NixOS-Documentation">Source repository</a><a href="LICENSE.txt">GPL-3.0</a>
+      <a href="https://discord.gg/xvr69NRsmt">Discord ↗</a>
+    </nav>
+  </footer>
+</body>
+</html>

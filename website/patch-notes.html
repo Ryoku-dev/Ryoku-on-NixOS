@@ -5,38 +5,30 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="theme-color" content="#000000" />
   <meta name="description" content="Ryoku on NixOS patch notes and release archive." />
-  <title>Ryoku on NixOS — Patch Notes</title>
-  <link rel="stylesheet" href="styles-v2-4.css" />
+  <title>Ryoku on NixOS · Patch Notes</title>
+  <link rel="stylesheet" href="hyperion.css" />
+  <link rel="icon" href="assets/sigil.svg" type="image/svg+xml">
 </head>
 <body class="subpage-body">
-  <div class="page-progress" aria-hidden="true"><span></span></div>
-  <div class="grain" aria-hidden="true"></div>
-
-  <header class="site-header scrolled">
-    <a class="brand" href="index.html" aria-label="Ryoku on NixOS home">
-      <span class="brand-mark">力</span>
-      <span class="brand-text">RYOKU // NIXOS</span>
-    </a>
-    <button class="nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false"><span></span><span></span></button>
-    <nav class="nav" aria-label="Primary navigation">
-      <a href="index.html#showcase">Showcase</a>
-      <a href="install.html">Install guide</a>
-      <a class="active" href="patch-notes.html">Patch notes</a>
-      <a href="index.html#faq">FAQ</a>
-      <a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS" target="_blank" rel="noreferrer">GitHub ↗</a>
+  <a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+    <a class="brand" href="./" aria-label="Ryoku on NixOS home"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <button class="nav-toggle" aria-expanded="false" aria-controls="navigation" type="button">Menu</button>
+    <nav id="navigation" class="nav" aria-label="Primary navigation">
+      <a href="install.html">Install</a><a href="showroom.html">Showroom</a><a href="docs/index.html">Docs</a><a href="docs/faq.html">FAQ</a><a href="patch-notes.html" aria-current="page">Changelog</a><a href="https://ryoku.dev/">Ryoku</a><a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub ↗</a>
     </nav>
   </header>
 
-  <main>
+  <main id="main">
     <section class="subpage-hero patch-hero">
       <div class="subpage-hero-copy reveal visible">
-        <div class="subpage-kicker">報 // RELEASE</div>
-        <h1>PATCH<em>NOTES.</em></h1>
-        <p>All patch notes are stored here</p>
+        <div class="subpage-kicker">RELEASE</div>
+        <h1>Changelog.</h1>
+        <p>Hyperion release notes and the historical NixOS archive.</p>
       </div>
       <dl class="subpage-meta reveal visible">
-        <div><dt>Current</dt><dd>0.73.6-beta.20 · MUSUBI</dd></div>
-        <div><dt>Previous</dt><dd>0.70.3-beta.19</dd></div>
+        <div><dt>Current</dt><dd>2.0.0 · Hyperion</dd></div>
+        <div><dt>Previous</dt><dd>Historical releases below</dd></div>
         <div><dt>Order</dt><dd>Newest first</dd></div>
         <div><dt>Archive</dt><dd>Persistent</dd></div>
       </dl>
@@ -44,8 +36,9 @@
 
     <div class="docs-shell">
       <aside class="docs-sidebar">
-        <div class="docs-sidebar-title">RELEASES // INDEX</div>
+        <div class="docs-sidebar-title">INDEX</div>
         <nav>
+          <a href="#v2-0-0">Hyperion 2.0.0</a>
           <a href="#v0-73-6-beta-20"><span>01</span>Musubi 0.73.6-beta.20</a>
           <a href="#v0-70-3-beta-19"><span>02</span>UNSTABLE 0.70.3-beta.19</a>
           <a href="#v0-70-2-beta-19"><span>03</span>UNSTABLE 0.70.2-beta.19</a>
@@ -59,8 +52,21 @@
 
       <div class="docs-content patch-notes-content">
 
+        <article id="v2-0-0" class="release-entry">
+          <p class="eyebrow">Hyperion · Rolling</p>
+          <header class="release-head"><h2 class="release-version">2.0.0</h2><div class="release-date">13 Dec 2026</div></header>
+          <p>Hyperion is the default desktop on the rolling NixOS branch, <code>main</code>.</p>
+          <section class="notes-group"><h3>New features</h3><ul class="notes-list">
+            <li>Lithic desktop and redesigned Hub, including Card Studio, collectible achievements and keepsakes.</li>
+            <li>Umbriel joins Hyprland and Niri as a supported session.</li>
+            <li>Unified Ryostore catalogue and native Ryotunes integration.</li>
+            <li>Native NixOS updates, status and generation rollback.</li>
+          </ul></section>
+          <p><a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS/blob/main/CHANGELOG.md">Read the maintained NixOS changelog ↗</a></p>
+        </article>
+        <p class="eyebrow">Historical release archive</p>
         <article id="v0-73-6-beta-20" class="release-entry release-entry-full">
-          <div class="eyebrow">MUSUBI // CURRENT RELEASE</div>
+          <div class="eyebrow">HISTORICAL RELEASE</div>
 
           <header class="release-head">
             <h2 class="release-version">RYOKU ON NIXOS<br>0.73.6</h2>
@@ -136,7 +142,7 @@
         </article>
 
         <article id="v0-70-3-beta-19" class="release-entry release-entry-full">
-          <div class="eyebrow">UNSTABLE // CURRENT DEVELOPMENT BRANCH</div>
+          <div class="eyebrow">CURRENT DEVELOPMENT BRANCH</div>
 
           <header class="release-head">
             <h2 class="release-version">RYOKU ON NIXOS<br>0.70.3</h2>
@@ -177,8 +183,8 @@
                 <strong>Center and Tile wallpaper modes.</strong>
                 Two additional wallpaper layout modes are now available:
                 <ul>
-                  <li><strong>Center</strong> — displays the wallpaper at its natural proportions without stretching it to fill the display.</li>
-                  <li><strong>Tile</strong> — repeats the wallpaper across the available display area.</li>
+                  <li><strong>Center</strong> · displays the wallpaper at its natural proportions without stretching it to fill the display.</li>
+                  <li><strong>Tile</strong> · repeats the wallpaper across the available display area.</li>
                 </ul>
                 These are integrated through Ryogami and the Ryowalls
                 configuration UI alongside the existing fill modes.
@@ -407,7 +413,7 @@
         </article>
 
         <article id="v0-70-2-beta-19" class="release-entry release-entry-full">
-          <div class="eyebrow">ARCHIVE // UNSTABLE 0.70.2</div>
+          <div class="eyebrow">UNSTABLE 0.70.2</div>
 
           <header class="release-head">
             <h2 class="release-version">RYOKU ON NIXOS<br>0.70.2</h2>
@@ -839,7 +845,7 @@
         </article>
 
         <article id="v0-66-3-beta-19" class="release-entry release-entry-full">
-          <div class="eyebrow">ARCHIVE // PREVIOUS NIXOS PORT</div>
+          <div class="eyebrow">PREVIOUS NIXOS PORT</div>
           <header class="release-head">
             <h2 class="release-version">ONOGORO<br>0.66.3</h2>
             <div class="release-date">NIXOS PATCH<br>BETA.19</div>
@@ -890,7 +896,7 @@
         </article>
 
         <article id="v0-63-1-beta-19" class="release-entry release-entry-full">
-          <div class="eyebrow">ARCHIVE // MUSUBI</div>
+          <div class="eyebrow">MUSUBI</div>
           <header class="release-head">
             <h2 class="release-version">MUSUBI<br>0.63.1</h2>
             <div class="release-date">結び<br>BETA.19</div>
@@ -904,8 +910,8 @@
               <li>Added <strong>Ryostage</strong>, Ryoku's new wallpaper staging system which replaces the old Depth and Parallax systems.</li>
               <li>Added support for both Ryostage segmentation models:
                 <ul>
-                  <li><strong>U2NetP</strong> — smaller and faster model for quicker processing.</li>
-                  <li><strong>BiRefNet General Lite</strong> — much larger model for higher quality cutouts.</li>
+                  <li><strong>U2NetP</strong> · smaller and faster model for quicker processing.</li>
+                  <li><strong>BiRefNet General Lite</strong> · much larger model for higher quality cutouts.</li>
                 </ul>
               </li>
               <li>Added the new <strong>10-band Ryoku Equalizer</strong>, including support for EQ presets, individual band controls, enabling/disabling the EQ and automatic audio sink retargeting.</li>
@@ -960,7 +966,7 @@
         </article>
 
         <article id="v0-60-1-beta-19" class="release-entry release-entry-full">
-          <div class="eyebrow">ARCHIVE // 0.60.1</div>
+          <div class="eyebrow">0.60.1</div>
           <header class="release-head">
             <h2 class="release-version">0.60.1<br>BETA.19</h2>
             <div class="release-date">RYOKU ON NIXOS<br>UPDATE PATCH NOTES</div>
@@ -1015,7 +1021,7 @@
         </article>
 
         <article id="v0-58-6-beta-19" class="release-entry release-entry-full">
-          <div class="eyebrow">ARCHIVE // MUSUBI</div>
+          <div class="eyebrow">MUSUBI</div>
           <header class="release-head">
             <h2 class="release-version">MUSUBI<br>0.58.6</h2>
             <div class="release-date">結び<br>BETA.19</div>
@@ -1066,10 +1072,9 @@
   </main>
 
   <footer class="footer">
-    <div><span>力</span><strong>RYOKU // NIXOS</strong></div>
-    <nav><a href="index.html">Home</a><a href="install.html">Install guide</a><a href="https://ryoku.dev" target="_blank" rel="noreferrer">Ryoku ↗</a></nav>
-    <small>力と美のために · For the sake of power and beauty.</small>
+    <div class="frieze" aria-hidden="true"></div>
+    <div class="footer-inner"><div><a class="brand" href="./"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a><p>Built by the Ryoku community.</p></div><nav aria-label="Footer"><a href="https://ryoku.dev/">Upstream</a><a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub</a><a href="https://discord.gg/8KjBmUEyKA">Discord</a><a href="docs/index.html">Documentation</a></nav></div>
   </footer>
-  <script src="script-v2-4.js"></script>
+  <script type="module" src="js/site.js"></script>
 </body>
 </html>

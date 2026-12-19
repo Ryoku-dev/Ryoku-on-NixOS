@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#12110f">
+  <meta name="description" content="Guides, frequently asked questions and NixOS documentation for Ryoku.">
+  <title>Documentation · Ryoku on NixOS</title>
+  <link rel="stylesheet" href="../hyperion.css">
+  <link rel="stylesheet" href="../handbook.css">
+  <link rel="icon" href="../assets/sigil.svg" type="image/svg+xml">
+  <script type="module" src="../js/site.js"></script>
+  <script type="module" src="../js/handbook.js"></script>
+</head>
+<body class="handbook-body">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="../" aria-label="Ryoku on NixOS home"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <button class="nav-toggle" aria-expanded="false" aria-controls="navigation" type="button">Menu</button>
+    <nav id="navigation" class="nav" aria-label="Primary navigation"><a href="../install.html">Install</a><a href="../showroom.html">Showroom</a>
+      <a href="index.html" aria-current="page">Docs</a><a href="faq.html">FAQ</a>
+      <a href="../patch-notes.html">Changelog</a><a href="https://ryoku.dev/">Ryoku</a>
+      <a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub ↗</a></nav>
+  </header>
+  <main id="main">
+    <section class="handbook-hero">
+      <div class="handbook-hero-inner">
+        <div>
+          <p class="eyebrow">Ryoku on NixOS</p>
+          <h1>The handbook.</h1>
+          <p>From the first installation to the desktop you make your own. Guides, reference material and help with NixOS, all in one place.</p>
+          <a class="button primary" href="start-here.html">Start here <span>↗</span></a>
+        </div>
+        <div class="handbook-hero-search"><div class="handbook-search">
+      <form class="handbook-search-form" role="search">
+        <label class="search-label" for="handbook-search">Search documentation</label>
+        <input id="handbook-search" class="handbook-query" type="search" placeholder="Search guides, commands, questions…" autocomplete="off" aria-controls="handbook-results">
+        <kbd>/</kbd>
+      </form>
+      <div class="handbook-results" id="handbook-results" hidden>
+        <p class="search-status" role="status" aria-live="polite"></p>
+        <ul class="search-results"></ul>
+      </div>
+    </div></div>
+      </div>
+    </section>
+    <div class="handbook-index">
+      <section class="handbook-category"><h2>Getting started</h2><a class="handbook-topic" href="start-here.html">
+          <span><strong>Start here</strong><span>Choose the right starting point, even if you&#x27;ve never used Linux.</span></span>
+          <span class="topic-arrow" aria-hidden="true">↗</span></a><a class="handbook-topic" href="before-you-install.html">
+          <span><strong>Before you install</strong><span>Prepare your computer, check compatibility and back up your files.</span></span>
+          <span class="topic-arrow" aria-hidden="true">↗</span></a><a class="handbook-topic" href="install.html">
+          <span><strong>Install Ryoku on NixOS</strong><span>Add Ryoku to an existing flake-based NixOS system.</span></span>
+          <span class="topic-arrow" aria-hidden="true">↗</span></a><a class="handbook-topic" href="install-from-iso.html">
+          <span><strong>Installing from a USB drive</strong><span>Install from the bootable image and understand the disk requirements.</span></span>
+          <span class="topic-arrow" aria-hidden="true">↗</span></a></section><section class="handbook-category"><h2>Make it yours</h2><a class="handbook-topic" href="first-boot.html">
+          <span><strong>Your first 10 minutes</strong><span>Find your way around the desktop and Ryoku Hub.</span></span>
+          <span class="topic-arrow" aria-hidden="true">↗</span></a><a class="handbook-topic" href="personalise.html">
+          <span><strong>Make Ryoku yours</strong><span>Change your appearance, bars, launchers and desktop experience.</span></span>
+          <span class="topic-arrow" aria-hidden="true">↗</span></a><a class="handbook-topic" href="applications.html">
+          <span><strong>Apps and software</strong><span>Understand packages and keep your favourite apps installed.</span></span>
+          <span class="topic-arrow" aria-hidden="true">↗</span></a></section><section class="handbook-category"><h2>NixOS reference</h2><a class="handbook-topic" href="updates.html">
+          <span><strong>Updates and rebuilds</strong><span>Update Ryoku, rebuild your system and understand generations.</span></span>
+          <span class="topic-arrow" aria-hidden="true">↗</span></a><a class="handbook-topic" href="commands.html">
+          <span><strong>Commands that matter</strong><span>Commands for managing, testing and diagnosing your system.</span></span>
+          <span class="topic-arrow" aria-hidden="true">↗</span></a><a class="handbook-topic" href="glossary.html">
+          <span><strong>Words explained simply</strong><span>Understand the language of NixOS without assuming prior knowledge.</span></span>
+          <span class="topic-arrow" aria-hidden="true">↗</span></a></section><section class="handbook-category"><h2>Help and recovery</h2><a class="handbook-topic" href="faq.html">
+          <span><strong>Questions people have actually asked</strong><span>Answers to the questions people actually ask.</span></span>
+          <span class="topic-arrow" aria-hidden="true">↗</span></a><a class="handbook-topic" href="troubleshooting.html">
+          <span><strong>Fix common problems</strong><span>Diagnose login, desktop, audio and display problems.</span></span>
+          <span class="topic-arrow" aria-hidden="true">↗</span></a><a class="handbook-topic" href="recovery.html">
+          <span><strong>Recovering a broken system</strong><span>Return to a working configuration when something breaks.</span></span>
+          <span class="topic-arrow" aria-hidden="true">↗</span></a><a class="handbook-topic" href="contributing.html">
+          <span><strong>Contributing to the Ryoku on NixOS handbook</strong><span>Help keep the handbook clear, useful and accurate.</span></span>
+          <span class="topic-arrow" aria-hidden="true">↗</span></a></section>
+    </div>
+    <div class="handbook-source-line">
+      <span>Maintained by the Ryoku NixOS community.</span>
+      <a href="https://github.com/Ryoku-dev/NixOS-Documentation/tree/a86917950766cbe02912baec5eb2d0f28507d46f">Handbook source ↗</a>
+    </div>
+  </main>
+  <footer class="handbook-footer">
+    <a class="brand" href="../"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <nav aria-label="Footer">
+      <a href="index.html">Handbook</a><a href="faq.html">FAQ</a>
+      <a href="https://github.com/Ryoku-dev/NixOS-Documentation">Source repository</a><a href="LICENSE.txt">GPL-3.0</a>
+      <a href="https://discord.gg/xvr69NRsmt">Discord ↗</a>
+    </nav>
+  </footer>
+</body>
+</html>

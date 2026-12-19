@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#12110f">
+  <meta name="description" content="Commands for managing, testing and diagnosing your system.">
+  <title>Commands that matter · Ryoku on NixOS</title>
+  <link rel="stylesheet" href="../hyperion.css">
+  <link rel="stylesheet" href="../handbook.css">
+  <link rel="icon" href="../assets/sigil.svg" type="image/svg+xml">
+  <script type="module" src="../js/site.js"></script>
+  <script type="module" src="../js/handbook.js"></script>
+</head>
+<body class="handbook-body">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="../" aria-label="Ryoku on NixOS home"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <button class="nav-toggle" aria-expanded="false" aria-controls="navigation" type="button">Menu</button>
+    <nav id="navigation" class="nav" aria-label="Primary navigation"><a href="../install.html">Install</a><a href="../showroom.html">Showroom</a>
+      <a href="index.html" aria-current="page">Docs</a><a href="faq.html">FAQ</a>
+      <a href="../patch-notes.html">Changelog</a><a href="https://ryoku.dev/">Ryoku</a>
+      <a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub ↗</a></nav>
+  </header>
+  <main id="main" class="handbook-layout">
+    <aside class="handbook-sidebar">
+      <a class="handbook-back" href="index.html">← All documentation</a>
+      <div class="handbook-search">
+      <form class="handbook-search-form" role="search">
+        <label class="search-label" for="handbook-search">Search documentation</label>
+        <input id="handbook-search" class="handbook-query" type="search" placeholder="Find a topic…" autocomplete="off" aria-controls="handbook-results">
+        <kbd>/</kbd>
+      </form>
+      <div class="handbook-results" id="handbook-results" hidden>
+        <p class="search-status" role="status" aria-live="polite"></p>
+        <ul class="search-results"></ul>
+      </div>
+    </div>
+      <button class="handbook-nav-toggle" type="button" aria-expanded="false" aria-controls="handbook-topics">Browse topics +</button>
+      <nav id="handbook-topics" aria-label="Documentation topics" class="handbook-nav"><div class="handbook-nav-group"><h2>Getting started</h2><a href="start-here.html">Start here</a><a href="before-you-install.html">Before you install</a><a href="install.html">Install Ryoku on NixOS</a><a href="install-from-iso.html">Installing from a USB drive</a></div><div class="handbook-nav-group"><h2>Make it yours</h2><a href="first-boot.html">Your first 10 minutes</a><a href="personalise.html">Make Ryoku yours</a><a href="applications.html">Apps and software</a></div><div class="handbook-nav-group"><h2>NixOS reference</h2><a href="updates.html">Updates and rebuilds</a><a href="commands.html" aria-current="page">Commands that matter</a><a href="glossary.html">Words explained simply</a></div><div class="handbook-nav-group"><h2>Help and recovery</h2><a href="faq.html">Questions people have actually asked</a><a href="troubleshooting.html">Fix common problems</a><a href="recovery.html">Recovering a broken system</a><a href="contributing.html">Contributing to the Ryoku on NixOS handbook</a></div></nav>
+    </aside>
+    <article class="handbook-article">
+      <header class="handbook-article-head">
+        <a class="handbook-breadcrumb" href="index.html">Documentation</a><span aria-hidden="true"> › </span><span>NixOS reference</span>
+        <h1>Commands that matter</h1>
+      </header>
+      <nav class="handbook-mobile-toc" aria-label="On this page"><details><summary>On this page</summary><a class="toc-level-2" href="#directory-files">Directory &amp; Files</a><a class="toc-level-2" href="#see-your-system-history">See your system history</a><a class="toc-level-2" href="#check-a-flake">Check a flake</a><a class="toc-level-2" href="#build-without-activating">Build without activating</a><a class="toc-level-2" href="#test-without-changing-the-default-boot-generation">Test without changing the default boot generation</a><a class="toc-level-2" href="#apply-a-configuration">Apply a configuration</a><a class="toc-level-2" href="#update-ryoku-on-an-installer-managed-system">Update Ryoku on an installer-managed system</a><a class="toc-level-2" href="#inspect-ryokus-shell-if-something-is-broken">Inspect Ryoku&#x27;s shell if something is broken</a><a class="toc-level-2" href="#where-to-learn-more">Where to learn more</a></details></nav>
+      <div class="handbook-prose"><p>You do <strong>not</strong> need to type all of these. This is a reference for when a guide tells you to use one.</p>
+<blockquote class="handbook-warning">
+<p><strong>Read first:</strong> Commands can change your system. Anything using <code>sudo</code> has elevated privileges. Only run a command when you know what machine and configuration it applies to.</p>
+</blockquote>
+<h2 id="directory-files">Directory &amp; Files</h2>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">pwd
+</code></pre></div>
+<p>pwd means &quot;print working directory&quot; and prints out the current directory your terminal is in.</p>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">ls
+</code></pre></div>
+<p>ls means &quot;list&quot; and lists all files within its current directory.</p>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">cat&#32;
+</code></pre></div>
+<p>cat means &quot;paste whats in this file&quot; and the entire file you specify in the terminal gets printed.</p>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">cd
+</code></pre></div>
+<p>cd means &quot;change directory' and moves your terminal to the directory you list.</p>
+<h2 id="see-your-system-history">See your system history</h2>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">sudo nixos-rebuild list-generations
+</code></pre></div>
+<p>Lists the system generations NixOS knows about.</p>
+<h2 id="check-a-flake">Check a flake</h2>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">nix flake check /etc/nixos
+</code></pre></div>
+<p>Runs flake checks. It can take time and may build packages. It does not activate a new operating system generation.</p>
+<h2 id="build-without-activating">Build without activating</h2>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">sudo nixos-rebuild build --flake /etc/nixos#my-host
+</code></pre></div>
+<p>Builds the named NixOS configuration. Replace <code>my-host</code> with your real configuration name which is <code>nixos</code> by default. The build itself does not activate that system.</p>
+<h2 id="test-without-changing-the-default-boot-generation">Test without changing the default boot generation</h2>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">sudo nixos-rebuild test --flake /etc/nixos#my-host
+</code></pre></div>
+<p>Activates the named configuration for testing, but does not make it your default boot choice. <strong>This still changes the live running system</strong>, so save your work first.</p>
+<h2 id="apply-a-configuration">Apply a configuration</h2>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">sudo nixos-rebuild switch --flake /etc/nixos#my-host
+</code></pre></div>
+<p>Builds and activates the named configuration and makes it the default for later boots. Read <a href="updates.html">Updates and rebuilds</a> before using it.</p>
+<h2 id="update-ryoku-on-an-installer-managed-system">Update Ryoku on an installer-managed system</h2>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">ryoku update
+</code></pre></div>
+<p>Uses the Ryoku Nix update backend. Custom local path flake setups follow a different update path.</p>
+<h2 id="inspect-ryokus-shell-if-something-is-broken">Inspect Ryoku's shell if something is broken</h2>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">systemctl --user status ryoku-shell.service
+</code></pre></div>
+<p>Shows whether the Ryoku shell service is running.</p>
+<div class="handbook-code"><span class="code-language">bash</span><button type="button" class="copy" aria-label="Copy code">Copy</button><pre><code class="language-bash">journalctl --user -u ryoku-shell.service -b --no-pager -n 80
+</code></pre></div>
+<p>Shows recent Ryoku shell log messages from this boot. These commands only inspect state.</p>
+<h2 id="where-to-learn-more">Where to learn more</h2>
+<p>The <a href="https://nixos.org/manual/nixos/stable/">NixOS manual</a> explains the system in more depth. Our <a href="glossary.html">glossary</a> translates unfamiliar words.</p>
+</div>
+      <nav class="handbook-next" aria-label="Related topics"><a href="updates.html"><small>Previous</small><strong>← Updates and rebuilds</strong></a><a href="glossary.html"><small>Next</small><strong>Words explained simply →</strong></a></nav>
+      <div class="handbook-attribution">
+        <a href="https://github.com/Ryoku-dev/NixOS-Documentation/blob/a86917950766cbe02912baec5eb2d0f28507d46f/guides/commands.md">View source ↗</a>
+        <a href="https://github.com/Ryoku-dev/NixOS-Documentation/edit/main/guides/commands.md">Improve this page ↗</a>
+        <a href="sources/guides/commands.md.txt">Markdown source</a>
+      </div>
+    </article>
+    <aside class="handbook-outline"><h2>On this page</h2><nav aria-label="On this page"><a class="toc-level-2" href="#directory-files">Directory &amp; Files</a><a class="toc-level-2" href="#see-your-system-history">See your system history</a><a class="toc-level-2" href="#check-a-flake">Check a flake</a><a class="toc-level-2" href="#build-without-activating">Build without activating</a><a class="toc-level-2" href="#test-without-changing-the-default-boot-generation">Test without changing the default boot generation</a><a class="toc-level-2" href="#apply-a-configuration">Apply a configuration</a><a class="toc-level-2" href="#update-ryoku-on-an-installer-managed-system">Update Ryoku on an installer-managed system</a><a class="toc-level-2" href="#inspect-ryokus-shell-if-something-is-broken">Inspect Ryoku&#x27;s shell if something is broken</a><a class="toc-level-2" href="#where-to-learn-more">Where to learn more</a></nav></aside>
+  </main>
+  <footer class="handbook-footer">
+    <a class="brand" href="../"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <nav aria-label="Footer">
+      <a href="index.html">Handbook</a><a href="faq.html">FAQ</a>
+      <a href="https://github.com/Ryoku-dev/NixOS-Documentation">Source repository</a><a href="LICENSE.txt">GPL-3.0</a>
+      <a href="https://discord.gg/xvr69NRsmt">Discord ↗</a>
+    </nav>
+  </footer>
+</body>
+</html>

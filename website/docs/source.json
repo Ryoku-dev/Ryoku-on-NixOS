@@ -1,0 +1,20 @@
+{
+  "repository": "https://github.com/Ryoku-dev/NixOS-Documentation",
+  "revision": "a86917950766cbe02912baec5eb2d0f28507d46f",
+  "topics": [
+    "start-here",
+    "before-you-install",
+    "install",
+    "install-from-iso",
+    "first-boot",
+    "personalise",
+    "applications",
+    "updates",
+    "commands",
+    "glossary",
+    "faq",
+    "troubleshooting",
+    "recovery",
+    "contributing"
+  ]
+}
