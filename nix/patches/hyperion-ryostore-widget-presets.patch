@@ -1,0 +1,204 @@
+diff --git a/provider_shell_items.go b/provider_shell_items.go
+index f03725cfd..4557eb252 100644
+--- a/provider_shell_items.go
++++ b/provider_shell_items.go
+@@ -202,7 +202,7 @@ func shellItemActive(category, id string, shell ShellManifest, selections shellS
+ 			components[kindID] = value
+ 		}
+ 	}
+-	return presetSelected(components, selections)
++	return presetSelected(components, selections, shell)
+ }
+ 
+ // installedShellItemActive is shellItemActive for what is on disk: a split
+diff --git a/shell_preset.go b/shell_preset.go
+index f14cff3f0..5412b3021 100644
+--- a/shell_preset.go
++++ b/shell_preset.go
+@@ -60,10 +60,22 @@ func defaultSubshellPreset(id string, shell ShellManifest) (subshellPreset, erro
+ }
+ 
+ // presetSelected reports whether every component of a preset is selected now.
+-func presetSelected(components map[string]string, selections shellSelections) bool {
++func presetSelected(components map[string]string, selections shellSelections, shell ShellManifest) bool {
+ 	byID := componentKindsByID(selections.Kinds)
+ 	for kindID, id := range components {
+ 		kind, known := byID[kindID]
++		if known && kind.Family == "widgets" {
++			found := false
++			for _, row := range shell.Provides[kindID] {
++				if row.ID == id && widgetSetEnabled(selections.Widgets, row) {
++					found = true
++				}
++			}
++			if !found {
++				return false
++			}
++			continue
++		}
+ 		if _, selectable := kind.selection(); known && !selectable {
+ 			continue
+ 		}
+@@ -267,6 +279,18 @@ func writeSubshellSelections(item shellInventoryItem, preset subshellPreset, who
+ 	}
+ 	defer unlockLauncher()
+ 
++	unlockWidgets, err := lockConfigFile(widgetsConfigPath())
++	if err != nil {
++		return err
++	}
++	defer unlockWidgets()
++	oldWidgets, widgetsErr := os.ReadFile(widgetsConfigPath())
++	widgets, err := readConfigState(widgetsConfigPath())
++	if err != nil {
++		return err
++	}
++	widgetsChanged := false
++
+ 	states := map[string]map[string]any{}
+ 	for _, path := range []string{defaultShellConfigPath(), defaultLauncherConfigPath()} {
+ 		if states[path], err = readConfigState(path); err != nil {
+@@ -290,12 +314,33 @@ func writeSubshellSelections(item shellInventoryItem, preset subshellPreset, who
+ 	launcherChanged := false
+ 	for kindID, value := range preset.Components {
+ 		kind, known := byID[kindID]
+-		setting, selectable := kind.selection()
+ 		if !known {
+ 			return fmt.Errorf("%s: preset component %q cannot be selected", item.ID, kindID)
+ 		}
+-		// desktop widgets are switched on per widget, not by one setting; a
+-		// preset naming its set (Chroma's) applies the rest instead of failing
++		if kind.Family == "widgets" {
++			if !itemPartRunsHere(item.Shell, kindID, value) {
++				continue
++			}
++			found := false
++			for _, row := range item.Shell.Provides[kindID] {
++				if row.ID != value {
++					continue
++				}
++				found = true
++				for _, record := range row.RosterRecords {
++					if prefix, ok := record["prefix"].(string); ok && prefix != "" {
++						widgets[prefix+"Enabled"] = true
++						widgetsChanged = true
++					}
++				}
++			}
++			if !found {
++				return fmt.Errorf("%s: unknown widget set %q", item.ID, value)
++			}
++			continue
++		}
++		setting, selectable := kind.selection()
++		// Data contributions have no selection setting.
+ 		if !selectable {
+ 			continue
+ 		}
+@@ -345,17 +390,24 @@ func writeSubshellSelections(item shellInventoryItem, preset subshellPreset, who
+ 		}
+ 		setDottedConfig(shell, key, value)
+ 	}
++	if widgetsChanged {
++		if err := writeConfigState(widgetsConfigPath(), widgets); err != nil {
++			return err
++		}
++	}
+ 	if launcherChanged {
+ 		if err := writeConfigState(defaultLauncherConfigPath(), states[defaultLauncherConfigPath()]); err != nil {
+-			return err
++			return restorePresetConfig(widgetsConfigPath(), oldWidgets, widgetsErr, err)
+ 		}
+ 	}
+ 	if err := writeConfigState(defaultShellConfigPath(), shell); err != nil {
+-		return restorePresetConfig(defaultLauncherConfigPath(), oldLauncher, launcherErr, err)
++		err = restorePresetConfig(defaultLauncherConfigPath(), oldLauncher, launcherErr, err)
++		return restorePresetConfig(widgetsConfigPath(), oldWidgets, widgetsErr, err)
+ 	}
+ 	if _, err := runShellsSync(false); err != nil {
+ 		err = restorePresetConfig(defaultShellConfigPath(), oldShell, shellErr, err)
+-		return restorePresetConfig(defaultLauncherConfigPath(), oldLauncher, launcherErr, err)
++		err = restorePresetConfig(defaultLauncherConfigPath(), oldLauncher, launcherErr, err)
++		return restorePresetConfig(widgetsConfigPath(), oldWidgets, widgetsErr, err)
+ 	}
+ 	return nil
+ }
+diff --git a/shell_preset_apply_test.go b/shell_preset_apply_test.go
+index 17f799504..266473d38 100644
+--- a/shell_preset_apply_test.go
++++ b/shell_preset_apply_test.go
+@@ -242,12 +242,54 @@ file = "data/presets/demo-manga.json"
+ 	}
+ }
+ 
+-// Chroma's preset names its desktop widget set. Widgets are switched on per
+-// widget, not by one setting, so the apply skips that kind and writes the
+-// rest instead of failing with "cannot be selected", and the preset then
+-// reads as the one in use.
++func TestPresetEnablesWidgetRoster(t *testing.T) {
++	f := newShellFixture(t)
++	f.addShipped("orpheus", shippedTOML("orpheus"))
++	shell := testShellManifest()
++	shell.Provides["desktopWidgets"] = []ShellContribution{{
++		ID: "kit", Widget: "qml/Scene.qml", Roster: "qml/roster.json",
++		RosterRecords: []map[string]any{{"id": "clock", "prefix": "kitClock", "label": "Clock", "kind": "clock", "sizes": []any{}}},
++	}}
++	installTestShell(t, f, "subshells", "widgety", shell)
++	f.writeConfig("widgets.json", map[string]any{"clockEnabled": true, "kitClockEnabled": false})
++	item, err := installedPresetItem("widgety")
++	if err != nil {
++		t.Fatal(err)
++	}
++	preset := subshellPreset{Components: map[string]string{"desktopWidgets": "kit"}}
++	if err := writeSubshellSelections(item, preset, false); err != nil {
++		t.Fatal(err)
++	}
++	widgets := f.readConfig("widgets.json")
++	if widgets["kitClockEnabled"] != true || widgets["clockEnabled"] != true {
++		t.Fatalf("widgets = %v", widgets)
++	}
++	if !presetSelected(preset.Components, readShellSelections(), item.Shell) {
++		t.Fatal("preset not selected")
++	}
++	preset.Components["desktopWidgets"] = "missing"
++	if err := writeSubshellSelections(item, preset, false); err == nil {
++		t.Fatal("unknown set accepted")
++	}
++}
++
++// A preset activates its widget roster alongside its single-selection parts.
+ func TestShellsApplyPresetNamingDesktopWidgetsAppliesTheRest(t *testing.T) {
+ 	f, _ := namedPresetFixture(t)
++	f.addShipped("demo", defaultPresetTOML("demo", `
++[[provides.preset]]
++id = "demo-manga"
++name = "Manga"
++file = "data/presets/demo-manga.json"
++
++[[provides.desktopWidgets]]
++id = "demo-widgets"
++widget = "qml/Scene.qml"
++roster = "qml/roster.json"
++`))
++	writeShellTestFile(t, filepath.Join(f.shipped, "subshells", "demo", "qml", "roster.json"),
++		`[{"id":"clock","prefix":"demoClock","label":"Clock","kind":"clock","sizes":[]}]`, 0o644)
++	f.writeConfig("widgets.json", map[string]any{"demoClockEnabled": false})
+ 	writeShellTestFile(t, filepath.Join(f.shipped, "subshells", "demo", "data", "presets", "demo-manga.json"),
+ 		`{"components":{"bar":"demo","launcher":"demo-search","desktopWidgets":"demo-widgets"}}`, 0o644)
+ 	if err := runInternal([]string{"shells-apply", "demo", "demo-manga"}); err != nil {
+@@ -257,7 +299,14 @@ func TestShellsApplyPresetNamingDesktopWidgetsAppliesTheRest(t *testing.T) {
+ 		t.Fatalf("preset parts not written: shell=%v launcher=%v", shell, launcher)
+ 	}
+ 	components := map[string]string{"bar": "demo", "launcher": "demo-search", "desktopWidgets": "demo-widgets"}
+-	if !presetSelected(components, readShellSelections()) {
++	if widgets := f.readConfig("widgets.json"); widgets["demoClockEnabled"] != true {
++		t.Fatalf("widget set not enabled: %v", widgets)
++	}
++	item, err := installedPresetItem("demo")
++	if err != nil {
++		t.Fatal(err)
++	}
++	if !presetSelected(components, readShellSelections(), item.Shell) {
+ 		t.Fatal("the applied preset does not read as selected")
+ 	}
+ 	// a kind components.json does not know is still refused

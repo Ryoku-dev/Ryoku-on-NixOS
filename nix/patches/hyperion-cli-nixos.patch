@@ -1,0 +1,241 @@
+diff --git a/internal/doctor/doctor.go b/internal/doctor/doctor.go
+index af309f41c..94bd9f9d6 100644
+--- a/internal/doctor/doctor.go
++++ b/internal/doctor/doctor.go
+@@ -703,6 +703,13 @@ func Run(args []string) error {
+ 	if wantJSON {
+ 		return emitFindingsJSON(found)
+ 	}
++	if sys.LithicTerminal() {
++		name := sys.ReadRelease().Name
++		if name == "" {
++			name = "Ryoku"
++		}
++		sys.Lithic().Header(os.Stdout, name, "Doctor · Desktop health")
++	}
+ 	warns, fails := printFindings(found, showAll || len(only) > 0)
+ 
+ 	if wantExplain {
+diff --git a/internal/doctor/reconcile_retired_mjw.go b/internal/doctor/reconcile_retired_mjw.go
+index 3c84b76e3..2ac07a9f8 100644
+--- a/internal/doctor/reconcile_retired_mjw.go
++++ b/internal/doctor/reconcile_retired_mjw.go
+@@ -142,3 +142,15 @@ func reconcileRetiredMjw(checkOnly bool) recResult {
+ 	}
+ 	return fixedRes(i18n.T("removed %d retired MJW widgets"), len(installed))
+ }
++
++// ReconcileRetiredMjw runs only the retired-widget migration on declarative hosts.
++func ReconcileRetiredMjw() error {
++	result := reconcileRetiredMjw(false)
++	if result.status == recWarn || result.status == recFailed {
++		return errors.New(result.detail)
++	}
++	if result.status == recFixed {
++		fmt.Println(result.detail)
++	}
++	return nil
++}
+diff --git a/internal/sys/term.go b/internal/sys/term.go
+index 9469a8466..3778c01cb 100644
+--- a/internal/sys/term.go
++++ b/internal/sys/term.go
+@@ -16,11 +16,8 @@ import (
+ var useColor = colorWanted()
+ 
+ func colorWanted() bool {
+-	if os.Getenv("NO_COLOR") != "" {
+-		return false
+-	}
+-	fi, err := os.Stdout.Stat()
+-	return err == nil && fi.Mode()&os.ModeCharDevice != 0
++	_, noColor := os.LookupEnv("NO_COLOR")
++	return !noColor && LithicTerminal()
+ }
+ 
+ // StdinIsTTY reports whether stdin is a real terminal. TCGETS succeeds only on
+diff --git a/internal/updater/materialize.go b/internal/updater/materialize.go
+index 8fad02667..2db5df194 100644
+--- a/internal/updater/materialize.go
++++ b/internal/updater/materialize.go
+@@ -279,6 +279,16 @@ func Materialize() error {
+ 		return fmt.Errorf(i18n.T("scan %s: %w"), base, err)
+ 	}
+ 
++	if os.Getenv("RYOKU_WM_EXPERIMENTAL") != "1" {
++		filtered := current[:0]
++		for _, rel := range current {
++			if !strings.HasPrefix(rel, wm.ConfigDir(wm.ProviderUmbriel)+"/") {
++				filtered = append(filtered, rel)
++			}
++		}
++		current = filtered
++	}
++
+ 	// Lay down every shipped file, except seeds: those copy only when absent
+ 	// (fresh install) and never get overwritten, so an update leaves the
+ 	// user's display, GPU pin, and keyboard layout alone. Only clobbered
+@@ -310,6 +320,15 @@ func Materialize() error {
+ 				if err := sys.CopyFile(filepath.Join(base, rel), dst); err != nil {
+ 					return fmt.Errorf(i18n.T("seed %s: %w"), rel, err)
+ 				}
++				if strings.HasPrefix(rel, wm.ConfigDir(wm.ProviderUmbriel)+"/") {
++					info, err := os.Stat(dst)
++					if err != nil {
++						return err
++					}
++					if err := os.Chmod(dst, info.Mode().Perm()|0200); err != nil {
++						return err
++					}
++				}
+ 			}
+ 			continue
+ 		}
+diff --git a/main.go b/main.go
+index 8e479b676..3a216a4bd 100644
+--- a/main.go
++++ b/main.go
+@@ -65,6 +65,8 @@ func main() {
+ 		err = updater.Update(os.Args[2:])
+ 	case "materialize":
+ 		err = updater.MaterializeCommand(os.Args[2:])
++	case "retired-mjw":
++		err = doctor.ReconcileRetiredMjw()
+ 	case "reset":
+ 		err = updater.Reset(os.Args[2:])
+ 	case "owner":
+diff --git a/vendor/ryoku-wm/detect.go b/vendor/ryoku-wm/detect.go
+index 6fbb39c44..4c99b9056 100644
+--- a/vendor/ryoku-wm/detect.go
++++ b/vendor/ryoku-wm/detect.go
+@@ -441,12 +441,24 @@ func desktopEntryLaunches(body []byte, bin, launcher string) bool {
+ // from: SDDM's configured SessionDir first, then the XDG data dirs every
+ // greeter scans. A var so a test can point the scan at a sandbox tree.
+ var sessionEntryDirs = func() []string {
+-	dirs := []string{"/usr/local/share/wayland-sessions", "/usr/share/wayland-sessions"}
++	dirs := []string{}
++
++	// Use the actual SDDM session directory configured by NixOS.
++	if d := strings.TrimSpace(os.Getenv("RYOKU_SDDM_SESSION_DIR")); d != "" {
++		dirs = append(dirs, d)
++	}
++
++	dirs = append(dirs,
++		"/usr/local/share/wayland-sessions",
++		"/usr/share/wayland-sessions",
++	)
++
+ 	for _, d := range filepath.SplitList(os.Getenv("XDG_DATA_DIRS")) {
+ 		if d != "" {
+ 			dirs = append(dirs, filepath.Join(d, "wayland-sessions"))
+ 		}
+ 	}
++
+ 	return dirs
+ }
+ 
+@@ -457,12 +469,34 @@ var sessionEntryDirs = func() []string {
+ // from a checkout has its binary and its config tree but may still have no
+ // compositor and no greeter entry, and the promise is then false.
+ func SessionGap(name string) string {
+-	if _, err := exec.LookPath(compositorBins[name]); err != nil {
++	bin := compositorBins[name]
++	if bin == "" {
++		return "compositor"
++	}
++
++	dirs := sessionEntryDirs()
++
++	// NixOS uses Ryoku-specific session wrappers.
++	// Their Nix store closures already contain the compositor,
++	// so it doesn't need to be available through the user's PATH.
++	nixosEntry := "ryoku-" + name + ".desktop"
++
++	for _, dir := range dirs {
++		path := filepath.Join(dir, nixosEntry)
++		if info, err := os.Stat(path); err == nil && !info.IsDir() {
++			return ""
++		}
++	}
++
++	// Standard distribution sessions still require the compositor
++	// executable to be available in PATH.
++	if _, err := exec.LookPath(bin); err != nil {
+ 		return "compositor"
+ 	}
+ 	if SessionOffered(name, sessionEntryDirs()) {
+ 		return ""
+ 	}
++
+ 	return "entry"
+ }
+ 
+diff --git a/wm.go b/wm.go
+index a4caedd30..1997ecffb 100644
+--- a/wm.go
++++ b/wm.go
+@@ -391,6 +391,10 @@ func cmdWmUse(args []string) {
+ 	}
+ 	pkg := wm.VariantPackage(name)
+ 	deployed := deployedProvider(name)
++	nixos := os.Getenv("RYOKU_NIX_SYSTEM_BRIDGE") == "1"
++	if nixos && !deployed {
++		die("cannot switch to %s: its provider, configuration and NixOS session must be installed together", name)
++	}
+ 	plan, err := wmSwitchPlan(name, deployed, allowUpgrade)
+ 	if err != nil {
+ 		die("%v", err)
+@@ -405,7 +409,9 @@ func cmdWmUse(args []string) {
+ 
+ 	// The keep-or-remove tradeoff in the terms that are actually true: what
+ 	// leaving the active compositor reclaims, or that there is nothing to remove.
+-	printWmPreviousChoice(active, name, keepPrevious)
++	if !nixos {
++		printWmPreviousChoice(active, name, keepPrevious)
++	}
+ 
+ 	// A checkout box runs deployed trees, so switching to one installs nothing;
+ 	// picking the session at the greeter is the whole move. A package box installs
+@@ -465,9 +471,41 @@ func cmdWmUse(args []string) {
+ 	// purpose: the switch is complete once the target is ready, so a refusal or
+ 	// failure here leaves a working desktop rather than a half-switched one. It
+ 	// runs whether the target came from a package or a checkout.
+-	if !keepPrevious && active != "" && active != name {
++	if !nixos && !keepPrevious && active != "" && active != name {
+ 		removePreviousCompositor(active, name)
+ 	}
++
++	if os.Getenv("RYOKU_NIX_SYSTEM_BRIDGE") == "1" &&
++		os.Getenv("RYOKU_SDDM_ENABLED") == "1" {
++
++		helper := strings.TrimSpace(
++			os.Getenv("RYOKU_SDDM_SESSION_HELPER"),
++		)
++
++		if helper == "" {
++			fmt.Fprintln(
++				os.Stderr,
++				"ryoku: SDDM session helper path is not configured",
++			)
++			fmt.Printf("Select %s manually at the greeter.\n", name)
++
++		} else if _, err := sys.RunOut(helper, name); err != nil {
++			fmt.Fprintf(
++				os.Stderr,
++				"ryoku: compositor is ready, but SDDM could not be preselected: %v\n",
++				err,
++			)
++			fmt.Printf("Select %s manually at the greeter.\n", name)
++
++		} else {
++			fmt.Printf(
++				"SDDM will preselect %s at your next login. Log out to switch.\n",
++				name,
++			)
++		}
++	} else {
++		fmt.Printf("Log out and select %s at the greeter.\n", name)
++	}
+ }
+ 
+ // laySwitchConfig brings the target desktop up as a desktop: materialize lays

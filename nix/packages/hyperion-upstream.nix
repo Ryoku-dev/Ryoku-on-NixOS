@@ -27,6 +27,8 @@ let
       in
         !(relative == "nix"
           || lib.hasPrefix "nix/" relative
+          || relative == "apps"
+          || lib.hasPrefix "apps/" relative
           || builtins.elem relative [ "flake.nix" "flake.lock" ]);
   };
 in

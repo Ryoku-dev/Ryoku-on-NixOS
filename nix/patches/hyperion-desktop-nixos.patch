@@ -1,8 +1,8 @@
 diff --git a/ryoku/hub/quickshell/Hub.qml b/ryoku/hub/quickshell/Hub.qml
-index 9603a5f..5a95a24 100644
+index c02805f68..23f56753c 100644
 --- a/ryoku/hub/quickshell/Hub.qml
 +++ b/ryoku/hub/quickshell/Hub.qml
-@@ -285,6 +285,7 @@ FocusScope {
+@@ -303,6 +303,7 @@ FocusScope {
          var again = hub.pageId === id;
          if (!again) {
              hub.pageId = id;
@@ -10,7 +10,7 @@ index 9603a5f..5a95a24 100644
              var last = Object.assign({}, hub.lastInCategory);
              last[p.category] = id;
              hub.lastInCategory = last;
-@@ -843,6 +844,7 @@ FocusScope {
+@@ -887,6 +888,7 @@ FocusScope {
              hub.keepsakeLastAt = next.at;
              if (next.complete) {
                  hub.keepsakeOpen = true;
@@ -18,17 +18,35 @@ index 9603a5f..5a95a24 100644
                  event.accepted = true;
              }
          } else {
-@@ -883,6 +885,7 @@ FocusScope {
-     }
+@@ -928,6 +930,7 @@ FocusScope {
  
      Component.onCompleted: {
+         Changes.confirm = (options, yes, no) => hub.confirm(options, yes, no);
 +        Progression.openedHub();
          // a deep link from the launcher arrives with the process, so Home is never built first
          hub.pendingStart = Quickshell.env("RYOKU_HUB_START") || "";
          var startId = hub.pendingStart === "" ? "" : Registry.resolve(hub.pendingStart);
+diff --git a/ryoku/hub/quickshell/Singletons/Changes.qml b/ryoku/hub/quickshell/Singletons/Changes.qml
+index 6e5a4db01..6a42b0a31 100644
+--- a/ryoku/hub/quickshell/Singletons/Changes.qml
++++ b/ryoku/hub/quickshell/Singletons/Changes.qml
+@@ -510,8 +510,12 @@ Singleton {
+             break;
+         default:
+             var h = root.stores[bind.store];
+-            if (!h)
++            if (!h) {
++                root.setError(bind, "The settings store is not ready. Try reopening this page.", v, label, page);
++                if (settled)
++                    settled(false);
+                 break;
++            }
+             h.write(bind.key, v, function (ok, err) {
+                 if (!ok)
+                     root.setError(bind, err || "The change did not apply.", v, label, page);
 diff --git a/ryoku/hub/quickshell/Singletons/Progression.qml b/ryoku/hub/quickshell/Singletons/Progression.qml
 new file mode 100644
-index 0000000..5353a42
+index 000000000..5353a420d
 --- /dev/null
 +++ b/ryoku/hub/quickshell/Singletons/Progression.qml
 @@ -0,0 +1,273 @@
@@ -306,7 +324,7 @@ index 0000000..5353a42
 +    }
 +}
 diff --git a/ryoku/hub/quickshell/Singletons/qmldir b/ryoku/hub/quickshell/Singletons/qmldir
-index d53abfa..376b57c 100644
+index d53abfa4d..376b57c1c 100644
 --- a/ryoku/hub/quickshell/Singletons/qmldir
 +++ b/ryoku/hub/quickshell/Singletons/qmldir
 @@ -17,3 +17,4 @@ singleton CardCode CardCode.qml
@@ -316,7 +334,7 @@ index d53abfa..376b57c 100644
 +singleton Progression Progression.qml
 diff --git a/ryoku/hub/quickshell/assets/badges/card-collector.svg b/ryoku/hub/quickshell/assets/badges/card-collector.svg
 new file mode 100644
-index 0000000..dede9eb
+index 000000000..dede9eb0d
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/card-collector.svg
 @@ -0,0 +1,12 @@
@@ -335,7 +353,7 @@ index 0000000..dede9eb
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/card-complete.svg b/ryoku/hub/quickshell/assets/badges/card-complete.svg
 new file mode 100644
-index 0000000..ff249ae
+index 000000000..ff249ae5b
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/card-complete.svg
 @@ -0,0 +1,12 @@
@@ -354,7 +372,7 @@ index 0000000..ff249ae
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/card-exhibit.svg b/ryoku/hub/quickshell/assets/badges/card-exhibit.svg
 new file mode 100644
-index 0000000..a4e9d60
+index 000000000..a4e9d60ca
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/card-exhibit.svg
 @@ -0,0 +1,12 @@
@@ -373,7 +391,7 @@ index 0000000..a4e9d60
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/card-spectrum.svg b/ryoku/hub/quickshell/assets/badges/card-spectrum.svg
 new file mode 100644
-index 0000000..9507da4
+index 000000000..9507da40e
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/card-spectrum.svg
 @@ -0,0 +1,12 @@
@@ -392,7 +410,7 @@ index 0000000..9507da4
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/card-tapestry.svg b/ryoku/hub/quickshell/assets/badges/card-tapestry.svg
 new file mode 100644
-index 0000000..a32e7e1
+index 000000000..a32e7e1eb
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/card-tapestry.svg
 @@ -0,0 +1,12 @@
@@ -411,7 +429,7 @@ index 0000000..a32e7e1
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/collection-backgrounds.svg b/ryoku/hub/quickshell/assets/badges/collection-backgrounds.svg
 new file mode 100644
-index 0000000..edfc32f
+index 000000000..edfc32fcf
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/collection-backgrounds.svg
 @@ -0,0 +1,12 @@
@@ -430,7 +448,7 @@ index 0000000..edfc32f
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/collection-everything.svg b/ryoku/hub/quickshell/assets/badges/collection-everything.svg
 new file mode 100644
-index 0000000..90b0690
+index 000000000..90b0690bb
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/collection-everything.svg
 @@ -0,0 +1,12 @@
@@ -449,7 +467,7 @@ index 0000000..90b0690
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/collection-fifth.svg b/ryoku/hub/quickshell/assets/badges/collection-fifth.svg
 new file mode 100644
-index 0000000..3189b86
+index 000000000..3189b8604
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/collection-fifth.svg
 @@ -0,0 +1,12 @@
@@ -468,7 +486,7 @@ index 0000000..3189b86
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/collection-firstbuy.svg b/ryoku/hub/quickshell/assets/badges/collection-firstbuy.svg
 new file mode 100644
-index 0000000..e157728
+index 000000000..e15772832
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/collection-firstbuy.svg
 @@ -0,0 +1,12 @@
@@ -487,7 +505,7 @@ index 0000000..e157728
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/collection-firstclaim.svg b/ryoku/hub/quickshell/assets/badges/collection-firstclaim.svg
 new file mode 100644
-index 0000000..523cfba
+index 000000000..523cfba92
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/collection-firstclaim.svg
 @@ -0,0 +1,12 @@
@@ -506,7 +524,7 @@ index 0000000..523cfba
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/collection-fonts.svg b/ryoku/hub/quickshell/assets/badges/collection-fonts.svg
 new file mode 100644
-index 0000000..edf2a70
+index 000000000..edf2a7090
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/collection-fonts.svg
 @@ -0,0 +1,12 @@
@@ -525,7 +543,7 @@ index 0000000..edf2a70
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/collection-forty.svg b/ryoku/hub/quickshell/assets/badges/collection-forty.svg
 new file mode 100644
-index 0000000..25ffed5
+index 000000000..25ffed560
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/collection-forty.svg
 @@ -0,0 +1,12 @@
@@ -544,7 +562,7 @@ index 0000000..25ffed5
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/collection-patron.svg b/ryoku/hub/quickshell/assets/badges/collection-patron.svg
 new file mode 100644
-index 0000000..716ff81
+index 000000000..716ff810c
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/collection-patron.svg
 @@ -0,0 +1,12 @@
@@ -563,7 +581,7 @@ index 0000000..716ff81
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/collection-stickers.svg b/ryoku/hub/quickshell/assets/badges/collection-stickers.svg
 new file mode 100644
-index 0000000..315fc95
+index 000000000..315fc9592
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/collection-stickers.svg
 @@ -0,0 +1,12 @@
@@ -582,7 +600,7 @@ index 0000000..315fc95
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/collection-tenth-buy.svg b/ryoku/hub/quickshell/assets/badges/collection-tenth-buy.svg
 new file mode 100644
-index 0000000..4ef332f
+index 000000000..4ef332f77
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/collection-tenth-buy.svg
 @@ -0,0 +1,12 @@
@@ -601,7 +619,7 @@ index 0000000..4ef332f
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/collection-tenth.svg b/ryoku/hub/quickshell/assets/badges/collection-tenth.svg
 new file mode 100644
-index 0000000..56b9981
+index 000000000..56b998116
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/collection-tenth.svg
 @@ -0,0 +1,12 @@
@@ -620,7 +638,7 @@ index 0000000..56b9981
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/collection-thirty.svg b/ryoku/hub/quickshell/assets/badges/collection-thirty.svg
 new file mode 100644
-index 0000000..c2acc9f
+index 000000000..c2acc9fbb
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/collection-thirty.svg
 @@ -0,0 +1,12 @@
@@ -639,7 +657,7 @@ index 0000000..c2acc9f
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/collection-trio.svg b/ryoku/hub/quickshell/assets/badges/collection-trio.svg
 new file mode 100644
-index 0000000..da59472
+index 000000000..da59472c0
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/collection-trio.svg
 @@ -0,0 +1,12 @@
@@ -658,7 +676,7 @@ index 0000000..da59472
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/collection-twentieth-buy.svg b/ryoku/hub/quickshell/assets/badges/collection-twentieth-buy.svg
 new file mode 100644
-index 0000000..0174d14
+index 000000000..0174d14fb
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/collection-twentieth-buy.svg
 @@ -0,0 +1,12 @@
@@ -677,7 +695,7 @@ index 0000000..0174d14
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/collection-twentieth.svg b/ryoku/hub/quickshell/assets/badges/collection-twentieth.svg
 new file mode 100644
-index 0000000..0acd0f2
+index 000000000..0acd0f2e0
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/collection-twentieth.svg
 @@ -0,0 +1,12 @@
@@ -696,7 +714,7 @@ index 0000000..0acd0f2
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/explorer.svg b/ryoku/hub/quickshell/assets/badges/explorer.svg
 new file mode 100644
-index 0000000..48613f8
+index 000000000..48613f8c3
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/explorer.svg
 @@ -0,0 +1,12 @@
@@ -715,7 +733,7 @@ index 0000000..48613f8
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/identity.svg b/ryoku/hub/quickshell/assets/badges/identity.svg
 new file mode 100644
-index 0000000..35da0a6
+index 000000000..35da0a6ba
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/identity.svg
 @@ -0,0 +1,12 @@
@@ -734,7 +752,7 @@ index 0000000..35da0a6
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/layout.svg b/ryoku/hub/quickshell/assets/badges/layout.svg
 new file mode 100644
-index 0000000..65f6fed
+index 000000000..65f6fed24
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/layout.svg
 @@ -0,0 +1,12 @@
@@ -753,7 +771,7 @@ index 0000000..65f6fed
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/master-archive.svg b/ryoku/hub/quickshell/assets/badges/master-archive.svg
 new file mode 100644
-index 0000000..eac5c79
+index 000000000..eac5c7910
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/master-archive.svg
 @@ -0,0 +1,12 @@
@@ -772,7 +790,7 @@ index 0000000..eac5c79
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/master-card.svg b/ryoku/hub/quickshell/assets/badges/master-card.svg
 new file mode 100644
-index 0000000..8e5c6fe
+index 000000000..8e5c6feb9
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/master-card.svg
 @@ -0,0 +1,12 @@
@@ -791,7 +809,7 @@ index 0000000..8e5c6fe
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/master-collection.svg b/ryoku/hub/quickshell/assets/badges/master-collection.svg
 new file mode 100644
-index 0000000..1d6c829
+index 000000000..1d6c829e3
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/master-collection.svg
 @@ -0,0 +1,12 @@
@@ -810,7 +828,7 @@ index 0000000..1d6c829
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/master-hyperion.svg b/ryoku/hub/quickshell/assets/badges/master-hyperion.svg
 new file mode 100644
-index 0000000..ecbd778
+index 000000000..ecbd778a3
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/master-hyperion.svg
 @@ -0,0 +1,12 @@
@@ -829,7 +847,7 @@ index 0000000..ecbd778
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/master-profile.svg b/ryoku/hub/quickshell/assets/badges/master-profile.svg
 new file mode 100644
-index 0000000..abfa283
+index 000000000..abfa283a6
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/master-profile.svg
 @@ -0,0 +1,12 @@
@@ -848,7 +866,7 @@ index 0000000..abfa283
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/master-ryoku.svg b/ryoku/hub/quickshell/assets/badges/master-ryoku.svg
 new file mode 100644
-index 0000000..e0da617
+index 000000000..e0da6178b
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/master-ryoku.svg
 @@ -0,0 +1,12 @@
@@ -867,7 +885,7 @@ index 0000000..e0da617
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/portrait.svg b/ryoku/hub/quickshell/assets/badges/portrait.svg
 new file mode 100644
-index 0000000..776fda5
+index 000000000..776fda5eb
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/portrait.svg
 @@ -0,0 +1,12 @@
@@ -886,7 +904,7 @@ index 0000000..776fda5
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/profile-background.svg b/ryoku/hub/quickshell/assets/badges/profile-background.svg
 new file mode 100644
-index 0000000..cd5a4e2
+index 000000000..cd5a4e227
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/profile-background.svg
 @@ -0,0 +1,12 @@
@@ -905,7 +923,7 @@ index 0000000..cd5a4e2
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/profile-curation.svg b/ryoku/hub/quickshell/assets/badges/profile-curation.svg
 new file mode 100644
-index 0000000..e917791
+index 000000000..e917791c4
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/profile-curation.svg
 @@ -0,0 +1,12 @@
@@ -924,7 +942,7 @@ index 0000000..e917791
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/profile-curator.svg b/ryoku/hub/quickshell/assets/badges/profile-curator.svg
 new file mode 100644
-index 0000000..93a042d
+index 000000000..93a042d2d
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/profile-curator.svg
 @@ -0,0 +1,12 @@
@@ -943,7 +961,7 @@ index 0000000..93a042d
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/profile-custom.svg b/ryoku/hub/quickshell/assets/badges/profile-custom.svg
 new file mode 100644
-index 0000000..be1db0c
+index 000000000..be1db0cd4
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/profile-custom.svg
 @@ -0,0 +1,12 @@
@@ -962,7 +980,7 @@ index 0000000..be1db0c
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/profile-gallery.svg b/ryoku/hub/quickshell/assets/badges/profile-gallery.svg
 new file mode 100644
-index 0000000..c36036b
+index 000000000..c36036b16
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/profile-gallery.svg
 @@ -0,0 +1,12 @@
@@ -981,7 +999,7 @@ index 0000000..c36036b
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/profile-identity.svg b/ryoku/hub/quickshell/assets/badges/profile-identity.svg
 new file mode 100644
-index 0000000..3354cd2
+index 000000000..3354cd2b3
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/profile-identity.svg
 @@ -0,0 +1,12 @@
@@ -1000,7 +1018,7 @@ index 0000000..3354cd2
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/profile-mosaic.svg b/ryoku/hub/quickshell/assets/badges/profile-mosaic.svg
 new file mode 100644
-index 0000000..87b3bcc
+index 000000000..87b3bcc6a
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/profile-mosaic.svg
 @@ -0,0 +1,12 @@
@@ -1019,7 +1037,7 @@ index 0000000..87b3bcc
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/profile-sanctuary.svg b/ryoku/hub/quickshell/assets/badges/profile-sanctuary.svg
 new file mode 100644
-index 0000000..cba6cb4
+index 000000000..cba6cb440
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/profile-sanctuary.svg
 @@ -0,0 +1,12 @@
@@ -1038,7 +1056,7 @@ index 0000000..cba6cb4
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/profile-self.svg b/ryoku/hub/quickshell/assets/badges/profile-self.svg
 new file mode 100644
-index 0000000..57902ea
+index 000000000..57902eafa
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/profile-self.svg
 @@ -0,0 +1,12 @@
@@ -1057,7 +1075,7 @@ index 0000000..57902ea
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/profile-sticker.svg b/ryoku/hub/quickshell/assets/badges/profile-sticker.svg
 new file mode 100644
-index 0000000..d8b97d2
+index 000000000..d8b97d243
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/profile-sticker.svg
 @@ -0,0 +1,12 @@
@@ -1076,7 +1094,7 @@ index 0000000..d8b97d2
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/profile-type.svg b/ryoku/hub/quickshell/assets/badges/profile-type.svg
 new file mode 100644
-index 0000000..7072ca6
+index 000000000..7072ca6ed
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/profile-type.svg
 @@ -0,0 +1,12 @@
@@ -1095,7 +1113,7 @@ index 0000000..7072ca6
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/profile-variety.svg b/ryoku/hub/quickshell/assets/badges/profile-variety.svg
 new file mode 100644
-index 0000000..20ea7d1
+index 000000000..20ea7d1bf
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/profile-variety.svg
 @@ -0,0 +1,12 @@
@@ -1114,7 +1132,7 @@ index 0000000..20ea7d1
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/profile-wardrobe.svg b/ryoku/hub/quickshell/assets/badges/profile-wardrobe.svg
 new file mode 100644
-index 0000000..3a0f45b
+index 000000000..3a0f45bdd
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/profile-wardrobe.svg
 @@ -0,0 +1,12 @@
@@ -1133,7 +1151,7 @@ index 0000000..3a0f45b
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/profile-week.svg b/ryoku/hub/quickshell/assets/badges/profile-week.svg
 new file mode 100644
-index 0000000..bc64fb8
+index 000000000..bc64fb8de
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/profile-week.svg
 @@ -0,0 +1,12 @@
@@ -1152,7 +1170,7 @@ index 0000000..bc64fb8
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/ryoku-cartographer.svg b/ryoku/hub/quickshell/assets/badges/ryoku-cartographer.svg
 new file mode 100644
-index 0000000..f7306a4
+index 000000000..f7306a401
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/ryoku-cartographer.svg
 @@ -0,0 +1,12 @@
@@ -1171,7 +1189,7 @@ index 0000000..f7306a4
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/ryoku-first-steps.svg b/ryoku/hub/quickshell/assets/badges/ryoku-first-steps.svg
 new file mode 100644
-index 0000000..bf40bf3
+index 000000000..bf40bf379
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/ryoku-first-steps.svg
 @@ -0,0 +1,12 @@
@@ -1190,7 +1208,7 @@ index 0000000..bf40bf3
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/ryoku-mapmaker.svg b/ryoku/hub/quickshell/assets/badges/ryoku-mapmaker.svg
 new file mode 100644
-index 0000000..47a5f9b
+index 000000000..47a5f9b6d
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/ryoku-mapmaker.svg
 @@ -0,0 +1,12 @@
@@ -1209,7 +1227,7 @@ index 0000000..47a5f9b
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/ryoku-omniscope.svg b/ryoku/hub/quickshell/assets/badges/ryoku-omniscope.svg
 new file mode 100644
-index 0000000..f69c789
+index 000000000..f69c7892a
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/ryoku-omniscope.svg
 @@ -0,0 +1,12 @@
@@ -1228,7 +1246,7 @@ index 0000000..f69c789
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/ryoku-pathfinder.svg b/ryoku/hub/quickshell/assets/badges/ryoku-pathfinder.svg
 new file mode 100644
-index 0000000..c250baa
+index 000000000..c250baa76
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/ryoku-pathfinder.svg
 @@ -0,0 +1,12 @@
@@ -1247,7 +1265,7 @@ index 0000000..c250baa
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/ryoku-steadfast.svg b/ryoku/hub/quickshell/assets/badges/ryoku-steadfast.svg
 new file mode 100644
-index 0000000..311e2db
+index 000000000..311e2dba3
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/ryoku-steadfast.svg
 @@ -0,0 +1,12 @@
@@ -1266,7 +1284,7 @@ index 0000000..311e2db
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/ryoku-tenfold.svg b/ryoku/hub/quickshell/assets/badges/ryoku-tenfold.svg
 new file mode 100644
-index 0000000..a09fa8a
+index 000000000..a09fa8acf
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/ryoku-tenfold.svg
 @@ -0,0 +1,12 @@
@@ -1285,7 +1303,7 @@ index 0000000..a09fa8a
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/ryoku-thirty.svg b/ryoku/hub/quickshell/assets/badges/ryoku-thirty.svg
 new file mode 100644
-index 0000000..aaa8b48
+index 000000000..aaa8b48fe
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/ryoku-thirty.svg
 @@ -0,0 +1,12 @@
@@ -1304,7 +1322,7 @@ index 0000000..aaa8b48
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/ryoku-two-weeks.svg b/ryoku/hub/quickshell/assets/badges/ryoku-two-weeks.svg
 new file mode 100644
-index 0000000..ee4fa14
+index 000000000..ee4fa141f
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/ryoku-two-weeks.svg
 @@ -0,0 +1,12 @@
@@ -1323,7 +1341,7 @@ index 0000000..ee4fa14
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/ryoku-versatile.svg b/ryoku/hub/quickshell/assets/badges/ryoku-versatile.svg
 new file mode 100644
-index 0000000..96a808f
+index 000000000..96a808f8e
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/ryoku-versatile.svg
 @@ -0,0 +1,12 @@
@@ -1342,7 +1360,7 @@ index 0000000..96a808f
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/ryoku-voyager.svg b/ryoku/hub/quickshell/assets/badges/ryoku-voyager.svg
 new file mode 100644
-index 0000000..c447fdc
+index 000000000..c447fdc0c
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/ryoku-voyager.svg
 @@ -0,0 +1,12 @@
@@ -1361,7 +1379,7 @@ index 0000000..c447fdc
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/secret-absolute.svg b/ryoku/hub/quickshell/assets/badges/secret-absolute.svg
 new file mode 100644
-index 0000000..d7a2a88
+index 000000000..d7a2a8887
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/secret-absolute.svg
 @@ -0,0 +1,12 @@
@@ -1380,7 +1398,7 @@ index 0000000..d7a2a88
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/secret-atelier.svg b/ryoku/hub/quickshell/assets/badges/secret-atelier.svg
 new file mode 100644
-index 0000000..3d6cd03
+index 000000000..3d6cd031f
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/secret-atelier.svg
 @@ -0,0 +1,12 @@
@@ -1399,7 +1417,7 @@ index 0000000..3d6cd03
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/secret-empty.svg b/ryoku/hub/quickshell/assets/badges/secret-empty.svg
 new file mode 100644
-index 0000000..5f41b4b
+index 000000000..5f41b4b50
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/secret-empty.svg
 @@ -0,0 +1,12 @@
@@ -1418,7 +1436,7 @@ index 0000000..5f41b4b
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/secret-keepsake.svg b/ryoku/hub/quickshell/assets/badges/secret-keepsake.svg
 new file mode 100644
-index 0000000..a017ff0
+index 000000000..a017ff0d2
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/secret-keepsake.svg
 @@ -0,0 +1,12 @@
@@ -1437,7 +1455,7 @@ index 0000000..a017ff0
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/secret-many-faces.svg b/ryoku/hub/quickshell/assets/badges/secret-many-faces.svg
 new file mode 100644
-index 0000000..30f7bfd
+index 000000000..30f7bfd34
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/secret-many-faces.svg
 @@ -0,0 +1,12 @@
@@ -1456,7 +1474,7 @@ index 0000000..30f7bfd
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/secret-monolith.svg b/ryoku/hub/quickshell/assets/badges/secret-monolith.svg
 new file mode 100644
-index 0000000..23eb362
+index 000000000..23eb36238
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/secret-monolith.svg
 @@ -0,0 +1,12 @@
@@ -1475,7 +1493,7 @@ index 0000000..23eb362
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/secret-moon.svg b/ryoku/hub/quickshell/assets/badges/secret-moon.svg
 new file mode 100644
-index 0000000..cde43ef
+index 000000000..cde43ef2b
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/secret-moon.svg
 @@ -0,0 +1,12 @@
@@ -1494,7 +1512,7 @@ index 0000000..cde43ef
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/secret-nightshift.svg b/ryoku/hub/quickshell/assets/badges/secret-nightshift.svg
 new file mode 100644
-index 0000000..131b7b4
+index 000000000..131b7b4cd
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/secret-nightshift.svg
 @@ -0,0 +1,12 @@
@@ -1513,7 +1531,7 @@ index 0000000..131b7b4
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/secret-rabbit.svg b/ryoku/hub/quickshell/assets/badges/secret-rabbit.svg
 new file mode 100644
-index 0000000..433b1a0
+index 000000000..433b1a08b
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/secret-rabbit.svg
 @@ -0,0 +1,12 @@
@@ -1532,7 +1550,7 @@ index 0000000..433b1a0
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/secret-scribe.svg b/ryoku/hub/quickshell/assets/badges/secret-scribe.svg
 new file mode 100644
-index 0000000..04dd284
+index 000000000..04dd2847a
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/secret-scribe.svg
 @@ -0,0 +1,12 @@
@@ -1551,7 +1569,7 @@ index 0000000..04dd284
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/secret-sevenfold.svg b/ryoku/hub/quickshell/assets/badges/secret-sevenfold.svg
 new file mode 100644
-index 0000000..dd58339
+index 000000000..dd58339d7
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/secret-sevenfold.svg
 @@ -0,0 +1,12 @@
@@ -1570,7 +1588,7 @@ index 0000000..dd58339
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/secret-signal.svg b/ryoku/hub/quickshell/assets/badges/secret-signal.svg
 new file mode 100644
-index 0000000..8af3e71
+index 000000000..8af3e718a
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/secret-signal.svg
 @@ -0,0 +1,12 @@
@@ -1589,7 +1607,7 @@ index 0000000..8af3e71
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/secret-timekeeper.svg b/ryoku/hub/quickshell/assets/badges/secret-timekeeper.svg
 new file mode 100644
-index 0000000..ca961e0
+index 000000000..ca961e070
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/secret-timekeeper.svg
 @@ -0,0 +1,12 @@
@@ -1608,7 +1626,7 @@ index 0000000..ca961e0
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/secret-totality.svg b/ryoku/hub/quickshell/assets/badges/secret-totality.svg
 new file mode 100644
-index 0000000..f512c62
+index 000000000..f512c621e
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/secret-totality.svg
 @@ -0,0 +1,12 @@
@@ -1627,7 +1645,7 @@ index 0000000..f512c62
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/secret-twelve.svg b/ryoku/hub/quickshell/assets/badges/secret-twelve.svg
 new file mode 100644
-index 0000000..5f38d2a
+index 000000000..5f38d2a34
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/secret-twelve.svg
 @@ -0,0 +1,12 @@
@@ -1646,7 +1664,7 @@ index 0000000..5f38d2a
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/showcase.svg b/ryoku/hub/quickshell/assets/badges/showcase.svg
 new file mode 100644
-index 0000000..c602249
+index 000000000..c602249a0
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/showcase.svg
 @@ -0,0 +1,12 @@
@@ -1665,7 +1683,7 @@ index 0000000..c602249
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/badges/welcome.svg b/ryoku/hub/quickshell/assets/badges/welcome.svg
 new file mode 100644
-index 0000000..0ba6ef1
+index 000000000..0ba6ef1ae
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/badges/welcome.svg
 @@ -0,0 +1,12 @@
@@ -1684,7 +1702,7 @@ index 0000000..0ba6ef1
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/scenes/bg-antiquity.svg b/ryoku/hub/quickshell/assets/scenes/bg-antiquity.svg
 new file mode 100644
-index 0000000..5efacac
+index 000000000..5efacacf0
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/scenes/bg-antiquity.svg
 @@ -0,0 +1,11 @@
@@ -1702,7 +1720,7 @@ index 0000000..5efacac
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/scenes/bg-archive.svg b/ryoku/hub/quickshell/assets/scenes/bg-archive.svg
 new file mode 100644
-index 0000000..a4bdd24
+index 000000000..a4bdd240c
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/scenes/bg-archive.svg
 @@ -0,0 +1,11 @@
@@ -1720,7 +1738,7 @@ index 0000000..a4bdd24
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/scenes/bg-astral.svg b/ryoku/hub/quickshell/assets/scenes/bg-astral.svg
 new file mode 100644
-index 0000000..b55fa51
+index 000000000..b55fa5191
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/scenes/bg-astral.svg
 @@ -0,0 +1,11 @@
@@ -1738,7 +1756,7 @@ index 0000000..b55fa51
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/scenes/bg-atelier.svg b/ryoku/hub/quickshell/assets/scenes/bg-atelier.svg
 new file mode 100644
-index 0000000..139625a
+index 000000000..139625afa
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/scenes/bg-atelier.svg
 @@ -0,0 +1,11 @@
@@ -1756,7 +1774,7 @@ index 0000000..139625a
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/scenes/bg-blueprint.svg b/ryoku/hub/quickshell/assets/scenes/bg-blueprint.svg
 new file mode 100644
-index 0000000..62f3024
+index 000000000..62f302414
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/scenes/bg-blueprint.svg
 @@ -0,0 +1,11 @@
@@ -1774,7 +1792,7 @@ index 0000000..62f3024
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/scenes/bg-ember.svg b/ryoku/hub/quickshell/assets/scenes/bg-ember.svg
 new file mode 100644
-index 0000000..7bb09bc
+index 000000000..7bb09bc91
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/scenes/bg-ember.svg
 @@ -0,0 +1,11 @@
@@ -1792,7 +1810,7 @@ index 0000000..7bb09bc
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/scenes/bg-graphite.svg b/ryoku/hub/quickshell/assets/scenes/bg-graphite.svg
 new file mode 100644
-index 0000000..757828e
+index 000000000..757828e17
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/scenes/bg-graphite.svg
 @@ -0,0 +1,11 @@
@@ -1810,7 +1828,7 @@ index 0000000..757828e
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/scenes/bg-memento.svg b/ryoku/hub/quickshell/assets/scenes/bg-memento.svg
 new file mode 100644
-index 0000000..2f66bd2
+index 000000000..2f66bd2d8
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/scenes/bg-memento.svg
 @@ -0,0 +1,11 @@
@@ -1828,7 +1846,7 @@ index 0000000..2f66bd2
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/scenes/bg-metal.svg b/ryoku/hub/quickshell/assets/scenes/bg-metal.svg
 new file mode 100644
-index 0000000..8058b55
+index 000000000..8058b55d0
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/scenes/bg-metal.svg
 @@ -0,0 +1,11 @@
@@ -1846,7 +1864,7 @@ index 0000000..8058b55
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/scenes/bg-obsidian.svg b/ryoku/hub/quickshell/assets/scenes/bg-obsidian.svg
 new file mode 100644
-index 0000000..7f71f04
+index 000000000..7f71f0440
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/scenes/bg-obsidian.svg
 @@ -0,0 +1,11 @@
@@ -1864,7 +1882,7 @@ index 0000000..7f71f04
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/scenes/bg-signal.svg b/ryoku/hub/quickshell/assets/scenes/bg-signal.svg
 new file mode 100644
-index 0000000..041a682
+index 000000000..041a6824b
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/scenes/bg-signal.svg
 @@ -0,0 +1,11 @@
@@ -1882,7 +1900,7 @@ index 0000000..041a682
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/scenes/bg-storm.svg b/ryoku/hub/quickshell/assets/scenes/bg-storm.svg
 new file mode 100644
-index 0000000..2f48274
+index 000000000..2f482748e
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/scenes/bg-storm.svg
 @@ -0,0 +1,11 @@
@@ -1900,7 +1918,7 @@ index 0000000..2f48274
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/assets/scenes/bg-sutra.svg b/ryoku/hub/quickshell/assets/scenes/bg-sutra.svg
 new file mode 100644
-index 0000000..3b485d3
+index 000000000..3b485d3a2
 --- /dev/null
 +++ b/ryoku/hub/quickshell/assets/scenes/bg-sutra.svg
 @@ -0,0 +1,11 @@
@@ -1917,10 +1935,10 @@ index 0000000..3b485d3
 +</svg>
 \ No newline at end of file
 diff --git a/ryoku/hub/quickshell/components/Home.qml b/ryoku/hub/quickshell/components/Home.qml
-index 58a7b98..9078c76 100644
+index 763d840c1..e7a71a4dc 100644
 --- a/ryoku/hub/quickshell/components/Home.qml
 +++ b/ryoku/hub/quickshell/components/Home.qml
-@@ -45,11 +45,16 @@ Item {
+@@ -49,11 +49,16 @@ Item {
      readonly property bool needsYou: Updates.available || Attention.items.length > 0 || root.failures.length > 0
      readonly property string continuePage: {
          var id = Registry.resolve(root.hub.lastSection);
@@ -1938,16 +1956,16 @@ index 58a7b98..9078c76 100644
      function blockOn(id) { return root.f("blocks." + id, true) === true; }
      readonly property bool heroLeft: root.f("heroSide", "right") === "left"
  
-@@ -70,6 +75,8 @@ Item {
+@@ -74,6 +79,8 @@ Item {
      // the look is personalised in Card Studio, its own window, opened on a section: "design"
      // (the emblem editor), "picture", "adjust", "words", "layout", "badge", "submit" or "share"
      function customise(tab) {
 +        Progression.award("welcome");
 +        Progression.inspectProfile(ProfileStore.data);
-         Quickshell.execDetached(["ryoku-shell", "studio", "open", tab || "design"]);
+         Quickshell.execDetached(["ryoku-shell", "studio", "open", tab || "picture"]);
      }
  
-@@ -102,6 +109,7 @@ Item {
+@@ -110,6 +117,7 @@ Item {
          onJobChanged: {
              if (homeShare.job === "" && homeShare.last === "copy") {
                  root.shareDone = homeShare.error === "";
@@ -1955,7 +1973,7 @@ index 58a7b98..9078c76 100644
                  shareSaid.restart();
              }
          }
-@@ -117,6 +125,7 @@ Item {
+@@ -125,6 +133,7 @@ Item {
  
      // the card large, to read it whole; made the first time it is asked for
      function expandCard() {
@@ -1963,7 +1981,7 @@ index 58a7b98..9078c76 100644
          viewerLoader.active = true;
          if (viewerLoader.item)
              viewerLoader.item.open();
-@@ -445,6 +454,90 @@ Item {
+@@ -453,6 +462,90 @@ Item {
              width: flick.width
              height: Math.max(flick.height, column.y + column.height + LithicTokens.space.s5 + (root.hub.noticeInset || 0))
  
@@ -2054,7 +2072,7 @@ index 58a7b98..9078c76 100644
              HoverHandler {
                  id: pointer
                  enabled: root.depthOn
-@@ -600,10 +693,191 @@ Item {
+@@ -613,10 +706,191 @@ Item {
                  }
              }
  
@@ -2246,7 +2264,7 @@ index 58a7b98..9078c76 100644
                  visible: !root.preview
                  x: root.side + (root.hub.wide ? 0 : 40)
                  y: LithicTokens.space.s3
-@@ -630,7 +904,7 @@ Item {
+@@ -654,7 +928,7 @@ Item {
                  }
                  Plaque {
                      id: expandPlaque
@@ -2255,7 +2273,7 @@ index 58a7b98..9078c76 100644
                      anchors.rightMargin: LithicTokens.space.s2
                      anchors.verticalCenter: parent.verticalCenter
                      kind: "quiet"
-@@ -640,6 +914,30 @@ Item {
+@@ -664,6 +938,30 @@ Item {
                      accessibleName: I18n.tr("Show your system card large")
                      onClicked: root.expandCard()
                  }
@@ -2286,11 +2304,11 @@ index 58a7b98..9078c76 100644
                  Plaque {
                      id: binderPlaque
                      anchors.right: sharePlaque.left
-@@ -697,14 +995,23 @@ Item {
+@@ -719,14 +1017,23 @@ Item {
                      kind: "quiet"
                      small: true
                      glyph: "edit"
--                    text: topBar.width >= 420 ? I18n.tr("Customise") : ""
+-                    text: topBar.width >= 530 ? I18n.tr("Customise") : ""
 -                    accessibleName: I18n.tr("Customise")
 -                    onClicked: root.customise()
 +                    text: Progression.editMode ? I18n.tr("Finish") :
@@ -2313,7 +2331,7 @@ index 58a7b98..9078c76 100644
                  // the near plane: a little with the pointer
                  transform: Translate { x: root.tiltX * 4; y: root.tiltY * 2 }
                  x: root.roomy && root.heroLeft ? plate.width - root.side - width : root.side
-@@ -726,6 +1033,7 @@ Item {
+@@ -749,6 +1056,7 @@ Item {
                          width: parent.width
                          text: root.f("text.name", SysInfo.sysUser)
                          typeRole: root.width >= 640 ? "name" : "sentence"
@@ -2321,15 +2339,15 @@ index 58a7b98..9078c76 100644
                      }
                      Row {
                          spacing: LithicTokens.space.s3
-@@ -733,6 +1041,7 @@ Item {
+@@ -756,6 +1064,7 @@ Item {
                              anchors.baseline: clock.baseline
                              text: SysInfo.sysUser + "@" + SysInfo.sysHost
-                             typeRole: "mono"
-+                            font.family: Progression.fontFamily("hostname", Lithic.font.mono)
+                             typeRole: Tone.engraved ? "mono" : "detail"
++							font.family: Progression.fontFamily("hostname", Lithic.font.mono)
                              inkRole: "fg2"
                          }
                          Label {
-@@ -743,11 +1052,51 @@ Item {
+@@ -766,11 +1075,51 @@ Item {
                              numeric: true
                          }
                      }
@@ -2381,9 +2399,57 @@ index 58a7b98..9078c76 100644
                          inkRole: "fg2"
                          wrapMode: Text.Wrap
                          elide: Text.ElideNone
+@@ -935,44 +1284,10 @@ Item {
+                         text: I18n.tr("This computer")
+                         typeRole: "section"
+                     }
+-                    // the standing facts as a datasheet: keys in mono, one vein rule, values
+-                    Row {
++                    ComputerFacts {
++                        width: parent.width
+                         visible: root.blockOn("specs") && root.datasheet.length > 0
+-                        spacing: LithicTokens.space.s3
+-                        Column {
+-                            id: sheetKeys
+-                            Repeater {
+-                                model: root.datasheet
+-                                delegate: Label {
+-                                    required property var modelData
+-                                    height: Lithic.type.detail.lineHeight + LithicTokens.space.s1
+-                                    verticalAlignment: Text.AlignVCenter
+-                                    text: modelData.key
+-                                    typeRole: Tone.engraved ? "monoSm" : "detail"
+-                                    inkRole: Tone.engraved ? "fg3" : "fg2"
+-                                }
+-                            }
+-                        }
+-                        Rectangle {
+-                            opacity: Tone.engraved ? 1 : 0
+-                            width: Lithic.style.size.hairline
+-                            height: sheetKeys.height
+-                            color: Lithic.vein
+-                        }
+-                        Column {
+-                            Repeater {
+-                                model: root.datasheet
+-                                delegate: Label {
+-                                    required property var modelData
+-                                    width: Math.max(0, column.width - sheetKeys.width - 2 * LithicTokens.space.s3 - Lithic.style.size.hairline)
+-                                    height: Lithic.type.detail.lineHeight + LithicTokens.space.s1
+-                                    verticalAlignment: Text.AlignVCenter
+-                                    text: modelData.value
+-                                    typeRole: "detail"
+-                                    inkRole: "fg"
+-                                }
+-                            }
+-                        }
++                        rows: root.datasheet
+                     }
+                     Grid {
+                         id: readings
 diff --git a/ryoku/hub/quickshell/components/about/AchievementCard.qml b/ryoku/hub/quickshell/components/about/AchievementCard.qml
 new file mode 100644
-index 0000000..44faf1f
+index 000000000..44faf1f01
 --- /dev/null
 +++ b/ryoku/hub/quickshell/components/about/AchievementCard.qml
 @@ -0,0 +1,154 @@
@@ -2543,7 +2609,7 @@ index 0000000..44faf1f
 +}
 diff --git a/ryoku/hub/quickshell/components/about/AchievementReveal.qml b/ryoku/hub/quickshell/components/about/AchievementReveal.qml
 new file mode 100644
-index 0000000..ce9f4c9
+index 000000000..ce9f4c929
 --- /dev/null
 +++ b/ryoku/hub/quickshell/components/about/AchievementReveal.qml
 @@ -0,0 +1,165 @@
@@ -2714,7 +2780,7 @@ index 0000000..ce9f4c9
 +}
 diff --git a/ryoku/hub/quickshell/components/about/ArchiveSeal.qml b/ryoku/hub/quickshell/components/about/ArchiveSeal.qml
 new file mode 100644
-index 0000000..6b3fd0c
+index 000000000..6b3fd0c99
 --- /dev/null
 +++ b/ryoku/hub/quickshell/components/about/ArchiveSeal.qml
 @@ -0,0 +1,76 @@
@@ -2796,7 +2862,7 @@ index 0000000..6b3fd0c
 +}
 diff --git a/ryoku/hub/quickshell/components/about/BlackPrism.qml b/ryoku/hub/quickshell/components/about/BlackPrism.qml
 new file mode 100644
-index 0000000..e309d20
+index 000000000..e309d20da
 --- /dev/null
 +++ b/ryoku/hub/quickshell/components/about/BlackPrism.qml
 @@ -0,0 +1,34 @@
@@ -2834,9 +2900,43 @@ index 0000000..e309d20
 +        opacity: 0.22
 +    }
 +}
+diff --git a/ryoku/hub/quickshell/components/about/CardEditor.qml b/ryoku/hub/quickshell/components/about/CardEditor.qml
+index 6170f407d..c8685b0da 100644
+--- a/ryoku/hub/quickshell/components/about/CardEditor.qml
++++ b/ryoku/hub/quickshell/components/about/CardEditor.qml
+@@ -38,6 +38,7 @@ Dialog {
+     readonly property real bodyHeight: Math.max(380, (root.parent ? root.parent.height : 800) - 2 * Lithic.style.size.dialogMargin
+                                                      - root.topPadding - root.bottomPadding - 140)
+     property string imageError: ""
++    readonly property string heroError: Changes.error(root.bind("hero", root.heroFallback))
+     // a tier the Share tab's ladder previews on the card, or -1
+     property int previewTier: -1
+     // Copy and Save send the card still even when it moves: some chats refuse GIFs
+@@ -61,7 +62,10 @@ Dialog {
+     function val(key, fallback) {
+         return Changes.value(root.bind(key, fallback));
+     }
++    Component.onCompleted: Changes.ensureStore("card", Qt.resolvedUrl("CardStore.qml"))
++
+     function put(key, fallback, value, label) {
++        Changes.ensureStore("card", Qt.resolvedUrl("CardStore.qml"));
+         Changes.set(root.bind(key, fallback), value, label, root.pageId);
+     }
+ 
+@@ -535,8 +539,8 @@ Dialog {
+                         }
+                         Label {
+                             width: parent.width
+-                            visible: root.imageError.length > 0 || CardMedia.error !== ""
+-                            text: root.imageError || CardMedia.error
++                            visible: root.imageError.length > 0 || CardMedia.error !== "" || root.heroError !== ""
++                            text: root.imageError || CardMedia.error || root.heroError
+                             typeRole: "detail"
+                             ink: Lithic.jasper
+                             textFormat: Text.PlainText
 diff --git a/ryoku/hub/quickshell/components/about/ProfileStudio.qml b/ryoku/hub/quickshell/components/about/ProfileStudio.qml
 new file mode 100644
-index 0000000..c9a9f1c
+index 000000000..c9a9f1c5b
 --- /dev/null
 +++ b/ryoku/hub/quickshell/components/about/ProfileStudio.qml
 @@ -0,0 +1,433 @@
@@ -3275,7 +3375,7 @@ index 0000000..c9a9f1c
 +}
 diff --git a/ryoku/hub/quickshell/components/about/ProgressionTab.qml b/ryoku/hub/quickshell/components/about/ProgressionTab.qml
 new file mode 100644
-index 0000000..97e9074
+index 000000000..97e9074ad
 --- /dev/null
 +++ b/ryoku/hub/quickshell/components/about/ProgressionTab.qml
 @@ -0,0 +1,169 @@
@@ -3450,7 +3550,7 @@ index 0000000..97e9074
 +}
 diff --git a/ryoku/hub/quickshell/components/about/StickerArtwork.qml b/ryoku/hub/quickshell/components/about/StickerArtwork.qml
 new file mode 100644
-index 0000000..07067a2
+index 000000000..07067a2ab
 --- /dev/null
 +++ b/ryoku/hub/quickshell/components/about/StickerArtwork.qml
 @@ -0,0 +1,33 @@
@@ -3487,9 +3587,98 @@ index 0000000..07067a2
 +        ink: root.tint
 +    }
 +}
+diff --git a/ryoku/hub/quickshell/components/shells/ShellCatalog.qml b/ryoku/hub/quickshell/components/shells/ShellCatalog.qml
+index a1935b9e9..8edfd9e12 100644
+--- a/ryoku/hub/quickshell/components/shells/ShellCatalog.qml
++++ b/ryoku/hub/quickshell/components/shells/ShellCatalog.qml
+@@ -186,10 +186,14 @@ Item {
+         return null;
+     }
+ 
+-    function screenshots(card) { return Media.screenshots(card, root.mode); }
++    function screenshots(card) { return Media.screenshots(card, card && card.componentsOnly ? "bar" : root.mode); }
+ 
+     function isCurrent(c) {
+-        if (!c || c.id !== root.active || !root.wearable(c))
++        if (!c || !root.wearable(c) || root.missingPart(c) !== "")
++            return false;
++        if (c.componentsOnly)
++            return c.id === root.selectedBar;
++        if (c.id !== root.active)
+             return false;
+         if (root.mode !== "subshells")
+             return true;
+@@ -254,7 +258,9 @@ Item {
+             return I18n.tr("Update available");
+         if (desktop && root.mode === "subshells")
+             return I18n.tr("Complete desktop");
+-        return c.source === "shipped" ? I18n.tr("Comes with Ryoku") : I18n.tr("Installed");
++        if (c.componentsOnly && c.standaloneBar && root.mode === "subshells")
++            return I18n.tr("Standalone bar");
++        return c.installed ? I18n.tr("Installed") : I18n.tr("Available in RyoStore");
+     }
+ 
+     // an update comes first; the options of the style in use stay in their own section
+diff --git a/ryoku/hub/quickshell/components/shells/ShellDetailDialog.qml b/ryoku/hub/quickshell/components/shells/ShellDetailDialog.qml
+index b300ad3b0..196851c81 100644
+--- a/ryoku/hub/quickshell/components/shells/ShellDetailDialog.qml
++++ b/ryoku/hub/quickshell/components/shells/ShellDetailDialog.qml
+@@ -116,7 +116,7 @@ PictureDialog {
+         if (card.summary)
+             parts.push(card.summary);
+         if (card.category === "subshells")
+-            parts.push(catalog.mode === "bar"
++            parts.push(catalog.mode === "bar" || card.componentsOnly
+                 ? I18n.tr("The bar from this subshell. Choose its dock and launcher separately.")
+                 : I18n.tr("A complete desktop preset with its supported components"));
+         return parts.join(" ");
+diff --git a/ryoku/hub/quickshell/components/shells/ShellGallery.qml b/ryoku/hub/quickshell/components/shells/ShellGallery.qml
+index e07979bc6..b988a512a 100644
+--- a/ryoku/hub/quickshell/components/shells/ShellGallery.qml
++++ b/ryoku/hub/quickshell/components/shells/ShellGallery.qml
+@@ -127,7 +127,7 @@ Column {
+         if (c.summary)
+             parts.push(c.summary);
+         if (c.category === "subshells")
+-            parts.push(I18n.tr("A complete desktop with its own component preset"));
++            parts.push(c.componentsOnly ? I18n.tr("A standalone bar, not a complete desktop") : I18n.tr("A complete desktop with its own component preset"));
+         var blocked = root.catalog.blockedReason(c);
+         if (c.unavailable && c.unavailableReason)
+             parts.push(I18n.tr(c.unavailableReason));
+diff --git a/ryoku/hub/quickshell/components/shells/gallery.js b/ryoku/hub/quickshell/components/shells/gallery.js
+index 41b3fb500..e62640084 100644
+--- a/ryoku/hub/quickshell/components/shells/gallery.js
++++ b/ryoku/hub/quickshell/components/shells/gallery.js
+@@ -3,7 +3,7 @@
+ // retired items never reach the cards: the shells index and the catalogue mark them
+ function forMode(cards, mode) {
+     return cards.filter(function (card) {
+-        return mode === "subshells" ? card.category === "subshells" && !card.componentsOnly
++        return mode === "subshells" ? card.category === "subshells" && (!card.componentsOnly || card.standaloneBar === true)
+             : card.standaloneBar === true || card.source === "shipped";
+     });
+ }
+diff --git a/ryoku/hub/quickshell/components/shells/gallery.test.mjs b/ryoku/hub/quickshell/components/shells/gallery.test.mjs
+index c52bdf225..bdbaf60c9 100644
+--- a/ryoku/hub/quickshell/components/shells/gallery.test.mjs
++++ b/ryoku/hub/quickshell/components/shells/gallery.test.mjs
+@@ -7,10 +7,10 @@ const ctx = vm.createContext({});
+ const file = new URL("gallery.js", import.meta.url);
+ if (fs.existsSync(file)) vm.runInContext(fs.readFileSync(file, "utf8").replace(/^\.pragma .*$/gm, ""), ctx);
+ 
+-test("only explicitly independent subshell bars appear with bar designs", () => {
+-    const cards = [{ id: "thin", category: "subshells", standaloneBar: true, componentsOnly: true }, { id: "legacy", category: "subshells" }, { id: "modular", category: "subshells", standaloneBar: true }];
++test("independent bars are discoverable without treating component-only collections as desktops", () => {
++    const cards = [{ id: "thin", category: "subshells", standaloneBar: true, componentsOnly: true }, { id: "legacy", category: "subshells" }, { id: "modular", category: "subshells", standaloneBar: true }, { id: "widgets", category: "subshells", componentsOnly: true }];
+     assert.deepEqual(Array.from(ctx.forMode(cards, "bar"), c => c.id), ["thin", "modular"]);
+-    assert.deepEqual(Array.from(ctx.forMode(cards, "subshells"), c => c.id), ["legacy", "modular"]);
++    assert.deepEqual(Array.from(ctx.forMode(cards, "subshells"), c => c.id), ["thin", "legacy", "modular"]);
+ });
+ 
+ test("a mixed launcher is not marked as the complete subshell preset", () => {
 diff --git a/ryoku/hub/quickshell/pages/Achievements.qml b/ryoku/hub/quickshell/pages/Achievements.qml
 new file mode 100644
-index 0000000..30e033d
+index 000000000..30e033d1c
 --- /dev/null
 +++ b/ryoku/hub/quickshell/pages/Achievements.qml
 @@ -0,0 +1,64 @@
@@ -3558,7 +3747,7 @@ index 0000000..30e033d
 +    }
 +}
 diff --git a/ryoku/hub/quickshell/pages/KeepsakePage.qml b/ryoku/hub/quickshell/pages/KeepsakePage.qml
-index 7992dce..77122a3 100644
+index b84987f8c..105838bae 100644
 --- a/ryoku/hub/quickshell/pages/KeepsakePage.qml
 +++ b/ryoku/hub/quickshell/pages/KeepsakePage.qml
 @@ -8,6 +8,12 @@ Item {
@@ -3624,7 +3813,7 @@ index 7992dce..77122a3 100644
                  typeRole: "monoSm"
 diff --git a/ryoku/hub/quickshell/pages/KeepsakeSoundtrack.qml b/ryoku/hub/quickshell/pages/KeepsakeSoundtrack.qml
 new file mode 100644
-index 0000000..d33283a
+index 000000000..d33283a02
 --- /dev/null
 +++ b/ryoku/hub/quickshell/pages/KeepsakeSoundtrack.qml
 @@ -0,0 +1,35 @@
@@ -3665,7 +3854,7 @@ index 0000000..d33283a
 +}
 diff --git a/ryoku/hub/quickshell/pages/PointsShop.qml b/ryoku/hub/quickshell/pages/PointsShop.qml
 new file mode 100644
-index 0000000..81e0499
+index 000000000..81e049987
 --- /dev/null
 +++ b/ryoku/hub/quickshell/pages/PointsShop.qml
 @@ -0,0 +1,55 @@
@@ -3726,7 +3915,7 @@ index 0000000..81e0499
 +}
 diff --git a/ryoku/hub/quickshell/registry/progression.economy.test.mjs b/ryoku/hub/quickshell/registry/progression.economy.test.mjs
 new file mode 100644
-index 0000000..380c073
+index 000000000..380c07377
 --- /dev/null
 +++ b/ryoku/hub/quickshell/registry/progression.economy.test.mjs
 @@ -0,0 +1,66 @@
@@ -3798,7 +3987,7 @@ index 0000000..380c073
 +});
 diff --git a/ryoku/hub/quickshell/registry/progression.js b/ryoku/hub/quickshell/registry/progression.js
 new file mode 100644
-index 0000000..814b5d8
+index 000000000..814b5d8fa
 --- /dev/null
 +++ b/ryoku/hub/quickshell/registry/progression.js
 @@ -0,0 +1,742 @@
@@ -4546,7 +4735,7 @@ index 0000000..814b5d8
 +}
 diff --git a/ryoku/hub/quickshell/registry/progression.presentation.test.mjs b/ryoku/hub/quickshell/registry/progression.presentation.test.mjs
 new file mode 100644
-index 0000000..78a16dc
+index 000000000..78a16dc4f
 --- /dev/null
 +++ b/ryoku/hub/quickshell/registry/progression.presentation.test.mjs
 @@ -0,0 +1,130 @@
@@ -4682,7 +4871,7 @@ index 0000000..78a16dc
 +});
 diff --git a/ryoku/hub/quickshell/registry/progression.rebalance.test.mjs b/ryoku/hub/quickshell/registry/progression.rebalance.test.mjs
 new file mode 100644
-index 0000000..c9beeec
+index 000000000..c9beeec74
 --- /dev/null
 +++ b/ryoku/hub/quickshell/registry/progression.rebalance.test.mjs
 @@ -0,0 +1,143 @@
@@ -4831,7 +5020,7 @@ index 0000000..c9beeec
 +});
 diff --git a/ryoku/hub/quickshell/registry/progression.test.mjs b/ryoku/hub/quickshell/registry/progression.test.mjs
 new file mode 100644
-index 0000000..777cee6
+index 000000000..777cee66d
 --- /dev/null
 +++ b/ryoku/hub/quickshell/registry/progression.test.mjs
 @@ -0,0 +1,255 @@
@@ -5091,21 +5280,21 @@ index 0000000..777cee6
 +        assert.ok(item.glyph && item.category);
 +});
 diff --git a/ryoku/hub/quickshell/registry/registry.js b/ryoku/hub/quickshell/registry/registry.js
-index f28d638..ca62e91 100644
+index bb240952a..b78137bf6 100644
 --- a/ryoku/hub/quickshell/registry/registry.js
 +++ b/ryoku/hub/quickshell/registry/registry.js
-@@ -17,7 +17,7 @@ var categories = [
+@@ -25,7 +25,7 @@ var categories = [
      { id: "apps", label: "Apps", glyph: "apps",
-       pages: ["installed-apps", "default-apps", "startup-apps", "terminal", "screen-capture", "voice-typing", "add-ons"] },
+       pages: ["ryoku-apps", "oni-helper", "installed-apps", "default-apps", "startup-apps", "terminal", "screen-capture", "voice-typing", "add-ons"] },
      { id: "accounts", label: "Accounts", glyph: "group",
 -      pages: ["users", "sign-in"] },
 +      pages: ["users", "sign-in", "achievements", "points-shop"] },
      { id: "system", label: "System", glyph: "settings",
-       pages: ["power", "graphics", "performance", "time-language", "backup-import", "about"] },
+       pages: ["power", "graphics", "performance", "time-language", "backup-import", "system-check", "about"] },
      { id: "updates", label: "Updates", glyph: "system_update", pages: ["updates"] }
-@@ -117,6 +117,10 @@ var pages = {
+@@ -129,6 +129,10 @@ var pages = {
      "add-ons": { title: "Desktop add-ons", category: "apps", file: "AddOns",
-         keywords: ["add-ons", "addons", "desktop add-ons", "plugins", "extensions", "store", "ryostore", "bundles", "omarchy"] },
+         keywords: ["add-ons", "addons", "desktop add-ons", "plugins", "extensions", "omarchy"] },
  
 +    "achievements": { title: "Achievements & badges", category: "accounts", file: "Achievements",
 +        keywords: ["achievements", "badges", "trophies", "rewards"] },
@@ -5114,41 +5303,74 @@ index f28d638..ca62e91 100644
      "users": { title: "Users", category: "accounts", file: "Users",
          keywords: ["users", "accounts", "people", "password", "picture", "admin", "profiles"] },
      "sign-in": { title: "Sign-in & security", category: "accounts", file: "SignIn",
+diff --git a/ryoku/hub/quickshell/schema/subshells.js b/ryoku/hub/quickshell/schema/subshells.js
+index df079c7bf..6febdc178 100644
+--- a/ryoku/hub/quickshell/schema/subshells.js
++++ b/ryoku/hub/quickshell/schema/subshells.js
+@@ -1,9 +1,9 @@
+ .pragma library
+ 
+ var title = "Subshells";
+-var lead = "Choose a complete desktop bundle or one of its presets. Every part it brings can be mixed on its own afterward.";
++var lead = "Choose a complete desktop bundle, a standalone bar or one of the available presets. Every part can be mixed on its own afterward.";
+ var sections = [
+-    { id: "style", title: "Complete desktop" },
++    { id: "style", title: "Desktop bundles & bars" },
+     { id: "displays", title: "Show its bar on" },
+     { id: "presets", title: "Presets" },
+     { id: "options", title: "This subshell's settings" },
+@@ -11,11 +11,11 @@ var sections = [
+ ];
+ var rows = [
+     { id: "style-gallery", section: "style", label: "Subshell", template: true,
+-      detail: "Change the whole desktop to one you have",
+-      keywords: ["subshell", "complete desktop", "bundle", "shell"], names: "items" },
+-    { id: "browse-store", section: "style", label: "Get more subshells",
+-      detail: "Find them in Ryostore; each shows up here once you have it", control: "handoff",
+-      command: ["ryostore", "open", "subshells"], actionText: "Open Ryostore", keywords: ["store", "ryostore", "download", "more"] },
++      detail: "Install and apply a complete desktop bundle or standalone bar",
++      keywords: ["subshell", "complete desktop", "bundle", "shell", "install"], names: "items" },
++    { id: "browse-store", section: "style", label: "Browse RyoStore",
++      detail: "Find more desktop bundles and bars", control: "handoff",
++      command: ["ryostore", "open", "subshells"], actionText: "Open" },
+     { id: "presets-list", section: "presets", label: "Presets", template: true,
+       detail: "Apply a set of parts and settings a subshell brings",
+       keywords: ["preset", "presets", "layout", "look", "default"], names: "preset" }
 diff --git a/ryoku/shell/quickshell/shell/modules/desktop/DesktopContextMenu.qml b/ryoku/shell/quickshell/shell/modules/desktop/DesktopContextMenu.qml
-index 2cba035..e518de6 100644
+index cb83cf2c3..e518de6b5 100644
 --- a/ryoku/shell/quickshell/shell/modules/desktop/DesktopContextMenu.qml
 +++ b/ryoku/shell/quickshell/shell/modules/desktop/DesktopContextMenu.qml
 @@ -58,7 +58,7 @@ QtObject {
                run: () => icons.setHidden(!icons.hidden) },
              { divider: true },
              { label: I18n.tr("Change wallpaper…"), glyph: "wallpaper", shortcut: "Super+W",
--              run: () => Services.ShellState.requestSurfaceActive("wallpaper", null) },
+-              run: () => Services.ShellState.requestSurface("wallpaper", mon, undefined) },
 +              run: () => Services.ShellState.requestSurfaceActive("wallpaper", mon) },
              { label: I18n.tr("Display settings"), glyph: "monitor", run: () => Bus.run("hub open displays") },
              { label: I18n.tr("Settings"), glyph: "settings", run: () => Bus.run("hub open") }
          ];
 diff --git a/ryoku/shell/quickshell/shell/modules/desktop/DesktopPopupMenu.qml b/ryoku/shell/quickshell/shell/modules/desktop/DesktopPopupMenu.qml
-index a3e55c2..140119a 100644
+index 49245d98b..4e5f62cf3 100644
 --- a/ryoku/shell/quickshell/shell/modules/desktop/DesktopPopupMenu.qml
 +++ b/ryoku/shell/quickshell/shell/modules/desktop/DesktopPopupMenu.qml
 @@ -17,7 +17,7 @@ Item {
      anchors.fill: parent
  
      // The host surface is mapped and takes keys only while this is true.
--    readonly property bool showing: host._opening || pop.visible || sub.visible || dialog.visible
-+    readonly property bool showing: host._opening || host._after !== null || pop.visible || sub.visible || dialog.visible
+-    readonly property bool showing: host._opening || host._handoff || pop.visible || sub.visible || dialog.visible
++    readonly property bool showing: host._opening || host._handoff || host._after !== null || pop.visible || sub.visible || dialog.visible
  
      property bool _opening: false
-     property var rows: []
-@@ -58,6 +58,7 @@ Item {
+     // Held from the menu closing until its dialog is open. The menu hides
+@@ -63,6 +63,7 @@ Item {
          }
      }
      function close() {
 +        host._after = null;
          host._opening = false;
+         host._handoff = false;
          sub.close();
-         pop.close();
-@@ -114,9 +115,9 @@ Item {
+@@ -133,9 +134,9 @@ Item {
          onAboutToHide: sub.close()
          onClosed: {
              const after = host._after;

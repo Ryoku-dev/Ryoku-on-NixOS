@@ -1,0 +1,22 @@
+diff --git a/ryoku/shell/quickshell/shell/modules/kit/sections/tools/Source.qml b/ryoku/shell/quickshell/shell/modules/kit/sections/tools/Source.qml
+index 1ce46402c..6eed75d04 100644
+--- a/ryoku/shell/quickshell/shell/modules/kit/sections/tools/Source.qml
++++ b/ryoku/shell/quickshell/shell/modules/kit/sections/tools/Source.qml
+@@ -106,7 +106,7 @@ Item {
+     }
+ 
+     // previewFor lazily makes art for the selected file: an image is shown as-is,
+-    // a video gets a grabbed frame, an installer a extracted icon when it has one.
++    // a video gets a grabbed frame. Installers retain their generic preview.
+     function previewFor(item) {
+         if (!item) { root.previewPath = ""; root.previewForId = ""; return; }
+         if (root.previewForId === item.id)
+@@ -124,8 +124,6 @@ Item {
+         previewJob.environment = Spawn.env;
+         if (item.kind === "compress" && root.isVideo(item.path)) {
+             previewJob.command = ["bash", "-c", 'ffmpeg -nostdin -hide_banner -loglevel error -y -i "$1" -vf "thumbnail,scale=480:-2" -frames:v 1 "$2" 2>/dev/null && [ -s "$2" ] && echo "$2"', "_", item.path, out];
+-        } else if (/\.appimage$/i.test(item.path)) {
+-            previewJob.command = ["bash", "-c", 't=$(mktemp -d); (cd "$t" && "$1" --appimage-extract >/dev/null 2>&1); ic=$(find "$t/squashfs-root" -maxdepth 2 \( -name "*.png" -o -name "*.svg" \) 2>/dev/null | head -n1); [ -z "$ic" ] && [ -f "$t/squashfs-root/.DirIcon" ] && ic="$t/squashfs-root/.DirIcon"; if [ -n "$ic" ]; then cp -f "$ic" "$2" 2>/dev/null && echo "$2"; fi; rm -rf "$t"', "_", item.path, out];
+         } else {
+             root.previewBusy = false;
+             return;

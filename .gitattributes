@@ -30,14 +30,17 @@ nix/patches/hyperion-card-progression.patch -whitespace
 nix/patches/hyperion-ryostore-catalog-migration.patch -whitespace
 nix/patches/hyperion-ryostore-license.patch -whitespace
 nix/patches/hyperion-ryomarket-nixos.patch -whitespace
-nix/patches/hyperion-december-desktop.patch -whitespace
-nix/patches/hyperion-retired-mjw.patch -whitespace
 nix/patches/hyperion-media-runtime.patch -whitespace
 nix/patches/hyperion-settings-provider.patch -whitespace
-nix/patches/hyperion-release-hub.patch -whitespace
 nix/patches/hyperion-renderer-fallback.patch -whitespace
-nix/patches/hyperion-materialize-umbriel.patch -whitespace
 nix/patches/quickshell-fileview-watcher.patch -whitespace
 
 # Preserve whitespace in the mirrored handbook Markdown sources.
 website/docs/sources/** -whitespace
+
+nix/patches/hyperion-cli-nixos.patch -whitespace
+nix/patches/hyperion-hub-nixos.patch -whitespace
+nix/patches/hyperion-desktop-nixos.patch -whitespace
+nix/patches/hyperion-ryostore-rolling-catalogue.patch -whitespace
+nix/patches/hyperion-ryostore-widget-presets.patch -whitespace
+nix/patches/hyperion-tools-preview.patch -whitespace

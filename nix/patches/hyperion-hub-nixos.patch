@@ -1,0 +1,136 @@
+diff --git a/vendor/ryoku-wm/detect.go b/vendor/ryoku-wm/detect.go
+index 6fbb39c44..4c99b9056 100644
+--- a/vendor/ryoku-wm/detect.go
++++ b/vendor/ryoku-wm/detect.go
+@@ -441,12 +441,24 @@ func desktopEntryLaunches(body []byte, bin, launcher string) bool {
+ // from: SDDM's configured SessionDir first, then the XDG data dirs every
+ // greeter scans. A var so a test can point the scan at a sandbox tree.
+ var sessionEntryDirs = func() []string {
+-	dirs := []string{"/usr/local/share/wayland-sessions", "/usr/share/wayland-sessions"}
++	dirs := []string{}
++
++	// Use the actual SDDM session directory configured by NixOS.
++	if d := strings.TrimSpace(os.Getenv("RYOKU_SDDM_SESSION_DIR")); d != "" {
++		dirs = append(dirs, d)
++	}
++
++	dirs = append(dirs,
++		"/usr/local/share/wayland-sessions",
++		"/usr/share/wayland-sessions",
++	)
++
+ 	for _, d := range filepath.SplitList(os.Getenv("XDG_DATA_DIRS")) {
+ 		if d != "" {
+ 			dirs = append(dirs, filepath.Join(d, "wayland-sessions"))
+ 		}
+ 	}
++
+ 	return dirs
+ }
+ 
+@@ -457,12 +469,34 @@ var sessionEntryDirs = func() []string {
+ // from a checkout has its binary and its config tree but may still have no
+ // compositor and no greeter entry, and the promise is then false.
+ func SessionGap(name string) string {
+-	if _, err := exec.LookPath(compositorBins[name]); err != nil {
++	bin := compositorBins[name]
++	if bin == "" {
++		return "compositor"
++	}
++
++	dirs := sessionEntryDirs()
++
++	// NixOS uses Ryoku-specific session wrappers.
++	// Their Nix store closures already contain the compositor,
++	// so it doesn't need to be available through the user's PATH.
++	nixosEntry := "ryoku-" + name + ".desktop"
++
++	for _, dir := range dirs {
++		path := filepath.Join(dir, nixosEntry)
++		if info, err := os.Stat(path); err == nil && !info.IsDir() {
++			return ""
++		}
++	}
++
++	// Standard distribution sessions still require the compositor
++	// executable to be available in PATH.
++	if _, err := exec.LookPath(bin); err != nil {
+ 		return "compositor"
+ 	}
+ 	if SessionOffered(name, sessionEntryDirs()) {
+ 		return ""
+ 	}
++
+ 	return "entry"
+ }
+ 
+diff --git a/wm.go b/wm.go
+index 614906c28..b48289286 100644
+--- a/wm.go
++++ b/wm.go
+@@ -90,15 +90,18 @@ func wmList() error {
+ 	for _, name := range wm.Providers() {
+ 		pkg := wmPackage(name)
+ 		deployed := wmDeployed(name)
+-		plan := wm.VariantInstallFor(name, deployed)
+-		available := plan != wm.VariantUnavailable
++		available, installed, requiresUpgrade := deployed, deployed, false
++		if os.Getenv("RYOKU_NIX_SYSTEM_BRIDGE") != "1" {
++			plan := wm.VariantInstallFor(name, deployed)
++			available, installed, requiresUpgrade = plan != wm.VariantUnavailable, pkgInstalled(pkg), plan == wm.VariantUpgrade
++		}
+ 		p := wmProvider{
+ 			Name:            name,
+ 			Package:         pkg,
+ 			ConfigDir:       wm.ConfigDir(name),
+-			Installed:       pkgInstalled(pkg),
++			Installed:       installed,
+ 			Available:       available,
+-			RequiresUpgrade: plan == wm.VariantUpgrade,
++			RequiresUpgrade: requiresUpgrade,
+ 			Selectable:      wmSelectable(available, deployed),
+ 			Deployed:        deployed,
+ 			Active:          detection.Live && name == detection.Name,
+@@ -156,16 +159,19 @@ func wmPreview(name string) error {
+ 	}
+ 	store := desktopStorePath()
+ 	deployed := wmDeployed(name)
+-	plan := wm.VariantInstallFor(name, deployed)
+-	available := plan != wm.VariantUnavailable
++	available, installed, requiresUpgrade := deployed, deployed, false
++	if os.Getenv("RYOKU_NIX_SYSTEM_BRIDGE") != "1" {
++		plan := wm.VariantInstallFor(name, deployed)
++		available, installed, requiresUpgrade = plan != wm.VariantUnavailable, pkgInstalled(wmPackage(name)), plan == wm.VariantUpgrade
++	}
+ 	out := wmPreviewReport{
+ 		Target:          name,
+ 		Active:          wm.Detect().Name,
+ 		Package:         wmPackage(name),
+ 		ConfigDir:       wm.ConfigDir(name),
+-		Installed:       pkgInstalled(wmPackage(name)),
++		Installed:       installed,
+ 		Available:       available,
+-		RequiresUpgrade: plan == wm.VariantUpgrade,
++		RequiresUpgrade: requiresUpgrade,
+ 		Selectable:      wmSelectable(available, deployed),
+ 		PackageSource:   wm.CompositorPackageSource(name).Description,
+ 		Deployed:        deployed,
+@@ -186,7 +192,7 @@ func wmPreview(name string) error {
+ 	// compositor, not the target, and best-effort: a box without its package
+ 	// manager (or with no active compositor) simply carries no reclaim block and
+ 	// the sheet reads that as nothing to remove.
+-	if out.Active != "" && out.Active != name {
++	if os.Getenv("RYOKU_NIX_SYSTEM_BRIDGE") != "1" && out.Active != "" && out.Active != name {
+ 		if rs, err := wm.Reclaim(out.Active, name); err == nil {
+ 			out.Reclaim = &rs
+ 		}
+@@ -204,6 +210,9 @@ func wmKnown(name string) bool {
+ }
+ 
+ func pkgUnavailableReason(pkg string) string {
++	if os.Getenv("RYOKU_NIX_SYSTEM_BRIDGE") == "1" {
++		return "The NixOS generation must include the compositor, its provider and its Ryoku login session."
++	}
+ 	out, err := exec.Command("ryoku-host", "pkg", "why", pkg).Output()
+ 	if err != nil {
+ 		return ""

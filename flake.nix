@@ -5,7 +5,7 @@
     ryokuUpstream.follows = "ryokuHyperion";
     # This tested Hyperion revision is an ancestor of Arch unstable-dev.
     # Advance it independently after rebasing the NixOS-specific patches.
-    ryokuHyperion.url = "github:Ryoku-dev/ryoku/1275af127286299d58b923498cfd527d86210ec4";
+    ryokuHyperion.url = "github:Ryoku-dev/ryoku/a54190351d265fce981ffaa496f8c19ae9e7ca3c";
     ryokuHyperion.inputs.bibataMaterialSrc.follows = "bibataMaterialSrc";
     ryokuHyperion.inputs.skwdWall.inputs.nixpkgs.follows = "ryokuHyperion/nixpkgs";
     umbriel = {
@@ -23,11 +23,6 @@
     };
     ryostoreUnified = {
       url = "git+https://github.com/Ryoku-dev/ryostore-app.git?ref=unstable-dev";
-      flake = false;
-    };
-
-    hyperionRyomanagerSrc = {
-      url = "github:Ryoku-dev/ryomanager/2eb028929d4e58e45c780d1db8fcce8653deb38a";
       flake = false;
     };
 
@@ -80,7 +75,7 @@
     };
   };
 
-  outputs = { self, umbriel, umbrielRyokuSrc, ryokuUpstream, ryokuHyperion, ryomarket, ryostoreUnified, hyperionRyomanagerSrc, hyperionRyotunesSrc, hyperionRyoport, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
+  outputs = { self, umbriel, umbrielRyokuSrc, ryokuUpstream, ryokuHyperion, ryomarket, ryostoreUnified, hyperionRyotunesSrc, hyperionRyoport, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
     let
       version =
         builtins.replaceStrings
@@ -198,20 +193,9 @@
         pkgs = hyperionPkgs;
       };
 
-      # Backport the provider capability contract without moving the rest of Hyperion.
-      hyperionWmContract = target: ''
-        for file in action.go caps.go state.go; do
-          cp "${umbrielRyokuSrc}/ryoku/wm/$file" "${target}/$file"
-        done
-      '';
-      hyperionWmProvider = name: package: package.overrideAttrs (old: {
-        postPatch = (old.postPatch or "") + hyperionWmContract "ryoku/wm" + ''
-          substituteInPlace ryoku/wm/${name}/caps.go \
-            --replace-fail 'wm.CapWindowFloat,' $'wm.CapWindowFloat,\n\twm.CapWindowPlace,'
-        '';
-      });
-      hyperionWmHyprland = hyperionWmProvider "hyprland" hyperionRyoku.wmHyprland;
-      hyperionWmNiri = hyperionWmProvider "niri" hyperionRyoku.wmNiri;
+      # The upstream providers now include the window-placement contract.
+      hyperionWmHyprland = hyperionRyoku.wmHyprland;
+      hyperionWmNiri = hyperionRyoku.wmNiri;
 
       # Ignore callbacks from retired FileView watchers without changing Qt versions.
       hyperionQuickshell = hyperionPkgs.quickshell.overrideAttrs (old: {
@@ -251,7 +235,7 @@
       # Deliver the standalone store through the existing module. The shell
       # still uses the legacy CLI for its internal runtime commands.
       hyperionRetired = [ hyperionRyoku.ryomotion ];
-      hyperionModuleApps = [ hyperionRyoku.ryomarket ];
+      hyperionModuleApps = [ ];
       lithicAppIcons = ./nix/assets/lithic-app-icons;
       # Replace package icons without rebuilding or changing the app binaries.
       withLithicIcon = package: name: iconID: sizes:
@@ -269,34 +253,9 @@
             install -Dm644 "${lithicAppIcons}/${name}-${toString size}.png" "$destination"
           '') sizes;
         };
-      hyperionRyomanager = (import (ryokuHyperion.outPath + "/nix/packages/ryomanager.nix") {
-        pkgs = hyperionPkgs;
-        ryomanagerSrc = hyperionRyomanagerSrc;
-      }).overrideAttrs (old: {
-        version = "0.2.0";
-        __intentionallyOverridingVersion = true;
-        npmDeps = hyperionPkgs.fetchNpmDeps {
-          src = "${hyperionRyomanagerSrc}/frontend";
-          hash = "sha256-8ckiUUOZA9t5M8BDCRO8hXGNFOPmATO5cc9E7p7DMy4=";
-        };
-      });
-      hyperionRyoManager = (withLithicIcon hyperionRyomanager "ryomanager" "ryomanager" [ 32 64 128 256 512 ]).overrideAttrs (old: {
-        buildCommand = old.buildCommand + ''
-          rm "$out/bin/ryomanager"
-          ln -s ${hyperionPkgs.writeShellScript "ryomanager" ''
-            unset LD_LIBRARY_PATH
-            # GTK can commit a shared-memory buffer without an acquire point
-            # after NVIDIA EGL enables explicit sync on Umbriel.
-            if [[ :''${XDG_CURRENT_DESKTOP,,}: == *:umbriel:* &&
-                  -n $WAYLAND_DISPLAY && -n $DISPLAY && -z $GDK_BACKEND &&
-                  -e /sys/module/nvidia/version ]]; then
-              export GDK_BACKEND=x11
-              export WEBKIT_DISABLE_DMABUF_RENDERER="''${WEBKIT_DISABLE_DMABUF_RENDERER:-1}"
-            fi
-            exec ${hyperionRyomanager}/bin/ryomanager "$@"
-          ''} "$out/bin/ryomanager"
-        '';
-      });
+      # Upstream now packages RyoManager as a native Qt application.
+      hyperionRyomanager = hyperionRyoku.ryomanager;
+      hyperionRyoManager = withLithicIcon hyperionRyomanager "ryomanager" "ryomanager" [ 32 64 128 256 512 ];
       hyperionWaifu2x = withLithicIcon hyperionRyoku.waifu2x "waifu2x-ncnn-vulkan" "waifu2x-ncnn-vulkan" [ ];
       hyperionQmkHid = withLithicIcon hyperionRyoku.qmkHid "qmk-hid" "qmk-hid" [ ];
 
@@ -346,7 +305,7 @@
             --replace-fail '@hyperion@' "$out/bin/.ryoku-hyperion-host"
           chmod +x "$out/bin/ryoku-host"
         '';
-        postPatch = (old.postPatch or "") + hyperionWmContract "vendor/ryoku-wm" + ''
+        postPatch = (old.postPatch or "") + ''
           cp ${./ryoku/cli/internal/sys/lithic.go} internal/sys/lithic.go
           # The pinned CLI only wires the original ryoku skill.
           cp ${./ryoku/cli/internal/vault/wire.go} internal/vault/wire.go
@@ -356,12 +315,7 @@
           [ (toString hyperionDesktopData) ]
           old.installPhase;
         patches = (old.patches or [ ]) ++ [
-          ./nix/patches/hyperion-wm-switch-nixos.patch
-          ./nix/patches/hyperion-wm-declarative-switch.patch
-          ./nix/patches/hyperion-wm-sessions-nixos.patch
-          ./nix/patches/hyperion-retired-mjw.patch
-          ./nix/patches/hyperion-materialize-umbriel.patch
-          ./nix/patches/hyperion-cli-lithic.patch
+          ./nix/patches/hyperion-cli-nixos.patch
         ];
         doCheck = true;
         checkPhase = ''
@@ -372,11 +326,12 @@
         '';
       });
 
-      # Keep the pinned Hyperion store on the rolling catalogue until its source is repinned.
+      # NixOS follows the rolling catalogue and activates preset widget rosters.
       hyperionRyostore = hyperionRyoku.ryostore.overrideAttrs (old: {
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-ryostore-license.patch
           ./nix/patches/hyperion-ryostore-rolling-catalogue.patch
+          ./nix/patches/hyperion-ryostore-widget-presets.patch
         ];
         postPatch = (old.postPatch or "") + ''
           substituteInPlace shell_kinds_test.go \
@@ -386,7 +341,7 @@
         doCheck = true;
         checkPhase = ''
           runHook preCheck
-          go test -mod=vendor -run 'Test(NixOSRollingCatalogue|ShellCatalog|Legacy|ModifiedLegacy|ShellsRequire|ProductEntry|Unified|ExpiredSnapshot|RetainedLegacy|WarmCannot|ExplicitLegacy)' .
+          go test -mod=vendor -run 'Test(NixOSRollingCatalogue|PresetEnablesWidgetRoster|ShellsApplyPresetNamingDesktopWidgetsAppliesTheRest|ShellCatalog|Legacy|ModifiedLegacy|ShellsRequire|ProductEntry|Unified|ExpiredSnapshot|RetainedLegacy|WarmCannot|ExplicitLegacy)' .
           runHook postCheck
         '';
       });
@@ -421,12 +376,11 @@ EOF
           [ (toString hyperionDesktopData) ]
           old.installPhase;
         patches = (old.patches or [ ]) ++ [
-          ./nix/patches/hyperion-wm-sessions-nixos.patch
-          ./nix/patches/hyperion-hub-declarative-switch.patch
+          ./nix/patches/hyperion-hub-nixos.patch
           ./nix/patches/hyperion-hub-go-security.patch
           ./nix/patches/hyperion-media-runtime-test.patch
         ];
-        postPatch = (old.postPatch or "") + hyperionWmContract "vendor/ryoku-wm" + ''
+        postPatch = (old.postPatch or "") + ''
           substituteInPlace lock.go \
             --replace-fail 'exec.Command("pkexec", selfExe(), "lock", "apply-greeter", slug, strconv.FormatBool(clock24h))' \
               'exec.Command("pkexec", "/run/current-system/sw/bin/ryoku-sddm-theme-apply", slug, strconv.FormatBool(clock24h))'
@@ -449,9 +403,8 @@ EOF
       # Restore local progression without replacing upstream Card Studio or account routes.
       hyperionDesktopData = hyperionRyoku.desktopData.overrideAttrs (old: {
         patches = (old.patches or [ ]) ++ [
-          ./nix/patches/hyperion-december-desktop.patch
-          ./nix/patches/hyperion-release-hub.patch
-          ./nix/patches/hyperion-home-facts.patch
+          ./nix/patches/hyperion-desktop-nixos.patch
+          ./nix/patches/hyperion-tools-preview.patch
         ];
         postPatch = (old.postPatch or "") + ''
           # The Hyperion pin predates Qylock's render-loop and DPMS fixes.
@@ -468,11 +421,6 @@ EOF
           # trying to enable a mutable upstream user unit.
           substituteInPlace "$phone/HubStore.qml" \
             --replace-fail '"enable", "--now", "ryoku-hub-mobile.service"' '"start", "ryoku-hub-mobile.service"'
-
-            # Newer Lithic has its own RowPlane, which shadows the sidebar's.
-            cards=ryoku/shell/quickshell/shell/modules/sidebar/cards
-            mv "$cards/RowPlane.qml" "$cards/PagePlane.qml"
-            sed -i 's/\bRowPlane\b/PagePlane/g' "$cards/PageRow.qml" "$cards/RadioRow.qml"
 
           for file in \
             ryoku/hub/quickshell/pages/WindowBehaviour.qml \
@@ -519,7 +467,7 @@ EOF
         buildPhase = builtins.replaceStrings
           [ (toString hyperionRyoku.desktopData) ] [ (toString hyperionDesktopData) ]
           old.buildPhase;
-        postPatch = (old.postPatch or "") + hyperionWmContract "ryoku/shell/ipc/vendor/ryoku-wm" + ''
+        postPatch = (old.postPatch or "") + ''
           # The shell daemon runs from the Nix store, so its resolver bridge
           # must use the packaged NixOS helper instead of an FHS fallback.
           substituteInPlace ryoku/shell/ipc/folders.go \
@@ -581,8 +529,7 @@ EOF
         postPatch = (old.postPatch or "") + ''
           cp -r ${./docs/lithic/library/qml/Lithic}/. qml/Lithic/
           cp ${./docs/lithic/library/qml/CMakeLists.txt} qml/CMakeLists.txt
-          substituteInPlace qml/Lithic/Disclosure.qml \
-            --replace-fail '    Accessible.expanded: open' '    Accessible.description: open ? "Expanded" : "Collapsed"'
+
         '';
         postInstall = (old.postInstall or "") + ''
           # Ui imports spatial.js through a filesystem-relative URL.
