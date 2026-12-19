@@ -10,7 +10,7 @@ additional implementation detail.
 
 The rolling NixOS branch now tracks Hyperion 2.0.4 at upstream commit
 `a54190351`. This brings the 2.0.3 and 2.0.4 desktop changes into the native
-NixOS package set. The independent NixOS release version remains 2.0.2.
+NixOS package set. The NixOS release version is now 2.0.4.
 
 #### Kit and desktop
 
