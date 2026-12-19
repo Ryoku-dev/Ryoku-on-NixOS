@@ -242,7 +242,6 @@ file = "data/presets/demo-manga.json"
 	}
 }
 
-<<<<<<< port (main)
 func TestPresetEnablesWidgetRoster(t *testing.T) {
 	f := newShellFixture(t)
 	f.addShipped("orpheus", shippedTOML("orpheus"))
@@ -271,13 +270,26 @@ func TestPresetEnablesWidgetRoster(t *testing.T) {
 	preset.Components["desktopWidgets"] = "missing"
 	if err := writeSubshellSelections(item, preset, false); err == nil {
 		t.Fatal("unknown set accepted")
-=======
-// Chroma's preset names its desktop widget set. Widgets are switched on per
-// widget, not by one setting, so the apply skips that kind and writes the
-// rest instead of failing with "cannot be selected", and the preset then
-// reads as the one in use.
+	}
+}
+
+// A preset activates its widget roster alongside its single-selection parts.
 func TestShellsApplyPresetNamingDesktopWidgetsAppliesTheRest(t *testing.T) {
 	f, _ := namedPresetFixture(t)
+	f.addShipped("demo", defaultPresetTOML("demo", `
+[[provides.preset]]
+id = "demo-manga"
+name = "Manga"
+file = "data/presets/demo-manga.json"
+
+[[provides.desktopWidgets]]
+id = "demo-widgets"
+widget = "qml/Scene.qml"
+roster = "qml/roster.json"
+`))
+	writeShellTestFile(t, filepath.Join(f.shipped, "subshells", "demo", "qml", "roster.json"),
+		`[{"id":"clock","prefix":"demoClock","label":"Clock","kind":"clock","sizes":[]}]`, 0o644)
+	f.writeConfig("widgets.json", map[string]any{"demoClockEnabled": false})
 	writeShellTestFile(t, filepath.Join(f.shipped, "subshells", "demo", "data", "presets", "demo-manga.json"),
 		`{"components":{"bar":"demo","launcher":"demo-search","desktopWidgets":"demo-widgets"}}`, 0o644)
 	if err := runInternal([]string{"shells-apply", "demo", "demo-manga"}); err != nil {
@@ -287,7 +299,14 @@ func TestShellsApplyPresetNamingDesktopWidgetsAppliesTheRest(t *testing.T) {
 		t.Fatalf("preset parts not written: shell=%v launcher=%v", shell, launcher)
 	}
 	components := map[string]string{"bar": "demo", "launcher": "demo-search", "desktopWidgets": "demo-widgets"}
-	if !presetSelected(components, readShellSelections()) {
+	if widgets := f.readConfig("widgets.json"); widgets["demoClockEnabled"] != true {
+		t.Fatalf("widget set not enabled: %v", widgets)
+	}
+	item, err := installedPresetItem("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !presetSelected(components, readShellSelections(), item.Shell) {
 		t.Fatal("the applied preset does not read as selected")
 	}
 	// a kind components.json does not know is still refused
@@ -295,6 +314,5 @@ func TestShellsApplyPresetNamingDesktopWidgetsAppliesTheRest(t *testing.T) {
 		`{"components":{"launcher":"demo-search","nosuchkind":"x"}}`, 0o644)
 	if err := runInternal([]string{"shells-apply", "demo", "demo-manga"}); err == nil {
 		t.Fatal("a preset naming an unknown kind applied")
->>>>>>> upstream Ryoku 2.0.4 (a541903)
 	}
 }
