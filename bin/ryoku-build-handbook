@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+import argparse
+import html
+import json
+import posixpath
+import re
+import shutil
+import subprocess
+import tempfile
+import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import unquote, urlsplit, urlunsplit
+
+from markdown_it import MarkdownIt
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = "https://github.com/Ryoku-dev/NixOS-Documentation"
+GROUPS = [
+    ("Getting started", [
+        ("start-here", "Choose the right starting point, even if you've never used Linux."),
+        ("before-you-install", "Prepare your computer, check compatibility and back up your files."),
+        ("install", "Add Ryoku to an existing flake-based NixOS system."),
+        ("install-from-iso", "Install from the bootable image and understand the disk requirements."),
+    ]),
+    ("Make it yours", [
+        ("first-boot", "Find your way around the desktop and Ryoku Hub."),
+        ("personalise", "Change your appearance, bars, launchers and desktop experience."),
+        ("applications", "Understand packages and keep your favourite apps installed."),
+    ]),
+    ("NixOS reference", [
+        ("updates", "Update Ryoku, rebuild your system and understand generations."),
+        ("commands", "Commands for managing, testing and diagnosing your system."),
+        ("glossary", "Understand the language of NixOS without assuming prior knowledge."),
+    ]),
+    ("Help and recovery", [
+        ("faq", "Answers to the questions people actually ask."),
+        ("troubleshooting", "Diagnose login, desktop, audio and display problems."),
+        ("recovery", "Return to a working configuration when something breaks."),
+        ("contributing", "Help keep the handbook clear, useful and accurate."),
+    ]),
+]
+ALIASES = {"guides/install-on-nixos.md": "guides/install.md"}
+KEYWORDS = {
+    "recovery": "rollback roll back previous generation restore revert rescue",
+    "install-from-iso": "usb bootable image iso disk partition secure boot uefi",
+    "applications": "packages software programs install apps",
+    "personalise": "customise customize themes wallpaper bar subshell",
+    "troubleshooting": "fix problems black screen broken login bug audio display",
+    "updates": "upgrade updater rebuild generation channel ryoku update",
+}
+
+md = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
+escape = html.escape
+
+
+@dataclass
+class Topic:
+    slug: str
+    path: Path
+    title: str
+    group: str
+    description: str
+    markdown: str
+
+
+def text_of(token):
+    return "".join(t.content for t in token.children or [] if t.type in {
+        "text", "code_inline", "softbreak", "hardbreak", "image"
+    }) or token.content
+
+
+def slugify(value):
+    value = unicodedata.normalize("NFKC", value).lower()
+    value = re.sub(r"[^\w\- ]", "", value).strip().replace(" ", "-")
+    return re.sub(r"-+", "-", value) or "section"
+
+
+def clean_markdown(topic):
+    data = topic.markdown
+    data = re.sub(r"(?m)^\[← Back to the handbook\]\([^)]+\)\s*\n", "", data)
+    data = re.sub(r"\n---\s*\n\[← All topics\][^\n]*\s*$", "\n", data)
+
+    if topic.slug == "install":
+        data = re.sub(
+            r"(?ms)^# Installing from a USB drive\s*\n.*?(?=^## After installation)",
+            "## Installing from a USB drive\n\n"
+            "For the bootable image, follow [Installing from a USB drive](install-from-iso.md). "
+            "It covers the disk-erasure warning and installation steps.\n\n",
+            data,
+            count=1,
+        )
+
+    if topic.slug == "updates" and "Switch lanes with " in data and "### Stable and unstable" in data:
+        data = re.sub(
+            r"(?ms)^### Stable and unstable\s*\n.*?(?=^## Applying your own NixOS changes)",
+            "### The update channel\n\n"
+            "> **Current NixOS port:** Ryoku on NixOS uses one rolling branch, "
+            "main. The former stable and unstable channel instructions do not apply "
+            "to this release. See the [maintained NixOS update reference]"
+            "(https://github.com/Ryoku-dev/Ryoku-on-NixOS/blob/main/docs/nixos.md#updating) "
+            "if you need to migrate an older installation.\n\n",
+            data,
+            count=1,
+        )
+    return data
+
+
+def fence(tokens, idx, options, env):
+    token = tokens[idx]
+    lang = token.info.strip().split()[0] if token.info.strip() else "text"
+    code = re.sub(r" +(?=\n|$)", lambda m: "&#32;" * len(m.group()), escape(token.content))
+    return (
+        '<div class="handbook-code">'
+        f'<span class="code-language">{escape(lang)}</span>'
+        '<button type="button" class="copy" aria-label="Copy code">Copy</button>'
+        f'<pre><code class="language-{escape(lang)}">{code}</code></pre></div>\n'
+    )
+
+
+md.renderer.rules["fence"] = fence
+
+
+def nav(is_faq=False):
+    docs_current = "" if is_faq else ' aria-current="page"'
+    faq_current = ' aria-current="page"' if is_faq else ""
+    return f'''<a href="../install.html">Install</a><a href="../showroom.html">Showroom</a>
+      <a href="index.html"{docs_current}>Docs</a><a href="faq.html"{faq_current}>FAQ</a>
+      <a href="../patch-notes.html">Changelog</a><a href="https://ryoku.dev/">Ryoku</a>
+      <a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub ↗</a>'''
+
+
+def page(title, description, content, is_faq=False):
+    return f'''<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#12110f">
+  <meta name="description" content="{escape(description)}">
+  <title>{escape(title)} · Ryoku on NixOS</title>
+  <link rel="stylesheet" href="../hyperion.css">
+  <link rel="stylesheet" href="../handbook.css">
+  <link rel="icon" href="../assets/sigil.svg" type="image/svg+xml">
+  <script type="module" src="../js/site.js"></script>
+  <script type="module" src="../js/handbook.js"></script>
+</head>
+<body class="handbook-body">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="../" aria-label="Ryoku on NixOS home"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <button class="nav-toggle" aria-expanded="false" aria-controls="navigation" type="button">Menu</button>
+    <nav id="navigation" class="nav" aria-label="Primary navigation">{nav(is_faq)}</nav>
+  </header>
+  {content}
+  <footer class="handbook-footer">
+    <a class="brand" href="../"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <nav aria-label="Footer">
+      <a href="index.html">Handbook</a><a href="faq.html">FAQ</a>
+      <a href="{REPO}">Source repository</a><a href="LICENSE.txt">GPL-3.0</a>
+      <a href="https://discord.gg/xvr69NRsmt">Discord ↗</a>
+    </nav>
+  </footer>
+</body>
+</html>
+'''
+
+
+def search(compact=False):
+    placeholder = "Find a topic…" if compact else "Search guides, commands, questions…"
+    return f'''<div class="handbook-search">
+      <form class="handbook-search-form" role="search">
+        <label class="search-label" for="handbook-search">Search documentation</label>
+        <input id="handbook-search" class="handbook-query" type="search" placeholder="{placeholder}" autocomplete="off" aria-controls="handbook-results">
+        <kbd>/</kbd>
+      </form>
+      <div class="handbook-results" id="handbook-results" hidden>
+        <p class="search-status" role="status" aria-live="polite"></p>
+        <ul class="search-results"></ul>
+      </div>
+    </div>'''
+
+
+def topic_groups(topics):
+    group_names = [group for group, _ in GROUPS]
+    return [(group, [topic for topic in topics if topic.group == group]) for group in group_names]
+
+
+def sidebar(topics, current):
+    chunks = []
+    for group, members in topic_groups(topics):
+        links = "".join(
+            f'<a href="{topic.slug}.html"'
+            + (' aria-current="page"' if topic.slug == current else "")
+            + f'>{escape(topic.title)}</a>'
+            for topic in members
+        )
+        if links:
+            chunks.append(f'<div class="handbook-nav-group"><h2>{escape(group)}</h2>{links}</div>')
+    return f'''<aside class="handbook-sidebar">
+      <a class="handbook-back" href="index.html">← All documentation</a>
+      {search(compact=True)}
+      <button class="handbook-nav-toggle" type="button" aria-expanded="false" aria-controls="handbook-topics">Browse topics +</button>
+      <nav id="handbook-topics" aria-label="Documentation topics" class="handbook-nav">{''.join(chunks)}</nav>
+    </aside>'''
+
+
+def landing(topics, revision):
+    groups = []
+    for group, members in topic_groups(topics):
+        links = "".join(f'''<a class="handbook-topic" href="{topic.slug}.html">
+          <span><strong>{escape(topic.title)}</strong><span>{escape(topic.description)}</span></span>
+          <span class="topic-arrow" aria-hidden="true">↗</span></a>''' for topic in members)
+        if links:
+            groups.append(f'<section class="handbook-category"><h2>{escape(group)}</h2>{links}</section>')
+    content = f'''<main id="main">
+    <section class="handbook-hero">
+      <div class="handbook-hero-inner">
+        <div>
+          <p class="eyebrow">Ryoku on NixOS</p>
+          <h1>The handbook.</h1>
+          <p>From the first installation to the desktop you make your own. Guides, reference material and help with NixOS, all in one place.</p>
+          <a class="button primary" href="start-here.html">Start here <span>↗</span></a>
+        </div>
+        <div class="handbook-hero-search">{search()}</div>
+      </div>
+    </section>
+    <div class="handbook-index">
+      {''.join(groups)}
+    </div>
+    <div class="handbook-source-line">
+      <span>Maintained by the Ryoku NixOS community.</span>
+      <a href="{REPO}/tree/{revision}">Handbook source ↗</a>
+    </div>
+  </main>'''
+    return page("Documentation", "Guides, frequently asked questions and NixOS documentation for Ryoku.", content)
+
+
+def rewrite_link(value, topic, lookup, source, out):
+    parts = urlsplit(value)
+    if parts.scheme or parts.netloc or not parts.path:
+        return value
+    rel = posixpath.normpath(posixpath.join(topic.path.parent.as_posix(), unquote(parts.path)))
+    rel = ALIASES.get(rel, rel)
+    if rel == "README.md":
+        target = "index.html"
+    elif rel in lookup:
+        target = lookup[rel] + ".html"
+    elif rel.startswith("assets/") and (source / rel).is_file():
+        target = "media/" + rel.removeprefix("assets/")
+        dest = out / target
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source / rel, dest)
+    else:
+        raise ValueError(f"{topic.path}: unresolved source link {value}")
+    return urlunsplit(("", "", target, parts.query, parts.fragment))
+
+
+def article(topic, topics, lookup, source, out, revision):
+    tokens = md.parse(clean_markdown(topic))
+    toc = []
+    sections = []
+    counts = {}
+    current = {"title": topic.title, "section": "", "url": topic.slug + ".html", "text": ""}
+    sections.append(current)
+    current["keywords"] = KEYWORDS.get(topic.slug, "")
+    body_tokens = []
+    index = 0
+    first_title = True
+    while index < len(tokens):
+        token = tokens[index]
+        if token.type == "heading_open":
+            inline, closing = tokens[index + 1:index + 3]
+            title = text_of(inline)
+            if first_title and token.tag == "h1":
+                first_title = False
+                index += 3
+                continue
+            first_title = False
+            level = max(2, int(token.tag[1]))
+            token.tag = closing.tag = f"h{level}"
+            base = slugify(title)
+            counts[base] = counts.get(base, 0) + 1
+            anchor = base if counts[base] == 1 else f"{base}-{counts[base] - 1}"
+            token.attrSet("id", anchor)
+            toc.append((anchor, title, level))
+            current = {"title": topic.title, "section": title, "url": topic.slug + ".html#" + anchor, "text": ""}
+            sections.append(current)
+            body_tokens.extend([token, inline, closing])
+            index += 3
+            continue
+        if token.type == "inline":
+            current["text"] += " " + text_of(token)
+        elif token.type in ("fence", "code_block"):
+            current["text"] += " " + token.content
+        elif token.type == "blockquote_open":
+            nearby = " ".join(text_of(t) for t in tokens[index + 1:index + 6] if t.type == "inline").lower()
+            if any(word in nearby for word in ("warning", "disk-erasing", "read first")):
+                token.attrSet("class", "handbook-warning")
+        body_tokens.append(token)
+        index += 1
+
+    for token in body_tokens:
+        if token.type == "inline":
+            for child in token.children or []:
+                if child.type in ("link_open", "image"):
+                    attr = "href" if child.type == "link_open" else "src"
+                    if value := child.attrGet(attr):
+                        child.attrSet(attr, rewrite_link(value, topic, lookup, source, out))
+
+    body = md.renderer.render(body_tokens, md.options, {})
+    outlines = "".join(f'<a class="toc-level-{level}" href="#{anchor}">{escape(title)}</a>'
+                       for anchor, title, level in toc)
+    position = topics.index(topic)
+    neighbours = []
+    if position:
+        previous = topics[position - 1]
+        neighbours.append(f'<a href="{previous.slug}.html"><small>Previous</small><strong>← {escape(previous.title)}</strong></a>')
+    if position + 1 < len(topics):
+        following = topics[position + 1]
+        neighbours.append(f'<a href="{following.slug}.html"><small>Next</small><strong>{escape(following.title)} →</strong></a>')
+    content = f'''<main id="main" class="handbook-layout">
+    {sidebar(topics, topic.slug)}
+    <article class="handbook-article">
+      <header class="handbook-article-head">
+        <a class="handbook-breadcrumb" href="index.html">Documentation</a><span aria-hidden="true"> › </span><span>{escape(topic.group)}</span>
+        <h1>{escape(topic.title)}</h1>
+      </header>
+      <nav class="handbook-mobile-toc" aria-label="On this page"><details><summary>On this page</summary>{outlines}</details></nav>
+      <div class="handbook-prose">{body}</div>
+      <nav class="handbook-next" aria-label="Related topics">{''.join(neighbours)}</nav>
+      <div class="handbook-attribution">
+        <a href="{REPO}/blob/{revision}/{topic.path.as_posix()}">View source ↗</a>
+        <a href="{REPO}/edit/main/{topic.path.as_posix()}">Improve this page ↗</a>
+        <a href="sources/{topic.path.as_posix()}.txt">Markdown source</a>
+      </div>
+    </article>
+    <aside class="handbook-outline"><h2>On this page</h2><nav aria-label="On this page">{outlines}</nav></aside>
+  </main>'''
+    for section in sections:
+        section["text"] = " ".join(section["text"].split())
+    return page(topic.title, topic.description, content, topic.slug == "faq"), sections
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Render the Ryoku NixOS handbook into the website.")
+    parser.add_argument("source", type=Path, help="Checkout of Ryoku-dev/NixOS-Documentation")
+    args = parser.parse_args()
+    source = args.source.resolve()
+    revision = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
+    paths = {p.stem: p.relative_to(source) for p in sorted((source / "guides").glob("*.md"))}
+    paths["contributing"] = Path("CONTRIBUTING.md")
+    if len(paths) <= 1 or not (source / "LICENSE").is_file():
+        raise SystemExit("Source is not the documentation checkout.")
+
+    topics = []
+    order = [(group, key, description) for group, members in GROUPS for key, description in members if key in paths]
+    ordered = {entry[1] for entry in order}
+    order.extend(("NixOS reference", slug, "") for slug in paths if slug not in ordered)
+    for group, key, description in order:
+        path = paths[key]
+        original = (source / path).read_text()
+        headings = md.parse(original)
+        title = next((text_of(headings[i + 1]) for i, token in enumerate(headings) if token.type == "heading_open" and token.tag == "h1"), key.replace("-", " ").title())
+        if not description:
+            description = next((text_of(token) for token in headings if token.type == "inline" and "Back to the handbook" not in token.content and token.content != title), title)[:140]
+        topics.append(Topic(key, path, title, group, description, original))
+    lookup = {t.path.as_posix(): t.slug for t in topics}
+    destination = ROOT / "website" / "docs"
+    with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
+        out = Path(temporary) / "docs"
+        out.mkdir()
+        (out / "index.html").write_text(landing(topics, revision))
+        entries = []
+        for topic in topics:
+            rendered, sections = article(topic, topics, lookup, source, out, revision)
+            (out / (topic.slug + ".html")).write_text(rendered)
+            entries.extend(sections)
+            original = out / "sources" / (topic.path.as_posix() + ".txt")
+            original.parent.mkdir(parents=True, exist_ok=True)
+            original.write_text(topic.markdown)
+        shutil.copyfile(source / "LICENSE", out / "LICENSE.txt")
+        (out / "search.json").write_text(json.dumps(entries, ensure_ascii=False, separators=(",", ":")) + "\n")
+        (out / "source.json").write_text(json.dumps({
+            "repository": REPO, "revision": revision, "topics": [topic.slug for topic in topics]
+        }, indent=2) + "\n")
+        if destination.exists():
+            if not (destination / "source.json").exists():
+                raise SystemExit("Refusing to overwrite an unmanaged documentation directory.")
+            shutil.rmtree(destination)
+        shutil.move(out, destination)
+    print(f"Rendered {len(topics)} topics and {len(entries)} searchable sections from {revision[:12]}.")
+
+
+if __name__ == "__main__":
+    main()

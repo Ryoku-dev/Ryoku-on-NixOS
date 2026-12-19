@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#12110f">
+  <meta name="description" content="Prepare your computer, check compatibility and back up your files.">
+  <title>Before you install · Ryoku on NixOS</title>
+  <link rel="stylesheet" href="../hyperion.css">
+  <link rel="stylesheet" href="../handbook.css">
+  <link rel="icon" href="../assets/sigil.svg" type="image/svg+xml">
+  <script type="module" src="../js/site.js"></script>
+  <script type="module" src="../js/handbook.js"></script>
+</head>
+<body class="handbook-body">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="../" aria-label="Ryoku on NixOS home"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <button class="nav-toggle" aria-expanded="false" aria-controls="navigation" type="button">Menu</button>
+    <nav id="navigation" class="nav" aria-label="Primary navigation"><a href="../install.html">Install</a><a href="../showroom.html">Showroom</a>
+      <a href="index.html" aria-current="page">Docs</a><a href="faq.html">FAQ</a>
+      <a href="../patch-notes.html">Changelog</a><a href="https://ryoku.dev/">Ryoku</a>
+      <a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub ↗</a></nav>
+  </header>
+  <main id="main" class="handbook-layout">
+    <aside class="handbook-sidebar">
+      <a class="handbook-back" href="index.html">← All documentation</a>
+      <div class="handbook-search">
+      <form class="handbook-search-form" role="search">
+        <label class="search-label" for="handbook-search">Search documentation</label>
+        <input id="handbook-search" class="handbook-query" type="search" placeholder="Find a topic…" autocomplete="off" aria-controls="handbook-results">
+        <kbd>/</kbd>
+      </form>
+      <div class="handbook-results" id="handbook-results" hidden>
+        <p class="search-status" role="status" aria-live="polite"></p>
+        <ul class="search-results"></ul>
+      </div>
+    </div>
+      <button class="handbook-nav-toggle" type="button" aria-expanded="false" aria-controls="handbook-topics">Browse topics +</button>
+      <nav id="handbook-topics" aria-label="Documentation topics" class="handbook-nav"><div class="handbook-nav-group"><h2>Getting started</h2><a href="start-here.html">Start here</a><a href="before-you-install.html" aria-current="page">Before you install</a><a href="install.html">Install Ryoku on NixOS</a><a href="install-from-iso.html">Installing from a USB drive</a></div><div class="handbook-nav-group"><h2>Make it yours</h2><a href="first-boot.html">Your first 10 minutes</a><a href="personalise.html">Make Ryoku yours</a><a href="applications.html">Apps and software</a></div><div class="handbook-nav-group"><h2>NixOS reference</h2><a href="updates.html">Updates and rebuilds</a><a href="commands.html">Commands that matter</a><a href="glossary.html">Words explained simply</a></div><div class="handbook-nav-group"><h2>Help and recovery</h2><a href="faq.html">Questions people have actually asked</a><a href="troubleshooting.html">Fix common problems</a><a href="recovery.html">Recovering a broken system</a><a href="contributing.html">Contributing to the Ryoku on NixOS handbook</a></div></nav>
+    </aside>
+    <article class="handbook-article">
+      <header class="handbook-article-head">
+        <a class="handbook-breadcrumb" href="index.html">Documentation</a><span aria-hidden="true"> › </span><span>Getting started</span>
+        <h1>Before you install</h1>
+      </header>
+      <nav class="handbook-mobile-toc" aria-label="On this page"><details><summary>On this page</summary><a class="toc-level-2" href="#step-1-decide-what-youre-installing">Step 1. Decide what you&#x27;re installing</a><a class="toc-level-2" href="#step-2-back-up-your-important-files">Step 2. Back up your important files</a><a class="toc-level-2" href="#step-3-check-your-computer">Step 3. Check your computer</a><a class="toc-level-2" href="#step-4-choose-a-sensible-first-experiment">Step 4. Choose a sensible first experiment</a><a class="toc-level-2" href="#step-5-know-how-to-get-help">Step 5. Know how to get help</a><a class="toc-level-2" href="#next">Next</a></details></nav>
+      <div class="handbook-prose"><p>A few minutes of preparation can save hours of confusion later, especially if your current computer still has Windows and everything you care about on it.</p>
+<h2 id="step-1-decide-what-youre-installing">Step 1. Decide what you're installing</h2>
+<p>There are two different jobs:</p>
+<ul>
+<li><strong>Installing NixOS</strong> replaces or adds an operating system. Depending on the options you choose, this may erase a disk.</li>
+<li><strong>Installing Ryoku onto NixOS</strong> changes an existing NixOS configuration. Our recommended installer does <strong>not</strong> partition disks or change your bootloader.</li>
+</ul>
+<p>Don't mix these two up. If you're still on Windows, you need a working NixOS installation first, unless you're using the separate Ryoku installer ISO.</p>
+<h2 id="step-2-back-up-your-important-files">Step 2. Back up your important files</h2>
+<p>Copy your photos, documents, projects, browser recovery information and anything else you cannot replace onto a separate drive or trusted backup service as if you are completely erasing Windows, these files will be gone forever unless you are formatting in NTFS which is only recommended for experienced users and isn't covered here in any of this documentation.</p>
+<blockquote>
+<p><strong>Important:</strong> An extra partition on the same drive is not an independent backup. The Ryoku ISO will erase the disk you select in its installer. Manual partitioning can be done via Disk Manager on Windows and a TTY session before the .iso installation.</p>
+</blockquote>
+<h2 id="step-3-check-your-computer">Step 3. Check your computer</h2>
+<p>Ryoku on NixOS currently targets modern <strong>64-bit x86 PCs</strong> with <strong>UEFI</strong> firmware. The repo supports Hyprland and Niri Wayland sessions. Below are the recommended specs for a PC/ Laptop to be able to run Ryoku at 1080p with animations, blur etc with enough headroom to comfortably do other things on the PC. NixOS' recommended specs are alot lower however, Ryoku is a full feature rich shell that was made for modern and powerful PC's.</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Minimum</th>
+<th>Recommended</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Processor</td>
+<td>R3 2200G, i3 8th Gen</td>
+<td>R5 5500G, i5 10th Gen</td>
+</tr>
+<tr>
+<td>Memory</td>
+<td>8GB DDR4</td>
+<td>16GB DDR4</td>
+</tr>
+<tr>
+<td>Storage</td>
+<td>64GB SSD</td>
+<td>128GB SSD</td>
+</tr>
+<tr>
+<td>Graphics</td>
+<td>GTX 1060, RX 560</td>
+<td>GTX 1660, Raedon 680M</td>
+</tr>
+<tr>
+<td>Firmware</td>
+<td>UEFI</td>
+<td>UEFI</td>
+</tr>
+</tbody>
+</table>
+<h2 id="step-4-choose-a-sensible-first-experiment">Step 4. Choose a sensible first experiment</h2>
+<ul>
+<li><strong>Safest for learning:</strong> Try ordinary NixOS in a virtual machine or on a spare computer. Graphics heavy Wayland desktops may be slower or behave differently in a VM.</li>
+<li><strong>Best for a real desktop:</strong> Use a dedicated spare SSD so the Windows drive can remain untouched if you intend on dual booting.</li>
+<li><strong>Existing flake-based NixOS:</strong> Go straight to the <a href="install.html">Ryoku guided installer</a>.</li>
+<li><strong>Ryoku ISO:</strong> Read the <a href="install-from-iso.html">.iso install</a> first.</li>
+</ul>
+<h2 id="step-5-know-how-to-get-help">Step 5. Know how to get help</h2>
+<p>Keep a second device handy like a mobile phone etc so you can read troubleshooting instructions if your desktop cannot open. Join the <a href="https://discord.gg/xvr69NRsmt">Ryoku Discord</a> if you need help from the projects developers, maintainers and contributors.</p>
+<h2 id="next">Next</h2>
+<p>Ready and already on NixOS? Follow <a href="install.html">Install on NixOS</a>. Still on Windows? Use the <a href="https://nixos.org/manual/nixos/stable/#sec-installation">official NixOS manual</a> to install the operating system before moving on.</p>
+</div>
+      <nav class="handbook-next" aria-label="Related topics"><a href="start-here.html"><small>Previous</small><strong>← Start here</strong></a><a href="install.html"><small>Next</small><strong>Install Ryoku on NixOS →</strong></a></nav>
+      <div class="handbook-attribution">
+        <a href="https://github.com/Ryoku-dev/NixOS-Documentation/blob/a86917950766cbe02912baec5eb2d0f28507d46f/guides/before-you-install.md">View source ↗</a>
+        <a href="https://github.com/Ryoku-dev/NixOS-Documentation/edit/main/guides/before-you-install.md">Improve this page ↗</a>
+        <a href="sources/guides/before-you-install.md.txt">Markdown source</a>
+      </div>
+    </article>
+    <aside class="handbook-outline"><h2>On this page</h2><nav aria-label="On this page"><a class="toc-level-2" href="#step-1-decide-what-youre-installing">Step 1. Decide what you&#x27;re installing</a><a class="toc-level-2" href="#step-2-back-up-your-important-files">Step 2. Back up your important files</a><a class="toc-level-2" href="#step-3-check-your-computer">Step 3. Check your computer</a><a class="toc-level-2" href="#step-4-choose-a-sensible-first-experiment">Step 4. Choose a sensible first experiment</a><a class="toc-level-2" href="#step-5-know-how-to-get-help">Step 5. Know how to get help</a><a class="toc-level-2" href="#next">Next</a></nav></aside>
+  </main>
+  <footer class="handbook-footer">
+    <a class="brand" href="../"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <nav aria-label="Footer">
+      <a href="index.html">Handbook</a><a href="faq.html">FAQ</a>
+      <a href="https://github.com/Ryoku-dev/NixOS-Documentation">Source repository</a><a href="LICENSE.txt">GPL-3.0</a>
+      <a href="https://discord.gg/xvr69NRsmt">Discord ↗</a>
+    </nav>
+  </footer>
+</body>
+</html>

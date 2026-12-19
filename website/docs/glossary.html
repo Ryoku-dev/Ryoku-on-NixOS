@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#12110f">
+  <meta name="description" content="Understand the language of NixOS without assuming prior knowledge.">
+  <title>Words explained simply · Ryoku on NixOS</title>
+  <link rel="stylesheet" href="../hyperion.css">
+  <link rel="stylesheet" href="../handbook.css">
+  <link rel="icon" href="../assets/sigil.svg" type="image/svg+xml">
+  <script type="module" src="../js/site.js"></script>
+  <script type="module" src="../js/handbook.js"></script>
+</head>
+<body class="handbook-body">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="../" aria-label="Ryoku on NixOS home"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <button class="nav-toggle" aria-expanded="false" aria-controls="navigation" type="button">Menu</button>
+    <nav id="navigation" class="nav" aria-label="Primary navigation"><a href="../install.html">Install</a><a href="../showroom.html">Showroom</a>
+      <a href="index.html" aria-current="page">Docs</a><a href="faq.html">FAQ</a>
+      <a href="../patch-notes.html">Changelog</a><a href="https://ryoku.dev/">Ryoku</a>
+      <a class="nav-github" href="https://github.com/Ryoku-dev/Ryoku-on-NixOS">GitHub ↗</a></nav>
+  </header>
+  <main id="main" class="handbook-layout">
+    <aside class="handbook-sidebar">
+      <a class="handbook-back" href="index.html">← All documentation</a>
+      <div class="handbook-search">
+      <form class="handbook-search-form" role="search">
+        <label class="search-label" for="handbook-search">Search documentation</label>
+        <input id="handbook-search" class="handbook-query" type="search" placeholder="Find a topic…" autocomplete="off" aria-controls="handbook-results">
+        <kbd>/</kbd>
+      </form>
+      <div class="handbook-results" id="handbook-results" hidden>
+        <p class="search-status" role="status" aria-live="polite"></p>
+        <ul class="search-results"></ul>
+      </div>
+    </div>
+      <button class="handbook-nav-toggle" type="button" aria-expanded="false" aria-controls="handbook-topics">Browse topics +</button>
+      <nav id="handbook-topics" aria-label="Documentation topics" class="handbook-nav"><div class="handbook-nav-group"><h2>Getting started</h2><a href="start-here.html">Start here</a><a href="before-you-install.html">Before you install</a><a href="install.html">Install Ryoku on NixOS</a><a href="install-from-iso.html">Installing from a USB drive</a></div><div class="handbook-nav-group"><h2>Make it yours</h2><a href="first-boot.html">Your first 10 minutes</a><a href="personalise.html">Make Ryoku yours</a><a href="applications.html">Apps and software</a></div><div class="handbook-nav-group"><h2>NixOS reference</h2><a href="updates.html">Updates and rebuilds</a><a href="commands.html">Commands that matter</a><a href="glossary.html" aria-current="page">Words explained simply</a></div><div class="handbook-nav-group"><h2>Help and recovery</h2><a href="faq.html">Questions people have actually asked</a><a href="troubleshooting.html">Fix common problems</a><a href="recovery.html">Recovering a broken system</a><a href="contributing.html">Contributing to the Ryoku on NixOS handbook</a></div></nav>
+    </aside>
+    <article class="handbook-article">
+      <header class="handbook-article-head">
+        <a class="handbook-breadcrumb" href="index.html">Documentation</a><span aria-hidden="true"> › </span><span>NixOS reference</span>
+        <h1>Words explained simply</h1>
+      </header>
+      <nav class="handbook-mobile-toc" aria-label="On this page"><details><summary>On this page</summary><a class="toc-level-2" href="#nixos">NixOS</a><a class="toc-level-2" href="#ryoku">Ryoku</a><a class="toc-level-2" href="#terminal">Terminal</a><a class="toc-level-2" href="#command">Command</a><a class="toc-level-2" href="#package">Package</a><a class="toc-level-2" href="#configuration">Configuration</a><a class="toc-level-2" href="#declarative">Declarative</a><a class="toc-level-2" href="#flake">Flake</a><a class="toc-level-2" href="#rebuild">Rebuild</a><a class="toc-level-2" href="#generation">Generation</a><a class="toc-level-2" href="#window-manager">Window manager</a><a class="toc-level-2" href="#wayland">Wayland</a><a class="toc-level-2" href="#shell">Shell</a><a class="toc-level-2" href="#ryostore">Ryostore</a><a class="toc-level-2" href="#iso">ISO</a><a class="toc-level-2" href="#bootloader">Bootloader</a><a class="toc-level-2" href="#root-sudo">Root / sudo</a><a class="toc-level-2" href="#more-questions">More questions?</a></details></nav>
+      <div class="handbook-prose"><p>List of words used within this documentation with simple explanations.</p>
+<h2 id="nixos">NixOS</h2>
+<p>The operating system underneath Ryoku. Think of it as the part that does the job Windows or other Linux distros normally do.</p>
+<h2 id="ryoku">Ryoku</h2>
+<p>The shell/ UI and connected tools you see and interact with on top of NixOS.</p>
+<h2 id="terminal">Terminal</h2>
+<p>A Terminal Emulator where you type commands instead of clicking through menus. <strong>PowerShell</strong> is a similar app on Windows.</p>
+<h2 id="command">Command</h2>
+<p>A written instruction for your computer. <code>pwd</code>, for example, asks the terminal to show the folder you're in.</p>
+<h2 id="package">Package</h2>
+<p>An application or another piece of software. Firefox is a package, but background tools can be packages too.</p>
+<h2 id="configuration">Configuration</h2>
+<p>The settings that describe what your computer should have and how it should behave.</p>
+<h2 id="declarative">Declarative</h2>
+<p>You describe the end result you want rather than manually applying each change one at a time. NixOS then works towards that declared result when you rebuild.</p>
+<h2 id="flake">Flake</h2>
+<p>A Nix project definition that connects configuration and dependency versions. The <code>flake.nix</code> file says what to build, and <code>flake.lock</code> records the specific dependency revisions used.</p>
+<h2 id="rebuild">Rebuild</h2>
+<p>A NixOS process that turns your configuration into an actual system setup.</p>
+<h2 id="generation">Generation</h2>
+<p>A saved version of your NixOS system configuration. Generations can be useful when returning to a setup that worked, but <strong>they are not backups of your personal files</strong>.</p>
+<h2 id="window-manager">Window manager</h2>
+<p>The part that arranges and moves windows. Ryoku supports <strong>Hyprland</strong> and <strong>Niri</strong>.</p>
+<h2 id="wayland">Wayland</h2>
+<p>The display system used by Ryoku. It helps applications draw their windows and interact with your mouse and keyboard.</p>
+<h2 id="shell">Shell</h2>
+<p>Depending on context, either the <strong>terminal's command interpreter</strong> (such as Fish or Zsh) or the <strong>graphical Ryoku shell</strong> that draws desktop components. Same word, different jobs. Naturally, computers thought this would be clear.</p>
+<h2 id="ryostore">Ryostore</h2>
+<p>A catalogue of Ryoku themes and customisation products. It is not the same thing as NixOS' package manager.</p>
+<h2 id="iso">ISO</h2>
+<p>An image file used to make bootable installation media, usually a USB drive or CD.</p>
+<h2 id="bootloader">Bootloader</h2>
+<p>The menu or program that starts the operating system when you turn your PC on.</p>
+<h2 id="root-sudo">Root / sudo</h2>
+<p>Administrator level access. <code>sudo</code> runs a command with elevated permissions. Don't paste an unknown <code>sudo</code> command simply because an online comment recommends it.</p>
+<h2 id="more-questions">More questions?</h2>
+<p>Read the <a href="faq.html">FAQ</a> or head back to <a href="start-here.html">Start here</a>.</p>
+</div>
+      <nav class="handbook-next" aria-label="Related topics"><a href="commands.html"><small>Previous</small><strong>← Commands that matter</strong></a><a href="faq.html"><small>Next</small><strong>Questions people have actually asked →</strong></a></nav>
+      <div class="handbook-attribution">
+        <a href="https://github.com/Ryoku-dev/NixOS-Documentation/blob/a86917950766cbe02912baec5eb2d0f28507d46f/guides/glossary.md">View source ↗</a>
+        <a href="https://github.com/Ryoku-dev/NixOS-Documentation/edit/main/guides/glossary.md">Improve this page ↗</a>
+        <a href="sources/guides/glossary.md.txt">Markdown source</a>
+      </div>
+    </article>
+    <aside class="handbook-outline"><h2>On this page</h2><nav aria-label="On this page"><a class="toc-level-2" href="#nixos">NixOS</a><a class="toc-level-2" href="#ryoku">Ryoku</a><a class="toc-level-2" href="#terminal">Terminal</a><a class="toc-level-2" href="#command">Command</a><a class="toc-level-2" href="#package">Package</a><a class="toc-level-2" href="#configuration">Configuration</a><a class="toc-level-2" href="#declarative">Declarative</a><a class="toc-level-2" href="#flake">Flake</a><a class="toc-level-2" href="#rebuild">Rebuild</a><a class="toc-level-2" href="#generation">Generation</a><a class="toc-level-2" href="#window-manager">Window manager</a><a class="toc-level-2" href="#wayland">Wayland</a><a class="toc-level-2" href="#shell">Shell</a><a class="toc-level-2" href="#ryostore">Ryostore</a><a class="toc-level-2" href="#iso">ISO</a><a class="toc-level-2" href="#bootloader">Bootloader</a><a class="toc-level-2" href="#root-sudo">Root / sudo</a><a class="toc-level-2" href="#more-questions">More questions?</a></nav></aside>
+  </main>
+  <footer class="handbook-footer">
+    <a class="brand" href="../"><span class="brand-mark">力</span><span>Ryoku <small>on NixOS</small></span></a>
+    <nav aria-label="Footer">
+      <a href="index.html">Handbook</a><a href="faq.html">FAQ</a>
+      <a href="https://github.com/Ryoku-dev/NixOS-Documentation">Source repository</a><a href="LICENSE.txt">GPL-3.0</a>
+      <a href="https://discord.gg/xvr69NRsmt">Discord ↗</a>
+    </nav>
+  </footer>
+</body>
+</html>
