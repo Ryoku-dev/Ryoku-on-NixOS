@@ -8,77 +8,135 @@ additional implementation detail.
 
 ### Hyperion 2.0.4 upstream sync (2026-12-19)
 
-Hyperion 2.0.4 is now integrated into the rolling NixOS branch, bringing the
-latest desktop, Store and wallpaper changes together with native NixOS
-packaging. This is an upstream desktop sync, not a new standalone NixOS release.
+The rolling NixOS branch now tracks Hyperion 2.0.4 at upstream commit
+`a54190351`. This brings the 2.0.3 and 2.0.4 desktop changes into the native
+NixOS package set. The independent NixOS release version remains 2.0.2.
 
-#### Added
+#### Kit and desktop
 
-- Kit Tools (`Super + K`) brings local installer discovery, a manual file
-  picker, image and video previews, live progress and media compression with a
-  Discord size target. Installer support depends on the host and file format.
-- The optional RyoManager package follows upstream's new native Qt
-  implementation.
-- Ryogami's updated wallpaper picker includes the latest transition catalogue
-  and shared desktop shader resources.
+- Kit gains a Tools tab, accessible with `Super + K`, for working with local
+  installers and compressing media.
+- Tools automatically discovers supported files, shows an auto-detection cue,
+  and provides a manual file picker and refresh control.
+- Dedicated install and compression pages show media previews, feedback and
+  live progress while jobs run. Compression includes a Discord size target.
+  Supported installer formats depend on the host and file.
+- AppImage previews use a generic icon instead of executing an installer just
+  to obtain its metadata.
+- The per-display **Show the bar on** setting works across bar styles again.
+- **Add app** in the desktop context menu opens the app picker again.
+- Creating or removing desktop folders no longer hides the dock.
+- System tray pixmap icons are identified by their content so icon changes
+  appear without leaving a stale image behind.
+- Kairos weather conditions and city labels follow the selected language.
+- Hub reports when Oni Helper is switching on or off.
 
-#### Changed
+#### Store and applications
 
-- Ryostore resumes interrupted downloads and fetches products in parallel.
-  Paused or temporarily unavailable bars and subshells keep their current
-  selection instead of falling back to Orpheus.
-- Rice exports no longer include private Oni history, phone, audio, clipboard,
-  battery alert or sound settings. Applying a rice no longer changes the
-  keyboard layout or Num Lock preference.
-- The NixOS package bundle follows the same pinned upstream revision as the
-  synced desktop source while retaining the rolling catalogue, NixOS widget
-  roster activation and declarative compositor sessions.
+- The bundled Hyperion Store backend fetches products in parallel and resumes
+  interrupted downloads.
+- A download or network error no longer replaces a selected Store bar or
+  subshell with Orpheus.
+- A paused bar or subshell keeps the user's selection. A later update installs
+  the product once it becomes available again.
+- Chroma shell preset application receives the upstream fix, with the NixOS
+  widget roster integration retained so enabled widgets activate correctly.
+- The rolling NixOS catalogue preserves explicit mirror selections while
+  following the current upstream catalogue by default.
+- The optional RyoManager package now follows upstream's native Qt
+  implementation instead of the previous Wails and GTK package.
+- The separately packaged RyoMarket application retains its own locked source
+  revision. Upstream Store application pins are not a change to that lock.
 
-#### Fixed
+#### Wallpaper and appearance
 
-- Per-display bar visibility works across bar styles, and Add app in the desktop
-  context menu opens the app picker again.
-- The dock stays visible after desktop folders are created or deleted, and
-  changing tray pixmap icons refresh correctly.
-- Trusted Bluetooth devices reconnect after login, and joining a 5 GHz Wi-Fi
-  network no longer pins the wrong band.
-- Kairos weather conditions and city labels are translated, and the Hub reports
-  when Oni Helper is switching on or off.
-- Niri key sounds no longer leak into Hyprland after applying a rice, and Doctor
-  recognises audio routed through Easy Effects.
-- The Hyperion CLI's `materialize --help` displays usage rather than applying
-  configuration changes. Store widget presets retain upstream's application
-  fixes and the NixOS roster integration.
-- Installer file previews use a generic icon rather than executing an AppImage
-  just to read its metadata.
+- Ryogami's new picker includes the expanded wallpaper transition catalogue
+  and preview resources shared with the desktop renderer.
+- NixOS packages the shared wallpaper shaders and the Sand grain renderer
+  from the same upstream source, keeping the native picker build consistent
+  with the desktop effects.
+- Existing local progression, collectible rewards, archive assets and desktop
+  customisations are retained during the sync.
+
+#### Rice privacy and personal settings
+
+- Rice exports exclude Oni prompt history instead of sharing private
+  conversations alongside a desktop configuration.
+- Applying a rice no longer replaces phone, audio, sound, battery alert or
+  clipboard settings.
+- Rice exports and imports no longer carry or overwrite the keyboard layout
+  and Num Lock preference.
+- Niri key sounds stay disabled on Hyprland after importing a Niri rice.
+
+#### Connectivity and diagnostics
+
+- Trusted Bluetooth devices reconnect after the login reset instead of
+  remaining disconnected.
+- Joining a 5 GHz Wi-Fi network no longer pins the wrong band. The shared
+  connection handling and diagnostic logic have been updated.
+- Doctor recognises audio routed through Easy Effects as using the default
+  sink and no longer unnecessarily flags or moves that audio.
+- Retired Voxtype services and stale Store launcher entries receive upstream
+  cleanup handling during upgrades.
+- `ryoku materialize --help` in the Hyperion CLI prints the command's usage
+  instead of re-laying configuration files.
+
+#### NixOS integration
+
+- Both the synced desktop source and the actual packaged Hyperion desktop now
+  use the same exact upstream revision.
+- The full desktop and Niri-only profile retain their declarative NixOS
+  ownership model. Hyprland and Niri use upstream's updated provider contract
+  instead of the obsolete local backport.
+- Compositor switching and Hub previews retain the NixOS session checks and
+  refuse incomplete compositor configurations without invoking a package
+  manager.
+- Existing SDDM session selection, materialization and Nix-specific package
+  ownership are retained.
+- Phone Link status reads the NixOS phone module, and Resolver calls the
+  packaged NixOS DNS helper.
+- On NixOS 26.05, the idle service starts with Ryoku's generated power policy
+  even for accounts without a personal Hyprland idle configuration.
+- NixOS updates resolve the remote Git commit and verify the resulting Nix lock
+  before building. Cached or unverifiable revisions no longer report a false
+  successful update.
+- The native CLI has compact Lithic typography, active palette accents,
+  grouped help and styled update milestones. Raw, JSON and piped output
+  remain compatible, and `ryoku status --verbose` retains the full details.
+
+#### Upstream scope
+
+The following changes are part of the upstream 2.0.3 and 2.0.4 history, not
+features newly delivered by the native NixOS installer or updater:
+
+- Fedora's installer avoids a full system upgrade and reports what it changed
+  if installation fails.
+- Void's shell loads with its Qt version, its iwd service is supervised, and
+  recovery can skip unavailable Umbriel packages.
+- The upstream shell installer keeps a working NetworkManager Wi-Fi backend
+  rather than replacing it unnecessarily.
+- The upstream NixOS ISO adds a disk-backed loop-mounted store for lower-memory
+  installations. The native Ryoku on NixOS installer follows its own workflow.
+- The upstream Shinkigen installer shows how to restart it after quitting,
+  including the corresponding welcome message in the ISO.
+- The upstream updater restarts Kit so newly added tabs appear without a
+  relogin, and bounds shell recovery work during updates.
+- The upstream standalone Store app source is advanced to include its
+  package-manager Tools section and download-resume changes.
+- Upstream release ISO builds are manually triggered, and installation tests
+  and translation catalogues are refreshed.
+
+NixOS continues to use its own declarative installation, activation and release
+workflow.
 
 #### Known issue
 
 - The fresh Niri-only materialization check still fails because an Umbriel
-  configuration tree is created when it should be absent. Full NixOS validation
-  is not yet complete.
+  configuration tree is created when it should be absent. Full NixOS
+  validation is not yet complete.
 
 Port: [#146](https://github.com/Ryoku-dev/Ryoku-on-NixOS/pull/146).
-
-### Fixed
-
-- Hyperion's Phone Link status now reads the NixOS phone module, and Resolver
-  calls the packaged NixOS DNS helper.
-
-- On NixOS 26.05, the idle service starts with Ryoku's generated power policy
-  even on accounts without a personal Hyprland idle configuration.
-
-- NixOS updates and channel switches resolve the remote Git commit and verify
-  the resulting lockfile before building. Cached or unverifiable revisions
-  no longer trigger a false successful update.
-
-### Changed
-
-- Refined CLI typography, compact headings and verified update status.
-
-- The NixOS CLI gains a compact Lithic terminal layout, live palette accents,
-  grouped help and styled update milestones. Raw, JSON and piped output remain
-  compatible. `ryoku status --verbose` retains the full configuration details.
+[Full upstream commit range](https://github.com/Ryoku-dev/ryoku/compare/3e6d1cac...a54190351).
 
 ## 2.0.0 - Hyperion (2026-12-13)
 

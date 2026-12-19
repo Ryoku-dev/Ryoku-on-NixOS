@@ -35,3 +35,11 @@ To refresh them from a checkout of the source repository:
 The generator renders the Markdown without active HTML, resolves internal links, provides heading anchors and produces the search index. It maps the renamed install page, delegates the duplicate USB-install section to the dedicated ISO guide, and replaces the historical two-channel update section only when that outdated wording is present. The unchanged Markdown source and upstream GPL-3.0 licence are included in the generated output.
 
 The Pages workflow checks out the current handbook main branch, builds it and validates the exact artifact it deploys. In addition to website changes and manual runs, the workflow rebuilds nightly so docs-only changes are published without a second content edit. The source commit is recorded in docs/source.json and linked from each article.
+
+## Changelog
+
+The website renders the complete root CHANGELOG.md with the same Markdown
+renderer dependency as the handbook. Update the Markdown, then run
+`python bin/ryoku-build-changelog` in the handbook environment to refresh the
+committed preview. Pages regenerates it automatically when CHANGELOG.md or
+VERSION changes. The older website-specific archive is preserved.

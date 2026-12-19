@@ -59,7 +59,7 @@ for name in ("scene.vert", "room.frag", "hall.frag", "bake.frag"):
 assert {"top", "what", "status", "install", "showcase", "faq", "faq-flakes"} <= pages[SITE / "index.html"].ids
 assert "nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install" in (SITE / "index.html").read_text()
 assert "nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install -- --dry-run" in (SITE / "install.html").read_text()
-assert "v2-0-0" in pages[SITE / "patch-notes.html"].ids
+assert {"v2-0-0", "v2-0-4", "repository-history"} <= pages[SITE / "patch-notes.html"].ids
 homepage = pages[SITE / "index.html"]
 assert "discover" in homepage.ids
 assert "discovery-grid" not in homepage.ids

@@ -27,10 +27,12 @@
         <p>Hyperion release notes and the historical NixOS archive.</p>
       </div>
       <dl class="subpage-meta reveal visible">
+        <!-- changelog:meta:start -->
         <div><dt>Desktop</dt><dd>2.0.4 · Hyperion</dd></div>
         <div><dt>NixOS version</dt><dd>2.0.2</dd></div>
         <div><dt>Channel</dt><dd>main · rolling</dd></div>
         <div><dt>Updated</dt><dd>19 Dec 2026</dd></div>
+        <!-- changelog:meta:end -->
       </dl>
     </section>
 
@@ -38,8 +40,11 @@
       <aside class="docs-sidebar">
         <div class="docs-sidebar-title">INDEX</div>
         <nav>
+          <!-- changelog:index:start -->
           <a href="#v2-0-4">Hyperion 2.0.4</a>
           <a href="#v2-0-0">Hyperion 2.0.0</a>
+          <a href="#repository-history">Historical notes (pre-2.0.0)</a>
+          <!-- changelog:index:end -->
           <a href="#v0-73-6-beta-20"><span>01</span>Musubi 0.73.6-beta.20</a>
           <a href="#v0-70-3-beta-19"><span>02</span>UNSTABLE 0.70.3-beta.19</a>
           <a href="#v0-70-2-beta-19"><span>03</span>UNSTABLE 0.70.2-beta.19</a>
@@ -53,48 +58,428 @@
 
       <div class="docs-content patch-notes-content">
 
+        <!-- changelog:notes:start -->
         <article id="v2-0-4" class="release-entry">
           <p class="eyebrow">Hyperion · Upstream sync</p>
           <header class="release-head"><h2 class="release-version">2.0.4</h2><div class="release-date">19 Dec 2026</div></header>
-          <p class="release-summary">Hyperion 2.0.4 is now integrated into the rolling NixOS branch, bringing the latest desktop, Store and wallpaper changes together with native NixOS packaging. This is an upstream desktop sync, not a new standalone NixOS release.</p>
-          <section class="notes-group"><h3>Added</h3><ul class="notes-list">
-            <li>Kit Tools (<kbd>Super + K</kbd>) brings local installer discovery, a manual file picker, image and video previews, live progress and media compression with a Discord size target. Installer support depends on the host and file format.</li>
-            <li>The optional RyoManager package follows upstream&#x27;s new native Qt implementation.</li>
-            <li>Ryogami&#x27;s updated wallpaper picker includes the latest transition catalogue and shared desktop shader resources.</li>
-          </ul></section>
-          <section class="notes-group"><h3>Changed</h3><ul class="notes-list">
-            <li>Ryostore resumes interrupted downloads and fetches products in parallel. Paused or temporarily unavailable bars and subshells keep their current selection instead of falling back to Orpheus.</li>
-            <li>Rice exports no longer include private Oni history, phone, audio, clipboard, battery alert or sound settings. Applying a rice no longer changes the keyboard layout or Num Lock preference.</li>
-            <li>The NixOS package bundle follows the same pinned upstream revision as the synced desktop source while retaining the rolling catalogue, NixOS widget roster activation and declarative compositor sessions.</li>
-          </ul></section>
-          <section class="notes-group"><h3>Fixed</h3><ul class="notes-list">
-            <li>Per-display bar visibility works across bar styles, and Add app in the desktop context menu opens the app picker again.</li>
-            <li>The dock stays visible after desktop folders are created or deleted, and changing tray pixmap icons refresh correctly.</li>
-            <li>Trusted Bluetooth devices reconnect after login, and joining a 5 GHz Wi-Fi network no longer pins the wrong band.</li>
-            <li>Kairos weather conditions and city labels are translated, and the Hub reports when Oni Helper is switching on or off.</li>
-            <li>Niri key sounds no longer leak into Hyprland after applying a rice, and Doctor recognises audio routed through Easy Effects.</li>
-            <li>The Hyperion CLI&#x27;s <code>materialize --help</code> displays usage rather than applying configuration changes. Store widget presets retain upstream&#x27;s application fixes and the NixOS roster integration.</li>
-            <li>Installer file previews use a generic icon rather than executing an AppImage just to read its metadata.</li>
-          </ul></section>
-          <section class="notes-group"><h3>Known issue</h3><ul class="notes-list">
-            <li>The fresh Niri-only materialization check still fails because an Umbriel configuration tree is created when it should be absent. Full NixOS validation is not yet complete.</li>
-          </ul></section>
-          <p><a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS/pull/146">Upstream sync and NixOS port ↗</a> · <a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS/blob/main/CHANGELOG.md">Repository changelog ↗</a></p>
+          <div class="generated-notes">
+            <p>The rolling NixOS branch now tracks Hyperion 2.0.4 at upstream commit
+            <code>a54190351</code>. This brings the 2.0.3 and 2.0.4 desktop changes into the native
+            NixOS package set. The independent NixOS release version remains 2.0.2.</p>
+            <h3>Kit and desktop</h3>
+            <ul class="notes-list">
+            <li>Kit gains a Tools tab, accessible with <code>Super + K</code>, for working with local
+            installers and compressing media.</li>
+            <li>Tools automatically discovers supported files, shows an auto-detection cue,
+            and provides a manual file picker and refresh control.</li>
+            <li>Dedicated install and compression pages show media previews, feedback and
+            live progress while jobs run. Compression includes a Discord size target.
+            Supported installer formats depend on the host and file.</li>
+            <li>AppImage previews use a generic icon instead of executing an installer just
+            to obtain its metadata.</li>
+            <li>The per-display <strong>Show the bar on</strong> setting works across bar styles again.</li>
+            <li><strong>Add app</strong> in the desktop context menu opens the app picker again.</li>
+            <li>Creating or removing desktop folders no longer hides the dock.</li>
+            <li>System tray pixmap icons are identified by their content so icon changes
+            appear without leaving a stale image behind.</li>
+            <li>Kairos weather conditions and city labels follow the selected language.</li>
+            <li>Hub reports when Oni Helper is switching on or off.</li>
+            </ul>
+            <h3>Store and applications</h3>
+            <ul class="notes-list">
+            <li>The bundled Hyperion Store backend fetches products in parallel and resumes
+            interrupted downloads.</li>
+            <li>A download or network error no longer replaces a selected Store bar or
+            subshell with Orpheus.</li>
+            <li>A paused bar or subshell keeps the user's selection. A later update installs
+            the product once it becomes available again.</li>
+            <li>Chroma shell preset application receives the upstream fix, with the NixOS
+            widget roster integration retained so enabled widgets activate correctly.</li>
+            <li>The rolling NixOS catalogue preserves explicit mirror selections while
+            following the current upstream catalogue by default.</li>
+            <li>The optional RyoManager package now follows upstream's native Qt
+            implementation instead of the previous Wails and GTK package.</li>
+            <li>The separately packaged RyoMarket application retains its own locked source
+            revision. Upstream Store application pins are not a change to that lock.</li>
+            </ul>
+            <h3>Wallpaper and appearance</h3>
+            <ul class="notes-list">
+            <li>Ryogami's new picker includes the expanded wallpaper transition catalogue
+            and preview resources shared with the desktop renderer.</li>
+            <li>NixOS packages the shared wallpaper shaders and the Sand grain renderer
+            from the same upstream source, keeping the native picker build consistent
+            with the desktop effects.</li>
+            <li>Existing local progression, collectible rewards, archive assets and desktop
+            customisations are retained during the sync.</li>
+            </ul>
+            <h3>Rice privacy and personal settings</h3>
+            <ul class="notes-list">
+            <li>Rice exports exclude Oni prompt history instead of sharing private
+            conversations alongside a desktop configuration.</li>
+            <li>Applying a rice no longer replaces phone, audio, sound, battery alert or
+            clipboard settings.</li>
+            <li>Rice exports and imports no longer carry or overwrite the keyboard layout
+            and Num Lock preference.</li>
+            <li>Niri key sounds stay disabled on Hyprland after importing a Niri rice.</li>
+            </ul>
+            <h3>Connectivity and diagnostics</h3>
+            <ul class="notes-list">
+            <li>Trusted Bluetooth devices reconnect after the login reset instead of
+            remaining disconnected.</li>
+            <li>Joining a 5 GHz Wi-Fi network no longer pins the wrong band. The shared
+            connection handling and diagnostic logic have been updated.</li>
+            <li>Doctor recognises audio routed through Easy Effects as using the default
+            sink and no longer unnecessarily flags or moves that audio.</li>
+            <li>Retired Voxtype services and stale Store launcher entries receive upstream
+            cleanup handling during upgrades.</li>
+            <li><code>ryoku materialize --help</code> in the Hyperion CLI prints the command's usage
+            instead of re-laying configuration files.</li>
+            </ul>
+            <h3>NixOS integration</h3>
+            <ul class="notes-list">
+            <li>Both the synced desktop source and the actual packaged Hyperion desktop now
+            use the same exact upstream revision.</li>
+            <li>The full desktop and Niri-only profile retain their declarative NixOS
+            ownership model. Hyprland and Niri use upstream's updated provider contract
+            instead of the obsolete local backport.</li>
+            <li>Compositor switching and Hub previews retain the NixOS session checks and
+            refuse incomplete compositor configurations without invoking a package
+            manager.</li>
+            <li>Existing SDDM session selection, materialization and Nix-specific package
+            ownership are retained.</li>
+            <li>Phone Link status reads the NixOS phone module, and Resolver calls the
+            packaged NixOS DNS helper.</li>
+            <li>On NixOS 26.05, the idle service starts with Ryoku's generated power policy
+            even for accounts without a personal Hyprland idle configuration.</li>
+            <li>NixOS updates resolve the remote Git commit and verify the resulting Nix lock
+            before building. Cached or unverifiable revisions no longer report a false
+            successful update.</li>
+            <li>The native CLI has compact Lithic typography, active palette accents,
+            grouped help and styled update milestones. Raw, JSON and piped output
+            remain compatible, and <code>ryoku status --verbose</code> retains the full details.</li>
+            </ul>
+            <h3>Upstream scope</h3>
+            <p>The following changes are part of the upstream 2.0.3 and 2.0.4 history, not
+            features newly delivered by the native NixOS installer or updater:</p>
+            <ul class="notes-list">
+            <li>Fedora's installer avoids a full system upgrade and reports what it changed
+            if installation fails.</li>
+            <li>Void's shell loads with its Qt version, its iwd service is supervised, and
+            recovery can skip unavailable Umbriel packages.</li>
+            <li>The upstream shell installer keeps a working NetworkManager Wi-Fi backend
+            rather than replacing it unnecessarily.</li>
+            <li>The upstream NixOS ISO adds a disk-backed loop-mounted store for lower-memory
+            installations. The native Ryoku on NixOS installer follows its own workflow.</li>
+            <li>The upstream Shinkigen installer shows how to restart it after quitting,
+            including the corresponding welcome message in the ISO.</li>
+            <li>The upstream updater restarts Kit so newly added tabs appear without a
+            relogin, and bounds shell recovery work during updates.</li>
+            <li>The upstream standalone Store app source is advanced to include its
+            package-manager Tools section and download-resume changes.</li>
+            <li>Upstream release ISO builds are manually triggered, and installation tests
+            and translation catalogues are refreshed.</li>
+            </ul>
+            <p>NixOS continues to use its own declarative installation, activation and release
+            workflow.</p>
+            <h3>Known issue</h3>
+            <ul class="notes-list">
+            <li>The fresh Niri-only materialization check still fails because an Umbriel
+            configuration tree is created when it should be absent. Full NixOS
+            validation is not yet complete.</li>
+            </ul>
+            <p>Port: <a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS/pull/146">#146</a>.
+            <a href="https://github.com/Ryoku-dev/ryoku/compare/3e6d1cac...a54190351">Full upstream commit range</a>.</p>
+          </div>
         </article>
 
         <article id="v2-0-0" class="release-entry">
-          <p class="eyebrow">Hyperion · Rolling</p>
+          <p class="eyebrow">Hyperion · Release archive</p>
           <header class="release-head"><h2 class="release-version">2.0.0</h2><div class="release-date">13 Dec 2026</div></header>
-          <p>Hyperion is the default desktop on the rolling NixOS branch, <code>main</code>.</p>
-          <section class="notes-group"><h3>New features</h3><ul class="notes-list">
-            <li>Lithic desktop and redesigned Hub, including Card Studio, collectible achievements and keepsakes.</li>
-            <li>Umbriel joins Hyprland and Niri as a supported session.</li>
-            <li>Unified Ryostore catalogue and native Ryotunes integration.</li>
-            <li>Native NixOS updates, status and generation rollback.</li>
-          </ul></section>
-          <p><a href="https://github.com/Ryoku-dev/Ryoku-on-NixOS/blob/main/CHANGELOG.md">Read the maintained NixOS changelog ↗</a></p>
+          <div class="generated-notes">
+            <p>Hyperion is now the default desktop on <code>unstable-dev</code>. The separate preview
+            channel is no longer needed for new installations.</p>
+            <h3>Added</h3>
+            <ul class="notes-list">
+            <li>Hyperion's Lithic desktop and redesigned Hub, including Card Studio,
+            collectible achievements, rarity progression, the archive and keepsakes.</li>
+            <li>Umbriel joins Hyprland and Niri as a supported session in the full desktop.
+            A Niri-only profile remains available for users who prefer a smaller setup.</li>
+            <li>Unified Ryostore with its Hyperion catalogue and application updates,
+            including RyoManager 0.2.0.</li>
+            <li>Hyperion's Ryotunes release, packaged with its own daemon and launcher.</li>
+            <li>Consistent Lithic application icons for the Hub, Settings and Ryostore.</li>
+            </ul>
+            <h3>Changed</h3>
+            <ul class="notes-list">
+            <li>The full Hyperion package set is enabled by default on the unstable channel.
+            The desktop uses its matching Qt and Quickshell runtime.</li>
+            <li>Native NixOS commands handle updates, status, channel switches and generation
+            rollback. <code>ryoku track unstable</code> selects Hyperion and <code>ryoku track stable</code>
+            selects the stable branch.</li>
+            <li>Existing preview installations can migrate using the public bootstrap
+            (<code>nix run 'github:Ryoku-dev/Ryoku-on-NixOS/unstable-dev?dir=nix/bootstrap' -- update</code>).
+            Stable installations can use the same bootstrap with <code>enter</code>.</li>
+            <li>The NixOS release number is independent of upstream package versions on
+            unstable-dev.</li>
+            </ul>
+            <h3>Fixed</h3>
+            <ul class="notes-list">
+            <li>Session registration, compositor previews and provider selection use the
+            deployed NixOS sessions. Compositor choice survives generation switches.</li>
+            <li>Umbriel configuration is materialized and validated before session launch.</li>
+            <li>Improved channel-switch rollback, first-boot session setup, SDDM theme
+            delivery, and QML runtime and file-watcher stability.</li>
+            <li>Restored Hyperion theme switching, clipboard and screenshot integration,
+            desktop progression assets and Hub functionality.</li>
+            <li>Package the XFCE terminal helper configuration and its desktop entry.</li>
+            </ul>
+            <h3>Known limitations</h3>
+            <ul class="notes-list">
+            <li>Hyperion is on the unstable channel, not the stable release branch.</li>
+            <li>Full Hyperion remains pinned to a validated upstream snapshot; newer Arch
+            changes require a separate port and compatibility review.</li>
+            <li>Manual NixOS configurations with conflicting channel settings may require
+            migration before the bootstrap can take ownership.</li>
+            </ul>
+          </div>
         </article>
-        <p class="eyebrow">Historical release archive</p>
+
+        <article id="repository-history" class="release-entry">
+          <p class="eyebrow">Repository changelog</p>
+          <header class="release-head"><h2 class="release-version">Historical notes (pre-2.0.0)</h2></header>
+          <div class="generated-notes">
+            <p>These entries were inherited from earlier repository and upstream changelogs.
+            They are preserved for reference, including non-NixOS editions, and are not
+            a list of features newly shipped by the NixOS Hyperion release.</p>
+            <h3>Added</h3>
+            <ul class="notes-list">
+            <li>Full Hyperion installations can select a Ryoku Umbriel session at login.</li>
+            </ul>
+            <h3>Fixed</h3>
+            <ul class="notes-list">
+            <li>Users on filtered networks can route <code>ryoku update</code> and pacman through a
+            local HTTP proxy without weakening package signature checks.</li>
+            <li>Screenshots no longer pick up the animated pointer when a cursor effect has
+            fallen back to software rendering. Capture tools now hide it only while the
+            source frame is frozen and restore the exact state they found; explicit
+            include-cursor captures are unchanged.</li>
+            <li>The Store installs bundles on every edition. Bundle packages keep their Arch
+            names in the catalogue, and on Fedora and Void the catalogue's own edition
+            tables name them for that edition, so <strong>Install all</strong> brings in the
+            edition's packages instead of failing on Arch names. A part an edition does
+            not ship stays listed, greyed out with the reason and where to get it
+            instead, and the install skips it; the CachyOS layer and DaVinci Resolve,
+            which need Arch's repositories or the AUR, say so up front on Fedora and
+            Void.</li>
+            <li>The 32-bit GPU drivers (<code>ryoku-gpu-lib32</code>) install on Void and Fedora too:
+            the helper installs only what the edition provides, turns on Void's
+            multilib repository first, and no longer fails with
+            <code>line 51: : command not found</code> when run as root.</li>
+            <li>Store items that theme Vesktop and Zen follow the Flathub builds Fedora and
+            Void users install: a Vesktop theme lands in the Flathub folder too, and the
+            palette bridge sets up Flathub Vesktop and Zen.</li>
+            <li>The CachyOS edition now installs what a vanilla CachyOS install carries:
+            CachyOS's own builds of pacman, mesa, the firmware and the kernel layer, its
+            own pacman.conf with the repositories for the CPU's tier, the CachyOS LTS
+            kernel as the fallback, and the Zen browser, yay and the legacy NVIDIA
+            drivers from the CachyOS repositories rather than AUR builds. It still
+            installs on any x86-64 CPU; as with CachyOS's own offline install, the first
+            <code>pacman -Syu</code> moves a v3, v4 or Zen 4 CPU onto its optimized builds, with no
+            replacement prompts.</li>
+            <li>Stable Release now publishes all four edition repositories from the release
+            tag and starts the Void ISO alongside the Arch and CachyOS images. Release
+            documentation and installer plans identify the experimental Void, Fedora, and
+            Wayfire paths and use the canonical <code>ryoku-dev/ryoku</code> repository.</li>
+            <li>Void installs now use Ryoku's GPU Screen Recorder 6.1.3 package, including the <code>gsr-cli</code> recording controls.</li>
+            <li>Void installs now get Mesa's VA-API drivers (<code>mesa-vaapi</code>), which Arch's
+            <code>mesa</code> already carries, so AMD GPUs record the screen and decode video in
+            hardware instead of on the CPU. Existing Void boxes pick them up on their
+            next update.</li>
+            <li><code>ryoku-shell</code> now depends on <code>inotify-tools</code> on every edition. Without it
+            the python bar style respawned its settings watcher thousands of times a
+            second.</li>
+            <li>Fedora installs now get <code>pulseaudio-utils</code> (<code>pactl</code>, used by the doctor's
+            audio route check) and <code>NetworkManager-wifi</code>, which Arch's <code>libpulse</code> and
+            <code>networkmanager</code> already carry, so Fedora Server and minimal spins have wifi
+            in the bar. Existing Fedora boxes pick them up on their next update.</li>
+            <li>The Fedora repository now publishes the release control manifest, so
+            <code>ryoku update</code> installs a desktop package an existing Fedora box is missing,
+            as it already does on Arch. Doctor reported &quot;no release manifest to converge
+            to&quot; and installed nothing. The manifest carries only the packages the Fedora
+            installer installs, never the kernel or compilers. A package removed by hand
+            before this update may come back once.</li>
+            <li>The doctor's reverse-PRIME warning (#270, a black panel after login on a
+            hybrid-GPU laptop) now also fires when a forced or drifted GPU render pin
+            coexists with a stored hybrid or passthrough choice, which previously
+            silenced the check.</li>
+            <li>Lock, suspend, lid-close and wake now share one fail-closed lifecycle across
+            Hyprland and niri. Lockscreen generations change atomically during updates,
+            every sleep waits for compositor-secure qylock, and output recovery retries
+            after resume without leaving an unlock gap during daemon restarts.</li>
+            <li>The desktop behaves the same on niri as on Hyprland: the night light, window
+            borders, the app and brightness keybinds, the colour picker, the recorder and
+            the launcher tools, idle management, the lid policy and Super+P all work on a
+            packaged niri box, and Ryoku Hub offers niri's own customization (blur,
+            frames, animations, layer rules, input tuning) with no Hyprland-only controls
+            or wording. The dev deploy now lays only the live compositor's scripts, so a
+            checkout no longer hides what a package is missing.</li>
+            <li>Project documentation now uses the Ryoku name and the canonical
+            <code>ryoku-dev/ryoku</code> repository URL.</li>
+            <li>The Now playing widget now respects Power Saver, reduced motion, and the shared
+            audio-animation policy instead of keeping its private waveform and decorative
+            animations running. Song information and playback controls remain available.</li>
+            <li>Ryotunes installs and upgrades now use the official epoch-1 release instead of
+            the retired <code>2.5.1</code> distro build. Both developer and packaged desktops restore
+            a missing installation through the verified release channel.</li>
+            <li>The signed pacman repository imports the same official package without
+            rebuilding it. An hourly catch-up and a post-publication refresh keep both
+            mutable channels current without changing frozen distro snapshots.</li>
+            </ul>
+            <h3>Added</h3>
+            <ul class="notes-list">
+            <li><strong>Community docks.</strong> RyoStore gains a Docks section: anyone can submit a dock
+            as a folder to the ryostore catalogue, users install it there and pick it in
+            Edit desktop -&gt; Dock, and it becomes the dock on every monitor and every bar
+            style, the same way community launchers and bar styles work. Engawa, a plank
+            that lies flush with the screen edge, is the first one.</li>
+            <li><strong>Community app launchers.</strong> RyoStore gains an App launchers section: anyone
+            can submit a launcher as a folder to the ryostore catalogue, users install it
+            there and pick it in Ryoku Settings -&gt; App Launcher, and Super+Space opens it,
+            the same way community bar styles work. Tatami, a full-screen app shelf, is
+            the first one.</li>
+            <li><strong>RyoManager joins the default apps.</strong> Fresh installs can keep or drop the
+            system monitor; existing boxes get it once through doctor, and a removal
+            stays removed.</li>
+            <li><strong>niri gains key sounds.</strong> niri has no plugin system, so it could not have the
+            keyboard sound Hyprland gets from its <code>keysounds</code> plugin; it has one now, from
+            a small Rust engine (<code>ryoku-keysounds</code>) that reads the keyboard straight from
+            evdev and plays each press through libcanberra, adding no work to niri itself.
+            It is not installed by default: Ryoku Hub -&gt; Window Manager -&gt; Behaviour has an
+            <strong>Install engine</strong> button that installs and starts it, with on/off, sound
+            profile, volume and key-release settings that apply within a second of saving.
+            Any pack imported with <code>ryoku-keysounds-import</code> joins the profile list. The
+            samples and the importer move to their own package, <code>ryoku-keysounds-profiles</code>,
+            shared with the Hyprland plugin.</li>
+            <li><strong>Commits pass a review gate.</strong> Where <code>rashin-reviewer</code> is installed, the
+            pre-commit hook refuses secrets, conflict markers, a JSON, YAML, TOML,
+            Python, Lua or QML file the commit leaves unparseable, and ShellCheck (CI's
+            flags) or gofmt problems on the added lines. Replayed over the last 400
+            commits, it stopped seven, each for ShellCheck warnings CI's own flags
+            raise or for gofmt slips, and raised no false blocks.</li>
+            <li><strong>Fedora 44 and 45 now carry the complete Fedora-compatible Ryoku desktop.</strong>
+            The shell installer supports mutable Workstation, KDE Plasma, Server, and
+            spin systems, refuses unpublished releases before sudo, and names the
+            published list. Ryoku's signed RPM repository supplies Quickshell, Ryotunes,
+            recording, wallpaper, fonts, cursors, controller support, and the Hyprland
+            plugins. Both tuned-ppd and power-profiles-daemon work without provider
+            replacement. Fedora keeps GRUB, has no snapshot boot menu, stays on
+            nouveau, and cannot offer Wayfire until Fedora ships 0.11. Thanks @aethctl for
+            the original Fedora port.</li>
+            <li><strong>Void gains GlazePKG, dualsensectl, Oh My Zsh, and Ryotunes.</strong> They install
+            and update through Ryoku's signed XBPS repository.</li>
+            <li><strong>CI keeps edition packages in step.</strong> A new Arch package must have a native
+            build or an explained translation-table row for both Void and Fedora.</li>
+            <li><strong><code>main</code> is pushed only as the release fast-forward.</strong> The <code>pre-push</code> hook now
+            refuses every push that moves <code>main</code> unless it is named as the release
+            (<code>RYOKU_RELEASE_PUSH=1 git push origin unstable-dev:main</code>), and even then
+            insists on a fast-forward onto a commit <code>origin/unstable-dev</code> carries; a
+            rewrite or deletion of <code>main</code> is refused outright. Work and fixes land on
+            <code>unstable-dev</code>, which publishes the testing channel on every push. The hook's
+            ShellCheck pass uses CI's flags (<code>-x -s bash --severity=warning</code>), so a
+            rolling box's info-level rules no longer refuse what CI accepts; the release
+            push covers every script <code>main</code> is missing. <code>docs/development.md</code>,
+            &quot;Branches and pushing&quot;, and <code>CONTRIBUTING.md</code> carry the procedure.</li>
+            <li><strong>The installer now asks which window manager, browser, and apps you want.</strong>
+            New ISO installs offer a choice of compositor (Hyprland, niri),
+            exactly one of the three shipped browsers (Zen, Chromium, Firefox), and a
+            keep/remove checklist over every optional app and tool; rows that back a
+            desktop feature are marked required and refused. Removed apps are recorded
+            in the doctor's provisioning ledger, and <code>ryoku doctor</code>/<code>ryoku verify</code> now
+            treat that ledger as a removal on every lane, so the update manifest leaves
+            them deleted. (See <code>installation/CHANGELOG.md</code> for the installer detail.)</li>
+            <li><strong>Plain-language GitHub release notes, generated from commit notes.</strong> A change
+            users notice gets a <code>Note: New|Fixed|Removed: ...</code> trailer on its commit;
+            <code>bin/ryoku-release-notes</code> collects these between releases and the
+            <code>release-notes.yml</code> bot publishes them as a formatted GitHub Release, with
+            optional demo gifs (<code>| release/media/...</code>). A stable <code>v*</code> tag becomes a full
+            release; each unstable-dev bump refreshes one rolling <code>unstable</code> pre-release.
+            The <code>commit-msg</code> and <code>pre-push</code> hooks now also hold subjects to 72 characters
+            with no trailing period and validate the trailer. A stable release is
+            announced to Discord once the stable channel serves it, and unstable gets a
+            roundup about once a day (<code>release/CHANGELOG.md</code>). See <code>CONTRIBUTING.md</code>.</li>
+            <li><strong>The wallpaper picker's hex layout gains geometric tile families and field
+            curves.</strong> The picker can now lay its cards as hexagons, triangles, diamonds or
+            rhombi, and bend the column field into a plane, a bow, a ribbon or an S-sweep,
+            with adjustable bend strength and wave count. Tile geometry, hover hit-testing
+            and grid metrics follow the chosen shape, so cards line up and only their own
+            glass area responds to the pointer. Ported from skwd-wall v2. Set it in the
+            wallpaper picker's Selector settings (Field curve, Tile family).</li>
+            <li><strong>User edits live in a <code>user_edits</code> overlay, separate from Ryoku-owned config.</strong>
+            <code>~/.config/ryoku/user_edits</code> mirrors <code>~/.config</code> and is laid over the base on
+            every <code>ryoku materialize</code>/deploy, so a file there wins while the base (the
+            restore point) still delivers every fix and addition underneath. Overriding by
+            overlay (a last-loaded <code>user.lua</code>/<code>settings.lua</code>/<code>user.conf</code>) keeps upstream
+            fixes flowing; forking a whole file opts out for that one file. <code>ryoku reset [path]</code> reverts an override; <code>ryoku recovery</code> wipes the overlay and the Hub's stores back to shipped defaults.
+            Ryoku Settings writes its output into the overlay too, and a seeded <code>README.md</code>
+            plus clearer file headers explain to hand-editors what edits what. See
+            <code>docs/updates.md</code>.</li>
+            <li>Update-delivery guard: <code>bin/ryoku-dev-verify-delivery</code> fails a commit when a
+            <code>ryoku/apps</code> config reaches no user (shipped by no package, installer, or
+            deploy path) and reports how far <code>main</code> lags <code>unstable-dev</code>. Wired into
+            pre-commit, post-commit, and a Delivery check workflow. <code>docs/updates.md</code>
+            documents the update, materialize, and doctor flow and the delivery contract.</li>
+            <li>Fresh repository layout: <code>installation/</code>, <code>system/</code>, <code>ryoku/</code>, each with a README
+            and changelog.</li>
+            <li>A working installer (Go TUI plus a bash backend) that partitions, optionally
+            encrypts with LUKS, installs the base system, configures it, deploys the desktop,
+            and sets up Limine.</li>
+            <li>A plain Hyprland desktop with kitty, fastfetch, fish, and nautilus, an SDDM
+            greeter using the qylock clockwork theme, and Limine with Ryoku branding.</li>
+            <li>A <code>shell/</code> tree: the full Ryoku shell (a Quickshell bar, panels, launcher, lock,
+            and screenshot tool) driven by one Go IPC daemon, <code>ryoku-shell</code>, that supervises
+            the components and handles every shell control command. Imported and de-branded
+            as a base; not yet wired into the installer.</li>
+            <li>A shell plugin system: third-party widgets a user places where they like. A
+            plugin ships a service plus one adaptive <code>content/Widget.qml</code> (glyph / compact
+            / full densities); the shell owns the layer, shape, size, and motion of each
+            host (frame popout, desktop widget; topbar glyph, window, island to follow),
+            so plugins always read as native. Managed in Ryoku Settings -&gt; Plugins
+            (enable + pick a host), discovered from <code>~/.local/share/ryoku/plugins</code> and the
+            user's <code>plugins.json</code>, with the signature kit shipped as the <code>Ryoku.PluginKit</code>
+            QML module. The <code>ryoku-extras</code> <code>plugin</code> bundle items now install instead of
+            being deferred. The legacy <code>wallhaven</code> plugin is reworked as the worked
+            example.</li>
+            </ul>
+            <h3>Fixed</h3>
+            <ul class="notes-list">
+            <li>The visualizer now accounts for hitbox rotation when determining its placement
+            area and allows deliberate edge overhang through the <code>overhang</code> property.</li>
+            <li>The overview's new-workspace controls now allocate workspace ids globally, so
+            clicking <code>+</code> or <code>NEW</code> on a secondary monitor creates the workspace on that
+            monitor instead of jumping to an existing workspace on another output.</li>
+            <li><code>ryoku doctor</code> no longer re-writes the SDDM greeter config when it's already
+            correct: <code>readFileSafe</code> strips the trailing newline on read-back while the
+            expected body kept one, so a byte-correct file always looked out of date and
+            the sudo rewrite failed silently when no TTY was available. The comparison
+            now ignores the trailing newline.</li>
+            <li>Limine now shows the generated boot menu: the branded config moved from
+            <code>/boot/limine/limine.conf</code> (which Limine scans first, shadowing everything
+            <code>limine-entry-tool</code> generates into <code>/boot/limine.conf</code>: the UKI tree and the
+            snapper Snapshots submenu) to <code>/boot/limine.conf</code> itself, and the EFI binary
+            moved onto the path the tool's pacman hook refreshes
+            (<code>EFI/limine/limine_x64.efi</code>), so the booted bootloader stops aging against
+            the installed package. <code>ryoku doctor</code> migrates existing installs in place.</li>
+            </ul>
+            <h3>Notes</h3>
+            <ul class="notes-list">
+            <li>The previous Arch tree stays on the <code>main</code> branch as reference. The NixOS work
+            moved to its own repository.</li>
+            </ul>
+          </div>
+        </article>
+        <!-- changelog:notes:end -->
+
+        <p class="eyebrow">Historical website archive</p>
         <article id="v0-73-6-beta-20" class="release-entry release-entry-full">
           <div class="eyebrow">HISTORICAL RELEASE</div>
 

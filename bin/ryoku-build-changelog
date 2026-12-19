@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+import argparse
+import re
+from datetime import date
+from html import escape
+from pathlib import Path
+
+from markdown_it import MarkdownIt
+
+ROOT = Path(__file__).resolve().parents[1]
+PAGE = ROOT / "website/patch-notes.html"
+MD = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
+
+
+def replace_region(page, name, content):
+    start = f"<!-- changelog:{name}:start -->"
+    end = f"<!-- changelog:{name}:end -->"
+    assert page.count(start) == page.count(end) == 1, name
+    left, rest = page.split(start)
+    _, right = rest.split(end)
+    indent = left.rsplit("\n", 1)[-1]
+    return left + start + "\n" + content + "\n" + indent + end + right
+
+
+def render_body(source):
+    tokens = MD.parse(source)
+    for token in tokens:
+        if token.type in {"heading_open", "heading_close"} and token.tag == "h4":
+            token.tag = "h3"
+        if token.type == "bullet_list_open":
+            token.attrSet("class", "notes-list")
+    return MD.renderer.render(tokens, MD.options, {}).strip()
+
+
+def article(slug, title, eyebrow, published, body):
+    date_html = f'<div class="release-date">{escape(published)}</div>' if published else ""
+    return "\n".join([
+        f'        <article id="{escape(slug)}" class="release-entry">',
+        f'          <p class="eyebrow">{escape(eyebrow)}</p>',
+        f'          <header class="release-head"><h2 class="release-version">{escape(title)}</h2>{date_html}</header>',
+        '          <div class="generated-notes">',
+        "\n".join("            " + line for line in render_body(body).splitlines()),
+        "          </div>",
+        "        </article>",
+    ])
+
+
+def build(page, changelog, version):
+    sections = re.split(r"(?m)^## (.+)\n", changelog)
+    links, articles = [], []
+    desktop, updated = None, None
+    for heading, body in zip(sections[1::2], sections[2::2]):
+        sync = re.match(r"\s*### (Hyperion) (\d+\.\d+\.\d+) upstream sync \((\d{4}-\d{2}-\d{2})\)\n", body)
+        release = re.fullmatch(r"(\d+\.\d+\.\d+) - (.+) \((\d{4}-\d{2}-\d{2})\)", heading)
+        if heading == "Unreleased" and sync:
+            name, number, day = sync.groups()
+            body = body[sync.end():]
+            eyebrow = f"{name} · Upstream sync"
+        elif release:
+            number, name, day = release.groups()
+            eyebrow = f"{name} · Release archive"
+        else:
+            slug = "repository-history" if heading.startswith("Historical notes") else "notes-" + re.sub(r"[^a-z0-9]+", "-", heading.lower()).strip("-")
+            links.append(f'          <a href="#{slug}">{escape(heading)}</a>')
+            articles.append(article(slug, heading, "Repository changelog", "", body))
+            continue
+
+        published = date.fromisoformat(day).strftime("%d %b %Y").lstrip("0")
+        if desktop is None:
+            desktop, updated = f"{number} · {name}", published
+        slug = "v" + number.replace(".", "-")
+        links.append(f'          <a href="#{slug}">{escape(name)} {number}</a>')
+        articles.append(article(slug, number, eyebrow, published, body))
+
+    assert desktop and updated, "No versioned changelog entry found"
+    meta = "\n".join(
+        f"        <div><dt>{label}</dt><dd>{escape(value)}</dd></div>"
+        for label, value in [
+            ("Desktop", desktop), ("NixOS version", version),
+            ("Channel", "main · rolling"), ("Updated", updated),
+        ]
+    )
+    page = replace_region(page, "meta", meta)
+    page = replace_region(page, "index", "\n".join(links))
+    return replace_region(page, "notes", "\n\n".join(articles))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--check", action="store_true", help="Check that the website matches CHANGELOG.md")
+    args = parser.parse_args()
+    original = PAGE.read_text()
+    expected = build(original, (ROOT / "CHANGELOG.md").read_text(), (ROOT / "VERSION").read_text().strip())
+    if args.check:
+        if expected != original:
+            raise SystemExit("Website changelog is stale. Run bin/ryoku-build-changelog.")
+    else:
+        PAGE.write_text(expected)
+
+
+if __name__ == "__main__":
+    main()

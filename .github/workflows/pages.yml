@@ -9,12 +9,18 @@ on:
       - ".github/workflows/pages.yml"
       - "tests/website.py"
       - "bin/ryoku-build-handbook"
+      - "bin/ryoku-build-changelog"
+      - "CHANGELOG.md"
+      - "VERSION"
   pull_request:
     paths:
       - "website/**"
       - ".github/workflows/pages.yml"
       - "tests/website.py"
       - "bin/ryoku-build-handbook"
+      - "bin/ryoku-build-changelog"
+      - "CHANGELOG.md"
+      - "VERSION"
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
@@ -46,12 +52,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Build the handbook
+      - name: Build the handbook and changelog
         run: |
           python -m pip install markdown-it-py==4.0.0 mdurl==0.1.2
           python bin/ryoku-build-handbook .handbook-source
+          python bin/ryoku-build-changelog
       - name: Validate static site
         run: |
+          python bin/ryoku-build-changelog --check
           python3 tests/website.py
           for file in website/js/*.js; do node --check "$file"; done
       - name: Configure Pages
