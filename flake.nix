@@ -215,9 +215,9 @@
           substituteInPlace daemon/library_import_test.go \
             --replace-fail 'filepath.Join("..", "..", "..", "apps", "dolphin"' \
               'filepath.Join("${ryokuHyperion}/ryoku/apps/dolphin"'
-          substituteInPlace daemon/transition_catalog_test.go \
-            --replace-fail '../../quickshell/shell/modules/wallpaper/skwd' \
-              '${ryokuHyperion}/ryoku/shell/quickshell/shell/modules/wallpaper/skwd'
+          mkdir -p ../quickshell/shell/modules
+          ln -s ${ryokuHyperion}/ryoku/shell/quickshell/shell/modules/wallpaper \
+            ../quickshell/shell/modules/wallpaper
         '';
         buildPhase =
           assert hyperionPkgs.lib.assertMsg
