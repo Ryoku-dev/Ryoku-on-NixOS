@@ -280,7 +280,23 @@
           hash = "sha256-8ckiUUOZA9t5M8BDCRO8hXGNFOPmATO5cc9E7p7DMy4=";
         };
       });
-      hyperionRyoManager = withLithicIcon hyperionRyomanager "ryomanager" "ryomanager" [ 32 64 128 256 512 ];
+      hyperionRyoManager = (withLithicIcon hyperionRyomanager "ryomanager" "ryomanager" [ 32 64 128 256 512 ]).overrideAttrs (old: {
+        buildCommand = old.buildCommand + ''
+          rm "$out/bin/ryomanager"
+          ln -s ${hyperionPkgs.writeShellScript "ryomanager" ''
+            unset LD_LIBRARY_PATH
+            # GTK can commit a shared-memory buffer without an acquire point
+            # after NVIDIA EGL enables explicit sync on Umbriel.
+            if [[ :''${XDG_CURRENT_DESKTOP,,}: == *:umbriel:* &&
+                  -n $WAYLAND_DISPLAY && -n $DISPLAY && -z $GDK_BACKEND &&
+                  -e /sys/module/nvidia/version ]]; then
+              export GDK_BACKEND=x11
+              export WEBKIT_DISABLE_DMABUF_RENDERER="''${WEBKIT_DISABLE_DMABUF_RENDERER:-1}"
+            fi
+            exec ${hyperionRyomanager}/bin/ryomanager "$@"
+          ''} "$out/bin/ryomanager"
+        '';
+      });
       hyperionWaifu2x = withLithicIcon hyperionRyoku.waifu2x "waifu2x-ncnn-vulkan" "waifu2x-ncnn-vulkan" [ ];
       hyperionQmkHid = withLithicIcon hyperionRyoku.qmkHid "qmk-hid" "qmk-hid" [ ];
 
