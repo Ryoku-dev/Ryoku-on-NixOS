@@ -84,6 +84,7 @@ case "$method $path" in
     [[ -f $f ]] && jq -n --arg s "$(<"$f")" '{commit:{sha:$s}}' ;;
   "GET repos/"*/*/commits/*)
     repo=${path#repos/}; f=$FAKE/tags/${repo%/commits/*}/${path##*/commits/}
+    if [[ $path == */commits/main ]]; then f=$FAKE/branches/${repo%/commits/*}/main; fi
     [[ -f $f ]] && jq -n --arg s "$(<"$f")" '{sha:$s}' ;;
   "PATCH repos/"*/*/git/refs/heads/main)
     repo=${path#repos/}; repo=${repo%/git/refs/heads/main}; f=$FAKE/branches/$repo/main
@@ -137,7 +138,7 @@ mkdir -p "$fake/static/repos/Ryoku-dev/ryostore-app/releases"
 echo "{\"tag_name\":\"ryostore-$pin\"}" >"$fake/static/repos/Ryoku-dev/ryostore-app/releases/latest"
 mkdir -p "$fake/static/repos/Ryoku-dev/ryostore-app/releases/tags"
 echo "{\"tag_name\":\"ryostore-$pin\"}" >"$fake/static/repos/Ryoku-dev/ryostore-app/releases/tags/ryostore-$pin"
-for app in ryomanager ryoni ryoport ryotunes ryofiles ryoku-hyprdrive ryoku-hub-companion ryoku-telemetry; do
+for app in hikari ryomanager ryoni ryoport ryotunes ryofiles ryoku-hyprdrive ryoku-hub-companion ryoku-telemetry; do
   git checkout -q --orphan "$app"
   old=$(commit "$app main")
   tip=$(commit "$app unstable-dev")
@@ -147,7 +148,7 @@ for app in ryomanager ryoni ryoport ryotunes ryofiles ryoku-hyprdrive ryoku-hub-
     *) branch "$app" main "$old" ;;
   esac
   case $app in
-    ryomanager|ryoni|ryoport|ryotunes)
+    hikari|ryomanager|ryoni|ryoport|ryotunes)
       prefix=v; [[ $app != ryoni ]] || prefix=ryoni-v
       mkdir -p "$fake/tags/Ryoku-dev/$app"
       printf '%s' "$tip" >"$fake/tags/Ryoku-dev/$app/${prefix}1.0.0"
@@ -232,7 +233,7 @@ grep -q "does not match VERSION 2.0.0" "$work/out" || fail "the confirm refusal 
 [[ -z $(writes) ]] || fail "a wrong confirm moved a main"
 
 train run 2.0.0 || { cat "$work/out" "$work/err"; fail "the train did not run"; }
-for repo in ryoku ryomanager ryoni ryoport ryotunes ryostore-app ryofiles ryoku-hyprdrive; do
+for repo in ryoku hikari ryomanager ryoni ryoport ryotunes ryostore-app ryofiles ryoku-hyprdrive; do
   grep -q "^PATCH Ryoku-dev/$repo main [0-9a-f]\{40\} force=false$" "$fake/writes" || fail "$repo main did not fast-forward"
 done
 grep -q "^PATCH Ryoku-dev/ryoku main $target " "$fake/writes" || fail "desktop main did not move to the gate commit"
@@ -249,12 +250,18 @@ done
 # A re-run finishes the untagged release on main, even after the version bot
 # put a newer commit through the gate.
 moved=$(writes)
+# Hikari promotes its one prerelease in place. Later phases must still see
+# that package at main, even when there is no prerelease left.
+jq --arg sha "$(<"$fake/branches/Ryoku-dev/hikari/main")" \
+  '[.[] | select(.prerelease == false) | .target_commitish=$sha]' \
+  "$work/hikari.releases" >"$fake/static/repos/Ryoku-dev/hikari/releases"
 echo 2.0.1 >VERSION
 git add VERSION && bump=$(commit 'release: bump unstable to 2.0.1')
 git update-ref refs/remotes/origin/unstable-dev "$bump"
 echo "{\"workflow_runs\":[{\"head_sha\":\"$bump\"}]}" >"$fake/static/repos/Ryoku-dev/ryoku/actions/workflows/testing-gate.yml/runs"
 train run 2.0.0 || { cat "$work/out" "$work/err"; fail "a re-run failed"; }
 [[ $(writes) == "$moved" ]] || fail "a re-run moved a main again"
+grep -q 'keep the promoted Hikari release at main' "$work/out" || fail "missing promoted Hikari release"
 grep -q "Desktop target \`$target\`, main's untagged release" "$work/out" || fail "a re-run did not resume the release"
 
 # Only desktop main's push fires App mirrors. A re-run finds main moved, so it
