@@ -36,13 +36,19 @@ func TestHikariCatalogue(t *testing.T) {
 // No default-install path may carry Hikari: not the installer's components and
 // not a ryoku-desktop dependency.
 func TestHikariNotInstalledByDefault(t *testing.T) {
-	components, err := os.ReadFile("../../../../installation/installerplan/components.tsv")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, line := range strings.Split(string(components), "\n") {
-		if strings.HasPrefix(line, "hikari\t") {
-			t.Fatalf("the installer selects hikari by default: %s", line)
+	// The NixOS port ships without the upstream installation/installerplan
+	// tree; its installer defaults come from the catalogue, whose Builtin
+	// field TestHikariCatalogue already pins. Check the components file only
+	// where the upstream tree is present.
+	if _, err := os.Stat("../../../../installation/installerplan/components.tsv"); err == nil {
+		components, err := os.ReadFile("../../../../installation/installerplan/components.tsv")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(string(components), "\n") {
+			if strings.HasPrefix(line, "hikari\t") {
+				t.Fatalf("the installer selects hikari by default: %s", line)
+			}
 		}
 	}
 	pkgbuild, err := os.ReadFile("../../../../release/packages/ryoku-desktop/PKGBUILD")
