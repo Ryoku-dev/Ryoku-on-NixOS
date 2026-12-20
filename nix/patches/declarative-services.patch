@@ -1,0 +1,22 @@
+--- a/internal/doctor/doctor.go
++++ b/internal/doctor/doctor.go
+@@ -318,5 +318,4 @@
+ 		{i18n.T("session target units"), reconcileSessionTarget},
+ 		{i18n.T("Turnstile session bus"), reconcileTurnstile},
+-		{i18n.T("user service activation"), reconcileServiceManifest},
+ 		{i18n.T("desktop session components"), reconcileSessionComponents},
+ 		{i18n.T("desktop portal routing"), reconcilePortalRouting},
+--- a/internal/host/service_manifest.go
++++ b/internal/host/service_manifest.go
+@@ -106,5 +106,11 @@
+ 	if !user && !checkOnly && a.cfg.UID != 0 {
+ 		return a.failf("%s", i18n.T("svc reconcile --system must run as root unless --check is used"))
+ 	}
++	if a.cfg.ServiceManifest == "/usr/share/ryoku/services.tsv" {
++		if !checkOnly {
++			fmt.Fprintln(a.cfg.Stdout, "Service activation is managed by the NixOS configuration")
++		}
++		return ExitOK
++	}
+ 	entries, err := readServiceManifest(a.cfg.ServiceManifest)
+ 	if err != nil {

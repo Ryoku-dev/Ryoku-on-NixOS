@@ -43,7 +43,12 @@ stdenv.mkDerivation (finalAttrs: {
   dontAutoPatchelf = true;
   postFixup = ''
     mv "$out/lib/ryoni/runtime/omp" "$TMPDIR/omp"
+    # Adding the Electron RUNPATH to this Go executable crashes ld.so before main.
+    helper="$out/lib/ryoni/oni-helper/bin/oni-helper"
+    mv "$helper" "$TMPDIR/oni-helper"
     autoPatchelf "$out"
+    patchelf --set-interpreter "$(cat "$NIX_CC/nix-support/dynamic-linker")" \
+      --output "$helper" "$TMPDIR/oni-helper"
     # ANGLE loads native EGL from a shared library, outside Electron's RUNPATH.
     for library in "$out"/lib/ryoni/electron/{libEGL,libGLESv2}.so; do
       patchelf --add-rpath "${lib.makeLibraryPath [ libGL wayland ]}" "$library"
@@ -53,6 +58,7 @@ stdenv.mkDerivation (finalAttrs: {
   '';
   doInstallCheck = true;
   installCheckPhase = ''
+    HOME="$TMPDIR" "$out/lib/ryoni/oni-helper/bin/oni-helper" --help
     HOME="$TMPDIR" "$out/lib/ryoni/runtime/omp" --version
     ELECTRON_RUN_AS_NODE=1 "$out/lib/ryoni/electron/electron" -p process.versions.electron
   '';

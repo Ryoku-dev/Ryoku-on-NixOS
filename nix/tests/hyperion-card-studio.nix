@@ -12,7 +12,9 @@ pkgs.runCommand "ryoku-hyperion-card-studio-check" {
     echo "The account page depends on a removed QML type" >&2
     exit 1
   fi
-  grep -Fq 'Component.onCompleted: Changes.ensureStore("card", Qt.resolvedUrl("CardStore.qml"))' "$hub/components/about/CardEditor.qml"
+  editor="$hub/components/about/CardEditor.qml"
+  test "$(grep -c '^    Component.onCompleted:' "$editor")" -eq 1
+  grep -A1 '^    Component.onCompleted:' "$editor" | grep -Fq 'Changes.ensureStore("card", Qt.resolvedUrl("CardStore.qml"))'
   grep -Fq 'return c.id === root.selectedBar;' "$hub/components/shells/ShellCatalog.qml"
   node --test "$hub"/components/shells/{gallery,media,components,split-picks}.test.mjs
   test -s "$hub/pages/KeepsakePage.qml"

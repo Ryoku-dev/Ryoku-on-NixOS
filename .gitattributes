@@ -39,6 +39,7 @@ nix/patches/quickshell-fileview-watcher.patch -whitespace
 website/docs/sources/** -whitespace
 
 nix/patches/hyperion-cli-nixos.patch -whitespace
+nix/patches/declarative-services.patch -whitespace
 nix/patches/hyperion-hub-nixos.patch -whitespace
 nix/patches/hyperion-desktop-nixos.patch -whitespace
 nix/patches/hyperion-ryostore-rolling-catalogue.patch -whitespace
