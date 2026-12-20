@@ -2125,6 +2125,15 @@ in
       };
     };
 
+    # The optional helper installs its own user unit, including on existing profiles.
+    environment.etc."systemd/user/oni-helper.service.d/50-ryoku-limits.conf".text = ''
+      [Unit]
+      StartLimitIntervalSec=120
+      StartLimitBurst=3
+      [Service]
+      RestartSec=10s
+    '';
+
     # Refresh the AI usage caches consumed by Ryoku's bar.
     #
     # These mirror upstream's ryoku-ai-usage.service/timer, but

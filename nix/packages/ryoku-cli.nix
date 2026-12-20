@@ -18,6 +18,7 @@ pkgs.stdenv.mkDerivation {
     pkgs.makeWrapper
   ];
 
+  patches = [ ../patches/declarative-services.patch ];
   postPatch = ''
     # The Vesktop migration runs the packaged recipe from the palette-bridge package.
     substituteInPlace internal/doctor/reconcile_vesktop_palette.go \

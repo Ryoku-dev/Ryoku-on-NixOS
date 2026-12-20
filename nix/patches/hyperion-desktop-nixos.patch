@@ -2912,18 +2912,16 @@ index 6170f407d..c8685b0da 100644
      // a tier the Share tab's ladder previews on the card, or -1
      property int previewTier: -1
      // Copy and Save send the card still even when it moves: some chats refuse GIFs
-@@ -61,7 +62,10 @@ Dialog {
+@@ -61,7 +62,8 @@ Dialog {
      function val(key, fallback) {
          return Changes.value(root.bind(key, fallback));
      }
-+    Component.onCompleted: Changes.ensureStore("card", Qt.resolvedUrl("CardStore.qml"))
-+
      function put(key, fallback, value, label) {
 +        Changes.ensureStore("card", Qt.resolvedUrl("CardStore.qml"));
          Changes.set(root.bind(key, fallback), value, label, root.pageId);
      }
  
-@@ -535,8 +539,8 @@ Dialog {
+@@ -535,8 +537,8 @@ Dialog {
                          }
                          Label {
                              width: parent.width

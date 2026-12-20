@@ -319,6 +319,7 @@
           old.installPhase;
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-cli-nixos.patch
+          ./nix/patches/declarative-services.patch
         ];
         doCheck = true;
         checkPhase = ''
@@ -447,6 +448,11 @@ EOF
           cp -r ${umbrielRyokuSrc}/ryoku/umbriel "$cfg/umbriel"
           cp -r ${./ryoku/vault/skills}/. "$out/share/ryoku/vault/skills/"
           install -Dm644 ${./ryoku/apps/xfce4/helpers.rc} "$cfg/xfce4/helpers.rc"
+          for collector in claude-usage codex-usage opencode-usage; do
+            install -Dm755 "${./ryoku/rashin/usage}/$collector" "$out/bin/$collector"
+            substituteInPlace "$out/bin/$collector" \
+              --replace-fail '#!/usr/bin/env python3' '#!${hyperionPkgs.python3}/bin/python3'
+          done
           install -Dm644 ${./ryoku/apps/xfce4/helpers/ryoku-terminal.desktop} \
             "$out/share/xfce4/helpers/ryoku-terminal.desktop"
           mkdir -p "$cfg/starship/layouts"
@@ -1228,6 +1234,13 @@ EOF
         ryoku-hyperion-cli-lithic = pkgs.runCommand "ryoku-hyperion-cli-lithic-check"
           { nativeBuildInputs = [ pkgs.python3 pkgs.bash ]; } ''
             python3 ${./nix/tests/test-hyperion-cli-lithic.py} ${hyperionCli}/bin/ryoku ${hyperionChannelCli.version}
+            for cli in ${hyperionCli} ${hyperionChannelCli}; do
+              "$cli/bin/ryoku-host" svc reconcile --user --check
+              "$cli/bin/ryoku-host" svc reconcile --system --check
+            done
+            for collector in claude-usage codex-usage opencode-usage; do
+              test -x "${hyperionDesktopData}/bin/$collector"
+            done
 
             # Agent links must keep the profile path across generation switches.
             export HOME="$TMPDIR/home"
