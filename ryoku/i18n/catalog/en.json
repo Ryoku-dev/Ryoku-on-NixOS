@@ -41148,11 +41148,8 @@
   "the repaired volume(s): %s": "the repaired volume(s): %s",
   "the retired %s desktop is still running; log into Hyprland or niri, or rerun `ryoku update` from a TTY after logging out": "the retired %s desktop is still running; log into Hyprland or niri, or rerun `ryoku update` from a TTY after logging out",
   "the retired Settings window size is still stored": "the retired Settings window size is still stored",
-<<<<<<< port (main)
-  "the retired awww wallpaper daemon is still running": "the retired awww wallpaper daemon is still running",
-=======
   "the retired Voxtype service is still set up to run beside Ryoku dictation": "the retired Voxtype service is still set up to run beside Ryoku dictation",
->>>>>>> upstream Ryoku 2.0.6 (9f8f2ce)
+  "the retired awww wallpaper daemon is still running": "the retired awww wallpaper daemon is still running",
   "the retired awww wallpaper daemon is still running and stacks over Ryogami": "the retired awww wallpaper daemon is still running and stacks over Ryogami",
   "the retired hypr.json lingers beside desktop.json": "the retired hypr.json lingers beside desktop.json",
   "the rice's fastfetch emblem was reset by an update; ryoku-hub is not installed to restore it": "the rice's fastfetch emblem was reset by an update; ryoku-hub is not installed to restore it",
