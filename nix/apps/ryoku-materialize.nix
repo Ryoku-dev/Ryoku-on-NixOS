@@ -1,6 +1,13 @@
 { pkgs, ryoku, niriOnly ? false, hyperion ? false, userQml ? null, umbrielProvider ? null }:
 
 let
+  fullBase = "${ryoku.desktopData}/share/ryoku/config";
+  # The CLI creates a directory for every shipped provider, even without its binary.
+  configBase = if !niriOnly then fullBase else pkgs.runCommand "ryoku-niri-config" { } ''
+    mkdir -p "$out"
+    find ${fullBase} -mindepth 1 -maxdepth 1 ! -name umbriel \
+      -exec cp -a -t "$out" -- {} +
+  '';
   # Ryoku QML modules linked into ~/.local/lib/qt6/qml/Ryoku: every module of
   # the complete user QML tree when there is one, the shell's own otherwise.
   ryokuQmlModules =
@@ -24,7 +31,7 @@ pkgs.writeShellApplication {
   ];
 
   text = ''
-    base="${ryoku.desktopData}/share/ryoku/config"
+    base="${configBase}"
     qml="${if userQml == null then "${ryoku.qml}/lib/qt-6/qml" else "${userQml}/lib/qt-6/qml"}"
 
     config_home="''${XDG_CONFIG_HOME:-$HOME/.config}"

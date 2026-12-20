@@ -83,6 +83,10 @@ let
     ];
 in
 
+# systemd/user is a single store symlink; nested etc entries cannot be built.
+assert lib.all (cfg: cfg.systemd.user.services.oni-helper.overrideStrategy == "asDropin"
+  && !(lib.any (entry: lib.hasPrefix "systemd/user/" entry.target) (lib.attrValues cfg.environment.etc)))
+  [ hyperion niriOnly ];
 assert lib.elem "ryoku-umbriel-session" (names hyperion.services.displayManager.sessionPackages);
 assert !(lib.elem "ryoku-umbriel-session" (names niriOnly.services.displayManager.sessionPackages));
 assert hasPkg hyperion.systemd.user.services.ryoku-shell.path ryokuPackages.ryoku-wm-umbriel;
