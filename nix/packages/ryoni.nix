@@ -5,10 +5,10 @@
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "ryoni";
-  version = "0.3.12";
+  version = "0.4.1";
   src = fetchurl {
     url = "https://github.com/Ryoku-dev/ryoni/releases/download/ryoni-v${finalAttrs.version}/ryoni-linux-x86_64.tar.gz";
-    hash = "sha256-TvSL8xEBSAYbAo/I/v3/owluzNnqRmICe9txajPwIJk=";
+    hash = "sha256-wiaWEHO1Up4chK9SZYsRj10GquQfrNFk+ti4lY9X0tQ=";
   };
 
   nativeBuildInputs = [ autoPatchelfHook ];
