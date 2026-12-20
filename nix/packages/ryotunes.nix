@@ -10,10 +10,11 @@
 #   (RyoMarket profiles, ~/.local/bin) cannot take over a session.
 # - The tools the package depends on are on the wrapped PATH.
 # - The in-app pacman updater is inert (no /usr/bin/pacman); NixOS updates it.
-{ pkgs, src, version }:
+{ pkgs }:
 
 let
   inherit (pkgs) lib;
+  version = "2.13.39";
 
   # Arch depends/optdepends that are run as programs.
   runtimePath = lib.makeBinPath [
@@ -40,9 +41,15 @@ let
 in
 pkgs.buildGoModule {
   pname = "ryotunes";
-  inherit version src;
+  inherit version;
+  src = pkgs.fetchFromGitHub {
+    owner = "Ryoku-dev";
+    repo = "ryotunes";
+    tag = "v${version}";
+    hash = "sha256-YWfhg263rNLeDlt49DVPcqDiYVGfsKdgNh891rLsGB0=";
+  };
 
-  vendorHash = "sha256-oDMX8FsRunx8BPWeDvxeWNi3IAOrIymJKf4SIC7WGOk=";
+  vendorHash = "sha256-PcwCUV2GdWhLETTETR3nfm9dYyg82hDVjlrvv3s2zao=";
 
   subPackages = [
     "cmd/ryotunes"

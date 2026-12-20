@@ -1607,8 +1607,21 @@ in
     ];
 
     systemd.packages = lib.mkAfter (
-      ([ pkgs.iwd ] ++ lib.optional withUmbriel legacyRyokuPkgs.umbriel)
+      [ pkgs.iwd ]
+      ++ lib.optional withUmbriel legacyRyokuPkgs.umbriel
+      ++ lib.optional cfg.apps.ryotunes.enable self.packages.${system}.ryotunes
     );
+
+    # Use the packaged units, including the daemon's store-pinned ExecStart.
+    systemd.user.sockets.ryotunesd = lib.mkIf cfg.apps.ryotunes.enable {
+      overrideStrategy = "asDropin";
+      wantedBy = [ "sockets.target" ];
+    };
+    systemd.user.services.ryotunesd = lib.mkIf cfg.apps.ryotunes.enable {
+      overrideStrategy = "asDropin";
+      enableDefaultPath = false;
+      wantedBy = [ "graphical-session.target" ];
+    };
 
     environment.pathsToLink = [ "/share/xfce4/helpers" "/share/ryoku/vault" ] ++ lib.optional withUmbriel "/share/umbriel/effects";
 

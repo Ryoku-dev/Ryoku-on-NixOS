@@ -26,21 +26,6 @@
       flake = false;
     };
 
-    # Ryotunes 2.0, the Lithic rewrite Hyperion is built around (its window
-    # rules and docs/lithic target it). Hyperion's own flake still pins the
-    # retired 1.2.0 Rust/Quickshell app.
-    hyperionRyotunesSrc = {
-      url = "github:Ryoku-dev/ryotunes/hyperion";
-      flake = false;
-    };
-
-    # Ryoport's hyperion branch: the v1.0.0 fixes for the Ryoku v2 line.
-    # Built in Hyperion's package set, as upstream builds the v1.0.0 pin.
-    hyperionRyoport = {
-      url = "github:Ryoku-dev/ryoport/hyperion";
-      inputs.nixpkgs.follows = "ryokuHyperion/nixpkgs";
-    };
-
     # Compatibility input for existing consumers which follow their host
     # nixpkgs. Ryoku-owned packages deliberately do not build from this input.
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -75,7 +60,7 @@
     };
   };
 
-  outputs = { self, umbriel, umbrielRyokuSrc, ryokuUpstream, ryokuHyperion, ryomarket, ryostoreUnified, hyperionRyotunesSrc, hyperionRyoport, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
+  outputs = { self, umbriel, umbrielRyokuSrc, ryokuUpstream, ryokuHyperion, ryomarket, ryostoreUnified, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
     let
       version =
         builtins.replaceStrings
@@ -242,7 +227,9 @@
         hyperionPkgs.symlinkJoin {
           inherit (package) name meta;
           paths = [ package ];
-          passthru = package.passthru or { };
+          passthru = (package.passthru or { }) // hyperionPkgs.lib.optionalAttrs (package ? version) {
+            inherit (package) version;
+          };
           postBuild = ''
             destination="$out/share/icons/hicolor/scalable/apps/${iconID}.svg"
             rm -f "$destination"
@@ -253,9 +240,7 @@
             install -Dm644 "${lithicAppIcons}/${name}-${toString size}.png" "$destination"
           '') sizes;
         };
-      # Upstream now packages RyoManager as a native Qt application.
-      hyperionRyomanager = hyperionRyoku.ryomanager;
-      hyperionRyoManager = withLithicIcon hyperionRyomanager "ryomanager" "ryomanager" [ 32 64 128 256 512 ];
+      hyperionRyoManager = withLithicIcon (import ./nix/packages/ryomanager.nix { pkgs = hyperionPkgs; }) "ryomanager" "ryomanager" [ 32 64 128 256 512 ];
       hyperionWaifu2x = withLithicIcon hyperionRyoku.waifu2x "waifu2x-ncnn-vulkan" "waifu2x-ncnn-vulkan" [ ];
       hyperionQmkHid = withLithicIcon hyperionRyoku.qmkHid "qmk-hid" "qmk-hid" [ ];
 
@@ -268,7 +253,7 @@
           install -Dm644 "${lithicAppIcons}/ryostore.svg" "$out/share/icons/hicolor/scalable/apps/dev.ryoku.Ryomarket.svg"
         '';
       });
-      hyperionRyoportPackage = withLithicIcon hyperionRyoport.packages.${system}.default "ryoport" "dev.ryoku.ryoport" [ ];
+      hyperionRyoportPackage = withLithicIcon (import ./nix/packages/ryoport.nix { pkgs = hyperionPkgs; }) "ryoport" "dev.ryoku.ryoport" [ ];
 
       # Upstream's bundle (Hyperion nix/packages/default.nix) without those.
       # The Niri-only bundle also drops wmHyprland.
@@ -559,12 +544,7 @@ EOF
         ui = hyperionUi;
       };
 
-      hyperionRyotunes = withLithicIcon (import ./nix/packages/hyperion-ryotunes.nix {
-        inherit pkgs;
-        src = hyperionRyotunesSrc;
-        version = builtins.replaceStrings [ "\n" ] [ "" ]
-          (builtins.readFile (hyperionRyotunesSrc + "/VERSION"));
-      }) "ryotunes" "ryotunes" [ 32 64 128 256 512 ];
+      hyperionRyotunes = withLithicIcon (import ./nix/packages/ryotunes.nix { inherit pkgs; }) "ryotunes" "ryotunes" [ 32 64 128 256 512 ];
 
       # The QML tree compositor-spawned surfaces see (upstream's binds set
       # QML_IMPORT_PATH to ~/.local/lib/qt6/qml, where Arch also has
@@ -1475,11 +1455,15 @@ EOF
               let
                 installed = map toString config.environment.systemPackages;
                 delivery = config.systemd.user.services.ryoku-hyperion-apps.serviceConfig.ExecStart;
+                tunes = builtins.elem "ryotunes" expected;
+                user = config.systemd.user;
               in
               builtins.all (name:
                 (builtins.elem (toString self.packages.${system}.${name}) installed == builtins.elem name expected)
                 && !(pkgs.lib.hasInfix name delivery)
-              ) apps && pkgs.lib.hasInfix "waifu2x-ncnn-vulkan" delivery;
+              ) apps && pkgs.lib.hasInfix "waifu2x-ncnn-vulkan" delivery
+              && (builtins.elem "sockets.target" (user.sockets.ryotunesd.wantedBy or [ ]) == tunes)
+              && (builtins.elem "graphical-session.target" (user.services.ryotunesd.wantedBy or [ ]) == tunes);
             withApps = enabled: (host.extendModules {
               modules = [ { programs.ryoku.apps = pkgs.lib.genAttrs apps (name: {
                 enable = builtins.elem name enabled;
@@ -1502,7 +1486,7 @@ EOF
         # Every app RyoMarket's Hyperion edition offers is a package here.
         ryoku-hyperion-optional-apps = pkgs.runCommand "ryoku-hyperion-optional-apps-check" { } ''
           test -x ${hyperionRyotunes}/bin/ryotunes
-          test -x ${hyperionRyoportPackage}/bin/ryoport
+          test "$(${hyperionRyoportPackage}/bin/ryoport version)" = "${hyperionRyoportPackage.version}"
           test -x ${hyperionRyoManager}/bin/ryomanager
           test -x ${hyperionWaifu2x}/bin/waifu2x-ncnn-vulkan
           test -x ${hyperionQmkHid}/bin/qmk_hid
