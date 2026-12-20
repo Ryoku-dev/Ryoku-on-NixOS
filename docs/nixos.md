@@ -12,34 +12,33 @@ instead of Pacman, the AUR, mkinitcpio or an Arch-specific boot stack.
 
 ## Optional applications
 
-On Hyperion, the first online login after upgrading installs Ryoni in your
-Nix profile. Remove or reinstall it through RyoStore. Removing it persists
-across logins. To try it from a local checkout, run `nix run .#ryoni`.
+With Ryoku enabled, RyoManager is installed system-wide by default. The other
+three apps are opt-in. These are the defaults:
 
-The Ryoku module installs RyoMarket by default. Use it to install Ryotunes,
-RyoManager, RyoStore, RyoMotion, Rashin and Ryoport when needed. The marketplace
-is pinned through this flake's lock file, with its own package set. Its optional
-applications are not added to the base system.
-
-To keep the desktop without the marketplace, set
-`programs.ryomarket.enable = false;`.
-
-Outside a Ryoku installation, run the marketplace directly:
-
-```sh
-nix run github:Ryoku-dev/ryomarket
+```nix
+programs.ryoku = {
+  enable = true;
+  apps = {
+    ryomanager.enable = true;
+    ryoni.enable = false;
+    ryotunes.enable = false;
+    ryoport.enable = false;
+  };
+};
 ```
 
-Applications can also be installed directly, for example:
+Change the desired flags and rebuild NixOS. Enabled apps come from the same
+Ryoku flake revision as the desktop, so `ryoku update` and system rollbacks
+cover them too. No separate Ryostore install is needed. Enabling Ryoport does
+not grant VM permissions or configure GPU passthrough.
 
-```sh
-nix run github:Ryoku-dev/ryomarket#install-ryotunes
-```
-
-Replace `ryotunes` with `ryomanager`, `ryostore`, `ryomotion`, `rashin` or
-`ryoport`. The managed installer provides desktop entries and commands and keeps
-application data when removed. VM permissions, GPU passthrough and application
-accounts remain explicit configuration choices.
+**Migrating from a user profile:** The login service no longer installs these
+four apps. Existing profile copies remain installed and can shadow system
+versions, even when the corresponding option is disabled. After rebuilding,
+check `nix profile list` and verify the new executable under
+`/run/current-system/sw/bin/`. To remove a redundant profile entry named
+`ryoni`, for example, run `nix profile remove ryoni`. Use the exact entry name
+from your profile. This does not remove application data.
 
 ## Requirements
 

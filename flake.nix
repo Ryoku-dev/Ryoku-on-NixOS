@@ -229,11 +229,8 @@
             old.buildPhase;
       });
 
-      # Apps Arch Hyperion treats as optional (ryoku-desktop optdepends and
-      # the independently released Ryotunes and Ryoport). They are not part
-      # of the system: RyoMarket's Hyperion edition installs them into the
-      # user's Nix profile from the packages below, and
-      # ryoku-hyperion-shipped-apps delivers the shipped ones once.
+      # Keep optional packages out of the upstream bundle. The NixOS module
+      # selects desktop apps individually through programs.ryoku.apps.
       hyperionOptionalApps = with hyperionRyoku; [ ryotunes ryoport ryomanager waifu2x qmkHid ];
       # Deliver the standalone store through the existing module. The shell
       # still uses the legacy CLI for its internal runtime commands.
@@ -1469,6 +1466,31 @@ EOF
                  "$(jq -r .nodes.ryokuPackagesNixpkgs.locked.narHash "$projectLock")"
             touch "$out"
           '';
+
+        ryoku-declarative-apps =
+          let
+            host = mkIsoConfigSystem { };
+            apps = [ "ryomanager" "ryoni" "ryotunes" "ryoport" ];
+            check = config: expected:
+              let
+                installed = map toString config.environment.systemPackages;
+                delivery = config.systemd.user.services.ryoku-hyperion-apps.serviceConfig.ExecStart;
+              in
+              builtins.all (name:
+                (builtins.elem (toString self.packages.${system}.${name}) installed == builtins.elem name expected)
+                && !(pkgs.lib.hasInfix name delivery)
+              ) apps && pkgs.lib.hasInfix "waifu2x-ncnn-vulkan" delivery;
+            withApps = enabled: (host.extendModules {
+              modules = [ { programs.ryoku.apps = pkgs.lib.genAttrs apps (name: {
+                enable = builtins.elem name enabled;
+              }); } ];
+            }).config;
+          in
+          assert check host.config [ "ryomanager" ];
+          assert check (withApps [ ]) [ ];
+          assert check (withApps apps) apps;
+          assert check (withApps [ "ryoni" "ryoport" ]) [ "ryoni" "ryoport" ];
+          pkgs.runCommand "ryoku-declarative-apps-check" { } "touch $out";
 
         ryoku-hyperion-shipped-apps = pkgs.runCommand "ryoku-hyperion-shipped-apps-check"
           { nativeBuildInputs = with pkgs; [ bash coreutils gnugrep jq ]; } ''

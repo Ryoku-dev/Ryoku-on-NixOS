@@ -5,6 +5,11 @@
 let
   cfg = config.programs.ryoku;
   niriOnly = cfg.hyperionNiriOnly.enable;
+  desktopApps = with self.packages.${system};
+    lib.optional cfg.apps.ryomanager.enable ryomanager
+    ++ lib.optional cfg.apps.ryoni.enable ryoni
+    ++ lib.optional cfg.apps.ryotunes.enable ryotunes
+    ++ lib.optional cfg.apps.ryoport.enable ryoport;
 
   withUmbriel = cfg.hyperionPackages.enable && !niriOnly;
 
@@ -1124,6 +1129,17 @@ in
   options.programs.ryoku = {
     enable = lib.mkEnableOption "Ryoku desktop";
 
+    apps = {
+      ryomanager.enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Install RyoManager system-wide with Ryoku.";
+      };
+      ryoni.enable = lib.mkEnableOption "Ryoni system-wide";
+      ryotunes.enable = lib.mkEnableOption "Ryotunes system-wide";
+      ryoport.enable = lib.mkEnableOption "Ryoport system-wide";
+    };
+
     softwareRendering = lib.mkEnableOption "software rendering for Ryoku's Qt surfaces when EGL is unavailable";
 
     shima.enable = lib.mkEnableOption "the experimental complete upstream Shima runtime";
@@ -1770,6 +1786,7 @@ in
 
     environment.systemPackages =
       runtimePackages
+      ++ desktopApps
       ++ lib.optional cfg.shima.enable self.packages.${system}.ryoku-shima
       ++ lib.optional cfg.hyperionPackages.enable self.packages.${system}.ryoku-v2;
 
@@ -2219,12 +2236,10 @@ in
       pathConfig.PathExists = "%S/ryoku/nix/materialize-failed";
     };
 
-    # Hyperion's optional apps live in the user's Nix profile, managed by
-    # RyoMarket. Like Arch Hyperion's doctor, deliver the shipped ones once
-    # and never bring back one the user removed. Ryotunes, Ryoni and Ryoport carry
-    # their own release lines on Arch and are delivered with Ryoku v2 too.
+    # Keep the existing one-time profile delivery only for waifu2x.
+    # Desktop apps are owned by programs.ryoku.apps, never by this service.
     systemd.user.services.ryoku-hyperion-apps = lib.mkIf cfg.hyperionPackages.enable {
-      description = "Deliver Ryoku Hyperion's shipped apps once";
+      description = "Deliver waifu2x once";
       after = [ "ryoku-materialize.service" ];
       wantedBy = [ "ryoku-session.target" ];
       path = [ config.nix.package pkgs.coreutils pkgs.gnugrep pkgs.jq ];
@@ -2237,10 +2252,6 @@ in
         ExecStart = "${pkgs.bash}/bin/bash ${../scripts/ryoku-hyperion-shipped-apps} "
           + lib.escapeShellArgs [
             "github:Ryoku-dev/Ryoku-on-NixOS/main"
-            "ryotunes"
-            "ryoport"
-            "ryoni"
-            "ryomanager"
             "waifu2x-ncnn-vulkan"
           ];
         # Offline at login: try again later in the session.
@@ -2348,7 +2359,7 @@ in
         "ryoku-materialize.service"
       ];
 
-      path = [ ryokuPrivilegePath ] ++ runtimePackages;
+      path = [ ryokuPrivilegePath ] ++ runtimePackages ++ desktopApps;
 
       environment = {
         QT_QUICK_BACKEND = lib.mkIf cfg.softwareRendering "software";
