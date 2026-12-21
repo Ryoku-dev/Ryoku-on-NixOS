@@ -769,6 +769,7 @@ EOF
         ryomarket-hyperion = hyperionRyoMarket;
         ryostore-unified = hyperionRyoMarket;
         ryotunes = hyperionRyotunes;
+        oni-helper = pkgs.callPackage ./nix/packages/oni-helper.nix { };
         ryoni = hyperionPkgs.callPackage ./nix/packages/ryoni.nix { };
         ryostore = hyperionRyostore;
         ryoport = hyperionRyoportPackage;
@@ -821,6 +822,11 @@ EOF
         ryoku-livewall = ryoku.livewall;
         ryoku-ryogami = ryoku.ryogami;
         ryoku-skwd-paper = ryoku.skwdPaper;
+        ryoku-keysounds-engine = import ./nix/packages/ryoku-keysounds.nix {
+          inherit pkgs;
+          src = self;
+          standalone = true;
+        };
         ryoku-keysounds = ryoku.keysounds;
         ryoku-qmk-hid = ryoku.qmkHid;
         ryoku-waifu2x = ryoku.waifu2x;
@@ -1456,12 +1462,18 @@ EOF
                 installed = map toString config.environment.systemPackages;
                 delivery = config.systemd.user.services.ryoku-hyperion-apps.serviceConfig.ExecStart;
                 tunes = builtins.elem "ryotunes" expected;
+                oni = self.packages.${system}.oni-helper;
                 user = config.systemd.user;
               in
               builtins.all (name:
                 (builtins.elem (toString self.packages.${system}.${name}) installed == builtins.elem name expected)
                 && !(pkgs.lib.hasInfix name delivery)
               ) apps && pkgs.lib.hasInfix "waifu2x-ncnn-vulkan" delivery
+              && builtins.elem (toString oni) installed
+              && builtins.elem "ryoku-session.target" user.services.oni-helper.wantedBy
+              && user.services.oni-helper.serviceConfig.ExecStart == [ "" "${oni}/bin/oni-helper serve" ]
+              && builtins.elem "ryoku-session.target" user.services.oni-helper-shortcuts.wantedBy
+              && user.units ? "ryoku-keysounds.service"
               && (builtins.elem "sockets.target" (user.sockets.ryotunesd.wantedBy or [ ]) == tunes)
               && (builtins.elem "graphical-session.target" (user.services.ryotunesd.wantedBy or [ ]) == tunes);
             withApps = enabled: (host.extendModules {
@@ -1469,7 +1481,14 @@ EOF
                 enable = builtins.elem name enabled;
               }); } ];
             }).config;
+            withoutOni = (host.extendModules {
+              modules = [ { programs.ryoku.oniHelper.enable = false; } ];
+            }).config;
           in
+          assert !(builtins.elem (toString self.packages.${system}.oni-helper)
+            (map toString withoutOni.environment.systemPackages));
+          assert withoutOni.systemd.user.services.oni-helper.wantedBy == [ ];
+          assert !(withoutOni.systemd.user.services ? oni-helper-shortcuts);
           assert check host.config [ "ryomanager" ];
           assert check (withApps [ ]) [ ];
           assert check (withApps apps) apps;
@@ -1501,6 +1520,13 @@ EOF
           grep -Fx 'Icon=ryoku-settings' ${hyperionDesktopData}/share/applications/ryoku-hub.desktop
           touch "$out"
         '';
+
+        ryoku-oni-upgrade = pkgs.runCommand "ryoku-oni-upgrade-check"
+          { nativeBuildInputs = with pkgs; [ bash coreutils diffutils findutils gnugrep jq ]; } ''
+            RYOKU_ONI_UPGRADE=${./nix/scripts/ryoku-oni-upgrade} \
+              bash ${./nix/tests/test-oni-upgrade.sh}
+            touch "$out"
+          '';
 
         ryoku-hyperion-retire-ryotunes = pkgs.runCommand "ryoku-hyperion-retire-ryotunes-check"
           { nativeBuildInputs = with pkgs; [ bash coreutils gnugrep procps ]; } ''

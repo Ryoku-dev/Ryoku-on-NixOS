@@ -86,6 +86,13 @@ esac
         "RYOKU_TEST_LOG": str(home / "transactions")
     })
 
+    # Same event stream as the Hub, even without a backend in the caller.
+    doctor_env = env.copy()
+    doctor_env.pop("RYOKU_UPDATE_BACKEND", None)
+    events = piped(["doctor", "--events", "--check", "--only", "nvidia-modeset"], doctor_env)
+    findings = [e["finding"] for e in map(json.loads, events.splitlines()) if e["event"] == "finding"]
+    assert len(findings) == 1 and findings[0]["status"] == "ok" and "NixOS" in findings[0]["detail"], events
+
     plain = piped(["status"], env)
     assert "config base:" in plain and "installed:     2.0.0" in plain and not ansi.search(plain), plain
     report = json.loads(piped(["status", "--json"], env))

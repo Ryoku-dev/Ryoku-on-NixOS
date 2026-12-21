@@ -5,6 +5,7 @@
 let
   cfg = config.programs.ryoku;
   niriOnly = cfg.hyperionNiriOnly.enable;
+  oniHelper = self.packages.${system}.oni-helper;
   desktopApps = with self.packages.${system};
     lib.optional cfg.apps.ryomanager.enable ryomanager
     ++ lib.optional cfg.apps.ryoni.enable ryoni
@@ -1129,6 +1130,12 @@ in
   options.programs.ryoku = {
     enable = lib.mkEnableOption "Ryoku desktop";
 
+    oniHelper.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Start the standalone Oni selection assistant with the Ryoku session.";
+    };
+
     apps = {
       ryomanager.enable = lib.mkOption {
         type = lib.types.bool;
@@ -1610,6 +1617,7 @@ in
       [ pkgs.iwd ]
       ++ lib.optional withUmbriel legacyRyokuPkgs.umbriel
       ++ lib.optional cfg.apps.ryotunes.enable self.packages.${system}.ryotunes
+      ++ lib.optional cfg.oniHelper.enable oniHelper
     );
 
     # Use the packaged units, including the daemon's store-pinned ExecStart.
@@ -1800,6 +1808,7 @@ in
     environment.systemPackages =
       runtimePackages
       ++ desktopApps
+      ++ lib.optional cfg.oniHelper.enable oniHelper
       ++ lib.optional cfg.shima.enable self.packages.${system}.ryoku-shima
       ++ lib.optional cfg.hyperionPackages.enable self.packages.${system}.ryoku-v2;
 
@@ -2155,13 +2164,60 @@ in
       };
     };
 
-    # The optional helper installs its own user unit, including on existing profiles.
+    # The Hub enables this per user. Keep the engine off PATH so compositor
+    # autostart cannot start a second instance or bypass the user's opt-in.
+    systemd.user.units."ryoku-keysounds.service" = lib.mkIf cfg.hyperionPackages.enable {
+      text = ''
+        [Unit]
+        Description=Ryoku keyboard sounds
+        PartOf=ryoku-session.target
+        ConditionEnvironment=!HYPRLAND_INSTANCE_SIGNATURE
+
+        [Service]
+        ExecStart=${self.packages.${system}.ryoku-keysounds-engine}/libexec/ryoku-keysounds
+        Restart=on-failure
+        RestartSec=5
+
+        [Install]
+        WantedBy=ryoku-session.target
+      '';
+    };
+
+    # Apply the same command to the packaged unit and older user-installed units.
     systemd.user.services.oni-helper = {
       overrideStrategy = "asDropin";
       enableDefaultPath = false;
       startLimitIntervalSec = 120;
       startLimitBurst = 3;
       serviceConfig.RestartSec = "10s";
+      # Oni launches qs by name. Use the same Qt modules as ryoku-qs, without
+      # exporting its import paths to unrelated Qt applications.
+      wantedBy = lib.optional cfg.oniHelper.enable "ryoku-session.target";
+      environment.PATH = lib.mkIf cfg.oniHelper.enable (let
+        helperShell = pkgs.runCommand "oni-helper-quickshell" { } ''
+          mkdir -p "$out/bin"
+          ln -s ${ryokuQs}/bin/ryoku-qs "$out/bin/qs"
+          ln -s qs "$out/bin/quickshell"
+        '';
+      in "${helperShell}/bin:/run/current-system/sw/bin");
+      serviceConfig.ExecStart = lib.mkIf cfg.oniHelper.enable [
+        ""
+        "${oniHelper}/bin/oni-helper serve"
+      ];
+    };
+
+    # Seed free shortcuts once. A user who later removes one keeps that choice.
+    systemd.user.services.oni-helper-shortcuts = lib.mkIf cfg.oniHelper.enable {
+      description = "Register Oni Helper desktop shortcuts once";
+      enableDefaultPath = false;
+      wantedBy = [ "ryoku-session.target" ];
+      after = [ "ryoku-materialize.service" "ryoku-shell.service" ];
+      unitConfig.ConditionPathExists = "!%h/.local/share/oni-helper/.nixos-shortcuts.json";
+      environment.PATH = "/run/current-system/sw/bin";
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${oniHelper}/bin/oni-helper shortcuts repair";
+      };
     };
 
     # Refresh the AI usage caches consumed by Ryoku's bar.
@@ -2213,6 +2269,7 @@ in
     # directly from the package store.
     systemd.user.services.ryoku-materialize = {
       description = "Materialize the current Ryoku desktop generation";
+      path = lib.optional cfg.oniHelper.enable pkgs.jq;
 
       before = [
         "ryoku-shell.service"
@@ -2235,7 +2292,10 @@ in
         # expose a partially materialized tree during `nixos-rebuild switch`.
         # Quiesce autoreload for the transaction, then reload exactly once.
         ExecStart = materializeLive;
-
+        # Run the new generation's migration even when an older updater
+        # requested this refresh. An optional helper must not block login.
+        ExecStartPost = lib.mkIf cfg.oniHelper.enable
+          "-${pkgs.bash}/bin/bash ${../scripts/ryoku-oni-upgrade}";
       };
     };
 

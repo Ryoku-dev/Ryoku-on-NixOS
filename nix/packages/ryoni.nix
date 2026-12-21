@@ -29,6 +29,11 @@ stdenv.mkDerivation (finalAttrs: {
     # Host audio libraries can require a newer glibc than the pinned runtime.
     substituteInPlace "$root/bin/ryoku-ryoni" \
       --replace-fail 'unset ELECTRON_RUN_AS_NODE' 'unset LD_LIBRARY_PATH ELECTRON_RUN_AS_NODE'
+    # Prefer the desktop helper. Retain the bundled installer outside Ryoku.
+    substituteInPlace "$root/desktop/dist-electron/oni-helper.mjs" \
+      --replace-fail 'const installed = join(homedir(), ".local/bin/oni-helper");' \
+        'const systemHelper = "/run/current-system/sw/bin/oni-helper";
+    const installed = existsSync(systemHelper) ? systemHelper : join(homedir(), ".local/bin/oni-helper");'
     substituteInPlace "$root/units/ryoni-runtime.service" \
       --replace-fail '/usr/bin/env ryoku-ryoni-engine' 'ryoku-ryoni-engine' \
       --replace-fail '%h/.local/bin:/usr/local/bin:/usr/bin' '%h/.nix-profile/bin:/etc/profiles/per-user/%u/bin:/run/current-system/sw/bin'

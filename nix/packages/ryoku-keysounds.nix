@@ -1,6 +1,7 @@
 {
   pkgs,
   src,
+  standalone ? false,
 }:
 let
   mechvibesSrc = pkgs.runCommand "mechvibes-src" {
@@ -12,7 +13,33 @@ let
   '';
 in
 
-pkgs.hyprlandPlugins.mkHyprlandPlugin {
+# Niri and Umbriel use the standalone engine, not a Hyprland plugin.
+if standalone then pkgs.stdenv.mkDerivation {
+  name = "ryoku-keysounds-engine";
+  src = src + "/ryoku/keysounds";
+  nativeBuildInputs = with pkgs; [ rustc ffmpeg python3 ];
+  buildInputs = [ pkgs.libcanberra ];
+  postPatch = ''
+    patchShebangs ryoku-keysounds-import
+    substituteInPlace main.rs --replace-fail /usr/share/ryoku/keysounds "$out/share/ryoku/keysounds"
+  '';
+  buildPhase = ''
+    rustc -O --edition 2021 main.rs -o ryoku-keysounds
+    make -f ${src}/ryoku/hyprland/plugins/keysounds/Makefile sounds \
+      MECHVIBES=${mechvibesSrc} IMPORTER="$PWD/ryoku-keysounds-import" PROFILES="$PWD/profiles.txt"
+  '';
+  doCheck = true;
+  checkPhase = ''
+    rustc --edition 2021 --test main.rs -o tests
+    ./tests
+    test -n "$(find sounds/cherry-mx-brown -name 'down-*.wav' -print -quit)"
+  '';
+  installPhase = ''
+    install -Dm755 ryoku-keysounds "$out/libexec/ryoku-keysounds"
+    mkdir -p "$out/share/ryoku"
+    mv sounds "$out/share/ryoku/keysounds"
+  '';
+} else pkgs.hyprlandPlugins.mkHyprlandPlugin {
   pluginName = "ryoku-keysounds";
   version = "1.0";
 

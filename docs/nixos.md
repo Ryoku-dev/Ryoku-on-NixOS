@@ -10,6 +10,30 @@ underneath is managed.
 On NixOS, Ryoku uses Nix packages, NixOS modules and normal NixOS generations
 instead of Pacman, the AUR, mkinitcpio or an Arch-specific boot stack.
 
+## Oni Helper
+
+Ryoku starts the standalone selection assistant by default. No Ryoni install
+or setup script is needed. On first login it asks the Hub to register
+**Super + Alt + Space** (toggle) and **Super + Shift + O** (open) without
+replacing occupied shortcuts. Press **Esc** to dismiss. Check with
+`oni-helper shortcuts status` or run `oni-helper shortcuts repair` to retry.
+Set `programs.ryoku.oniHelper.enable = false;` to opt out of the system
+package and startup. Existing user-installed units and shortcuts are separate.
+
+For answers without Ryoni, configure a running OpenAI-compatible model in
+`~/.config/oni-helper/model.env` (mode `0600`) and restart `oni-helper.service`
+with `systemctl --user restart oni-helper.service`. For example:
+
+```ini
+ONI_HELPER_MODEL=my-model
+ONI_HELPER_BASE_URL=http://127.0.0.1:11434/v1
+```
+
+Use the actual model ID and server address. The model picker and Ember, Pi
+and OMP integrations use the optional Ryoni engine. An explicit model chosen
+there takes precedence over the standalone endpoint. Browser integration is
+opt-in.
+
 ## Optional applications
 
 With Ryoku enabled, RyoManager is installed system-wide by default. The other
