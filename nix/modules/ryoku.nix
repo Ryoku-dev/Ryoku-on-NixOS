@@ -765,8 +765,16 @@ EOF
     export PATH=/run/current-system/sw/bin
     exec ${pkgs.python3}/bin/python3 -I ${../scripts/ryoku-nix-timezone.py} "$@"
   '';
+  # The picker may disappear mid-switch. The new Hub can query this unit
+  # without authentication and resume its spinner until the transaction exits.
+  timezoneSave = pkgs.writeShellScript "ryoku-save-timezone" ''
+    exec ${config.systemd.package}/bin/systemd-run --quiet --wait --collect \
+      --unit=ryoku-nix-timezone --service-type=exec --expand-environment=no \
+      -- ${timezoneHelper} "$1"
+  '';
   timezonePicker = pkgs.writeShellScriptBin "ryoku-nix-timezone" ''
-    exec ${config.security.wrapperDir}/pkexec ${timezoneHelper} "$@"
+    [[ "$#" == 1 ]] || exit 2
+    exec ${config.security.wrapperDir}/pkexec ${timezoneSave} "$1"
   '';
 
   appsPython = pkgs.python3.withPackages (ps: [ ps.tree-sitter ps.tree-sitter-grammars.tree-sitter-nix ]);
