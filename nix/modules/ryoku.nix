@@ -1782,6 +1782,24 @@ in
       ryokuUdevRules
     ];
 
+    # Installing a rule does not replay events for an already running GSR.
+    # Key Sounds discovers the new link on its next device scan.
+    system.activationScripts.ryokuGsrKeyboard = lib.mkIf cfg.hyperionPackages.enable {
+      deps = [ "etc" ];
+      text = let udevadm = "${config.systemd.package}/bin/udevadm"; in ''
+        if [[ -S /run/udev/control ]]; then
+          for dev in /sys/devices/virtual/input/input*/event*; do
+            [[ -r "$dev/device/name" ]] || continue
+            [[ "$(<"$dev/device/name")" == 'gsr-ui virtual keyboard' ]] || continue
+            [[ ! -e /dev/input/by-path/ryoku-gsr-''${dev##*/}-event-kbd ]] || continue
+            ${udevadm} control --reload-rules &&
+              ${udevadm} trigger --action=change --settle "$dev" ||
+              echo "Ryoku: could not refresh $dev for Key Sounds" >&2
+          done
+        fi
+      '';
+    };
+
     # Ryoku's clamshell daemon is the only component that inhibits
     # lid suspend, and only while on AC with an external display.
     environment.etc."systemd/logind.conf.d/10-ryoku-lid.conf".text = ''
