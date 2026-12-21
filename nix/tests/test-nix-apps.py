@@ -2,6 +2,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, main
 import hashlib
+import json
+import subprocess
 import runpy
 
 api = runpy.run_path(str(Path(__file__).parents[1] / 'scripts/ryoku-nix-apps.py'))
@@ -58,6 +60,26 @@ class Apps(TestCase):
             options['apps']['ryoni'] = {'sources': [source, source]}
             with self.assertRaises(ValueError):
                 api['plan'](root, options, {'ryoni': False})
+
+    def test_interrupted_client_after_switch(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            module = root / 'apps.nix'
+            module.write_bytes(b'{ programs.ryoku.apps.ryoni.enable = true; }')
+            current = root / 'current-system'
+            current.symlink_to(root / 'old')
+            marker = root / 'new/etc/ryoku/nix-integration.json'
+            marker.parent.mkdir(parents=True)
+            marker.write_text(json.dumps({'apps': {'ryoni': False}}))
+
+            def interrupted():
+                current.unlink()
+                current.symlink_to(root / 'new')
+                raise subprocess.CalledProcessError(-9, 'nixos-rebuild')
+
+            with self.assertRaises(subprocess.CalledProcessError):
+                api['apply_changes']({module: {'ryoni': False}}, interrupted, current)
+            self.assertIn(b'enable = false;', module.read_bytes())
 
     def test_batch_rollback(self):
         with TemporaryDirectory() as tmp:

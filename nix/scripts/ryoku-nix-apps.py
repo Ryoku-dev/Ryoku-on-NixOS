@@ -85,7 +85,8 @@ def edit(text, changes):
     return text
 
 
-def apply_changes(files, rebuild):
+def apply_changes(files, rebuild, current=Path('/run/current-system')):
+    previous = current.resolve()
     pending = []
     for path, changes in files.items():
         before = path.read_bytes()
@@ -94,7 +95,21 @@ def apply_changes(files, rebuild):
         for path, before, after in pending:
             nix['replace'](path, before, after)
             rollback.callback(nix['replace'], path, after, before)
-        rebuild()
+        try:
+            rebuild()
+        except subprocess.CalledProcessError:
+            # The switch may have completed even if its client failed. Never
+            # undo the source of a newly activated, matching generation.
+            active = current.resolve()
+            if active != previous:
+                try:
+                    state = json.loads((active / 'etc/ryoku/nix-integration.json').read_text())
+                    apps = state.get('apps', {})
+                    if all(apps.get(k) is v for group in files.values() for k, v in group.items()):
+                        rollback.pop_all()
+                except (OSError, ValueError):
+                    pass
+            raise
         rollback.pop_all()
 
 

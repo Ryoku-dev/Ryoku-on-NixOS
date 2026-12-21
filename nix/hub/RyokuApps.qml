@@ -16,7 +16,9 @@ Item {
 
     function focusRow(rowId) { page.focusRow(rowId); }
 
-    function load() {
+    function load(afterSave = false) {
+        if (busy)
+            return;
         busy = true;
         message = I18n.tr("Reading NixOS configuration…");
         Changes.run(["ryoku-nix-apps", "status"], function(ok, out) {
@@ -26,10 +28,15 @@ Item {
                     const state = JSON.parse(out);
                     if (Schema.rows.every(app => typeof state[app.id] === "boolean")) {
                         root.saved = state;
-                        root.message = "";
+                        root.pending = {};
+                        root.message = afterSave ? I18n.tr("NixOS rebuilt. Your app choices are saved.") : "";
                         return;
                     }
                 } catch (e) {}
+            }
+            if (afterSave) {
+                root.saved = null;
+                root.pending = {};
             }
             root.message = I18n.tr("Could not read Ryoku app settings from /etc/nixos.");
         });
@@ -53,9 +60,7 @@ Item {
         Changes.run(["ryoku-nix-apps", "save", JSON.stringify(pending)], function(ok, out, err, code) {
             root.busy = false;
             if (ok) {
-                root.saved = Object.assign({}, root.saved, root.pending);
-                root.pending = {};
-                root.message = I18n.tr("NixOS rebuilt. Your app choices are saved.");
+                root.load(true);
             } else {
                 root.message = code === 126 || code === 127 ? I18n.tr("Authorization canceled or denied.")
                     : I18n.tr("Could not apply app settings. Check /etc/nixos and retry.");
@@ -123,6 +128,13 @@ Item {
                     kind: "quiet"
                     enabled: !root.busy && root.dirty
                     onClicked: { root.pending = {}; root.message = ""; }
+                }
+                Plaque {
+                    text: I18n.tr("Sync")
+                    kind: "quiet"
+                    glyph: "sync"
+                    enabled: !root.busy
+                    onClicked: root.load()
                 }
             }
         }

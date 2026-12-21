@@ -774,11 +774,19 @@ EOF
     export PATH=/run/current-system/sw/bin
     exec ${appsPython}/bin/python3 -I ${../scripts}/ryoku-nix-apps.py "$@"
   '';
+  # A switch can restart ryoku-shell.service and kill everything in its
+  # cgroup. Keep the whole edit/rebuild transaction in a system service.
+  appsSave = pkgs.writeShellScript "ryoku-save-apps" ''
+    exec ${config.systemd.package}/bin/systemd-run --quiet --wait --collect \
+      --unit=ryoku-nix-apps-save --service-type=exec --expand-environment=no \
+      -- ${appsHelper} save "$1"
+  '';
   appsPicker = pkgs.writeShellScriptBin "ryoku-nix-apps" ''
     if [[ "$#" == 1 && "$1" == status ]]; then
       exec ${appsHelper} status
     fi
-    exec ${config.security.wrapperDir}/pkexec ${appsHelper} "$@"
+    [[ "$#" == 2 && "$1" == save ]] || exit 2
+    exec ${config.security.wrapperDir}/pkexec ${appsSave} "$2"
   '';
 
   runtimePackages = with pkgs; [
@@ -2002,6 +2010,7 @@ in
       # The Hub's account manager stays read-only when NixOS owns the accounts.
       mutableUsers = config.users.mutableUsers;
       optionalApps = cfg.optionalApps;
+      apps = lib.mapAttrs (_: app: app.enable) cfg.apps;
       packages = nixIntegrationPackages;
     };
 

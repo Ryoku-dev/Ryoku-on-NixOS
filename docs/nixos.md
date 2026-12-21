@@ -53,7 +53,10 @@ programs.ryoku = {
 
 Use **Ryoku Hub → Apps → Ryoku apps** or edit these flags manually. In the Hub,
 choose any combination and press **Save** to authenticate and rebuild once.
-**Discard** drops pending changes without touching disk. The Hub asks Nix which
+**Discard** drops pending changes without touching disk. **Sync** replaces the
+switches (including unsaved choices) with the settings evaluated from `/etc/nixos`.
+It does not rebuild or change files. Saves run outside the desktop session so a
+shell restart cannot interrupt the rebuild. The Hub asks Nix which
 modules under `/etc/nixos` define the active host's options. It edits literal
 switches in place, adding missing ones to an existing apps module or the module
 that enables Ryoku. A shared module also affects other hosts importing it.
