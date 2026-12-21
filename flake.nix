@@ -1118,6 +1118,10 @@ EOF
           assert builtins.all (group: builtins.hasAttr group offline.users.groups)
             [ "users" "audio" "input" "networkmanager" "video" "wheel" ];
           assert generic.config.programs.ryoku.enable;
+          assert generic.config.programs.ryoku.apps.ryomanager.enable;
+          assert !generic.config.programs.ryoku.apps.ryoni.enable;
+          assert !generic.config.programs.ryoku.apps.ryotunes.enable;
+          assert !generic.config.programs.ryoku.apps.ryoport.enable;
           assert builtins.elem "/share/ryoku/vault" generic.config.environment.pathsToLink;
           assert generic.config.environment.sessionVariables.RYOKU_VAULT_SHARE == "/run/current-system/sw/share/ryoku/vault";
           assert generic.config.nix.package == nixpkgs.legacyPackages.${system}.nixVersions.latest;
