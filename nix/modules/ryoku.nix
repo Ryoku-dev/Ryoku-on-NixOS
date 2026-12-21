@@ -769,6 +769,18 @@ EOF
     exec ${config.security.wrapperDir}/pkexec ${timezoneHelper} "$@"
   '';
 
+  appsPython = pkgs.python3.withPackages (ps: [ ps.tree-sitter ps.tree-sitter-grammars.tree-sitter-nix ]);
+  appsHelper = pkgs.writeShellScript "ryoku-manage-apps" ''
+    export PATH=/run/current-system/sw/bin
+    exec ${appsPython}/bin/python3 -I ${../scripts}/ryoku-nix-apps.py "$@"
+  '';
+  appsPicker = pkgs.writeShellScriptBin "ryoku-nix-apps" ''
+    if [[ "$#" == 1 && "$1" == status ]]; then
+      exec ${appsHelper} status
+    fi
+    exec ${config.security.wrapperDir}/pkexec ${appsHelper} "$@"
+  '';
+
   runtimePackages = with pkgs; [
     # ─────────────────────────────────────────────────────────
     # Ryoku
@@ -777,6 +789,7 @@ EOF
     ryokuBundle
     ryokuHelpers
     timezonePicker
+    appsPicker
     materializer
     ryokuNixSessionStart
     ryokuQylockLock

@@ -418,6 +418,8 @@ EOF
           done
           hub=ryoku/hub/quickshell
           ${import ./nix/packages/ryoku-timezone-qml.nix "$hub/components/time-language/TimeZoneStore.qml"}
+          cp -f ${./nix/hub/RyokuApps.qml} "$hub/pages/RyokuApps.qml"
+          cp -f ${./nix/hub/ryoku-apps.js} "$hub/schema/ryoku-apps.js"
           cp ${./ryoku/hub/quickshell/components/ComputerFacts.qml} "$hub/components/ComputerFacts.qml"
           mkdir -p "$hub/assets/ryodecors" "$hub/assets/rewards" "$hub/art/maintainers"
           cp -r ${./nix/assets/hyperion-progression/ryodecors}/. "$hub/assets/ryodecors/"
@@ -1421,6 +1423,16 @@ EOF
           '';
 
         # Nix update helper serialization
+        ryoku-nix-apps = pkgs.runCommand "ryoku-nix-apps-check" {
+          nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.tree-sitter ps.tree-sitter-grammars.tree-sitter-nix ])) ];
+        } ''
+          mkdir tests
+          cp ${./nix/tests/test-nix-apps.py} tests/test-nix-apps.py
+          ln -s ${./nix/scripts} scripts
+          python3 tests/test-nix-apps.py
+          touch "$out"
+        '';
+
         ryoku-nix-timezone = pkgs.runCommand "ryoku-nix-timezone-check"
           { nativeBuildInputs = [ pkgs.python3 ]; } ''
             RYOKU_TIMEZONE=${./nix/scripts/ryoku-nix-timezone.py} \
@@ -1490,7 +1502,7 @@ EOF
               && (builtins.elem "graphical-session.target" (user.services.ryotunesd.wantedBy or [ ]) == tunes);
             withApps = enabled: (host.extendModules {
               modules = [ { programs.ryoku.apps = pkgs.lib.genAttrs apps (name: {
-                enable = builtins.elem name enabled;
+                enable = pkgs.lib.mkForce (builtins.elem name enabled);
               }); } ];
             }).config;
             withoutOni = (host.extendModules {

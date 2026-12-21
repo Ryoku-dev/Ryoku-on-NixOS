@@ -22,7 +22,7 @@ def evaluate(*args):
     return json.loads(subprocess.check_output(['nix', 'eval', '--json', '--no-write-lock-file', *args]))
 
 
-def active_module(root):
+def host_options(root, option):
     # Ask Nix which module actually wins, not which .nix file happens to
     # contain the first match. Other hosts may live in this same directory.
     if (root / 'flake.nix').is_file():
@@ -33,11 +33,16 @@ def active_module(root):
         if len(hosts) != 1:
             raise ValueError('Cannot identify a unique NixOS host')
         host = hosts[0]
-        args = [f'{root}#nixosConfigurations.{host}.options.time.timeZone.definitionsWithLocations']
+        args = [f'{root}#nixosConfigurations.{host}.options.{option}']
         switch = ['--flake', f'{root}#{host}', '--no-write-lock-file']
     else:
-        args = ['--impure', '--expr', '(import <nixpkgs/nixos> {}).options.time.timeZone.definitionsWithLocations']
+        args = ['--impure', '--expr', f'(import <nixpkgs/nixos> {{}}).options.{option}']
         switch = []
+    return args, switch
+
+
+def active_module(root):
+    args, switch = host_options(root, 'time.timeZone.definitionsWithLocations')
     # Nix can evaluate a virtual flake snapshot without materializing it.
     definitions = evaluate(*args, '--apply',
                            'map (d: { inherit (d) file; hash = builtins.hashFile "sha256" d.file; })')
@@ -103,7 +108,7 @@ def main():
         return 2
     zone = sys.argv[1]
     root = Path('/etc/nixos').resolve()
-    with open('/run/ryoku-timezone.lock', 'w') as lock:
+    with open('/run/ryoku-nix-settings.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         path, args, switch = active_module(root)
 

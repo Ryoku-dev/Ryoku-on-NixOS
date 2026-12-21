@@ -51,7 +51,15 @@ programs.ryoku = {
 };
 ```
 
-Change the desired flags and rebuild NixOS. Enabled apps come from the same
+Use **Ryoku Hub → Apps → Ryoku apps** or edit these flags manually. In the Hub,
+choose any combination and press **Save** to authenticate and rebuild once.
+**Discard** drops pending changes without touching disk. The Hub asks Nix which
+modules under `/etc/nixos` define the active host's options. It edits literal
+switches in place, adding missing ones to an existing apps module or the module
+that enables Ryoku. A shared module also affects other hosts importing it.
+Edit computed or ambiguous definitions manually instead.
+
+Enabled apps come from the same
 Ryoku flake revision as the desktop, so `ryoku update` and system rollbacks
 cover them too. No separate Ryostore install is needed. Enabling Ryoport does
 not grant VM permissions or configure GPU passthrough.

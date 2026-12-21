@@ -1,0 +1,79 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase, main
+import hashlib
+import runpy
+
+api = runpy.run_path(str(Path(__file__).parents[1] / 'scripts/ryoku-nix-apps.py'))
+edit = api['edit']
+
+
+class Apps(TestCase):
+    def test_existing(self):
+        text = b'''{...}: {
+  programs.ryoku = {
+    apps = {
+      # ryoni.enable = false;
+      ryoni.enable = true; # keep
+      ryotunes = { enable = lib.mkDefault false; };
+    };
+  };
+  other.apps.ryoni.enable = true;
+}'''
+        result = edit(text, {'ryoni': False, 'ryotunes': True, 'ryomanager': False})
+        self.assertEqual(result, text.replace(b'true; # keep', b'false; # keep')
+                         .replace(b'mkDefault false', b'mkDefault true')
+                         .replace(b'\n    };', b'\n      ryomanager.enable = false;\n    };'))
+
+    def test_dotted_and_missing(self):
+        text = b'{...}: let x = false; in { programs.ryoku.apps.ryoni.enable = true; }'
+        self.assertEqual(edit(text, {'ryoni': False}), text.replace(b'true', b'false'))
+        self.assertIn(b'programs.ryoku.apps.ryoport.enable = true;', edit(b'{}', {'ryoport': True}))
+
+    def test_refuse(self):
+        for text in [b'{ programs.ryoku.apps.ryoni.enable = flag; }', b'{', b'lib.mkMerge []']:
+            with self.assertRaises(ValueError):
+                edit(text, {'ryoni': True})
+        for changes in [{'other': True}, {'ryoni': 'false'}, {'ryoni': 1}, {}]:
+            with self.assertRaises(ValueError):
+                edit(b'{}', changes)
+
+    def test_discovery(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            module = root / 'modules/ryoku.nix'
+            module.parent.mkdir()
+            module.write_bytes(b'{ programs.ryoku.enable = true; }')
+            source = {'file': '/nix/store/abc-source/modules/ryoku.nix',
+                      'hash': hashlib.sha256(module.read_bytes()).hexdigest()}
+            default = {'sources': []}
+            options = {'enable': {'sources': [source]}, 'apps': {'ryoni': default, 'ryomanager': default}}
+            changes = {'ryomanager': False}
+            self.assertEqual(api['plan'](root, options, changes), {module: changes})
+            options['apps']['ryoni'] = {'sources': [source]}
+            self.assertEqual(api['plan'](root, options, changes), {module: changes})
+            module.write_bytes(b'{}')
+            with self.assertRaises(ValueError):
+                api['plan'](root, options, changes)
+            options['apps']['ryoni'] = {'sources': [source, source]}
+            with self.assertRaises(ValueError):
+                api['plan'](root, options, {'ryoni': False})
+
+    def test_batch_rollback(self):
+        with TemporaryDirectory() as tmp:
+            paths = [Path(tmp) / name for name in ('ryoku.nix', 'apps.nix')]
+            for p in paths:
+                p.write_bytes(b'{}')
+            calls = []
+            def fail():
+                calls.append(1)
+                self.assertTrue(all(b'enable' in p.read_bytes() for p in paths))
+                raise RuntimeError()
+            with self.assertRaises(RuntimeError):
+                api['apply_changes']({paths[0]: {'ryoni': True}, paths[1]: {'ryotunes': True}}, fail)
+            self.assertEqual(calls, [1])
+            self.assertEqual([p.read_bytes() for p in paths], [b'{}', b'{}'])
+
+
+if __name__ == '__main__':
+    main()
