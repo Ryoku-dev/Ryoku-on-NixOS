@@ -760,6 +760,15 @@ EOF
     ln -s       "${config.security.wrapperDir}/sudo"       "$out/bin/sudo"
   '';
 
+  # Require normal administrator authentication for every system rebuild.
+  timezoneHelper = pkgs.writeShellScript "ryoku-set-timezone" ''
+    export PATH=/run/current-system/sw/bin
+    exec ${pkgs.python3}/bin/python3 -I ${../scripts/ryoku-nix-timezone.py} "$@"
+  '';
+  timezonePicker = pkgs.writeShellScriptBin "ryoku-nix-timezone" ''
+    exec ${config.security.wrapperDir}/pkexec ${timezoneHelper} "$@"
+  '';
+
   runtimePackages = with pkgs; [
     # ─────────────────────────────────────────────────────────
     # Ryoku
@@ -767,6 +776,7 @@ EOF
 
     ryokuBundle
     ryokuHelpers
+    timezonePicker
     materializer
     ryokuNixSessionStart
     ryokuQylockLock

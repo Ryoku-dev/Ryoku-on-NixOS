@@ -159,6 +159,7 @@ pkgs.stdenv.mkDerivation {
 
     mkdir -p "$cfg/quickshell/hub"
     cp -a ryoku/hub/quickshell/. "$cfg/quickshell/hub/"
+    ${import ./ryoku-timezone-qml.nix "$cfg/quickshell/hub/components/time-language/TimeZoneStore.qml"}
 
     karuma_hub_styles="$cfg/quickshell/hub/Singletons/BarStyles.qml"
 

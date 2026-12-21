@@ -417,6 +417,7 @@ EOF
             cp "${umbrielRyokuSrc}/$file" "$file"
           done
           hub=ryoku/hub/quickshell
+          ${import ./nix/packages/ryoku-timezone-qml.nix "$hub/components/time-language/TimeZoneStore.qml"}
           cp ${./ryoku/hub/quickshell/components/ComputerFacts.qml} "$hub/components/ComputerFacts.qml"
           mkdir -p "$hub/assets/ryodecors" "$hub/assets/rewards" "$hub/art/maintainers"
           cp -r ${./nix/assets/hyperion-progression/ryodecors}/. "$hub/assets/ryodecors/"
@@ -1420,6 +1421,13 @@ EOF
           '';
 
         # Nix update helper serialization
+        ryoku-nix-timezone = pkgs.runCommand "ryoku-nix-timezone-check"
+          { nativeBuildInputs = [ pkgs.python3 ]; } ''
+            RYOKU_TIMEZONE=${./nix/scripts/ryoku-nix-timezone.py} \
+              python3 ${./nix/tests/test-nix-timezone.py}
+            touch "$out"
+          '';
+
         ryoku-nix-track-edit = pkgs.runCommand "ryoku-nix-track-edit-check"
           { nativeBuildInputs = [ pkgs.python3 ]; } ''
             cp -r ${./nix/scripts} scripts
