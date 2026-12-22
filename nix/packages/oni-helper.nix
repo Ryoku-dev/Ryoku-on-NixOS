@@ -10,6 +10,7 @@ buildGoModule {
     hash = "sha256-iD4d1qAyJW4wNljK6LDsyVWklgvNW0yxi4T4ExwBqI4=";
   };
   vendorHash = "sha256-uAukmNy/viNZciqt7ZaYQcGQVPilqGzfmMjoi6KZwzg=";
+  patches = [ ../patches/oni-browser-nixos.patch ];
   subPackages = [ "cmd/oni-helper" ];
   ldflags = [ "-s" "-w" ];
 
@@ -31,6 +32,11 @@ buildGoModule {
       --replace-fail '/bin/sleep' '${coreutils}/bin/sleep'
   '';
 
+  doInstallCheck = true;
+  installCheckPhase = ''
+    ${python3}/bin/python3 -I ${../tests/test-oni-browsers.py} "$out"
+  '';
+
   postInstall = ''
     share="$out/share/oni-helper"
     mkdir -p "$share/browser/dist"
@@ -48,6 +54,9 @@ buildGoModule {
       --replace-fail 'DIST = Path.home() / ".local/share/oni-helper/browser/dist"' \
         'STATE = Path.home() / ".local/share/oni-helper/browser"
 DIST = Path(__file__).parent / "dist"' \
+      --replace-fail 'def write(path, data, mode):' 'def write(path, data, mode):
+    if path.parent == STATE:
+        STATE.mkdir(parents=True, exist_ok=True, mode=0o700)' \
       --replace-fail 'DIST.parent / (".' 'STATE / (".' \
       --replace-fail 'BUNDLED_CRX, os.getuid(),' 'BUNDLED_CRX, 0,' \
       --replace-fail 'verified(XPI, os.getuid(),' 'verified(XPI, 0,'

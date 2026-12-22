@@ -126,7 +126,7 @@ Item {
         if (!b.registered && !b.installed && !b.automatic) {
             root.hub.confirm({
                 title: I18n.tr("Set up %1?").arg(b.name),
-                text: (root.gecko ? I18n.tr("Oni will connect Firefox, Zen and LibreWolf and copy the manifest path.")
+                text: (root.gecko ? I18n.tr("Oni will connect Firefox, Zen and LibreWolf and copy the add-on path.")
                                  : I18n.tr("Oni will connect %1 and copy the extension folder path.").arg(b.name))
                     + " " + root.guidance(b),
                 actionText: I18n.tr("Copy path and open")
@@ -152,7 +152,7 @@ Item {
     function guidance(b) {
         if (root.live)
             return I18n.tr("Connected to %1. Select text on a web page to see actions.").arg(b.name);
-        if (!b.available && !b.registered)
+        if (!b.available)
             return I18n.tr("%1 was not detected. You can still copy the path.").arg(b.name);
         if (!b.registered && b.installed && !b.pending)
             return I18n.tr("The Ryoku extension is installed. Connect it to Oni and reload it.");
@@ -163,6 +163,8 @@ Item {
         if (b.installed)
             return root.active ? I18n.tr("Reload the Ryoku extension or restart %1 to connect.").arg(b.name)
                                : I18n.tr("Turn on Oni and browser selections to show actions.");
+        if (root.gecko && b.signed)
+            return I18n.tr("Open the signed .xpi file in %1 and approve the add-on.").arg(b.name);
         if (root.gecko)
             return I18n.tr("Choose Load Temporary Add-on and select manifest.json. Repeat after each restart.");
         return I18n.tr("Turn on Developer mode, choose Load unpacked and select the copied folder.");
@@ -202,7 +204,7 @@ Item {
                     return Object.assign({}, row, { label: root.live ? I18n.tr("Connected")
                         : b.registered && !root.canInstall ? I18n.tr("Browser connection") : row.label, detail: root.guidance(b) });
                 case "oni-path":
-                    return Object.assign({}, row, { label: root.gecko ? "Extension manifest" : row.label, detail: b.path });
+                    return Object.assign({}, row, { label: root.gecko ? (b.signed ? "Signed extension" : "Extension manifest") : row.label, detail: b.path });
                 case "oni-open":
                     return Object.assign({}, row, { detail: b.page });
                 }

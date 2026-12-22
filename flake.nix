@@ -421,6 +421,8 @@ EOF
           done
           hub=ryoku/hub/quickshell
           ${import ./nix/packages/ryoku-timezone-qml.nix "$hub/components/time-language/TimeZoneStore.qml"}
+          cp -f ${./ryoku/hub/quickshell/pages/OniHelper.qml} "$hub/pages/OniHelper.qml"
+          cp -f ${./ryoku/hub/quickshell/schema/oni-helper.js} "$hub/schema/oni-helper.js"
           cp -f ${./nix/hub/RyokuApps.qml} "$hub/pages/RyokuApps.qml"
           cp -f ${./nix/hub/ryoku-apps.js} "$hub/schema/ryoku-apps.js"
           cp ${./ryoku/hub/quickshell/components/ComputerFacts.qml} "$hub/components/ComputerFacts.qml"

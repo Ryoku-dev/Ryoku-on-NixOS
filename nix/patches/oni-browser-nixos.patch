@@ -1,0 +1,73 @@
+--- a/cmd/oni-helper/browser_host.go
++++ b/cmd/oni-helper/browser_host.go
+@@ -47,0 +48,2 @@
++	case strings.Contains(exe, "/helium"), strings.Contains(exe, "/.helium-"):
++		return "helium"
+@@ -54 +56 @@
+-	case strings.Contains(exe, "/zen"):
++	case strings.Contains(exe, "/zen"), strings.Contains(exe, "/.zen-"):
+--- a/cmd/oni-helper/browser_host_test.go
++++ b/cmd/oni-helper/browser_host_test.go
+@@ -163,0 +164 @@
++		"/opt/helium/helium": "helium", "/nix/store/hash-zen/bin/.zen-wrapped": "zen",
+--- a/browser/register.py
++++ b/browser/register.py
+@@ -7,0 +8 @@
++import pwd
+@@ -20,0 +22 @@
++    "helium": Browser("Helium", "net.imput.helium", ("helium", "helium-browser", "helium-bin"), "chrome://extensions/"),
+@@ -26 +28 @@
+-    "zen": Browser("Zen", "zen", ("zen", "zen-browser", "zen-bin"), GECKO_PAGE),
++    "zen": Browser("Zen", "zen", ("zen", "zen-browser", "zen-bin", "zen-beta", "zen-twilight", "zen-browser-bin", "zen-browser-beta", "zen-browser-twilight"), GECKO_PAGE),
+@@ -355,0 +358,6 @@
++    # The Hub's systemd PATH does not include every user profile.
++    home = Path.home()
++    user = pwd.getpwuid(os.getuid()).pw_name
++    folders = [home / ".local/bin", home / ".nix-profile/bin", home / ".local/state/nix/profile/bin",
++               Path("/etc/profiles/per-user") / user / "bin", Path("/run/current-system/sw/bin")]
++    search = os.pathsep.join([os.environ.get("PATH", os.defpath), *map(str, folders)])
+@@ -357 +365 @@
+-        if path := shutil.which(name):
++        if path := shutil.which(name, path=search):
+@@ -358,0 +367,24 @@
++
++
++DESKTOP_IDS = {"app.zen_browser.zen": "zen", "app.zen_browser.zen-twilight": "zen",
++               "net.imput.helium": "helium", "org.mozilla.firefox": "firefox",
++               "io.gitlab.librewolf-community": "librewolf"}
++
++
++def desktop_command(browser):
++    # Some Nix wrappers only expose a desktop file. Let GIO handle Exec
++    # quoting and URL placeholders instead of running a shell command.
++    gio = shutil.which("gio")
++    if not gio:
++        return None
++    names = [*BROWSERS[browser].bins, *(k for k, v in DESKTOP_IDS.items() if v == browser)]
++    roots = [os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share",
++             *os.getenv("XDG_DATA_DIRS", "").split(os.pathsep), Path.home() / ".nix-profile/share",
++             "/run/current-system/sw/share"]
++    for root in roots:
++        if not Path(root).is_absolute():
++            continue
++        for name in names:
++            path = Path(root) / "applications" / (name + ".desktop")
++            if path.is_file():
++                return [gio, "launch", str(path)]
+@@ -406,2 +438,3 @@
+-    return {"id": browser, "name": info.name, "family": family, "page": info.page, "path": str(path),
+-            "available": bool(find_binary(browser)) or any(p.is_dir() for p in profiles),
++    page = "about:addons" if gecko(browser) and signed else info.page
++    return {"id": browser, "name": info.name, "family": family, "page": page, "path": str(path),
++            "available": bool(find_binary(browser) or desktop_command(browser)),
+@@ -414 +447,2 @@
+-    if not binary:
++    command = [binary] if binary else desktop_command(browser)
++    if not command:
+@@ -419 +453 @@
+-    child = subprocess.Popen([binary, page], start_new_session=True,
++    child = subprocess.Popen([*command, page], start_new_session=True,
+@@ -437,2 +471 @@
+-    return {"app.zen_browser.zen.desktop": "zen", "org.mozilla.firefox.desktop": "firefox",
+-            "io.gitlab.librewolf-community.desktop": "librewolf"}.get(desktop)
++    return DESKTOP_IDS.get(desktop.removesuffix(".desktop"))

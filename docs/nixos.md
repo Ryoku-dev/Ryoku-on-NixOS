@@ -32,7 +32,11 @@ ONI_HELPER_BASE_URL=http://127.0.0.1:11434/v1
 Use the actual model ID and server address. The model picker and Ember, Pi
 and OMP integrations use the optional Ryoni engine. An explicit model chosen
 there takes precedence over the standalone endpoint. Browser integration is
-opt-in.
+opt-in under **Ryoku Hub → Apps → Oni Helper**. For Helium, enable Developer
+mode on the extensions page and choose **Load unpacked** with the copied
+folder. For Zen, approve the signed `.xpi` when prompted. Firefox, Zen and
+LibreWolf share native messaging registration, but each needs the add-on.
+Sandboxed browser packages may restrict access to the native host.
 
 ## Optional applications
 
