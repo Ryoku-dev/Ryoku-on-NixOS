@@ -184,7 +184,10 @@
 
       # Ignore callbacks from retired FileView watchers without changing Qt versions.
       hyperionQuickshell = hyperionPkgs.quickshell.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [ ./nix/patches/quickshell-fileview-watcher.patch ];
+        patches = (old.patches or [ ]) ++ [
+          ./nix/patches/quickshell-fileview-watcher.patch
+          ./nix/patches/quickshell-desktop-scope.patch
+        ];
       });
       hyperionQuickshellPath = builtins.replaceStrings
         [ (toString hyperionPkgs.quickshell) ] [ (toString hyperionQuickshell) ];
