@@ -233,27 +233,10 @@ func sortHubPhoneDevices(devices []hubPhoneDevice) {
 	})
 }
 
-<<<<<<< port (main)
 func runNixPhoneSwitch(action string) error {
 	out, err := exec.Command("ryoku-host", "phone", action).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("phone %s: %s", action, strings.TrimSpace(string(out)))
-=======
-// hostProgram is the packaged helper. Every polkit policy and rule that grants
-// one of its actions names this path, and pkexec takes a bare name from the
-// caller's PATH, which any account can fill with ~/.local/bin/ryoku-host.
-const hostProgram = "/usr/bin/ryoku-host"
-
-func privileged(args ...string) error {
-	cmd := exec.Command("pkexec", append([]string{hostProgram}, args...)...)
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	if err := cmd.Run(); err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && (exit.ExitCode() == 126 || exit.ExitCode() == 127) {
-			return fmt.Errorf("the password prompt was dismissed")
-		}
-		return fmt.Errorf("ryoku-host %s: %w", strings.Join(args, " "), err)
->>>>>>> upstream Ryoku 2.0.8 (4cf198f)
 	}
 	return nil
 }

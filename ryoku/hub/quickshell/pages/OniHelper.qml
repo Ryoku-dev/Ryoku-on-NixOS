@@ -34,7 +34,7 @@ Item {
     readonly property bool live: browserState === "ready"
     readonly property bool gecko: !!browser && browser.family === "firefox"
     readonly property bool busy: job !== ""
-    readonly property bool sandboxed: !!browser && browser.reason !== ""
+    readonly property bool sandboxed: !!browser && !!browser.reason
     readonly property bool canInstall: !!browser && browser.automatic && !browser.installed && !live && !root.unread
     // The plaque and the sentence under it are both picked from this one answer.
     readonly property string control: browser ? Guidance.browserControl(browser, root.live) : ""
@@ -185,28 +185,7 @@ Item {
     }
 
     function guidance(b) {
-<<<<<<< port (main)
-        if (root.live)
-            return I18n.tr("Connected to %1. Select text on a web page to see actions.").arg(b.name);
-        if (!b.available)
-            return I18n.tr("%1 was not detected. You can still copy the path.").arg(b.name);
-        if (!b.registered && b.installed && !b.pending)
-            return I18n.tr("The Ryoku extension is installed. Connect it to Oni and reload it.");
-        if (b.pending)
-            return I18n.tr("Restart Chromium and approve the Ryoku extension.");
-        if (root.canInstall)
-            return I18n.tr("Install the signed Ryoku extension for this account. Chromium will ask you to approve it.");
-        if (b.installed)
-            return root.active ? I18n.tr("Reload the Ryoku extension or restart %1 to connect.").arg(b.name)
-                               : I18n.tr("Turn on Oni and browser selections to show actions.");
-        if (root.gecko && b.signed)
-            return I18n.tr("Open the signed .xpi file in %1 and approve the add-on.").arg(b.name);
-        if (root.gecko)
-            return I18n.tr("Choose Load Temporary Add-on and select manifest.json. Repeat after each restart.");
-        return I18n.tr("Turn on Developer mode, choose Load unpacked and select the copied folder.");
-=======
         return Guidance.browserStep(b, root.browserState, text => I18n.tr(text));
->>>>>>> upstream Ryoku 2.0.8 (4cf198f)
     }
 
     readonly property var schema: {
@@ -242,12 +221,8 @@ Item {
                         : b.registered && !root.canInstall ? I18n.tr("Browser connection") : row.label,
                         detail: root.unread ? Guidance.unreadNote(b, text => I18n.tr(text)) : root.guidance(b) });
                 case "oni-path":
-<<<<<<< port (main)
-                    return Object.assign({}, row, { label: root.gecko ? (b.signed ? "Signed extension" : "Extension manifest") : row.label, detail: b.path });
-=======
                     return root.live || root.sandboxed ? null : Object.assign({}, row, { label: root.gecko
                         ? b.signed ? "Signed extension" : "Extension manifest" : row.label, detail: b.path });
->>>>>>> upstream Ryoku 2.0.8 (4cf198f)
                 case "oni-open":
                     return root.live || root.sandboxed ? null : Object.assign({}, row, { detail: root.gecko && b.signed
                         ? b.installed ? "about:addons" : I18n.tr("Open Ryoku in %1 and choose Add.").arg(b.name) : b.page });

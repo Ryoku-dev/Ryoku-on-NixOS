@@ -14,7 +14,7 @@ FORK_OWNED_PATHS=(
   docs/readme
   docs/hyperion-testers.md
   docs/maintenance.md
-  VERSION
+  VERSION # Exclude from the merge; set explicitly from the selected commit below.
   CODENAME
   CHANGELOG.md
   website
@@ -375,6 +375,27 @@ set_index_file() {
   restore_index_paths "$index" "$source" "$path"
 }
 
+# Lock the same revision as the source merge, using only the port's flake.
+# Never evaluate a conflicted checkout or touch the maintainer's worktree.
+lock_desktop() {
+  local dir="$tmp_dir/desktop" path blob
+  mkdir "$dir"
+  git show "$ours:flake.nix" >"$dir/flake.nix"
+  git show "$ours:flake.lock" >"$dir/flake.lock"
+  local pin='^([[:space:]]*ryokuHyperion\.url = "github:Ryoku-dev/ryoku/)[0-9a-f]{40}(";)$'
+  [[ $(grep -Ec "$pin" "$dir/flake.nix") == 1 ]] || die "expected one pinned ryokuHyperion URL"
+  sed -Ei "s|$pin|\\1$target\\2|" "$dir/flake.nix"
+  (cd "$dir" && nix flake lock) || die "could not lock Ryoku $target"
+  jq -e --arg rev "$target" '
+    .nodes[.nodes[.root].inputs.ryokuHyperion] |
+    .original.rev == $rev and .locked.rev == $rev
+  ' "$dir/flake.lock" >/dev/null || die "desktop lock does not match Ryoku $target"
+  for path in flake.nix flake.lock; do
+    blob=$(git hash-object -w "$dir/$path")
+    GIT_INDEX_FILE=$index git update-index --add --cacheinfo "100644,$blob,$path"
+  done
+}
+
 collect_notes() {
   local range=$1 commit line
   notes=()
@@ -515,9 +536,7 @@ build_pr_body_variant() {
   fi
   pr_body+=$(printf '\n\nSyncs Ryoku `%s...%s`.\n\nUpstream: https://github.com/%s/compare/%s...%s\n' \
     "$previous" "$target" "$upstream_repo" "$previous" "$target")
-  if git show "$ours:flake.nix" 2>/dev/null | grep -F 'ryokuHyperion.url' >/dev/null; then
-    pr_body+=$'\n\nThe packaged Hyperion desktop has a separate pin. Review `ryokuHyperion` and the NixOS patches before shipping this revision. See `docs/nixos.md` for the sync procedure.\n'
-  fi
+  pr_body+=$'\n\nThe source and packaged Hyperion desktop are pinned to the same upstream commit. Review the NixOS patches and runtime checks before merging.\n'
   if ((${#conflicts[@]})); then
     pr_body+=$'\n### Needs a decision: '
     pr_body+="${#conflicts[@]} files"$'\n\n'
@@ -800,7 +819,7 @@ done
 
 conflicts=()
 for path in "${initial_conflicts[@]}"; do
-  if is_fork_owned "$path" || is_ignored "$path" || [[ $path == VERSION ]]; then
+  if is_fork_owned "$path" || is_ignored "$path"; then
     continue
   fi
   if [[ -n ${STALE_COPY_SET["$path"]-} ]]; then
@@ -865,6 +884,8 @@ for path in "${conflicts[@]}"; do
   relabel_conflict_file "$index" "$path"
 done
 
+lock_desktop
+set_index_file "$index" "$target" VERSION
 sync_blob=$(printf '%s\n' "$target" | git hash-object -w --stdin)
 GIT_INDEX_FILE=$index git update-index --add --cacheinfo "100644,$sync_blob,nix/sync/ryoku-commit"
 final_tree=$(GIT_INDEX_FILE=$index git write-tree)

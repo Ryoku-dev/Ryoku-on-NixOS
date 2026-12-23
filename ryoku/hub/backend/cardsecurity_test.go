@@ -85,10 +85,10 @@ func TestPictureFileLimitBeforeRead(t *testing.T) {
 func TestClipboardLimitKillsWriter(t *testing.T) {
 	bin := t.TempDir()
 	// An endless real child exercises the kill-and-reap path without the live clipboard.
-	if err := os.WriteFile(filepath.Join(bin, "wl-paste"), []byte("#!/bin/sh\nexec /usr/bin/yes x\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "wl-paste"), []byte("#!/bin/sh\nexec yes x\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	start := time.Now()
 	if _, err := cardPicture("--clipboard"); !errors.Is(err, errPictureTooLarge) {
 		t.Fatalf("oversized clipboard: %v", err)

@@ -12,7 +12,7 @@ import (
 // explicit private fixture prefix; other utilities remain system-owned.
 // ffmpeg and ffprobe only read and write files named by a test.
 var testUtilities = []string{
-	"sh", "bash", "env", "cat", "cp", "mv", "rm", "mkdir", "install", "chmod", "ln",
+	"sh", "bash", "env", "yes", "cat", "cp", "mv", "rm", "mkdir", "install", "chmod", "ln",
 	"touch", "dirname", "basename", "awk", "sed", "grep", "sleep", "luac", "ffmpeg", "ffprobe",
 	"bwrap", "cwebp", "dwebp", "img2webp", "weston", "systemd-run", "prlimit", "qrencode", "zbarimg",
 }

@@ -1938,7 +1938,7 @@ diff --git a/ryoku/hub/quickshell/components/Home.qml b/ryoku/hub/quickshell/com
 index 763d840c1..e7a71a4dc 100644
 --- a/ryoku/hub/quickshell/components/Home.qml
 +++ b/ryoku/hub/quickshell/components/Home.qml
-@@ -49,11 +49,16 @@ Item {
+@@ -49,11 +49,16 @@
      readonly property bool needsYou: Updates.available || Attention.items.length > 0 || root.failures.length > 0
      readonly property string continuePage: {
          var id = Registry.resolve(root.hub.lastSection);
@@ -1946,7 +1946,7 @@ index 763d840c1..e7a71a4dc 100644
 +        return id !== "" && id !== "achievements" && id !== "points-shop"
 +            && root.hub.pageAvailable(id) && !Registry.page(id).handoff ? id : "";
      }
- 
+
      // the profile's design, shared with the system card
      function f(path, def) { return ProfileStore.get(path, def); }
 +    Connections {
@@ -1955,17 +1955,17 @@ index 763d840c1..e7a71a4dc 100644
 +    }
      function blockOn(id) { return root.f("blocks." + id, true) === true; }
      readonly property bool heroLeft: root.f("heroSide", "right") === "left"
- 
-@@ -74,6 +79,8 @@ Item {
-     // the look is personalised in Card Studio, its own window, opened on a section: "design"
-     // (the emblem editor), "picture", "adjust", "words", "layout", "badge", "submit" or "share"
+
+@@ -73,6 +78,8 @@
+
+     // Customise starts with the same card the reader is looking at here.
      function customise(tab) {
 +        Progression.award("welcome");
 +        Progression.inspectProfile(ProfileStore.data);
-         Quickshell.execDetached(["ryoku-shell", "studio", "open", tab || "picture"]);
+         Quickshell.execDetached(["ryoku-shell", "studio", "open", tab || "current"]);
      }
- 
-@@ -110,6 +117,7 @@ Item {
+
+@@ -113,6 +120,7 @@
          onJobChanged: {
              if (homeShare.job === "" && homeShare.last === "copy") {
                  root.shareDone = homeShare.error === "";
@@ -1973,18 +1973,19 @@ index 763d840c1..e7a71a4dc 100644
                  shareSaid.restart();
              }
          }
-@@ -125,6 +133,7 @@ Item {
- 
+@@ -128,6 +136,7 @@
+
      // the card large, to read it whole; made the first time it is asked for
      function expandCard() {
 +        Progression.award("explorer");
          viewerLoader.active = true;
          if (viewerLoader.item)
              viewerLoader.item.open();
-@@ -453,6 +462,90 @@ Item {
+@@ -455,6 +464,90 @@
+             id: plate
              width: flick.width
              height: Math.max(flick.height, column.y + column.height + LithicTokens.space.s5 + (root.hub.noticeInset || 0))
- 
++
 +            Item {
 +                id: profileBackground
 +                anchors.fill: parent
@@ -2068,14 +2069,13 @@ index 763d840c1..e7a71a4dc 100644
 +                    }
 +                }
 +            }
-+
+
              HoverHandler {
                  id: pointer
-                 enabled: root.depthOn
-@@ -613,10 +706,191 @@ Item {
+@@ -632,10 +725,191 @@
                  }
              }
- 
+
 +            Repeater {
 +                model: Progression.canvas.stickers || []
 +                delegate: Item {
@@ -2262,9 +2262,9 @@ index 763d840c1..e7a71a4dc 100644
                  id: topBar
 +                z: 8
                  visible: !root.preview
-                 x: root.side + (root.hub.wide ? 0 : 40)
-                 y: LithicTokens.space.s3
-@@ -654,7 +928,7 @@ Item {
+                 readonly property bool mediaActive: root.shown && !root.preview && root.cardView && !!cardLoader.item?.liveDesign
+                     && !viewerLoader.item?.opened && !binderLoader.item?.opened
+@@ -695,7 +969,7 @@
                  }
                  Plaque {
                      id: expandPlaque
@@ -2273,10 +2273,11 @@ index 763d840c1..e7a71a4dc 100644
                      anchors.rightMargin: LithicTokens.space.s2
                      anchors.verticalCenter: parent.verticalCenter
                      kind: "quiet"
-@@ -664,6 +938,30 @@ Item {
+@@ -704,6 +978,30 @@
+                     text: ""
                      accessibleName: I18n.tr("Show your system card large")
                      onClicked: root.expandCard()
-                 }
++                }
 +                Plaque {
 +                    id: achievementsPlaque
 +                    anchors.right: shopPlaque.left
@@ -2300,11 +2301,10 @@ index 763d840c1..e7a71a4dc 100644
 +                    text: topBar.width >= 740 ? I18n.tr("Points Shop") : ""
 +                    accessibleName: I18n.tr("Open Points Shop")
 +                    onClicked: root.hub.navigate("points-shop", "")
-+                }
+                 }
                  Plaque {
                      id: binderPlaque
-                     anchors.right: sharePlaque.left
-@@ -719,14 +1017,23 @@ Item {
+@@ -758,14 +1056,23 @@
                      kind: "quiet"
                      small: true
                      glyph: "edit"
@@ -2324,14 +2324,14 @@ index 763d840c1..e7a71a4dc 100644
 +                    }
                  }
              }
- 
+
              Column {
                  id: column
 +                z: 5
                  // the near plane: a little with the pointer
                  transform: Translate { x: root.tiltX * 4; y: root.tiltY * 2 }
                  x: root.roomy && root.heroLeft ? plate.width - root.side - width : root.side
-@@ -749,6 +1056,7 @@ Item {
+@@ -788,6 +1095,7 @@
                          width: parent.width
                          text: root.f("text.name", SysInfo.sysUser)
                          typeRole: root.width >= 640 ? "name" : "sentence"
@@ -2339,7 +2339,7 @@ index 763d840c1..e7a71a4dc 100644
                      }
                      Row {
                          spacing: LithicTokens.space.s3
-@@ -756,6 +1064,7 @@ Item {
+@@ -795,6 +1103,7 @@
                              anchors.baseline: clock.baseline
                              text: SysInfo.sysUser + "@" + SysInfo.sysHost
                              typeRole: Tone.engraved ? "mono" : "detail"
@@ -2347,7 +2347,7 @@ index 763d840c1..e7a71a4dc 100644
                              inkRole: "fg2"
                          }
                          Label {
-@@ -766,11 +1075,51 @@ Item {
+@@ -805,11 +1114,51 @@
                              numeric: true
                          }
                      }
@@ -2399,54 +2399,6 @@ index 763d840c1..e7a71a4dc 100644
                          inkRole: "fg2"
                          wrapMode: Text.Wrap
                          elide: Text.ElideNone
-@@ -935,44 +1284,10 @@ Item {
-                         text: I18n.tr("This computer")
-                         typeRole: "section"
-                     }
--                    // the standing facts as a datasheet: keys in mono, one vein rule, values
--                    Row {
-+                    ComputerFacts {
-+                        width: parent.width
-                         visible: root.blockOn("specs") && root.datasheet.length > 0
--                        spacing: LithicTokens.space.s3
--                        Column {
--                            id: sheetKeys
--                            Repeater {
--                                model: root.datasheet
--                                delegate: Label {
--                                    required property var modelData
--                                    height: Lithic.type.detail.lineHeight + LithicTokens.space.s1
--                                    verticalAlignment: Text.AlignVCenter
--                                    text: modelData.key
--                                    typeRole: Tone.engraved ? "monoSm" : "detail"
--                                    inkRole: Tone.engraved ? "fg3" : "fg2"
--                                }
--                            }
--                        }
--                        Rectangle {
--                            opacity: Tone.engraved ? 1 : 0
--                            width: Lithic.style.size.hairline
--                            height: sheetKeys.height
--                            color: Lithic.vein
--                        }
--                        Column {
--                            Repeater {
--                                model: root.datasheet
--                                delegate: Label {
--                                    required property var modelData
--                                    width: Math.max(0, column.width - sheetKeys.width - 2 * LithicTokens.space.s3 - Lithic.style.size.hairline)
--                                    height: Lithic.type.detail.lineHeight + LithicTokens.space.s1
--                                    verticalAlignment: Text.AlignVCenter
--                                    text: modelData.value
--                                    typeRole: "detail"
--                                    inkRole: "fg"
--                                }
--                            }
--                        }
-+                        rows: root.datasheet
-                     }
-                     Grid {
-                         id: readings
 diff --git a/ryoku/hub/quickshell/components/about/AchievementCard.qml b/ryoku/hub/quickshell/components/about/AchievementCard.qml
 new file mode 100644
 index 000000000..44faf1f01
@@ -2904,25 +2856,19 @@ diff --git a/ryoku/hub/quickshell/components/about/CardEditor.qml b/ryoku/hub/qu
 index 6170f407d..c8685b0da 100644
 --- a/ryoku/hub/quickshell/components/about/CardEditor.qml
 +++ b/ryoku/hub/quickshell/components/about/CardEditor.qml
-@@ -38,6 +38,7 @@ Dialog {
-     readonly property real bodyHeight: Math.max(380, (root.parent ? root.parent.height : 800) - 2 * Lithic.style.size.dialogMargin
+@@ -46,4 +46,5 @@
                                                       - root.topPadding - root.bottomPadding - 140)
      property string imageError: ""
 +    readonly property string heroError: Changes.error(root.bind("hero", root.heroFallback))
      // a tier the Share tab's ladder previews on the card, or -1
      property int previewTier: -1
-     // Copy and Save send the card still even when it moves: some chats refuse GIFs
-@@ -61,7 +62,8 @@ Dialog {
-     function val(key, fallback) {
-         return Changes.value(root.bind(key, fallback));
+@@ -68,4 +69,5 @@
      }
      function put(key, fallback, value, label) {
 +        Changes.ensureStore("card", Qt.resolvedUrl("CardStore.qml"));
          Changes.set(root.bind(key, fallback), value, label, root.pageId);
      }
- 
-@@ -535,8 +537,8 @@ Dialog {
-                         }
+@@ -572,6 +574,6 @@
                          Label {
                              width: parent.width
 -                            visible: root.imageError.length > 0 || CardMedia.error !== ""
@@ -2931,7 +2877,6 @@ index 6170f407d..c8685b0da 100644
 +                            text: root.imageError || CardMedia.error || root.heroError
                              typeRole: "detail"
                              ink: Lithic.jasper
-                             textFormat: Text.PlainText
 diff --git a/ryoku/hub/quickshell/components/about/ProfileStudio.qml b/ryoku/hub/quickshell/components/about/ProfileStudio.qml
 new file mode 100644
 index 000000000..c9a9f1c5b

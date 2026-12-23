@@ -52,15 +52,11 @@ func zenInstallRoots() []string {
 // the default browser and never edits a user profile, so a Zen user's own
 // choices stand.
 func reconcileZen(checkOnly bool) recResult {
-<<<<<<< port (main)
 	if sys.NixBackend() {
 		return okRes("system browser policy is not rewritten imperatively by Doctor on NixOS")
 	}
 
-	return reconcileZenInto(zenInstallRoots(), checkOnly)
-=======
 	return reconcileZenInto(zenInstallRoots(), checkOnly, doctorBrowserEnv().OniPackage())
->>>>>>> upstream Ryoku 2.0.8 (4cf198f)
 }
 
 // recordOniPolicy notes a migrated entry in the record the root browser verb

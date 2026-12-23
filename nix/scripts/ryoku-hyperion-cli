@@ -6,6 +6,13 @@ case "${1:-}" in
         fi
         exec @hyperion@ "$@"
         ;;
+    browser)
+        # The Hub uses the synced CLI for Oni browser policy diagnostics.
+        if [[ ${2:-} == status ]]; then
+            exec @native@ "$@"
+        fi
+        exec @hyperion@ "$@"
+        ;;
     channel)
         case "${2:-}" in
             "") printf '%s\n' 'NixOS' ;;

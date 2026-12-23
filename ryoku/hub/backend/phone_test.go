@@ -10,7 +10,10 @@ import (
 // pkexec resolves a bare name through the caller's PATH, which any account can
 // fill with ~/.local/bin/ryoku-host.
 func TestPhonePrivilegedNamesThePackagedHost(t *testing.T) {
-	asked := stubPkexec(t, 0, "")
+	t.Setenv("RYOKU_UPDATE_BACKEND", "")
+	asked := t.TempDir() + "/asked"
+	t.Setenv("ASKED", asked)
+	fakeTools(t, map[string]string{"pkexec": `echo "$*" > "$ASKED"`})
 	if err := privileged("phone", "enable"); err != nil {
 		t.Fatalf("enable: %v", err)
 	}

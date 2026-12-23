@@ -18,20 +18,6 @@ Item {
 
     // the host contract the pages bind to
     property int step: 0
-<<<<<<< port (main)
-    property string barStyle: "karuma"
-    property real arrival: 0
-    readonly property int lastStep: steps.length - 1
-    readonly property string socketPath:
-        (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
-    readonly property var steps: [
-        { label: I18n.tr("Hello"), next: I18n.tr("Show me around") },
-        { label: I18n.tr("Your bar"), next: I18n.tr("Make it mine") },
-        { label: I18n.tr("Make it yours"), next: I18n.tr("Show the essentials") },
-        { label: I18n.tr("Essentials"), next: I18n.tr("Almost done") },
-        { label: I18n.tr("Done"), next: I18n.tr("Finish") }
-    ]
-=======
     readonly property int count: 6
     readonly property string subshell: String(barStyleSetting.value || "")
     property string subshellBusy: ""
@@ -44,7 +30,6 @@ Item {
         : Qt.point(0, 0)
     readonly property bool ambient: (Window.window ? Window.window.active : true) && !Lithic.reduceMotion
     property real scan: -1
->>>>>>> upstream Ryoku 2.0.8 (4cf198f)
 
     readonly property var pageNames: ["Hello", "Subshell", "Wallpaper", "Style", "Keys", "Ready"]
     readonly property var steps: [
@@ -121,26 +106,6 @@ Item {
         });
     }
 
-<<<<<<< port (main)
-    function applySettings(line) {
-        try {
-            const frame = JSON.parse(line)
-            const liveStyle = frame && typeof frame.barStyle === "string"
-                ? frame.barStyle : ""
-            if ([
-                "karuma",
-                "orpheus",
-                "sumi",
-                "qsbar",
-                "nomarchy",
-                "kairos",
-                "iris",
-                "python"
-            ].indexOf(liveStyle) >= 0) {
-                barStyle = liveStyle
-            }
-        } catch (e) {
-=======
     function chooseDesign(id) {
         if (!id || id === Lithic.design)
             return;
@@ -213,7 +178,6 @@ Item {
         if (!root.ambient) {
             sweep.stop();
             root.scan = -1;
->>>>>>> upstream Ryoku 2.0.8 (4cf198f)
         }
     }
 

@@ -13,6 +13,8 @@ chmod +x "$work/ryoku"
 for cmd in doctor update status track rollback recovery snapshots boot-guard boot-menu version --version -v; do
     [ "$("$work/ryoku" "$cmd" 'test argument')" = "$(printf 'native\n%s\ntest argument' "$cmd")" ]
 done
+[ "$("$work/ryoku" browser status zen)" = $'native\nbrowser\nstatus\nzen' ]
+[ "$("$work/ryoku" browser install zen)" = $'hyperion\nbrowser\ninstall\nzen' ]
 for cmd in wm materialize reload; do
     [ "$("$work/ryoku" "$cmd" 'test argument')" = "$(printf 'hyperion\n%s\ntest argument' "$cmd")" ]
 done

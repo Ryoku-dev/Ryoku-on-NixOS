@@ -6,4 +6,4 @@ here="$(cd "$(dirname "$0")" && pwd)"
 out="${1:-$here/ryogami-web}"
 # shellcheck disable=SC2046  # intentional: split pkg-config's flags into argv
 cc -O2 -Wall -Wextra -o "$out" "$here/ryogami-web.c" \
-  $(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1 gtk-layer-shell-0) -lpthread
+  $(pkg-config --cflags --libs gio-unix-2.0 gtk+-3.0 webkit2gtk-4.1 gtk-layer-shell-0) -lpthread

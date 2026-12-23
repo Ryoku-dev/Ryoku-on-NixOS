@@ -1,70 +1,17 @@
 {
-<<<<<<< port (main)
-  "assets": {
-    "cursor": "Bibata-Modern-Ice",
-    "fastfetchStyle": "fastfetch.jsonc",
-    "wallpaper": "wall.webp"
-  },
-  "author": "nero",
-=======
   "schema": 1,
   "slug": "default",
   "name": "Default",
   "author": "Ryoku",
   "createdWith": "2.0.8",
->>>>>>> upstream Ryoku 2.0.8 (4cf198f)
   "color": {
     "mode": "wallpaper",
     "themeApps": true
   },
-<<<<<<< port (main)
-  "createdWith": "0.88.8-beta.20",
-  "layers": {
-    "appOverrides": [
-      {
-        "anim": "inherit",
-        "blur": "inherit",
-        "borderSize": -1,
-        "class": "kitty",
-        "dim": "inherit",
-        "opacity": 0.9307,
-        "opaque": "inherit",
-        "rounding": -1,
-        "shadow": "inherit",
-        "title": ""
-      }
-    ],
-    "brand": {
-      "markImage": "",
-      "markText": "力",
-      "markTint": true,
-      "name": "Ryoku"
-    },
-    "input": {
-      "accelProfile": "",
-      "clickfinger": false,
-      "disableWhileTyping": true,
-      "followMouse": 1,
-      "leftHanded": false,
-      "middleClickPaste": true,
-      "middleEmulation": false,
-      "mouseNaturalScroll": false,
-      "mouseScrollFactor": 1,
-      "naturalScroll": true,
-      "numlockByDefault": false,
-      "repeatDelay": 600,
-      "repeatRate": 25,
-      "sensitivity": 0,
-      "tapAndDrag": true,
-      "tapToClick": true,
-      "touchScrollFactor": 1
-    }
-=======
   "assets": {
     "wallpaper": "farnese-atlas.webp",
     "cursor": "Bibata-Modern-Ice",
     "fastfetchStyle": "fastfetch.jsonc"
->>>>>>> upstream Ryoku 2.0.8 (4cf198f)
   },
   "look": {
     "decor": {},
@@ -188,12 +135,8 @@
       }
     },
     "shell": {
-<<<<<<< port (main)
-      "barStyle": "karuma",
-=======
       "barStyle": "orpheus",
       "showJapaneseGloss": true,
->>>>>>> upstream Ryoku 2.0.8 (4cf198f)
       "bars": {
         "bottom_bar": {
           "center_widgets": [],
@@ -468,7 +411,6 @@
       "osdOpacity": 1,
       "osdRadius": 0,
       "screenShader": "",
-      "showJapaneseGloss": true,
       "theme": {
         "attributes": {
           "font": {
@@ -681,6 +623,7 @@
       "dayprogressStyle": "ring",
       "dayprogressX": 80,
       "dayprogressY": 260,
+      "widgetFont": "",
       "musicAnchor": "bottom-left",
       "musicApp": "",
       "musicColor": "",
@@ -742,77 +685,9 @@
       "weatherOpacity": 1,
       "weatherScale": 1,
       "weatherX": 80,
-      "weatherY": 80,
-      "widgetFont": ""
+      "weatherY": 80
     },
     "wm": {
-      "hyprland": {
-        "anim": {
-          "curves": [
-            {
-              "name": "ryokuRiceEase",
-              "x0": 0.25,
-              "x1": 0.25,
-              "y0": 0.1,
-              "y1": 1
-            }
-          ],
-          "items": [
-            {
-              "bezier": "ryokuRiceEase",
-              "enabled": true,
-              "leaf": "windows",
-              "speed": 4,
-              "style": "popin 90%"
-            },
-            {
-              "bezier": "ryokuRiceEase",
-              "enabled": true,
-              "leaf": "windowsMove",
-              "speed": 4,
-              "style": ""
-            },
-            {
-              "bezier": "ryokuRiceEase",
-              "enabled": true,
-              "leaf": "workspaces",
-              "speed": 4,
-              "style": "slide"
-            },
-            {
-              "bezier": "ryokuRiceEase",
-              "enabled": true,
-              "leaf": "fade",
-              "speed": 4,
-              "style": ""
-            },
-            {
-              "bezier": "ryokuRiceEase",
-              "enabled": true,
-              "leaf": "layers",
-              "speed": 4,
-              "style": "fade"
-            }
-          ]
-        },
-        "appearance": {
-          "activeBorder": "#e0563b",
-          "activeOpacity": 1,
-          "animations": true,
-          "blurEnabled": false,
-          "borderFollowsPalette": true,
-          "borderSize": 4,
-          "gapsIn": 16,
-          "gapsOut": 16,
-          "inactiveBorder": "#313a4d",
-          "inactiveOpacity": 1,
-          "layout": "dwindle",
-          "rounding": 8,
-          "shadowColor": "#000000",
-          "shadowEnabled": true,
-          "shadowRange": 45
-        }
-      },
       "niri": {
         "anim": {
           "configNotificationOpenClose": {
@@ -906,8 +781,6 @@
         "workspaceShadowOffsetY": 10,
         "workspaceShadowSoftness": 40,
         "workspaceShadowSpread": 10
-<<<<<<< port (main)
-=======
       },
       "hyprland": {
         "appearance": {
@@ -975,11 +848,48 @@
             }
           ]
         }
->>>>>>> upstream Ryoku 2.0.8 (4cf198f)
       }
     }
   },
-  "name": "Default",
-  "schema": 1,
-  "slug": "default"
+  "layers": {
+    "appOverrides": [
+      {
+        "anim": "inherit",
+        "blur": "inherit",
+        "borderSize": -1,
+        "class": "kitty",
+        "dim": "inherit",
+        "opacity": 0.9307,
+        "opaque": "inherit",
+        "rounding": -1,
+        "shadow": "inherit",
+        "title": ""
+      }
+    ],
+    "brand": {
+      "markImage": "",
+      "markText": "力",
+      "markTint": true,
+      "name": "Ryoku"
+    },
+    "input": {
+      "accelProfile": "",
+      "clickfinger": false,
+      "disableWhileTyping": true,
+      "followMouse": 1,
+      "leftHanded": false,
+      "middleClickPaste": true,
+      "middleEmulation": false,
+      "mouseNaturalScroll": false,
+      "mouseScrollFactor": 1,
+      "naturalScroll": true,
+      "numlockByDefault": false,
+      "repeatDelay": 600,
+      "repeatRate": 25,
+      "sensitivity": 0,
+      "tapAndDrag": true,
+      "tapToClick": true,
+      "touchScrollFactor": 1
+    }
+  }
 }

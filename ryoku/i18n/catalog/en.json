@@ -16133,13 +16133,10 @@
   "Language not listed or incomplete translations?\nYou can choose to generate translations for it with Gemini.\n1. Open the left sidebar with Super+A, set model to Gemini (if it isn't already)\n2. Type /key, hit Enter and follow the instructions\n3. Type /key YOUR_API_KEY\n4. Type the locale of your language below and press Generate": "Language not listed or incomplete translations?\nYou can choose to generate translations for it with Gemini.\n1. Open the left sidebar with Super+A, set model to Gemini (if it isn't already)\n2. Type /key, hit Enter and follow the instructions\n3. Type /key YOUR_API_KEY\n4. Type the locale of your language below and press Generate",
   "Language pack unavailable; using English.": "Language pack unavailable; using English.",
   "Language, formats and time zone": "Language, formats and time zone",
-<<<<<<< port (main)
   "Language, regional formats, location and fonts.": "Language, regional formats, location and fonts.",
   "Language, regional formats, location and the system font.": "Language, regional formats, location and the system font.",
-=======
   "Lantern garden": "Lantern garden",
   "Lantern pond": "Lantern pond",
->>>>>>> upstream Ryoku 2.0.8 (4cf198f)
   "Lanthanide": "Lanthanide",
   "Laocoon": "Laocoon",
   "Lap": "Lap",
@@ -20604,11 +20601,8 @@
   "On a call": "On a call",
   "On a call · %1": "On a call · %1",
   "On a desktop using Mosaic, windows that no longer fit keep their size on a canvas you pan across, instead of tiling. Pick Mosaic in Window behaviour, or press Super+Shift+L on a desktop": "On a desktop using Mosaic, windows that no longer fit keep their size on a canvas you pan across, instead of tiling. Pick Mosaic in Window behaviour, or press Super+Shift+L on a desktop",
-<<<<<<< port (main)
   "On a normal GitHub flake input this advances only the Ryoku input and rebuilds. On a clean local Git checkout, Musubi can fast-forward the checkout, refresh its local flake hash and rebuild. A dirty or diverged checkout is refused so development work is never overwritten.": "On a normal GitHub flake input this advances only the Ryoku input and rebuilds. On a clean local Git checkout, Musubi can fast-forward the checkout, refresh its local flake hash and rebuild. A dirty or diverged checkout is refused so development work is never overwritten.",
-=======
   "On a path layer, turn on SVG morph. Pick a shape or copy another drawing. Pair two open paths or two closed outlines. Tune the speed and amount under Motion.": "On a path layer, turn on SVG morph. Pick a shape or copy another drawing. Pair two open paths or two closed outlines. Tune the speed and amount under Motion.",
->>>>>>> upstream Ryoku 2.0.8 (4cf198f)
   "On a plate": "On a plate",
   "On a plate.": "On a plate.",
   "On a schedule": "On a schedule",

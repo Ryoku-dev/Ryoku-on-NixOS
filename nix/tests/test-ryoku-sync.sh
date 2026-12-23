@@ -63,6 +63,20 @@ run_sync() {
   ) >"$output"
 }
 
+# The sync integration suite is offline. Simulate Nix locking the requested revision.
+mkdir -p "$root/bin"
+cat >"$root/bin/nix" <<'NIX'
+#!/usr/bin/env bash
+set -eu
+[[ "$*" == 'flake lock' ]]
+[[ ${STALE_LOCK:-0} == 0 ]] || exit 0
+rev=$(grep -oE '[0-9a-f]{40}' flake.nix)
+jq --arg rev "$rev" '.nodes.ryokuHyperion |=(.original.rev=$rev | .locked.rev=$rev)' flake.lock > new.lock
+mv new.lock flake.lock
+NIX
+chmod +x "$root/bin/nix"
+export PATH="$root/bin:$PATH"
+
 mkdir -p "$gh_state"
 cat >"$root/gh-stub" <<'GH'
 #!/usr/bin/env bash
@@ -179,7 +193,8 @@ printf 'fork nix\n' >"$fork_seed/nix/upstream.txt"
 printf '2.0.0\n' >"$fork_seed/VERSION"
 printf 'Hyperion\n' >"$fork_seed/CODENAME"
 printf 'NixOS release notes\n' >"$fork_seed/CHANGELOG.md"
-printf 'fork flake\n' >"$fork_seed/flake.nix"
+printf 'fork flake\n    ryokuHyperion.url = "github:Ryoku-dev/ryoku/%s";\n' "$base" >"$fork_seed/flake.nix"
+printf '{"root":"root","nodes":{"root":{"inputs":{"ryokuHyperion":"ryokuHyperion"}},"ryokuHyperion":{"locked":{"rev":"%s"},"original":{"rev":"%s"}}}}\n' "$base" "$base" >"$fork_seed/flake.lock"
 printf 'fork workflow\n' >"$fork_seed/.github/workflow.yml"
 echo nixos >"$fork_seed/.githooks/pre-push"
 printf 'fork only\n' >"$fork_seed/fork.txt"
@@ -229,6 +244,11 @@ echo changed > "$upstream/README.md"
 commit_all "$upstream" 'feat: clean upstream changes'
 target_clean=$(git -C "$upstream" rev-parse HEAD)
 write_checked "$target_clean"
+if STALE_LOCK=1 run_sync unstable 2>"$root/lock-error"; then
+  fail 'a stale desktop lock must stop the sync'
+fi
+grep -q 'desktop lock does not match' "$root/lock-error" || fail 'unexpected lock failure'
+! git --git-dir="$fork_bare" show-ref --verify --quiet refs/heads/sync/unstable || fail 'published a mismatched desktop'
 run_sync unstable
 
 git -C "$runner" fetch -q origin
@@ -241,14 +261,15 @@ assert_file_at "$runner" "$clean_sync" README.md overview
 assert_file_at "$runner" "$clean_sync" shared.txt 'upstream changed'
 assert_file_at "$runner" "$clean_sync" nix/sync/ryoku-commit "$target_clean"
 assert_file_at "$runner" "$clean_sync" nix/upstream.txt 'fork nix'
-assert_file_at "$runner" "$clean_sync" flake.nix 'fork flake'
+assert_file_at "$runner" "$clean_sync" flake.nix "$(printf 'fork flake\n    ryokuHyperion.url = "github:Ryoku-dev/ryoku/%s";' "$target_clean")"
+assert_eq "$target_clean" "$(git -C "$runner" show "$clean_sync:flake.lock" | jq -r .nodes.ryokuHyperion.locked.rev)" 'desktop lock'
 assert_file_at "$runner" "$clean_sync" .github/workflow.yml 'fork workflow'
 assert_file_at "$runner" "$clean_sync" .githooks/pre-push nixos
 [[ $(<"$gh_state/unstable.body") == *'Upstream changed files the port owns'*'`flake.nix`'*'`nix/upstream.txt`'* ]] \
   || fail 'upstream changes to port-owned files missing from pull request body'
 [[ $(<"$gh_state/unstable.body") == '**What to do:** merge once the ryoku-sync/checks status is green.'* ]] \
   || fail 'clean pull request body has no maintainer action'
-assert_file_at "$runner" "$clean_sync" VERSION '2.0.0'
+assert_file_at "$runner" "$clean_sync" VERSION '1.1.0'
 assert_file_at "$runner" "$clean_sync" CODENAME Hyperion
 assert_file_at "$runner" "$clean_sync" CHANGELOG.md 'NixOS release notes'
 assert_file_at "$runner" "$clean_sync" elsewhere/new.txt 'new elsewhere'
