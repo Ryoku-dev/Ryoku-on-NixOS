@@ -510,6 +510,10 @@ user chmod -R u+w "$QYLOCK_DIR/themes/clockwork/orbital"'
       ryoku/assets/rices/. \
       "$out/share/ryoku/rices/"
 
+    # The shared starting rice follows upstream; NixOS starts on Karuma.
+    substituteInPlace "$out/share/ryoku/rices/default/rice.json" \
+      --replace-fail '"barStyle": "orpheus"' '"barStyle": "karuma"'
+
     for rice in "$out/share/ryoku/rices"/*/; do
       if [ -f "$rice/fastfetch.jsonc" ]; then
         substituteInPlace "$rice/fastfetch.jsonc" \

@@ -138,6 +138,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
 			os.Exit(1)
 		}
+	case "cardfile":
+		if err := cardfileCommand(args[1:], os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
+			os.Exit(1)
+		}
 	case "design":
 		if err := designCommand(args[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, "ryoku-hub:", err)
@@ -232,9 +237,10 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  ryoku-hub keybinds")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub config get <key>")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub config set <key> <value>")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub account status|signin|poll|cancel|signout|website|link|unlink|submission")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub badge status|activate|sync|issue|revoke|inspect|holder|list")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub design check|pack|upload-pending|fetch|approve")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub account status|signin|poll|cancel|signout|ember|website")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub badge status|activate|issue|revoke|inspect|holder|list")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub cardfile make|check|accept|render|play")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub design check|pack|wear|unwear")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub shell get|set|loaders <fish|bash|zsh>")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub desktop get|defaults|cursors|icons|layouts")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub desktop icon-theme [set <theme>|apply]")
@@ -290,13 +296,14 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  ryoku-hub profile export <path>")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub profile import <path.ryoprofile>")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub profile card <rendered.png> <path>|--copy")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub profile card --scene <settings> <code> <layer>|- <rendered.png> <path>|--copy|--copy-file")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub profile picture <path>")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub profile cutout <path>|--clear")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub profile wallpaper")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub profile code [--threads N --ram GB --refresh HZ --width PX --gpu-class N --gpu NAME --distro ID --wm ID --design]")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub cards add|scan <path>|--clipboard")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub cards render own|<id> still|moving <absolute-output>")
-	fmt.Fprintln(os.Stderr, "  ryoku-hub cards list|refresh")
+	fmt.Fprintln(os.Stderr, "  ryoku-hub cards list")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub cards remove <id>")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub studio help                  design the system card; ryoku-hub studio guide explains it")
 	fmt.Fprintln(os.Stderr, "  ryoku-hub import scan <path|url>")

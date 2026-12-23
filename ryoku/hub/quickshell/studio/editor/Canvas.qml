@@ -16,6 +16,7 @@ Item {
     property var library: null
     property real time: 0
     property bool playing: false
+    property bool previewing: false
     property string focusPlane: ""
     // select, hand, shape, line, draw, pen or text; a tool that makes something hands back to
     // select once it has, unless Shift is held
@@ -28,6 +29,7 @@ Item {
     property real footRoom: 0
     // the card with its live planes, without selection, handles or guides
     readonly property Item cardItem: card
+    readonly property bool playingScene: !canvas.focusPlane && canvas.playing && !canvas.pinned && !card.reverse && !!card.sceneActive
     readonly property Item design: drawn
     readonly property var problems: drawn.problems.concat(card.faceProblem !== "" ? [{ layer: "", problem: card.faceProblem }] : [])
 
@@ -55,7 +57,7 @@ Item {
     signal filesDropped(var files, point at)
 
     // the card's own order, topmost first, for picking
-    readonly property var pickOrder: ["emblem", "art3", "art2", "art1", "art0", "frame", "background"]
+    readonly property var pickOrder: card.sticker ? ["frame", "art3", "art2", "art1", "art0", "background"] : ["emblem", "art3", "art2", "art1", "art0", "frame", "background"]
 
     readonly property var marks: {
         // mapToItem is not tracked: name the view geometry the marks follow
@@ -109,7 +111,7 @@ Item {
     // the emblem plane rides the seal, which only a badge holder's card wears; focused, any
     // plane is drawn alone
     function planeOnView(name) {
-        return !!canvas.focusPlane || name !== "emblem" || card.sealShown;
+        return !!canvas.focusPlane || (!card.reverse && (name !== "emblem" || (card.sticker ? !!card.badgePinItem : card.sealShown)));
     }
     function planeToView(name, x, y) {
         var size = Studio.planeSize(name);
@@ -147,6 +149,8 @@ Item {
         if (canvas.focusPlane)
             return canvas.focusPlane;
         var only = canvas.selected.length === 1 ? canvas.project.layer(canvas.selected[0]) : null;
+        if (card.sticker)
+            return only ? only.plane : "frame";
         var inWindow = true;
         if (at) {
             var c = card.mapFromItem(canvas, at.x, at.y), box = card.livePlaneBox("art0");
@@ -267,6 +271,27 @@ Item {
         if (!canvas.project || !canvas.doc)
             return;
         words.finish();
+        if (!canvas.focusPlane && canvas.tool === "select" && button === Qt.LeftButton && card.stickerItem) {
+            var offset = card.stickerItem.mapFromItem(canvas, at.x, at.y);
+            if (card.stickerItem.visible && card.stickerItem.contains(offset)) {
+                canvas.project.select([]);
+                canvas.gesture = { kind: "sticker", offset: offset, key: "sticker:" + (++canvas.serial) };
+                return;
+            }
+            if (card.badgePinItem) {
+                var pinOffset = card.badgePinItem.mapFromItem(canvas, at.x, at.y);
+                if (card.badgePinItem.contains(pinOffset)) {
+                    canvas.project.select([]);
+                    canvas.gesture = { kind: "pin", offset: pinOffset, key: "pin:" + (++canvas.serial) };
+                    return;
+                }
+            }
+            // Pass other presses through to the world beneath the editing tools.
+            if (canvas.playingScene)
+                return false;
+        }
+        if (!canvas.focusPlane && card.reverse)
+            return;
         var hit = canvas.hitAt(at.x, at.y);
         if (button === Qt.RightButton) {
             if (hit && canvas.selected.indexOf(hit.id) < 0)
@@ -323,6 +348,17 @@ Item {
         canvas.pointer = at;
         if (!g) {
             canvas.hover(at);
+            return;
+        }
+        if (g.kind === "sticker" || g.kind === "pin") {
+            var item = g.kind === "pin" ? card.badgePinItem : card.stickerItem;
+            if (item) {
+                var p = card.mapFromItem(canvas, at.x, at.y);
+                var x = canvas.clamp((p.x - g.offset.x) / (card.width - item.width), 0, 1);
+                var y = canvas.clamp((p.y - g.offset.y) / (card.height - item.height), 0, 1);
+                canvas.project.setCard({ sticker: g.kind === "pin"
+                    ? { pinX: x, pinY: y, pinMoved: true } : { x: x, y: y } }, g.key);
+            }
             return;
         }
         if (g.kind === "pan") {
@@ -624,6 +660,11 @@ Item {
     clip: true
 
     Keys.onPressed: event => {
+        if (canvas.previewing) {
+            if (player.item && event.modifiers === Qt.NoModifier)
+                event.accepted = player.item.navigateScene(event.key);
+            return;
+        }
         var ctrl = event.modifiers & Qt.ControlModifier, shift = event.modifiers & Qt.ShiftModifier;
         var step = shift ? 10 : 1;
         if (event.key === Qt.Key_Space) {
@@ -691,7 +732,7 @@ Item {
         event.accepted = true;
     }
     Keys.onReleased: event => {
-        if (event.key !== Qt.Key_Space || event.isAutoRepeat)
+        if (canvas.previewing || !canvas.spaceHeld || event.key !== Qt.Key_Space || event.isAutoRepeat)
             return;
         // held it pans, tapped it plays
         canvas.spaceHeld = false;
@@ -728,8 +769,35 @@ Item {
         playing: canvas.playing && !canvas.pinned
     }
 
+    // Preview borrows the rendered layers but owns its camera and mesh.
+    // Dropping the player discards gestures, including an unfinished drag.
+    Loader {
+        id: player
+        active: canvas.previewing
+        anchors.centerIn: parent
+        width: Studio.CARD.width
+        height: Studio.CARD.height
+        scale: Math.min(canvas.width / width, canvas.height / height) * .94
+        onLoaded: {
+            canvas.forceActiveFocus();
+            if (item.sceneActive && !item.flipped)
+                item.replayScene();
+        }
+        sourceComponent: TradingCard {
+            liveDesign: drawn.design
+            wearsLive: false
+            captureAt: canvas.time
+            editingPin: true
+            flipped: !!canvas.project && !!canvas.project.previewBack
+            foil: hover.hovered && !Lithic.reduceMotion
+                ? Qt.vector2d(2 * hover.point.position.x / width - 1, 2 * hover.point.position.y / height - 1)
+                : Qt.vector2d(0, 0)
+            HoverHandler { id: hover }
+        }
+    }
     Item {
         id: stage
+        visible: !canvas.previewing
         readonly property var size: canvas.focusPlane ? Studio.planeSize(canvas.focusPlane) : Studio.CARD
         readonly property real room: Math.max(1, canvas.height - canvas.footRoom)
         readonly property real fitScale: Math.min(canvas.width / stage.size.width, stage.room / stage.size.height) * 0.94
@@ -743,9 +811,20 @@ Item {
         TradingCard {
             id: card
             opacity: canvas.focusPlane ? 0 : 1
-            liveDesign: drawn.design
+            // Release the world while its preview is running.
+            liveDesign: canvas.previewing ? null : drawn.design
             wearsLive: false
             captureAt: canvas.time
+            editingPin: !canvas.pinned
+            onMeshEdited: points => {
+                if (!canvas.previewing && canvas.playingScene)
+                    canvas.project.setCard({ scene: { mesh: points } }, "");
+            }
+            foil: canvas.playingScene && track.hovered
+                ? Qt.vector2d(2 * track.point.position.x / width - 1, 2 * track.point.position.y / height - 1) : Qt.vector2d(0, 0)
+            HoverHandler { id: track; enabled: canvas.playingScene }
+            previewPin: !!canvas.project && !!canvas.project.previewPin
+            flipped: !canvas.pinned && !canvas.focusPlane && !!canvas.project && !!canvas.project.previewBack
         }
         // one plane alone, over the card's plate so its transparent parts read as such
         Rectangle {
@@ -763,14 +842,18 @@ Item {
 
     MouseArea {
         anchors.fill: parent
+        enabled: !canvas.previewing
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         hoverEnabled: true
         preventStealing: true
         cursorShape: canvas.gesture && canvas.gesture.kind === "pan" ? Qt.ClosedHandCursor
             : canvas.tool === "hand" || canvas.spaceHeld ? Qt.OpenHandCursor
             : canvas.tool === "text" ? Qt.IBeamCursor : canvas.making ? Qt.CrossCursor
-            : canvas.gesture && canvas.gesture.kind === "move" ? Qt.SizeAllCursor : Qt.ArrowCursor
-        onPressed: mouse => canvas.press(Qt.point(mouse.x, mouse.y), mouse.button, mouse.modifiers)
+            : canvas.gesture && (canvas.gesture.kind === "move" || canvas.gesture.kind === "sticker" || canvas.gesture.kind === "pin") ? Qt.SizeAllCursor : Qt.ArrowCursor
+        onPressed: mouse => {
+            if (canvas.press(Qt.point(mouse.x, mouse.y), mouse.button, mouse.modifiers) === false)
+                mouse.accepted = false;
+        }
         onPositionChanged: mouse => canvas.drag(Qt.point(mouse.x, mouse.y), mouse.modifiers)
         onReleased: mouse => canvas.release(Qt.point(mouse.x, mouse.y), mouse.modifiers)
         onCanceled: canvas.gesture = null
@@ -782,7 +865,9 @@ Item {
                 canvas.doubleClick(Qt.point(mouse.x, mouse.y));
         }
         onWheel: wheel => {
-            if (wheel.modifiers & Qt.ControlModifier)
+            if (canvas.playingScene && wheel.modifiers === Qt.NoModifier)
+                wheel.accepted = false;
+            else if (wheel.modifiers & Qt.ControlModifier)
                 canvas.zoomAt(Math.pow(1.1, wheel.angleDelta.y / 120), Qt.point(wheel.x, wheel.y));
             else if (wheel.modifiers & Qt.ShiftModifier)
                 canvas.pan = Qt.point(canvas.pan.x + wheel.angleDelta.y / 2, canvas.pan.y);
@@ -793,6 +878,7 @@ Item {
 
     DropArea {
         id: drops
+        enabled: !canvas.previewing
         anchors.fill: parent
         keys: ["text/uri-list"]
         onDropped: drop => {
@@ -811,10 +897,12 @@ Item {
     }
 
     Guides {
+        visible: !canvas.previewing
         anchors.fill: parent
         lines: canvas.guides
     }
     Sketch {
+        visible: !canvas.previewing
         anchors.fill: parent
         gesture: canvas.gesture
         penPoints: canvas.penPoints
@@ -824,7 +912,7 @@ Item {
     }
     TransformHandles {
         anchors.fill: parent
-        visible: canvas.tool === "select" && words.layerId === ""
+        visible: !canvas.previewing && !card.reverse && !canvas.playingScene && canvas.tool === "select" && words.layerId === ""
         outlines: canvas.marks.outlines
         corners: canvas.marks.held
         several: canvas.marks.several

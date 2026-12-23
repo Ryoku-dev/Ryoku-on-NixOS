@@ -17,6 +17,11 @@ pkgs.stdenv.mkDerivation {
   ];
 
   postPatch = ''
+    substituteInPlace studiocardfile.go \
+      --replace-fail '/usr/lib/qt6/bin/qsb' '${pkgs.qt6.qtshadertools}/bin/qsb'
+    substituteInPlace studiorender.go \
+      --replace-fail 'var tried []string' 'tried := []string{"${desktopData}/share/ryoku/config/quickshell/hub/studio"}'
+
     substituteInPlace shellpref.go \
       --replace-fail '"/usr/bin/fish"' '"/run/current-system/sw/bin/fish"' \
       --replace-fail '"/usr/bin/bash"' '"/run/current-system/sw/bin/bash"' \
@@ -57,7 +62,10 @@ pkgs.stdenv.mkDerivation {
     makeWrapper \
       "$out/libexec/ryoku-hub" \
       "$out/bin/ryoku-hub" \
-      --prefix PATH : "${pkgs.lib.makeBinPath [ pkgs.qrencode ]}" \
+      --prefix PATH : "${pkgs.lib.makeBinPath (with pkgs; [
+        qrencode zbar bubblewrap libwebp ffmpeg libsecret
+      ])}" \
+      --suffix PATH : "${pkgs.lib.makeBinPath [ pkgs.wl-clipboard ]}" \
       --prefix PATH : "${pkgs.lib.makeBinPath [ pkgs.glib ]}" \
       --set GSETTINGS_SCHEMA_DIR "${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}/glib-2.0/schemas" \
       --set RYOKU_XKB_RULES_DIR "${pkgs.xkeyboard_config}/share/X11/xkb/rules" \

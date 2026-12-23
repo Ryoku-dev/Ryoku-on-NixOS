@@ -461,11 +461,13 @@ users have moved as well. New installs and future releases use only `main`.
 NixOS uses the testing RyoStore catalogue because the rolling release tracks
 upstream unstable. This does not change any other distribution's store track.
 
-The shared source tree and the packaged Hyperion desktop have separate pins.
-Review the `ryokuHyperion` input in `flake.nix` when syncing. To advance it,
-set its revision to the reviewed upstream commit, run `nix flake lock`, rebase
-the port patches and test the resulting desktop. A source sync alone does
-not advance that input.
+The sync bot updates `nix/sync/ryoku-commit`, `ryokuHyperion.url` and
+`flake.lock` together. It runs `nix flake lock` in a temporary directory using
+the port's flake, and stops before publishing if the desktop revision differs.
+The sync checks reject lock changes, verify bundle provenance, launch packaged
+Card Studio offscreen and import two Arch card editions through a simulated
+clipboard. Review the NixOS patches and test the desktop before merging.
+Each sync sets the NixOS `VERSION` to the version at that same upstream commit.
 
 How the merge works:
 
@@ -473,8 +475,7 @@ How the merge works:
   The bot runs a three-way merge from there, so only upstream's new changes come in.
 - `nix/`, `flake.nix`, `flake.lock`, `.github/`, `website/`, `README.md` and
   this file belong to the port. Upstream edits to them never come in.
-- The port also owns `VERSION`, `CODENAME` and the root
-  `CHANGELOG.md`. Upstream syncs never replace the NixOS release identity.
+- The port keeps its own `CODENAME` and root `CHANGELOG.md`.
 - Paths listed in `nix/sync/upstream-wins` take upstream's copy. Paths in
   `nix/sync/ignore` retain the port's copy, including most Markdown docs.
 - A file that is still byte-identical to an older upstream version takes
@@ -499,7 +500,7 @@ Maintaining release notes:
 - Include `Note: New:`, `Note: Fixed:` or `Note: Removed:` commit trailers
   for notable changes so the rolling GitHub release can publish them.
 - When cutting a release, move Unreleased notes into a dated version section
-  and update VERSION in the same change. Keep previous release entries.
+  matching `VERSION`. Keep previous release entries.
 
 Merging a sync:
 

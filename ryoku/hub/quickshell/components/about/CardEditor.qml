@@ -27,10 +27,17 @@ Dialog {
     // the tab to open on
     property string tab: "picture"
     property bool hosted: false
+    signal addPictureToDesign(string path)
+    signal takeOffDesign()
+    signal importRequested()
+    readonly property bool editingPicture: root.tab === "picture" || root.tab === "adjust"
+    readonly property bool covered: root.hosted && (!!Badge.live || !!Badge.ownDesign?.spec?.card || !!Badge.ownDesign?.card)
+    readonly property string layerSource: root.custom ? CardMedia.file
+        : root.hero.kind === "gallery" && root.gallery.includes(root.hero.source) ? Ryodecors.dir + root.hero.source : ""
     property bool hostActive: true
     // what the editor's live parts run on: a dialog while it is open, a hosted body always
     readonly property bool showing: root.hosted ? root.hostActive : root.opened
-    readonly property var tabs: ["picture", "adjust", "words", "layout", "share", "badge", "submit"]
+    readonly property var tabs: ["picture", "adjust", "words", "layout", "share", "badge"]
     // what the preview shows; Share always shows the card it copies
     property string view: "card"
     readonly property string shownView: root.tab === "share" || root.tab === "badge" ? "card" : root.view
@@ -40,8 +47,6 @@ Dialog {
     property string imageError: ""
     // a tier the Share tab's ladder previews on the card, or -1
     property int previewTier: -1
-    // Copy and Save send the card still even when it moves: some chats refuse GIFs
-    property bool shareStill: false
 
     Component.onCompleted: {
         Changes.ensureStore("card", Qt.resolvedUrl("CardStore.qml"));
@@ -238,14 +243,6 @@ Dialog {
             root.readWallpaper();
     }
 
-    // Card Studio's Publish hands its baked pack to Submit, chosen as if picked there
-    function submitDesign(path) {
-        submitTab.submissionKind = "design";
-        submitTab.submissionPath = path;
-        CardAccount.draft = null;
-        root.tab = "submit";
-    }
-
     // the body takes its size from its first child, so the choosers live beside it
     ImageChooser {
         id: imagePick
@@ -268,6 +265,7 @@ Dialog {
     }
     CardShare {
         id: share
+        forceMoving: true
         parent: root.parent
         hub: root.hub
         pageId: root.pageId
@@ -338,10 +336,14 @@ Dialog {
                     ]
                     TradingCard {
                         id: liveCard
+                        // Picture and Adjust edit the classic figure. A worn
+                        // full-card design would otherwise hide every change.
+                        wearsLive: !(root.editingPicture && root.covered)
+                        design: root.editingPicture && root.covered ? null : Badge.ownDesign
                         transformOrigin: Item.TopLeft
                         scale: cardHolder.scaleTo
                         foil: Qt.vector2d(tiltX.value, tiltY.value)
-                        live: root.showing && (cardHolder.pointed || root.previewTier >= 0)
+                        live: root.showing && (cardHolder.pointed || root.previewTier >= 0 || cardHolder.visible && sceneActive)
                         showLevel: root.previewTier
                     }
                 }
@@ -376,10 +378,12 @@ Dialog {
                 // your own picture is framed by hand: drag moves it, the wheel zooms it
                 MouseArea {
                     id: drag
+                    readonly property bool world: cardHolder.visible && liveCard.worldShown
+                    acceptedButtons: drag.world ? Qt.NoButton : Qt.LeftButton
                     anchors.fill: parent
                     hoverEnabled: true
                     readonly property Item figure: root.shownView === "card" ? liveCard.figure : (homePlate.item ? homePlate.item.figureItem : null)
-                    cursorShape: root.custom ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.ArrowCursor
+                    cursorShape: root.custom && !drag.world ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.ArrowCursor
                     property real ox: 0
                     property real oy: 0
                     // the figure's size on screen, scales and all
@@ -401,7 +405,7 @@ Dialog {
                         root.setHero({ focalX: root.round(fx), focalY: root.round(fy) }, I18n.tr("Card framing"));
                     }
                     onWheel: w => {
-                        if (!root.custom) {
+                        if (drag.world || !root.custom) {
                             w.accepted = false;
                             return;
                         }
@@ -416,7 +420,9 @@ Dialog {
                 anchors.bottom: parent.bottom
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: root.custom ? I18n.tr("Drag your picture to move it, scroll to zoom")
+                text: drag.world && liveCard.sceneSettings?.preset === "dragon" ? I18n.tr("Drag sideways to orbit, up or down to change elevation")
+                    : drag.world ? I18n.tr("Drag to look around, scroll to zoom")
+                    : root.custom ? I18n.tr("Drag your picture to move it, scroll to zoom")
                     : I18n.tr("Choose your own picture to frame and adjust it")
                 typeRole: "caption"
                 inkRole: "fg3"
@@ -434,7 +440,7 @@ Dialog {
                 id: tabChoice
                 visible: !root.hosted
                 width: parent.width
-                model: [I18n.tr("Picture"), I18n.tr("Adjust"), I18n.tr("Words"), I18n.tr("Layout"), I18n.tr("Share"), I18n.tr("Badge"), I18n.tr("Submit")]
+                model: [I18n.tr("Picture"), I18n.tr("Adjust"), I18n.tr("Words"), I18n.tr("Layout"), I18n.tr("Share"), I18n.tr("Badge")]
                 Binding on currentIndex {
                     value: root.tabs.indexOf(root.tab)
                 }
@@ -456,18 +462,49 @@ Dialog {
                     id: page
                     width: flick.width - LithicTokens.space.s4
                     spacing: LithicTokens.space.s5
+                    Column {
+                        width: parent.width
+                        visible: root.covered && ["picture", "adjust", "words", "layout"].includes(root.tab)
+                        spacing: LithicTokens.space.s2
+                        Label {
+                            width: parent.width
+                            wrapMode: Text.Wrap
+                            elide: Text.ElideNone
+                            typeRole: "detail"
+                            text: !root.editingPicture || root.shownView === "home" ? I18n.tr("Your current design covers some classic card settings.")
+                                : Badge.live ? I18n.tr("Classic preview. Add the picture as a layer to see it on your current design.")
+                                : I18n.tr("Classic preview. Your current design covers this picture. Manage that design in Badge.")
+                        }
+                        Flow {
+                            width: parent.width
+                            spacing: LithicTokens.space.s2
+                            Plaque {
+                                visible: !!Badge.live && root.editingPicture
+                                small: true
+                                glyph: "image"
+                                kind: "gold"
+                                text: root.layerSource ? I18n.tr("Add picture to design") : I18n.tr("Edit current design")
+                                enabled: !root.adopting && !CardMedia.busy
+                                onClicked: root.addPictureToDesign(root.layerSource)
+                            }
+                            Plaque {
+                                small: true
+                                kind: "line"
+                                text: Badge.live ? I18n.tr("Take off design") : I18n.tr("Manage design")
+                                onClicked: {
+                                    if (Badge.live)
+                                        root.takeOffDesign();
+                                    else
+                                        root.tab = "badge";
+                                }
+                            }
+                        }
+                    }
                     BadgeTab {
                         visible: root.tab === "badge"
                         width: parent.width
                         hub: root.hub
                         live: root.showing && root.tab === "badge"
-                    }
-                    CardSubmitTab {
-                        id: submitTab
-                        visible: root.tab === "submit"
-                        width: parent.width
-                        hub: root.hub
-                        live: root.showing && root.tab === "submit"
                     }
 
                     // Picture: the figure
@@ -503,8 +540,7 @@ Dialog {
                                 }
                             }
                         }
-                        // Local animation is independent of online publication entitlement.
-                        Label {
+                                        Label {
                             width: parent.width
                             text: root.movingAllowed
                                 ? I18n.tr("Your picture may move: a GIF, an animated WebP or a video up to %1 seconds and 10 MB. It plays while you point at the card.").replace("%1", 60)
@@ -604,12 +640,16 @@ Dialog {
                         Column {
                             width: parent.width
                             SettingRow {
+                                id: lookRow
                                 width: parent.width
                                 first: true
                                 title: I18n.tr("Look")
                                 detail: I18n.tr("How your picture is drawn")
+                                stacked: width < lookChoice.implicitWidth + 200
                                 Segmented {
-                                    model: [I18n.tr("Photo"), I18n.tr("Black & white"), I18n.tr("Dots")]
+                                    id: lookChoice
+                                    width: lookRow.stacked ? lookRow.width : implicitWidth
+                                    model: [I18n.tr("Photo"), page.width < 400 ? I18n.tr("Mono") : I18n.tr("Black & white"), I18n.tr("Dots")]
                                     Binding on currentIndex {
                                         value: root.style === "photo" ? 0 : root.style === "mono" ? 1 : 2
                                     }
@@ -618,11 +658,15 @@ Dialog {
                                 }
                             }
                             SettingRow {
+                                id: fitRow
                                 width: parent.width
                                 title: I18n.tr("Frame")
                                 detail: I18n.tr("Fill the figure's space, or show the whole picture")
+                                stacked: width < fitChoice.implicitWidth + 200
                                 Segmented {
-                                    model: [I18n.tr("Fill"), I18n.tr("Whole picture")]
+                                    id: fitChoice
+                                    width: fitRow.stacked ? fitRow.width : implicitWidth
+                                    model: [I18n.tr("Fill"), page.width < 400 ? I18n.tr("Fit") : I18n.tr("Whole picture")]
                                     Binding on currentIndex {
                                         value: root.hero.fit === true ? 1 : 0
                                     }
@@ -645,6 +689,7 @@ Dialog {
                                     required property var modelData
                                     visible: !modelData.look || modelData.look === root.style
                                     width: parent.width
+                                    stacked: width < 400
                                     title: modelData.label
                                     readonly property real current: root.hero[modelData.key] !== undefined ? root.hero[modelData.key] : modelData.fallback
                                     changed: Math.abs(tune.current - modelData.fallback) > 0.001
@@ -654,7 +699,7 @@ Dialog {
                                         root.setHero(p, tune.modelData.label);
                                     }
                                     Slider {
-                                        width: 200
+                                        width: tune.stacked ? tune.width : 200
                                         from: tune.modelData.from
                                         to: tune.modelData.to
                                         value: tune.current
@@ -814,6 +859,19 @@ Dialog {
                         width: parent.width
                         spacing: LithicTokens.space.s3
 
+                        ShareImages {
+                            width: parent.width
+                            free: !!liveCard.sticker
+                            exporter: share
+                        }
+                        Plaque {
+                            visible: root.hosted
+                            text: I18n.tr("Import")
+                            glyph: "file_open"
+                            kind: "line"
+                            enabled: !share.job
+                            onClicked: root.importRequested()
+                        }
                         Label {
                             width: parent.width
                             text: I18n.tr("Your machine draws a %1 card").replace("%1", I18n.tr(liveCard.rarity.tier.name))
@@ -940,53 +998,9 @@ Dialog {
                             }
                         }
 
-                        Slab {
-                            width: parent.width
-                            CardOnlineSwitch {
-                                width: parent.width
-                                hub: root.hub
-                            }
-                        }
-
-                        // a moving card can go out as a GIF or as a still picture
-                        Slab {
-                            visible: share.mayMove || liveCard.animates
-                            width: parent.width
-                            SettingRow {
-                                width: parent.width
-                                first: true
-                                title: I18n.tr("Send as")
-                                detail: root.shareStill ? I18n.tr("A still picture, for chats that don't take GIFs") : I18n.tr("A moving GIF that plays in chat apps")
-                                Segmented {
-                                    model: [I18n.tr("Moving"), I18n.tr("Still")]
-                                    Binding on currentIndex {
-                                        value: root.shareStill ? 1 : 0
-                                    }
-                                    accessibleName: I18n.tr("Send as")
-                                    onActivated: index => root.shareStill = index === 1
-                                }
-                            }
-                        }
-
                         Flow {
                             width: parent.width
                             spacing: LithicTokens.space.s2
-                            Plaque {
-                                kind: "gold"
-                                glyph: "content_copy"
-                                text: I18n.tr("Copy")
-                                busy: share.job === "copy"
-                                enabled: share.job === ""
-                                onClicked: share.take("copy", root.shareStill)
-                            }
-                            Plaque {
-                                kind: "line"
-                                glyph: "image"
-                                text: I18n.tr("Save")
-                                busy: share.job === "save"
-                                enabled: share.job === ""
-                                onClicked: share.take("save", root.shareStill)
-                            }
                             Plaque {
                                 visible: !root.hosted
                                 kind: "quiet"
@@ -1004,23 +1018,6 @@ Dialog {
                                 text: I18n.tr("Back to stock")
                                 onClicked: share.reset()
                             }
-                        }
-                        Label {
-                            width: parent.width
-                            visible: share.message.length > 0 || share.error.length > 0
-                            text: share.error.length > 0 ? share.error : share.message
-                            typeRole: "detail"
-                            ink: share.error.length > 0 ? Lithic.jasper : Lithic.fg2
-                            wrapMode: Text.Wrap
-                            elide: Text.ElideNone
-                        }
-                        Plaque {
-                            visible: share.error.length > 0
-                            kind: "quiet"
-                            small: true
-                            glyph: "refresh"
-                            text: I18n.tr("Retry")
-                            onClicked: share.retry()
                         }
                         Label {
                             width: parent.width

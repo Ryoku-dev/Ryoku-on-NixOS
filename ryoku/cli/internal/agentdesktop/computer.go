@@ -172,8 +172,23 @@ func stopComputerUse() error {
 	if err := os.WriteFile(path, []byte(time.Now().Format(time.RFC3339)+"\n"), 0o600); err != nil {
 		return err
 	}
+	if taskLive() {
+		return nil // the pill says so, with a way to carry on
+	}
 	_ = exec.Command("notify-send", "-a", "Ryoku", "-i", "front_hand", "Computer use stopped",
 		"Agents cannot use the mouse or keyboard until you resume it in Ryoku Settings › Voice and agents.").Start()
+	return nil
+}
+
+// ownerStop takes the mouse and keyboard back and pauses Ryoni's task now,
+// not at its next refused action, so the pill answers at once.
+func ownerStop() error {
+	if err := stopComputerUse(); err != nil {
+		return err
+	}
+	if taskLive() {
+		_, _ = taskControl("pause", "")
+	}
 	return nil
 }
 
@@ -241,6 +256,10 @@ func announceDriving() {
 		return
 	}
 	_ = os.WriteFile(mark, nil, 0o600)
+	// Ryoni's task has the pill, with its own Stop
+	if taskLive() {
+		return
+	}
 	self, err := os.Executable()
 	if err != nil {
 		self = "ryoku"
@@ -283,33 +302,17 @@ func screenshot(ctx context.Context, client *wm.Client, name string, maxEdge int
 	if err != nil {
 		return capture{}, err
 	}
-	if output.Width <= 0 || output.Height <= 0 {
-		return capture{}, fmt.Errorf("output %s reports no size", output.Name)
-	}
 	if maxEdge <= 0 {
 		maxEdge = defaultMaxEdge
 	}
-	physical := math.Max(1, output.Scale)
-	scale := math.Min(physical, float64(maxEdge)/float64(max(output.Width, output.Height)))
-	dir, err := agentRuntime()
+	shot, err := frameFor(output, maxEdge, "screen", "png")
 	if err != nil {
 		return capture{}, err
 	}
-	shot := capture{
-		Path:   filepath.Join(dir, fmt.Sprintf("screen-%d.png", time.Now().UnixMilli())),
-		Output: output.Name, X: output.X, Y: output.Y, Width: output.Width, Height: output.Height,
-		ImageWidth:  int(math.Round(float64(output.Width) * scale)),
-		ImageHeight: int(math.Round(float64(output.Height) * scale)),
-		Scale:       scale,
+	if err := shoot(ctx, shot); err != nil {
+		return capture{}, err
 	}
-	// the agent reads the screen, not itself: its pill hid Calc's Format menu, so
-	// it clicked Sheet and said Format was open
-	if out, err := cleanShot(ctx, "-o", output.Name, "-s", strconv.FormatFloat(scale, 'f', 4, 64), shot.Path); err != nil {
-		return capture{}, fmt.Errorf("screenshot failed: %s", strings.TrimSpace(string(out)+" "+err.Error()))
-	}
-	pruneShots(dir, shot.Path)
-	body, _ := json.Marshal(shot)
-	if err := os.WriteFile(filepath.Join(dir, "screen.json"), body, 0o600); err != nil {
+	if err := saveCapture(shot); err != nil {
 		return capture{}, err
 	}
 	shot.Note = "Pointer coordinates are pixels of this image."
@@ -351,7 +354,7 @@ func zoom(ctx context.Context, x0, y0, x1, y1 int) (capture, error) {
 
 // pruneShots keeps the newest few images so a long session does not fill RAM.
 func pruneShots(dir, keep string) {
-	entries, _ := filepath.Glob(filepath.Join(dir, "*-*.png"))
+	entries, _ := filepath.Glob(filepath.Join(dir, "*-*.[pj][np]g"))
 	cutoff := time.Now().Add(-10 * time.Minute)
 	for _, path := range entries {
 		if info, err := os.Stat(path); err == nil && path != keep && info.ModTime().Before(cutoff) {
@@ -364,6 +367,9 @@ func lastCapture() (capture, error) {
 	dir, err := agentRuntime()
 	if err != nil {
 		return capture{}, err
+	}
+	if session.shot != nil {
+		return *session.shot, nil
 	}
 	body, err := os.ReadFile(filepath.Join(dir, "screen.json"))
 	var shot capture
@@ -380,6 +386,7 @@ func (c capture) logical(x, y int) (int, int) {
 }
 
 type pointerSession struct {
+	ctx    context.Context
 	client *wlClient
 	shot   capture
 	layout [4]int // the bounding box of every output
@@ -387,8 +394,10 @@ type pointerSession struct {
 	at    [2]int
 	known bool
 	moved bool
-	// what the shell's cursor says, when the caller knows better than "Click"
+	// what the shell's cursor says, when the caller knows better than "Click",
+	// and the control it is about
 	label string
+	box   []int
 }
 
 func openPointerSession(ctx context.Context, client *wm.Client) (*pointerSession, error) {
@@ -403,7 +412,7 @@ func openPointerSession(ctx context.Context, client *wm.Client) (*pointerSession
 	if err != nil {
 		return nil, err
 	}
-	session := &pointerSession{shot: shot, layout: layoutBox(state.Outputs)}
+	session := &pointerSession{ctx: ctx, shot: shot, layout: layoutBox(state.Outputs)}
 	if session.layout[2] <= session.layout[0] {
 		return nil, errors.New("the desktop has no output to point at")
 	}
@@ -474,7 +483,7 @@ func (p *pointerSession) glide(x, y int) error {
 		}
 		if i < len(path)-1 {
 			time.Sleep(glideTime / glideSteps)
-			if err := inputHeld(); err != nil {
+			if err := p.held(); err != nil {
 				return err
 			}
 		}
@@ -482,10 +491,20 @@ func (p *pointerSession) glide(x, y int) error {
 	return nil
 }
 
+// held is why the pointer must not go on: the owner, or a call taken back.
+func (p *pointerSession) held() error {
+	if p.ctx != nil && p.ctx.Err() != nil {
+		return p.ctx.Err()
+	}
+	return inputHeld()
+}
+
 // show puts the shell's agent cursor on an image point.
 func (p *pointerSession) show(x, y int, action, label string) {
 	lx, ly := p.shot.logical(x, y)
-	showCursor(cursorEvent{Output: p.shot.Output, X: lx, Y: ly, Action: action, Label: cmp.Or(p.label, label)})
+	e := cursorEvent{Output: p.shot.Output, X: lx, Y: ly, Action: action, Label: cmp.Or(p.label, label)}
+	e.place(p.shot, p.box)
+	showCursor(e)
 }
 
 // hover shows the cursor and glides there, to open a menu or a tooltip.
@@ -496,6 +515,10 @@ func (p *pointerSession) hover(x, y int) error {
 	}
 	return p.client.roundtrip()
 }
+
+// pressWait is the pause between arriving and pressing. The glide has already
+// told the app where the pointer is, so it needs no more than a few frames.
+const pressWait = 60 * time.Millisecond
 
 // settle lets the compositor deliver the pointer's enter and motion before
 // the next event: a press sent in the same burst as the move is dropped, and so
@@ -542,7 +565,7 @@ func (p *pointerSession) click(x, y int, button string, count int, modifiers []s
 	if err := p.glide(x, y); err != nil {
 		return err
 	}
-	if err := p.settle(120 * time.Millisecond); err != nil {
+	if err := p.settle(pressWait); err != nil {
 		return err
 	}
 	release, err := holdModifiers(modifiers)
@@ -551,6 +574,9 @@ func (p *pointerSession) click(x, y int, button string, count int, modifiers []s
 	}
 	defer release()
 	for range count {
+		if err := p.held(); err != nil {
+			return err
+		}
 		if err := p.client.button(code, true); err != nil {
 			return err
 		}
@@ -576,7 +602,10 @@ func (p *pointerSession) drag(path [][2]int) error {
 	if err := p.glide(path[0][0], path[0][1]); err != nil {
 		return err
 	}
-	if err := p.settle(120 * time.Millisecond); err != nil {
+	if err := p.settle(pressWait); err != nil {
+		return err
+	}
+	if err := p.held(); err != nil {
 		return err
 	}
 	if err := p.client.button(btnLeft, true); err != nil {
@@ -591,7 +620,7 @@ func (p *pointerSession) drag(path [][2]int) error {
 			err := p.move(x, y)
 			if err == nil {
 				time.Sleep(12 * time.Millisecond)
-				err = inputHeld()
+				err = p.held()
 			}
 			if err != nil {
 				_ = p.client.button(btnLeft, false)
@@ -611,7 +640,7 @@ func (p *pointerSession) scroll(x, y, dx, dy int) error {
 	if err := p.glide(x, y); err != nil {
 		return err
 	}
-	if err := p.settle(120 * time.Millisecond); err != nil {
+	if err := p.settle(pressWait); err != nil {
 		return err
 	}
 	if dy != 0 {
@@ -761,7 +790,8 @@ func locateOnScreen(ctx context.Context, argv []string) (string, error) {
 	if err != nil {
 		return "", errors.New("finding things by picture needs Ryoku Ember or a TypeSafe key: the owner can set either up in Ryoku Settings")
 	}
-	shot, err := screenshot(ctx, wm.Open(), "", defaultMaxEdge)
+	// in the pixels look uses: the next click is aimed from the reading before this
+	shot, err := screenshot(ctx, wm.Open(), "", lookEdge)
 	if err != nil {
 		return "", err
 	}

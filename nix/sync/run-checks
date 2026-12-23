@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-nix build --no-link \
+nix build --no-update-lock-file --no-link \
   .#checks.x86_64-linux.ryoku-cli \
   .#checks.x86_64-linux.ryoku-hub \
   .#checks.x86_64-linux.ryoku-desktop-data \
@@ -22,6 +22,7 @@ nix build --no-link \
   .#checks.x86_64-linux.ryoku-hyperion-umbriel \
   .#checks.x86_64-linux.ryoku-hyperion-runtime-integrity \
   .#checks.x86_64-linux.ryoku-hyperion-cli-lithic \
+  .#checks.x86_64-linux.ryoku-hyperion-card-studio \
   .#checks.x86_64-linux.ryoku-qylock-pam-materialization \
   .#checks.x86_64-linux.ryoku-sddm-theme-apply \
   .#checks.x86_64-linux.ryoku-install-parser \
@@ -37,5 +38,5 @@ nix build --no-link \
   .#checks.x86_64-linux.ryoku-hyperion-bundle-provenance \
   .#checks.x86_64-linux.ryoku-ci-check-coverage \
   .#checks.x86_64-linux.ryoku-iso-configs
-nix build --dry-run .#ryoku-iso
-nix eval --raw .#nixosConfigurations.ryoku-iso-stable.config.system.build.isoImage.drvPath >/dev/null
+nix build --no-update-lock-file --dry-run .#ryoku-iso
+nix eval --no-update-lock-file --raw .#nixosConfigurations.ryoku-iso-stable.config.system.build.isoImage.drvPath >/dev/null

@@ -9,7 +9,7 @@ import (
 func TestCheckoutAssetsPreserveEditsOwnersAndSymlinks(t *testing.T) {
 	repo, root := t.TempDir(), t.TempDir()
 	bin := filepath.Join(root, "bin")
-	writeFile(t, filepath.Join(bin, "sudo"), "#!/bin/sh\n[ \"$1\" = rm ] || exit 2\ncase \"$4\" in \"$ASSET_ROOT\"/*) exec /usr/bin/rm -f -- \"$4\";; *) exit 3;; esac\n")
+	writeFile(t, filepath.Join(bin, "sudo"), "#!/bin/sh\n[ \"$1\" = rm ] || exit 2\ncase \"$4\" in \"$ASSET_ROOT\"/*) exec rm -f -- \"$4\";; *) exit 3;; esac\n")
 	if err := os.Chmod(filepath.Join(bin, "sudo"), 0o755); err != nil {
 		t.Fatal(err)
 	}

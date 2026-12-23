@@ -62,7 +62,7 @@ func newCobaltFixture(t *testing.T, docker bool, markers ...string) cobaltFixtur
 			t.Fatal(err)
 		}
 		// the stub needs rm; nothing else on PATH may answer to "docker".
-		t.Setenv("PATH", bin+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	} else {
 		t.Setenv("PATH", bin)
 	}

@@ -134,9 +134,10 @@ function optionalRyoku(catalogue) {
 }
 
 // The account side of a choice runs after the root helper: hiding the launcher entry and the
-// app's user units. An install clears a removed or off mark, so it runs then too.
+// app's user units. An install clears a removed or off mark, and a removal leaves enabled
+// units behind, so it runs then too.
 function appliesChoice(action) {
-    return action === "on" || action === "off" || action === "install";
+    return action === "on" || action === "off" || action === "install" || action === "remove";
 }
 
 // Only the official catalogue can establish absence. Never use package names
@@ -300,7 +301,7 @@ function removeCommand(app) {
     if (app.source === "aur")
         return { kind: "terminal", line: "gpk remove -m aur " + shq(app.package) };
     if (systemManagers.indexOf(app.source) >= 0)
-        return { kind: "run", argv: ["pkexec", "ryoku-host", "apps", "--stdin-cancel", "remove", "--manager", app.source, app.package] };
+        return { kind: "run", argv: ["pkexec", "/usr/bin/ryoku-host", "apps", "--stdin-cancel", "remove", "--manager", app.source, app.package] };
     return null;
 }
 
@@ -342,7 +343,7 @@ function ryokuCommand(verb, id, checkout) {
     // a source checkout included; only the package verbs take the checkout path.
     if (id === "ryoport" && checkout === true && verb !== "on" && verb !== "off")
         return ["ryoku", "apps", "checkout", "--stdin-cancel", verb, id];
-    return ["pkexec", "ryoku-host", "apps", "--stdin-cancel", "ryoku", verb, id];
+    return ["pkexec", "/usr/bin/ryoku-host", "apps", "--stdin-cancel", "ryoku", verb, id];
 }
 
 // Ryoku's own apps are listed apart, so the list leaves out the entries they open

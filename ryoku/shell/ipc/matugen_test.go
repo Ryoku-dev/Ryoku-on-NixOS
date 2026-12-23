@@ -1453,10 +1453,17 @@ func TestBorderColorsForDesktop(t *testing.T) {
 	}
 	writeFile(filepath.Join(cacheDir, "colors.json"), `{"primary":"#4cd9df","background":"#0d141b"}`)
 
-	// Default (ryoku colours, dark mode) returns Ryoku's signature border colours.
+	// With nothing chosen the borders follow the wallpaper's palette.
 	a, inact, ok := borderColorsForDesktop()
+	if !ok || a != "#4cd9df" || inact != "#0d141b" {
+		t.Fatalf("default = (%q,%q,%v), want the wallpaper palette", a, inact, ok)
+	}
+
+	// Ryoku colours in dark mode return Ryoku's signature border colours.
+	writeFile(filepath.Join(cfgDir, "shell.json"), `{"theme":{"colours":"ryoku"}}`)
+	a, inact, ok = borderColorsForDesktop()
 	if !ok || a != ryokuBorderActive || inact != ryokuBorderInactiveDark {
-		t.Fatalf("default ryoku = (%q,%q,%v), want (%q,%q,true)", a, inact, ok, ryokuBorderActive, ryokuBorderInactiveDark)
+		t.Fatalf("ryoku = (%q,%q,%v), want (%q,%q,true)", a, inact, ok, ryokuBorderActive, ryokuBorderInactiveDark)
 	}
 
 	// Explicit light mode in matugen.json picks Ryoku's light inactive vein colour.
@@ -1645,5 +1652,59 @@ func TestExpandMatugenHomeUnsetXDGIsHomeDefaults(t *testing.T) {
 	want := `a = "/home/u/.config/x"` + "\n" + `b = "/home/u/.cache/y"` + "\n" + `c = "/home/u/.local/share/z"` + "\n" + `d = "~/.steam/s"`
 	if got != want {
 		t.Errorf("got %q want %q", got, want)
+	}
+}
+
+func TestLivePaletteDecorations(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("ACT_LOG", filepath.Join(dir, "actions"))
+	const script = `#!/bin/sh
+if [ "$1" = caps ]; then
+    echo '{"name":"testwm","supports":["paletteBorder","liveConfigEval","configReload"]}'
+    exit 0
+fi
+echo "$*" >> "$ACT_LOG"
+`
+	if err := os.WriteFile(filepath.Join(dir, "ryoku-wm-testwm"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "ryoku"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ryoku", "shell.json"), []byte(`{"theme":{"colours":"ryoku"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := &daemon{wmc: wm.OpenNamed("testwm")}
+	d.refreshPaletteDecorations()
+	got, err := os.ReadFile(os.Getenv("ACT_LOG"))
+	if err != nil || !strings.HasPrefix(string(got), "act decoration.borderColors ") || strings.Count(string(got), "\n") != 1 {
+		t.Fatalf("expected one live update without reload, got %q (%v)", got, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ryoku", "shell.json"), []byte(`{"theme":{"colours":"wallpaper"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d.refreshPaletteDecorations()
+	log, err := os.ReadFile(os.Getenv("ACT_LOG"))
+	if err != nil || string(log) != string(got)+"act decoration.borderColors\n" {
+		t.Fatalf("expected a style-only update without a border palette or reload, got %q (%v)", log, err)
+	}
+}
+
+func TestMatugenColoursSig(t *testing.T) {
+	base := matugenColoursSig([]byte(`{"theme":{"design":"material","colours":"wallpaper","contrast":"standard"}}`))
+	for _, change := range []string{
+		`{"theme":{"design":"fluent","colours":"wallpaper","contrast":"standard"}}`,
+		`{"theme":{"design":"material","colours":"ryoku","contrast":"standard"}}`,
+		`{"theme":{"design":"material","colours":"wallpaper","contrast":"high"}}`,
+		`{"theme":{"design":"material","colours":"wallpaper","contrast":"standard","tint":"low"}}`,
+		`{"theme":{"design":"material","colours":"wallpaper","contrast":"standard"},"themePalette":{"surface":"#003344"}}`,
+	} {
+		if base == matugenColoursSig([]byte(change)) {
+			t.Errorf("missed decoration change: %s", change)
+		}
 	}
 }

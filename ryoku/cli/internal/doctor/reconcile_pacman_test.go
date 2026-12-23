@@ -136,7 +136,7 @@ func TestConflictingFilesRespectSourceUpdates(t *testing.T) {
 			engine := filepath.Join(home, "usr", "bin", "ryoku-dictate")
 			t.Setenv("RYOKU_TEST_ENGINE", engine)
 			writeFile(t, filepath.Join(bin, "pacman"), "#!/bin/sh\ncase \"$1\" in\n-Q) exit 0;;\n-Qo) exit 1;;\n*) exit 2;;\nesac\n")
-			writeFile(t, filepath.Join(bin, "sudo"), "#!/bin/sh\n[ \"$#\" -eq 3 ] && [ \"$1\" = rm ] && [ \"$2\" = -f ] && [ \"$3\" = \"$RYOKU_TEST_ENGINE\" ] || exit 2\nexec /usr/bin/rm -f -- \"$3\"\n")
+			writeFile(t, filepath.Join(bin, "sudo"), "#!/bin/sh\n[ \"$#\" -eq 3 ] && [ \"$1\" = rm ] && [ \"$2\" = -f ] && [ \"$3\" = \"$RYOKU_TEST_ENGINE\" ] || exit 2\nexec rm -f -- \"$3\"\n")
 			for _, tool := range []string{"pacman", "sudo"} {
 				if err := os.Chmod(filepath.Join(bin, tool), 0o755); err != nil {
 					t.Fatal(err)

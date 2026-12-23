@@ -14,6 +14,7 @@ let
   runtimePath = pkgs.lib.makeBinPath [
     pkgs.coreutils
     pkgs.procps
+    pkgs.pulseaudio # parec for audio-reactive web wallpapers
 
     pkgs.ffmpeg
     pkgs.imagemagick
@@ -67,12 +68,20 @@ pkgs.stdenv.mkDerivation {
     pkgs.qt6.qtmultimedia
     pkgs.qt6.qtshadertools
 
+    pkgs.gtk3
+    pkgs.gtk-layer-shell
+    pkgs.webkitgtk_4_1
+
     pkgs.wayland
     pkgs.wayland-protocols
     pkgs.vulkan-headers
   ];
 
   postPatch = ''
+    # The mock renderer and audio capture run with an isolated PATH.
+    substituteInPlace daemon/web_test.go daemon/web_audio_test.go \
+      --replace-fail '/bin/cat' '${pkgs.coreutils}/bin/cat'
+
     # Upstream packages waifu2x models below /usr/share. NixOS keeps them
     # inside Ryoku's immutable waifu2x derivation.
     substituteInPlace daemon/upscale.go \
@@ -132,6 +141,7 @@ pkgs.stdenv.mkDerivation {
       .
 
     cd "$root"
+    bash web/build.sh
 
     # ── Ryogami 0.78 picker ────────────────────────────────
     #
@@ -163,6 +173,8 @@ pkgs.stdenv.mkDerivation {
     install -Dm755 \
       daemon/ryogami \
       "$out/bin/ryogami"
+
+    install -Dm755 web/ryogami-web "$out/bin/ryogami-web"
 
     # Ryogami expects this executable name. Reuse Ryoku's existing
     # Nix-built live wallpaper renderer.

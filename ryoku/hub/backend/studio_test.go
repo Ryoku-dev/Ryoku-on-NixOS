@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/md5"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -81,6 +83,163 @@ func TestStudioSaveLoadRoundTrip(t *testing.T) {
 	got, _, _ = studioLoad(id)
 	if got.Layers[0].SkewX != 60 || got.Layers[0].Motion[0].Speed != 4 {
 		t.Fatal("ranges were not held", got.Layers[0])
+	}
+}
+
+func TestStudioSaveBase(t *testing.T) {
+	studioTestHome(t)
+	id, dir := studioTestCreate(t, "Original")
+	path := filepath.Join(dir, "project.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := fmt.Sprintf("%x", md5.Sum(raw))
+	args := []string{"save", id, "--base", base}
+	candidate := bytes.Replace(raw, []byte("Original"), []byte("Local"), 1)
+	got, err := studioCommand(args, bytes.NewReader(candidate))
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(saved, candidate) || !reflect.DeepEqual(got, map[string]any{"ok": true, "md5": fmt.Sprintf("%x", md5.Sum(saved))}) {
+		t.Fatalf("save: %v, disk %s, %v", got, saved, err)
+	}
+
+	in, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	args[3] = fmt.Sprintf("%x", md5.Sum(saved))
+	studioSay(t, "set", id, "name=Outside")
+	disk, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := os.Stdin
+	os.Stdin = in
+	defer func() { os.Stdin = previous }()
+	out := captureStdout(t, func() { err = runStudio(args) })
+	if err == nil || out != fmt.Sprintf(`{"error":"conflict","md5":"%x"}`+"\n", md5.Sum(disk)) {
+		t.Fatalf("stale save: %q, %v", out, err)
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, disk) {
+		t.Fatalf("stale save replaced the outside edit: %s, %v", after, err)
+	}
+}
+
+func TestStudioSaveBaseAndSetWaitForProjectLock(t *testing.T) {
+	studioTestHome(t)
+	id, dir := studioTestCreate(t, "Original")
+	raw, err := os.ReadFile(filepath.Join(dir, "project.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+
+	plain := make(chan error, 1)
+	save := make(chan error, 1)
+	set := make(chan error, 1)
+	go func() {
+		_, err := studioCommand([]string{"save", id}, strings.NewReader("{}"))
+		plain <- err
+	}()
+	go func() {
+		_, err := studioCommand([]string{"save", id, "--base", fmt.Sprintf("%x", md5.Sum(raw))}, bytes.NewReader(raw))
+		save <- err
+	}()
+	go func() {
+		_, err := studioCommand([]string{"set", id, "name=Outside"}, nil)
+		set <- err
+	}()
+	select {
+	case err := <-plain:
+		t.Fatalf("plain save bypassed the lock: %v", err)
+	case err := <-save:
+		t.Fatalf("save bypassed the lock: %v", err)
+	case err := <-set:
+		t.Fatalf("set bypassed the lock: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-plain; err == nil {
+		t.Fatal("invalid plain save succeeded")
+	}
+	if err := <-set; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-save; err != nil && err.Error() != "conflict" {
+		t.Fatal(err)
+	}
+	if p, _, err := studioLoad(id); err != nil || p.Name != "Outside" {
+		t.Fatalf("lost the concurrent set: %q, %v", p.Name, err)
+	}
+}
+
+func TestStudioSaveCopyKeepsDraftAndAssets(t *testing.T) {
+	studioTestHome(t)
+	id, dir := studioTestCreate(t, "Disk")
+	const asset = "1234567890abcdef.png"
+	if err := os.WriteFile(filepath.Join(dir, "assets", asset), []byte("picture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "music.opus"), []byte("clip"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "thumb.png"), []byte("thumb"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	draft := studioNewProject("Unsaved")
+	draft.Card.Words.Tagline = "draft"
+	layer := studioTestLayer("image")
+	layer.Kind, layer.Src = "image", asset
+	draft.Layers = []studioLayer{layer}
+	raw, _ := json.Marshal(draft)
+	args := []string{"save", id, "--copy", "--name", "Recovered"}
+	if _, err := studioCommand(args, strings.NewReader(`{"unknown":true}`)); err == nil {
+		t.Fatal("accepted an invalid draft")
+	}
+	out, err := studioCommand(args, bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy := out.(studioRecovery)
+	if copy.ID == id || copy.Dir != filepath.Join(studioRoot(), copy.ID) {
+		t.Fatal(copy)
+	}
+	if content, err := os.ReadFile(filepath.Join(copy.Dir, "thumb.png")); err != nil || string(content) != "thumb" || len(copy.Dropped) != 0 {
+		t.Fatalf("thumb = %q, %v, dropped %v", content, err, copy.Dropped)
+	}
+	got, _, err := studioLoad(copy.ID)
+	if err != nil || got.Name != "Recovered" || got.Card.Words.Tagline != "draft" {
+		t.Fatalf("draft = %+v, %v", got, err)
+	}
+	saved, err := os.ReadFile(filepath.Join(copy.Dir, "project.json"))
+	if err != nil || fmt.Sprintf("%x", md5.Sum(saved)) != copy.MD5 {
+		t.Fatalf("digest = %q, %v", copy.MD5, err)
+	}
+	if content, err := os.ReadFile(filepath.Join(copy.Dir, "assets", asset)); err != nil || string(content) != "picture" {
+		t.Fatalf("asset = %q, %v", content, err)
+	}
+	// a recovered draft keeps its music clip, as a duplicate does
+	if content, err := os.ReadFile(filepath.Join(copy.Dir, "music.opus")); err != nil || string(content) != "clip" {
+		t.Fatalf("music = %q, %v", content, err)
+	}
+	if original, _, err := studioLoad(id); err != nil || original.Name != "Disk" || len(original.Layers) != 0 {
+		t.Fatal("copy changed the original")
+	}
+	if projects, err := studioList(); err != nil || len(projects) != 2 {
+		t.Fatal("failed draft left a project behind")
 	}
 }
 
@@ -260,7 +419,7 @@ func TestStudioBakeMakesValidPack(t *testing.T) {
 	if len(spec.Card.Art) != 4 || spec.Card.Glow == "" || !strings.HasSuffix(spec.Card.Background, "background.webp") || !strings.HasSuffix(spec.Card.Art[3].Image, "art3.png") || spec.Badge.Title != "Baked" {
 		t.Fatalf("pack spec: %+v", spec)
 	}
-	if !submissionAnimatedWebP(pack.files["background.webp"]) || !submissionAnimatedWebP(pack.files["art1.webp"]) {
+	if !designAnimatedWebP(pack.files["background.webp"]) || !designAnimatedWebP(pack.files["art1.webp"]) {
 		t.Fatal("moving planes are not animated WebPs")
 	}
 }
@@ -345,7 +504,32 @@ func TestStudioImportAnimatedGIF(t *testing.T) {
 	if err := os.WriteFile(path, raw.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	before, _ := studioMD5(dir)
+	var entry studioImported
+	if err := json.Unmarshal([]byte(studioSay(t, "import", id, path, "--file-only")), &entry); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := studioMD5(dir); err != nil || after != before || !studioHasAsset(dir, entry.Asset) {
+		t.Fatal("file-only import must leave the project alone and keep the picture", err)
+	}
+	if _, err := studioCommand([]string{"import", id, "face.qml", "--file-only"}, nil); err == nil {
+		t.Fatal("file-only accepted QML")
+	}
+	// paste --add rewrites project.json, which a file-only caller saves itself.
+	for _, args := range [][]string{{"import", id, "shape.svg", "--file-only"}, {"import", id, "shape.svg"}} {
+		_, err := studioCommand(args, nil)
+		want := "studio paste " + id + " --add < shape.svg"
+		if len(args) == 4 {
+			want = "studio paste " + id + " < shape.svg"
+		}
+		if err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Fatalf("%v: %v, want %q", args, err, want)
+		}
+	}
 	got, err := studioImport(id, path)
+	if !reflect.DeepEqual(entry, got) {
+		t.Fatalf("file-only lost the animation: %+v vs %+v", entry, got)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +537,7 @@ func TestStudioImportAnimatedGIF(t *testing.T) {
 		t.Fatalf("import: %+v", got)
 	}
 	stored, err := os.ReadFile(filepath.Join(dir, "assets", got.Asset))
-	if err != nil || !submissionAnimatedWebP(stored) {
+	if err != nil || !designAnimatedWebP(stored) {
 		t.Fatal("stored asset is not an animated WebP", err)
 	}
 	video := filepath.Join(t.TempDir(), "clip.mp4")
@@ -387,5 +571,167 @@ func TestStudioBakeShowsTheEmblemWhereThereIsNoArt(t *testing.T) {
 	}
 	if art.NRGBAAt(560, 390).A == 0 || art.NRGBAAt(20, 20).A != 0 {
 		t.Fatal("the emblem is not in the middle of the card's window")
+	}
+}
+
+func TestStudioRecoverMissingPictures(t *testing.T) {
+	studioTestHome(t)
+	id, dir := studioTestCreate(t, "Disk")
+	const asset = "1234567890abcdef.png"
+	draft := studioNewProject("Draft")
+	draft.Assets = map[string]studioAsset{asset: {Width: 1, Height: 1, Frames: 1, Durations: []int{0}}}
+	picture, child := studioTestLayer("parent"), studioTestLayer("child")
+	picture.Kind, picture.Src, child.ParentPart = "image", asset, picture.ID
+	draft.Layers = []studioLayer{picture, child}
+	raw, _ := json.Marshal(draft)
+	for _, gone := range []bool{false, true} {
+		if gone {
+			if err := studioDelete(id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		answer, err := studioCommand([]string{"save", id, "--copy"}, bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var copy struct {
+			ID      string
+			Dropped []string
+		}
+		data, _ := json.Marshal(answer)
+		if err := json.Unmarshal(data, &copy); err != nil || !reflect.DeepEqual(copy.Dropped, []string{asset, picture.ID}) {
+			t.Fatalf("missing picture and layer not listed: %s, %v", data, err)
+		}
+		p, _, err := studioLoad(copy.ID)
+		if err != nil || p.Name != "Draft" || len(p.Assets) != 0 || len(p.Layers) != 1 || p.Layers[0].ID != child.ID || p.Layers[0].ParentPart != "" {
+			t.Fatalf("recovered draft: %+v, %v", p, err)
+		}
+	}
+	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+		t.Fatal("recovery recreated the old project")
+	}
+	if err := os.Symlink(t.TempDir(), dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"../invalid", id} {
+		if _, err := studioCommand([]string{"save", bad, "--copy"}, bytes.NewReader(raw)); err == nil {
+			t.Fatal("accepted unsafe source", bad)
+		}
+	}
+}
+
+// One file a recovery cannot copy is left out and listed; the copy still
+// happens, since Save mine as a copy is the only way to keep the draft.
+func TestStudioRecoverSkipsFilesItCannotCopy(t *testing.T) {
+	studioTestHome(t)
+	id, dir := studioTestCreate(t, "Disk")
+	const kept, heavy = "1234567890abcdef.png", "fedcba0987654321.png"
+	if err := os.WriteFile(filepath.Join(dir, "assets", kept), []byte("picture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "qml"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	// a music clip has its own, smaller bound
+	for name, size := range map[string]int64{filepath.Join("assets", heavy): maxPictureBytes + 1, filepath.Join("qml", "clip.mp4"): maxPictureBytes + 1, "music.opus": maxMusicBytes + 1} {
+		f, err := os.Create(filepath.Join(dir, name))
+		if err == nil {
+			err = f.Truncate(size)
+			f.Close()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	draft := studioNewProject("Draft")
+	draft.Assets = map[string]studioAsset{}
+	var layers []studioLayer
+	for i, src := range []string{kept, heavy} {
+		draft.Assets[src] = studioAsset{Width: 1, Height: 1, Frames: 1, Durations: []int{0}}
+		l := studioTestLayer(fmt.Sprintf("l%d", i))
+		l.Kind, l.Src = "image", src
+		layers = append(layers, l)
+	}
+	draft.Layers = layers
+	raw, _ := json.Marshal(draft)
+	answer, err := studioCommand([]string{"save", id, "--copy"}, bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy := answer.(studioRecovery)
+	if want := []string{"clip.mp4", heavy, layers[1].ID, "music.opus"}; !reflect.DeepEqual(copy.Dropped, want) {
+		t.Fatalf("dropped %v, want %v", copy.Dropped, want)
+	}
+	p, _, err := studioLoad(copy.ID)
+	if err != nil || len(p.Layers) != 1 || p.Layers[0].Src != kept || len(p.Assets) != 1 {
+		t.Fatalf("recovered draft: %+v, %v", p, err)
+	}
+	for name, want := range map[string]bool{filepath.Join("assets", kept): true, filepath.Join("assets", heavy): false, filepath.Join("qml", "clip.mp4"): false, "music.opus": false} {
+		if studioRegular(filepath.Join(copy.Dir, name)) != want {
+			t.Errorf("%s copied: %v", name, !want)
+		}
+	}
+}
+
+// A recovered copy carries the video as a duplicate does. One it cannot copy
+// is left out and listed, as music.opus is; a duplicate still refuses it.
+func TestStudioRecoverKeepsOrListsTheVideo(t *testing.T) {
+	studioTestHome(t)
+	id, dir := studioTestCreate(t, "Cinema")
+	source := movieFixture(t, "take.mp4", "testsrc2=s=96x54:r=4:d=1", "-c:v", "libx264")
+	saved := videoTestCall(t, "set", id, "300", videoTestCall(t, "inspect", id, source).Revision)
+	raw, err := os.ReadFile(filepath.Join(dir, "project.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recover := func() studioRecovery {
+		answer, err := studioCommand([]string{"save", id, "--copy"}, bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return answer.(studioRecovery)
+	}
+	if kept := recover(); len(kept.Dropped) != 0 || videoTestCall(t, "get", kept.ID).Revision != saved.Revision {
+		t.Fatalf("the recovered copy lost its video: %+v", kept)
+	}
+	// a damaged cover no longer verifies, so the video cannot travel
+	if err = os.WriteFile(filepath.Join(dir, "video", "poster.png"), []byte("damaged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	lost := recover()
+	if !reflect.DeepEqual(lost.Dropped, []string{"video"}) || videoTestCall(t, "get", lost.ID) != nil {
+		t.Fatalf("damaged video: %+v", lost)
+	}
+	if _, err = os.Lstat(filepath.Join(lost.Dir, "video")); !os.IsNotExist(err) {
+		t.Fatal("part of the video stayed in the copy", err)
+	}
+	if _, err = studioDuplicate(id); err != errVideoChanged {
+		t.Fatal("a duplicate carried a damaged video", err)
+	}
+}
+
+func TestStudioLoadWithBaseAndQMLImport(t *testing.T) {
+	home := studioCLIHome(t)
+	id, dir := studioTestCreate(t, "Studio")
+	data, _ := json.MarshalIndent(studioNewProject("External"), "", "  ")
+	if err := os.WriteFile(filepath.Join(dir, "project.json"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var loaded struct {
+		Project studioProject
+		MD5     string
+	}
+	if err := json.Unmarshal([]byte(studioSay(t, "load", id, "--with-base")), &loaded); err != nil ||
+		loaded.MD5 != fmt.Sprintf("%x", md5.Sum(data)) || loaded.Project.Name != "External" {
+		t.Fatal("base must describe the original bytes", err)
+	}
+	path := filepath.Join(home, "Rain.qml")
+	if err := os.WriteFile(path, []byte("import QtQuick\nItem {}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	answer, err := studioImportQML(id, path)
+	disk, _ := studioMD5(dir)
+	if err != nil || answer["base"] != loaded.MD5 || answer["md5"] != disk || disk == loaded.MD5 {
+		t.Fatal("QML import lost its revisions", answer, err)
 	}
 }

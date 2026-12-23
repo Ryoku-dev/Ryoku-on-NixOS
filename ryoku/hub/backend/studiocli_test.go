@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -103,11 +104,11 @@ func TestStudioEditsEverySettingByName(t *testing.T) {
 		t.Fatal(err)
 	}
 	check, err := studioCheck(id)
-	if err != nil || !check.CanSubmit || check.Frames["art0"] != 36 || len(check.Notes) != 3 {
+	if err != nil || !check.CanPack || check.Frames["art0"] != 36 || len(check.Notes) != 2 {
 		t.Fatalf("check = %+v, %v", check, err)
 	}
 	studioSay(t, "set", id, "card.palette.ink=#222222")
-	if check, _ = studioCheck(id); check.CanSubmit {
+	if check, _ = studioCheck(id); check.CanPack {
 		t.Fatal("low contrast passed the check")
 	}
 
@@ -143,7 +144,7 @@ func TestStudioTemplatesCanBeSubmitted(t *testing.T) {
 			t.Fatal(err)
 		}
 		check, err := studioCheck(id)
-		if err != nil || !check.CanSubmit {
+		if err != nil || !check.CanPack {
 			t.Errorf("%s: %+v, %v", one.ID, check.Problems, err)
 		}
 		p, _, _ := studioLoad(id)
@@ -164,8 +165,39 @@ func TestStudioGuideHasEveryTopic(t *testing.T) {
 		}
 	}
 	schema := studioSchema().(map[string]any)
+	caps, _ := schema["capabilities"].([]string)
+	for _, name := range []string{"save-base", "save-copy", "save-copy-missing", "import-file-only", "render-base", "render-copy", "pack-lease", "depth-patch", "cloud-patch"} {
+		if !slices.Contains(caps, name) {
+			t.Errorf("missing capability %s", name)
+		}
+	}
+	// Sharing is the owner's own step; every other example checks a plane,
+	// since a whole card carries its ID, profile and system specs.
+	for _, topic := range studioGuideOrder {
+		for _, line := range strings.Split(studioSay(t, "guide", topic), "\\n") {
+			whole := strings.Contains(line, "studio render ") && !strings.Contains(line, "--plane")
+			if whole && (topic == "agent" || topic != "share" && strings.HasPrefix(line, "    ")) {
+				t.Errorf("guide %s renders a whole card to look at: %s", topic, line)
+			}
+		}
+	}
 	if len(schema["planes"].(map[string]any)) != len(studioPlaneSizes) {
 		t.Error("the schema misses a plane")
+	}
+}
+
+// A usage error is its command's help line, so it names every flag the help does
+func TestStudioPatchUsageMatchesHelp(t *testing.T) {
+	var help []string
+	for _, line := range strings.Split(studioUsage, "\n") {
+		command, _, _ := strings.Cut(strings.TrimSpace(line), "   ")
+		help = append(help, command)
+	}
+	for _, command := range []string{"depth", "cloud"} {
+		_, err := studioCommand([]string{command}, nil)
+		if err == nil || !slices.Contains(help, strings.TrimPrefix(err.Error(), "usage: ")) {
+			t.Errorf("studio %s answers %v, not its help line", command, err)
+		}
 	}
 }
 

@@ -19,6 +19,7 @@ pkgs.runCommand "ryoku-hyperion-runtime-integrity" {
     fi
   done
 
+  test -s ${desktopData}/share/ryoku/config/quickshell/hub/pages/oni-helper-guidance.js
   export HOME="$TMPDIR/home"
   export XDG_CONFIG_HOME="$HOME/.config"
   export XDG_CACHE_HOME="$HOME/.cache"

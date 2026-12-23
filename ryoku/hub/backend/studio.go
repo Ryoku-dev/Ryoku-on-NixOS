@@ -38,6 +38,7 @@ const (
 	studioAssetLimit   = 64
 	studioProjectLimit = 256 << 10
 	studioAssetSide    = 1024
+	studioStillSide    = 2048
 	studioTextLimit    = 160
 	studioPathLimit    = 16 << 10
 	studioQMLLimit     = 512 << 10
@@ -58,7 +59,7 @@ var (
 	studioAligns         = map[string]bool{"": true, "left": true, "center": true, "right": true}
 	studioFonts          = map[string]bool{"display": true, "text": true, "mono": true}
 	studioBlends         = map[string]bool{"normal": true, "screen": true, "add": true}
-	studioPresets        = map[string]bool{"spin": true, "sway": true, "pulse": true, "bob": true, "drift": true, "orbit": true, "wobble": true, "flicker": true, "blink": true, "shimmer": true, "bounce": true, "float": true}
+	studioPresets        = map[string]bool{"spin": true, "sway": true, "pulse": true, "bob": true, "drift": true, "orbit": true, "wobble": true, "flicker": true, "blink": true, "shimmer": true, "bounce": true, "float": true, "morph": true, "puppet": true}
 	studioDefaultPalette = designPalette{Ink: "#f5efe6", Accent: "#ff7a1a", Plate: "#14110f", Rim: "#3a2f27"}
 )
 
@@ -76,7 +77,25 @@ type studioProject struct {
 	Layers []studioLayer          `json:"layers"`
 	Assets map[string]studioAsset `json:"assets,omitempty"`
 }
+type studioSticker struct {
+	Back     bool    `json:"back,omitempty"`
+	Hidden   bool    `json:"hidden,omitempty"`
+	PinX     float64 `json:"pinX,omitempty"`
+	PinY     float64 `json:"pinY,omitempty"`
+	PinMoved bool    `json:"pinMoved,omitempty"`
+	PinSize  float64 `json:"pinSize,omitempty"`
+	PinStyle string  `json:"pinStyle,omitempty"`
+	Finish   string  `json:"finish,omitempty"`
+	Color    string  `json:"color,omitempty"`
+	Enabled  bool    `json:"enabled"`
+	X        float64 `json:"x"`
+	Y        float64 `json:"y"`
+	Large    bool    `json:"large"`
+	Details  bool    `json:"details"`
+}
 type studioCard struct {
+	Scene   studioScene    `json:"scene"`
+	Sticker studioSticker  `json:"sticker"`
 	Palette designPalette  `json:"palette"`
 	Effects []designEffect `json:"effects"`
 	Words   designWords    `json:"words"`
@@ -124,6 +143,10 @@ type studioLayer struct {
 	Locked   bool           `json:"locked"`
 	Group    string         `json:"group"`
 	Motion   []studioMotion `json:"motion"`
+	// The pivot defaults to the centre. Zero explicitly anchors a part to its edge.
+	PivotX     *float64 `json:"pivotX,omitempty"`
+	PivotY     *float64 `json:"pivotY,omitempty"`
+	ParentPart string   `json:"parentPart,omitempty"`
 	// Fill runs the layer's colour into a second one; Adjust tunes and blurs it; Mask shows a
 	// picture through a library shape
 	Fill   *studioFill   `json:"fill,omitempty"`
@@ -131,13 +154,17 @@ type studioLayer struct {
 	Adjust *studioAdjust `json:"adjust,omitempty"`
 	Mask   string        `json:"mask,omitempty"`
 	// text: an installed font instead of one of Ryoku's three, and how its letters are set
-	Family  string  `json:"family,omitempty"`
-	Weight  int     `json:"weight,omitempty"`
-	Italic  bool    `json:"italic,omitempty"`
-	Align   string  `json:"align,omitempty"`
-	Spacing float64 `json:"spacing,omitempty"`
+	Family   string  `json:"family,omitempty"`
+	Weight   int     `json:"weight,omitempty"`
+	Italic   bool    `json:"italic,omitempty"`
+	Align    string  `json:"align,omitempty"`
+	Spacing  float64 `json:"spacing,omitempty"`
+	TextPath string  `json:"textPath,omitempty"`
+	// Bitmap images use nearest-neighbour sampling at any size.
+	PixelPerfect bool `json:"pixelPerfect,omitempty"`
 	// path: SVG path data in a box of 1000 by 1000, filled, or drawn as a line Stroke wide
 	Path   string  `json:"path,omitempty"`
+	PathTo string  `json:"pathTo,omitempty"`
 	Stroke float64 `json:"stroke,omitempty"`
 }
 type studioFill struct {
@@ -192,6 +219,8 @@ func (p *studioPlanes) art() []*studioArtPlane {
 
 func studioRoot() string { return filepath.Join(dataHome(), "ryoku", "card-studio", "projects") }
 
+var errStudioGone = errors.New("this project no longer exists")
+
 // studioDir names an existing project's folder; an id is never a path and the folder is never a link
 func studioDir(id string) (string, error) {
 	if !studioIDPattern.MatchString(id) {
@@ -200,7 +229,7 @@ func studioDir(id string) (string, error) {
 	dir := filepath.Join(studioRoot(), id)
 	st, err := os.Lstat(dir)
 	if os.IsNotExist(err) {
-		return "", errors.New("this project no longer exists")
+		return "", errStudioGone
 	}
 	if err != nil {
 		return "", err
@@ -256,7 +285,7 @@ func studioValidate(p *studioProject, dir string) error {
 	seen := map[string]bool{}
 	for i := range c.Effects {
 		e := &c.Effects[i]
-		if !submissionEffects[e.ID] || seen[e.ID] {
+		if !designEffectIDs[e.ID] || seen[e.ID] {
 			return fmt.Errorf("invalid or duplicate card effect %q", e.ID)
 		}
 		seen[e.ID] = true
@@ -287,6 +316,18 @@ func studioValidate(p *studioProject, dir string) error {
 		}
 		plane.Depth = designClamp(plane.Depth)
 	}
+	if err := validateSticker(c.Sticker); err != nil {
+		return err
+	}
+	if err := validateStudioScene(c.Scene); err != nil {
+		return err
+	}
+	if c.Scene.LoopMS != 0 || c.Scene.Builtin != "" || c.Scene.Parallax != nil || c.Scene.PinAccent != "" {
+		return errors.New("playback and pin metadata belong to a shared print")
+	}
+	if c.Scene.Sticker != (studioSticker{}) {
+		return errors.New("set sticker placement on card.sticker")
+	}
 	if p.Face != "" && !studioHasQML(dir, p.Face) {
 		return fmt.Errorf("card face %q is not in this project; bring it in with studio import", p.Face)
 	}
@@ -302,7 +343,7 @@ func studioValidate(p *studioProject, dir string) error {
 		if !studioAssetPattern.MatchString(name) || !studioHasAsset(dir, name) {
 			return fmt.Errorf("unknown picture %q", name)
 		}
-		if asset.Width < 1 || asset.Height < 1 || asset.Width > studioAssetSide || asset.Height > studioAssetSide || asset.Frames < 1 || asset.Frames > mediaFrameLimit || len(asset.Durations) != asset.Frames {
+		if asset.Width < 1 || asset.Height < 1 || asset.Width > studioImportLimit(asset.Frames) || asset.Height > studioImportLimit(asset.Frames) || asset.Frames < 1 || asset.Frames > mediaFrameLimit || len(asset.Durations) != asset.Frames {
 			return fmt.Errorf("picture %q has an invalid description", name)
 		}
 		for _, ms := range asset.Durations {
@@ -328,7 +369,7 @@ func studioValidate(p *studioProject, dir string) error {
 	if p.Layers == nil {
 		p.Layers = []studioLayer{}
 	}
-	return nil
+	return studioCheckRig(p.Layers)
 }
 
 func studioValidateLayer(l *studioLayer, dir string) error {
@@ -386,6 +427,9 @@ func studioValidateLayer(l *studioLayer, dir string) error {
 			return fmt.Errorf("QML file %q is not in this project; bring it in with studio import", l.Src)
 		}
 	}
+	if l.PathTo != "" && (l.Kind != "path" || !studioMorphContour(l.PathTo) || !studioMorphContour(l.Path) || studioMorphClosed(l.Path) != studioMorphClosed(l.PathTo)) {
+		return errors.New("path and pathTo need single SVG contours, both open or both closed, up to 16 KB each")
+	}
 	if err := studioValidateStyle(l); err != nil {
 		return err
 	}
@@ -408,12 +452,20 @@ func studioValidateLayer(l *studioLayer, dir string) error {
 	if len(l.Motion) > 3 {
 		return errors.New("a layer can have at most 3 motions")
 	}
+	morph := false
 	for i := range l.Motion {
 		m := &l.Motion[i]
 		if !studioPresets[m.Preset] {
 			return fmt.Errorf("unknown motion %q", m.Preset)
 		}
 		m.Amount = studioClamp(m.Amount, 0, 2)
+		if m.Preset == "morph" {
+			if l.PathTo == "" || morph {
+				return errors.New("use morph once on a path layer with a pathTo target")
+			}
+			morph = true
+			m.Amount = designClamp(m.Amount)
+		}
 		// whole cycles per loop keep the loop seamless
 		m.Speed = studioClamp(math.Round(m.Speed), 1, 4)
 		m.Phase = designClamp(m.Phase)
@@ -430,8 +482,15 @@ func studioValidateStyle(l *studioLayer) error {
 		l.Path, l.Stroke = "", 0
 	}
 	l.Stroke = studioClamp(l.Stroke, 0, 400)
+	if l.Kind != "image" || strings.HasSuffix(l.Src, ".svg") {
+		l.PixelPerfect = false
+	}
 	if l.Kind != "text" {
+		l.TextPath = ""
 		l.Family, l.Weight, l.Italic, l.Align, l.Spacing = "", 0, false, "", 0
+	}
+	if l.TextPath != "" && !studioMorphContour(l.TextPath) {
+		return errors.New("textPath needs one SVG contour, up to 16 KB")
 	}
 	if !studioFamilyPattern.MatchString(l.Family) {
 		return errors.New("invalid font family name")
@@ -486,7 +545,7 @@ func studioHasAsset(dir, name string) bool {
 	return err == nil && st.Mode().IsRegular()
 }
 
-func studioDecode(raw []byte, dir string) (studioProject, error) {
+func studioParse(raw []byte) (studioProject, error) {
 	var p studioProject
 	if len(raw) > studioProjectLimit {
 		return p, errors.New("project.json exceeds 256 KB")
@@ -499,34 +558,55 @@ func studioDecode(raw []byte, dir string) (studioProject, error) {
 	if dec.More() {
 		return p, errors.New("project.json: trailing data")
 	}
+	return p, nil
+}
+
+func studioDecode(raw []byte, dir string) (studioProject, error) {
+	p, err := studioParse(raw)
+	if err != nil {
+		return p, err
+	}
 	return p, studioValidate(&p, dir)
 }
 
 func studioLoad(id string) (studioProject, string, error) {
-	dir, err := studioDir(id)
-	if err != nil {
-		return studioProject{}, "", err
-	}
-	raw, err := readBoundedFile(filepath.Join(dir, "project.json"), studioProjectLimit)
-	if err != nil {
-		return studioProject{}, "", err
-	}
-	p, err := studioDecode(raw, dir)
+	p, dir, _, err := studioLoadRevision(id)
 	return p, dir, err
 }
 
+func studioLoadRevision(id string) (studioProject, string, string, error) {
+	dir, err := studioDir(id)
+	if err != nil {
+		return studioProject{}, "", "", err
+	}
+	raw, err := readBoundedFile(filepath.Join(dir, "project.json"), studioProjectLimit)
+	if err != nil {
+		return studioProject{}, "", "", err
+	}
+	p, err := studioDecode(raw, dir)
+	return p, dir, fmt.Sprintf("%x", md5.Sum(raw)), err
+}
+
 func studioWrite(dir string, p studioProject) error {
+	_, err := studioWriteDigest(dir, p)
+	return err
+}
+
+func studioWriteDigest(dir string, p studioProject) (string, error) {
 	if err := studioValidate(&p, dir); err != nil {
-		return err
+		return "", err
 	}
 	raw, err := json.Marshal(p)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if len(raw) > studioProjectLimit {
-		return errors.New("project.json exceeds 256 KB")
+		return "", errors.New("project.json exceeds 256 KB")
 	}
-	return atomicWrite(filepath.Join(dir, "project.json"), raw, 0o600)
+	if err := atomicWrite(filepath.Join(dir, "project.json"), raw, 0o600); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", md5.Sum(raw)), nil
 }
 
 func studioList() ([]studioListed, error) {
@@ -687,12 +767,11 @@ func studioSeedWords(p *studioProject) {
 }
 
 func studioRename(id, name string) error {
-	p, dir, err := studioLoad(id)
-	if err != nil {
-		return err
-	}
-	p.Name = name
-	return studioWrite(dir, p)
+	_, err := studioEdit(id, func(doc map[string]any, _ string) error {
+		doc["name"] = name
+		return nil
+	})
+	return err
 }
 
 func studioDuplicate(id string) (string, error) {
@@ -702,33 +781,60 @@ func studioDuplicate(id string) (string, error) {
 	}
 	p.Name = studioClip(p.Name, 19) + " copy"
 	newID, _, err := studioInstall(func(tmp string) error {
-		entries, err := os.ReadDir(filepath.Join(dir, "assets"))
-		if err != nil && !os.IsNotExist(err) {
+		if err := studioCopyFiles(dir, tmp, nil); err != nil {
 			return err
-		}
-		for _, entry := range entries {
-			if !entry.Type().IsRegular() || !studioAssetPattern.MatchString(entry.Name()) {
-				continue
-			}
-			if err = studioCopy(filepath.Join(dir, "assets", entry.Name()), filepath.Join(tmp, "assets", entry.Name()), maxPictureBytes); err != nil {
-				return err
-			}
-		}
-		if err = studioCopyQML(dir, tmp); err != nil {
-			return err
-		}
-		if studioRegular(filepath.Join(dir, "thumb.png")) {
-			if err = studioCopy(filepath.Join(dir, "thumb.png"), filepath.Join(tmp, "thumb.png"), maxPictureBytes); err != nil {
-				return err
-			}
 		}
 		return studioWrite(tmp, p)
 	})
 	return newID, err
 }
 
+// studioCopyFiles copies a project's files. With lost, a file that cannot be
+// copied is named there and left out, so a recovered draft keeps the rest.
+func studioCopyFiles(dir, tmp string, lost func(name string)) error {
+	keepUpTo := func(src, dst string, limit int64) error {
+		err := studioCopy(src, dst, limit)
+		if err != nil && lost != nil {
+			lost(filepath.Base(src))
+			return os.RemoveAll(dst)
+		}
+		return err
+	}
+	keep := func(src, dst string) error { return keepUpTo(src, dst, maxPictureBytes) }
+	entries, err := os.ReadDir(filepath.Join(dir, "assets"))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !studioAssetPattern.MatchString(entry.Name()) {
+			continue
+		}
+		if err = keep(filepath.Join(dir, "assets", entry.Name()), filepath.Join(tmp, "assets", entry.Name())); err != nil {
+			return err
+		}
+	}
+	if music := filepath.Join(dir, "music.opus"); studioRegular(music) {
+		if err = keepUpTo(music, filepath.Join(tmp, "music.opus"), maxMusicBytes); err != nil {
+			return err
+		}
+	}
+	if err = duplicateStudioVideo(dir, tmp); err != nil && lost != nil {
+		lost("video")
+		err = os.RemoveAll(filepath.Join(tmp, "video"))
+	}
+	if err != nil {
+		return err
+	}
+	if thumb := filepath.Join(dir, "thumb.png"); studioRegular(thumb) {
+		if err := keep(thumb, filepath.Join(tmp, "thumb.png")); err != nil {
+			return err
+		}
+	}
+	return studioCopyQML(dir, tmp, keep)
+}
+
 // studioCopyQML keeps the project's own QML and the plain files beside it, one folder deep
-func studioCopyQML(src, dst string) error {
+func studioCopyQML(src, dst string, keep func(src, dst string) error) error {
 	entries, err := os.ReadDir(filepath.Join(src, "qml"))
 	if os.IsNotExist(err) {
 		return nil
@@ -743,7 +849,7 @@ func studioCopyQML(src, dst string) error {
 		if !entry.Type().IsRegular() {
 			continue
 		}
-		if err = studioCopy(filepath.Join(src, "qml", entry.Name()), filepath.Join(dst, "qml", entry.Name()), maxPictureBytes); err != nil {
+		if err = keep(filepath.Join(src, "qml", entry.Name()), filepath.Join(dst, "qml", entry.Name())); err != nil {
 			return err
 		}
 	}
@@ -776,36 +882,46 @@ func studioDelete(id string) error {
 	if err != nil {
 		return err
 	}
-	return studioDiscard(dir)
-}
-
-func studioFrames(id string) (string, error) {
-	dir, err := studioDir(id)
+	// the music lock is its own; taking it inside the save lock would wait forever
+	if _, err = runStudioMusic([]string{"cancel", id}); err != nil {
+		return err
+	}
+	if err = studioDiscard(videoPreviewDir(id)); err != nil {
+		return err
+	}
+	lock, err := studioLock(dir)
 	if err != nil {
-		return "", err
+		return err
 	}
-	frames := filepath.Join(dir, "frames")
-	if err = studioDiscard(frames); err != nil {
-		return "", err
-	}
-	return frames, os.Mkdir(frames, 0o700)
+	defer lock.Close()
+	return studioDiscard(dir)
 }
 
 var errStudioNotPicture = errors.New("Pick a picture or a GIF")
 
-// studioImport passes the file through the media sandbox once, then works only on the sandbox's
-// canonical output: it plays every frame onto a full canvas, scales it to fit 1024 px, and keeps
+// studioImportFile passes the file through the media sandbox once, then works only on the sandbox's
+// canonical output: it plays every frame onto a full canvas, scales it to the Studio limit, and keeps
 // a still as PNG and an animation as lossless animated WebP, named by their content
-func studioImport(id, path string) (studioImported, error) {
+func studioImportFile(id, path string) (studioImported, error) {
 	dir, err := studioDir(id)
 	if err != nil {
 		return studioImported{}, err
 	}
-	raw, err := readOwnPicture(path)
-	if err != nil {
-		return studioImported{}, err
+	var got studioImported
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".ase", ".aseprite":
+		got, err = studioImportAse(dir, path)
+	default:
+		var raw []byte
+		if raw, err = readOwnPicture(path); err == nil {
+			got, err = studioImportBytes(dir, raw)
+		}
 	}
-	got, err := studioImportBytes(dir, raw)
+	return got, err
+}
+
+func studioImport(id, path string) (studioImported, error) {
+	got, err := studioImportFile(id, path)
 	if err != nil {
 		return got, err
 	}
@@ -831,19 +947,28 @@ func studioImportQML(id, path string) (map[string]string, error) {
 	}
 	sum := sha256.Sum256(raw)
 	version := hex.EncodeToString(sum[:4])
-	_, err = studioEdit(id, func(doc map[string]any, dir string) error {
-		if err := atomicWrite(filepath.Join(dir, "qml", name), raw, 0o600); err != nil {
-			return err
-		}
-		files, _ := doc["qml"].(map[string]any)
-		if files == nil {
-			files = map[string]any{}
-			doc["qml"] = files
-		}
-		files[name] = version
-		return nil
-	})
-	return map[string]string{"qml": name, "version": version}, err
+	dir, err := studioDir(id)
+	if err != nil {
+		return nil, err
+	}
+	lock, err := studioLock(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
+	p, _, base, err := studioLoadRevision(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := atomicWrite(filepath.Join(dir, "qml", name), raw, 0o600); err != nil {
+		return nil, err
+	}
+	if p.QML == nil {
+		p.QML = map[string]string{}
+	}
+	p.QML[name] = version
+	digest, err := studioWriteDigest(dir, p)
+	return map[string]string{"qml": name, "version": version, "base": base, "md5": digest}, err
 }
 
 func studioImportBytes(dir string, raw []byte) (studioImported, error) {
@@ -863,7 +988,7 @@ func studioImportBytes(dir string, raw []byte) (studioImported, error) {
 		return out, err
 	}
 	defer os.RemoveAll(scratch)
-	w, h := studioFit(media.Width, media.Height, studioAssetSide)
+	w, h := studioFit(media.Width, media.Height, studioImportLimit(media.Frames))
 	var files []string
 	var durations []int
 	var still *image.NRGBA
@@ -909,7 +1034,7 @@ func studioImportBytes(dir string, raw []byte) (studioImported, error) {
 		out.studioAsset = studioAsset{Width: w, Height: h, Frames: 1, Durations: []int{0}}
 	} else {
 		ext = "webp"
-		data, err = studioAnimatedWebP(ctx, files, durations, filepath.Join(scratch, "out.webp"), maxPictureBytes)
+		data, err = studioAnimatedWebP(ctx, files, durations, filepath.Join(scratch, "out.webp"), maxPictureBytes, false)
 		if err == nil {
 			out.studioAsset, err = studioWebPAsset(data)
 		}
@@ -933,6 +1058,13 @@ func studioKeepAsset(dir string, data []byte, ext string) (string, error) {
 		return "", err
 	}
 	return name, atomicWrite(target, data, 0o600)
+}
+
+func studioImportLimit(frames int) int {
+	if frames == 1 {
+		return studioStillSide
+	}
+	return studioAssetSide
 }
 
 func studioFit(w, h, side int) (int, int) {
@@ -1095,14 +1227,18 @@ func studioWebPFrames(ctx context.Context, data []byte, scratch string, emit fun
 	return nil
 }
 
-// studioAnimatedWebP encodes our own PNG frames as one lossless animated WebP; img2webp also
+// studioAnimatedWebP encodes our own PNG frames as one animated WebP, lossless unless lossy is
+// set (a long loop of a whole card would not fit a picture otherwise); img2webp also
 // stores only what changed between frames and merges frames that repeat
-func studioAnimatedWebP(ctx context.Context, files []string, durations []int, out string, limit int64) ([]byte, error) {
+func studioAnimatedWebP(ctx context.Context, files []string, durations []int, out string, limit int64, lossy bool) ([]byte, error) {
 	tool, err := exec.LookPath("img2webp")
 	if err != nil {
 		return nil, errors.New("Card Studio needs img2webp; update Ryoku")
 	}
 	args := []string{"-loop", "0", "-lossless"}
+	if lossy {
+		args = []string{"-loop", "0", "-lossy", "-q", "85"}
+	}
 	for i, file := range files {
 		args = append(args, "-d", strconv.Itoa(durations[i]), file)
 	}
@@ -1113,6 +1249,11 @@ func studioAnimatedWebP(ctx context.Context, files []string, durations []int, ou
 	data, err := readBoundedFile(out, limit)
 	if err != nil {
 		return nil, err
+	}
+	// img2webp writes an opaque white background colour; a viewer that clears to it shows white
+	// where the frames are clear. Transparent black is what a plane means.
+	if i := bytes.Index(data[:min(len(data), 64)], []byte("ANIM")); i >= 0 && i+12 <= len(data) {
+		copy(data[i+8:i+12], []byte{0, 0, 0, 0})
 	}
 	if _, err = parseWebP(data); err != nil {
 		return nil, err
@@ -1141,10 +1282,18 @@ func studioWebPAsset(data []byte) (studioAsset, error) {
 }
 
 func runStudio(args []string) error {
+	// the MCP session owns stdout until stdin closes, so it prints no answer of its own
+	if len(args) > 0 && args[0] == "mcp" {
+		return runStudioMCP(args[1:], os.Stdin, os.Stdout)
+	}
 	out, err := studioCommand(args, os.Stdin)
 	enc := json.NewEncoder(os.Stdout)
 	if err != nil {
-		_ = enc.Encode(map[string]string{"error": err.Error()})
+		answer := map[string]string{"error": err.Error()}
+		if disk, ok := err.(studioConflict); ok {
+			answer["md5"] = disk.md5
+		}
+		_ = enc.Encode(answer)
 		return err
 	}
 	if text, ok := out.(studioText); ok {
@@ -1166,6 +1315,21 @@ func studioCommand(args []string, stdin io.Reader) (any, error) {
 	}
 	ok := map[string]bool{"ok": true}
 	switch args[0] {
+	case "card-file":
+		if err := need(3, "card-file <project> <out.ryocard>"); err != nil {
+			return nil, err
+		}
+		var reply bytes.Buffer
+		err := studioCardFile(args[1], args[2], &reply)
+		if reply.Len() > 0 {
+			// a card that failed its checks answers with the rows, so the person sees why
+			return json.RawMessage(bytes.TrimSpace(reply.Bytes())), nil
+		}
+		return nil, err
+	case "video":
+		return runStudioVideo(args[1:])
+	case "music":
+		return runStudioMusic(args[1:])
 	case "list":
 		if err := need(1, "list"); err != nil {
 			return nil, err
@@ -1189,33 +1353,17 @@ func studioCommand(args []string, stdin io.Reader) (any, error) {
 		}
 		return map[string]string{"id": id, "dir": dir}, nil
 	case "load":
-		if err := need(2, "load <id>"); err != nil {
+		if len(args) == 3 && args[2] == "--with-base" {
+			p, _, digest, err := studioLoadRevision(args[1])
+			return map[string]any{"project": p, "md5": digest}, err
+		}
+		if err := need(2, "load <id> [--with-base]"); err != nil {
 			return nil, err
 		}
 		p, _, err := studioLoad(args[1])
 		return p, err
-	case "save":
-		if err := need(2, "save <id>"); err != nil {
-			return nil, err
-		}
-		dir, err := studioDir(args[1])
-		if err != nil {
-			return nil, err
-		}
-		raw, err := readBounded(stdin, studioProjectLimit)
-		if err != nil {
-			return nil, err
-		}
-		p, err := studioDecode(raw, dir)
-		if err != nil {
-			return nil, err
-		}
-		if err = studioWrite(dir, p); err != nil {
-			return nil, err
-		}
-		// what is on disk now, so the window can tell its own save from someone else's edit
-		written, err := readBoundedFile(filepath.Join(dir, "project.json"), studioProjectLimit)
-		return map[string]any{"ok": true, "md5": fmt.Sprintf("%x", md5.Sum(written))}, err
+	case "save", "validate":
+		return studioSave(args, stdin)
 	case "rename":
 		if err := need(3, "rename <id> <name>"); err != nil {
 			return nil, err
@@ -1233,14 +1381,26 @@ func studioCommand(args []string, stdin io.Reader) (any, error) {
 		}
 		return ok, studioDelete(args[1])
 	case "import":
-		if err := need(3, "import <id> <file>"); err != nil {
-			return nil, err
+		fileOnly := len(args) == 4 && args[3] == "--file-only"
+		if len(args) != 3 && !fileOnly {
+			return nil, errors.New("usage: studio import <id> <file> [--file-only]")
 		}
 		switch strings.ToLower(filepath.Ext(args[2])) {
 		case ".qml":
+			if fileOnly {
+				return nil, errStudioNotPicture
+			}
 			return studioImportQML(args[1], args[2])
 		case ".svg":
-			return nil, fmt.Errorf("an SVG goes in with: ryoku-hub studio paste %s --add < %s", args[1], args[2])
+			// File-only callers save the project themselves, so paste must not write it.
+			add := " --add"
+			if fileOnly {
+				add = ""
+			}
+			return nil, fmt.Errorf("an SVG goes in with: ryoku-hub studio paste %s%s < %s", args[1], add, args[2])
+		}
+		if fileOnly {
+			return studioImportFile(args[1], args[2])
 		}
 		return studioImport(args[1], args[2])
 	case "paste":

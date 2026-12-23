@@ -3,104 +3,145 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Lithic
 import Ryoku.Ui.Singletons
+import "../../Singletons"
 import "../../components/about"
 import "../editor" as Editor
 
-// the open design on its way out: as a moving GIF or a still for any chat, no review asked, or
-// on to the review that puts it on friends' machines
+// the open design on its way out: as a moving GIF or a still for any chat
 Dialog {
     id: root
     property var project: null
     property var library: null
     property var host: null
-    signal reviewRequested()
+    readonly property bool free: !!root.project?.video || !!root.project?.data?.card?.sticker?.enabled
+    signal projectRequested()
+    signal musicRequested()
+    signal videoRequested()
+    property int clipMs: 0
 
     title: I18n.tr("Share your card")
     dialogWidth: 560
     actions: [{ text: I18n.tr("Close"), kind: "quiet" }]
+    onClosed: cardFile.reset()
     onAboutToShow: {
+        formats.advanced = false;
+        scroll.contentY = 0;
         share.message = "";
         share.error = "";
+        cardFile.reset();
+        root.clipMs = 0;
+        const id = root.project?.projectId;
+        if (id && !root.project?.video)
+            Changes.run(["ryoku-hub", "studio", "music", "get", id], (ok, out) => {
+                if (ok && root.visible && root.project?.projectId === id) {
+                    try { root.clipMs = JSON.parse(out).durationMs || 0; } catch (e) {}
+                }
+            });
     }
 
-    component Way: SettingRow {
-        id: way
-        property bool still: false
-        readonly property bool mine: share.job !== "" && share.still === way.still
-        width: parent ? parent.width : 0
-        Row {
-            spacing: LithicTokens.space.s2
-            Plaque {
-                small: true
-                kind: way.still ? "line" : "gold"
-                glyph: "content_copy"
-                text: I18n.tr("Copy")
-                accessibleName: I18n.tr("Copy: %1").replace("%1", way.title)
-                busy: way.mine && share.job === "copy"
-                enabled: share.job === ""
-                onClicked: share.take("copy", way.still)
-            }
-            Plaque {
-                small: true
-                kind: "line"
-                glyph: "download"
-                text: I18n.tr("Save")
-                accessibleName: I18n.tr("Save: %1").replace("%1", way.title)
-                busy: way.mine && share.job === "save"
-                enabled: share.job === ""
-                onClicked: share.take("save", way.still)
-            }
-        }
-    }
-
-    Column {
+    Item {
         width: parent.width
-        spacing: LithicTokens.space.s4
+        implicitHeight: Math.min(scroll.contentHeight, Math.max(180, (root.parent ? root.parent.height : 800)
+            - root.topPadding - root.bottomPadding - 2 * Lithic.style.size.dialogMargin - 140))
 
-        Slab {
-            width: parent.width
+        Flickable {
+            id: scroll
+            anchors.fill: parent
+            contentHeight: options.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+
             Column {
-                width: parent.width
-                Way {
-                    first: true
-                    title: I18n.tr("Moving card")
-                    detail: I18n.tr("A GIF for any chat, your own QML included. In a friend's binder the card stands still.")
+                id: options
+                width: scroll.width - LithicTokens.space.s4
+                spacing: LithicTokens.space.s3
+                ShareImages {
+                    id: formats
+                    width: parent.width
+                    free: root.free
+                    video: !!root.project?.video
+                    exporter: share
+                    projectTools: true
+                    onAdvancedChanged: if (!advanced) scroll.contentY = 0
                 }
-                Way {
-                    still: true
-                    title: I18n.tr("Still card")
-                    detail: I18n.tr("A picture, for chats that refuse GIFs")
+                CardFileMake {
+                    id: cardFile
+                    width: parent.width
+                    visible: !formats.video && !!root.project?.projectId
+                    projectId: root.project?.projectId ?? ""
+                    projectName: root.project?.data?.name ?? ""
                 }
-            }
-        }
-        Label {
-            width: parent.width
-            visible: text !== ""
-            text: share.error !== "" ? share.error : share.job !== "" ? (share.still ? I18n.tr("Drawing the card") : I18n.tr("Drawing the moving card, a few seconds")) : share.message
-            typeRole: "detail"
-            ink: share.error !== "" ? Lithic.jasper : Lithic.fg2
-            wrapMode: Text.Wrap
-            elide: Text.ElideNone
-        }
-        Slab {
-            width: parent.width
-            SettingRow {
-                width: parent.width
-                first: true
-                title: I18n.tr("Send the design itself")
-                detail: I18n.tr("A person looks at it first. Once approved it shows on your card in friends' binders.")
-                Plaque {
-                    small: true
-                    kind: "line"
-                    glyph: "publish"
-                    text: I18n.tr("Get it ready")
-                    enabled: share.job === ""
-                    onClicked: {
-                        root.close();
-                        root.reviewRequested();
+                SettingRow {
+                    width: parent.width
+                    stacked: width > 0 && width < 400
+                    title: formats.video ? I18n.tr("Video · %1 s").arg((root.project.video.durationMs / 1000).toFixed(1)) : I18n.tr("Video")
+                    detail: formats.video ? I18n.tr("%1 × %2 · %3 MiB · %4").arg(root.project.video.width).arg(root.project.video.height)
+                        .arg((root.project.video.bytes / 1048576).toFixed(2)).arg(root.project.video.audio ? I18n.tr("With sound") : I18n.tr("Silent video"))
+                        : I18n.tr("Choose a clip up to 60 seconds and pick its thumbnail.")
+                    Plaque {
+                        small: true
+                        kind: "line"
+                        glyph: "movie"
+                        text: formats.video ? I18n.tr("Edit video") : I18n.tr("Add video")
+                        enabled: !share.job
+                        onClicked: {
+                            root.close();
+                            root.videoRequested();
+                        }
+                    }
+                }
+                SettingRow {
+                    visible: !formats.video
+                    width: parent.width
+                    stacked: width > 0 && width < 400
+                    title: root.clipMs ? I18n.tr("Music · %1 s").arg((root.clipMs / 1000).toFixed(1)) : I18n.tr("Music")
+                    detail: !root.free ? I18n.tr("Switch to Free canvas to share audio.")
+                        : root.clipMs ? I18n.tr("Signed PNGs and GIFs include this clip for playback in Binder.")
+                        : I18n.tr("Add a 5–60 second clip for friends to play in Binder.")
+                    Plaque {
+                        small: true
+                        kind: "line"
+                        glyph: "music_note"
+                        text: root.clipMs ? I18n.tr("Listen or edit") : I18n.tr("Add music")
+                        enabled: !share.job
+                        onClicked: {
+                            root.close();
+                            root.musicRequested();
+                        }
+                    }
+                }
+                Slab {
+                    visible: formats.advanced && !formats.video
+                    width: parent.width
+                    Column {
+                        width: parent.width
+                        SettingRow {
+                            stacked: width < 400
+                            width: parent.width
+                            first: true
+                            title: I18n.tr("Editable project")
+                            detail: I18n.tr("Includes layers and source pictures. Send this only to someone you want to edit a copy.")
+                            Plaque {
+                                small: true
+                                kind: "line"
+                                glyph: "save"
+                                text: I18n.tr("Save project")
+                                enabled: !share.job
+                                onClicked: {
+                                    root.close();
+                                    root.projectRequested();
+                                }
+                            }
+                        }
                     }
                 }
             }
+        }
+        ScrollRail {
+            flickable: scroll
+            anchors.top: scroll.top
+            anchors.bottom: scroll.bottom
+            anchors.right: scroll.right
         }
 
         // the design drawn a second time, so the frames it steps through never move the canvas
@@ -118,6 +159,7 @@ Dialog {
             }
             CardShare {
                 id: share
+                forceMoving: true
                 hub: root.host
                 host: drawn.item
             }

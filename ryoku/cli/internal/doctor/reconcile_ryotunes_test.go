@@ -510,9 +510,10 @@ func TestIndependentAppRetiresOnlyAfterVerifiedInstall(t *testing.T) {
 
 func TestRyotunesAbsentOnNixOSIsNotAProblem(t *testing.T) {
 	t.Setenv("RYOKU_UPDATE_BACKEND", "nix")
-	t.Setenv("HOME", t.TempDir())
-	// An empty PATH and no profile roots means Ryotunes cannot be found.
-	t.Setenv("PATH", t.TempDir())
+	// An empty PATH still falls back to the host's active NixOS generation.
+	oldExecutable := nixExecutable
+	t.Cleanup(func() { nixExecutable = oldExecutable })
+	nixExecutable = func(string) string { return "" }
 
 	for _, checkOnly := range []bool{true, false} {
 		result := reconcileRyotunes(checkOnly)

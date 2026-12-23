@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	i18n "ryoku-i18n"
 	wm "ryoku-wm"
 )
 
@@ -140,19 +141,26 @@ func qsLockPath(name string) string {
 // qsLaunch starts the one flock-guarded instance of a Quickshell app; start
 // goes to it in startVar so a cold launch builds that page first.
 func qsLaunch(lock, config, startVar, screenScales, start string, busy error) (func() error, error) {
-	lock = qsLockPath(lock)
-	// -o, or the app's own children inherit the locked descriptor: one
-	// detached grandchild (ryostore, a kitty, xdg-open) then held the lock for
-	// the rest of the session and every later open silently did nothing.
-	argv := append([]string{"-n", "-E", strconv.Itoa(qsLockBusy), "-o", lock, "qs"}, qsSelect(config)...)
-	cmd := exec.Command("flock", argv...)
-	cmd.Env = os.Environ()
+	return launchLocked(lock, append([]string{"qs"}, qsSelect(config)...), qsEnvironment(startVar, screenScales, start), busy)
+}
+
+func qsEnvironment(startVar, screenScales, start string) []string {
+	env := qsAppEnv()
 	if screenScales != "" {
-		cmd.Env = append(cmd.Env, "QT_SCREEN_SCALE_FACTORS="+screenScales)
+		env = append(env, "QT_SCREEN_SCALE_FACTORS="+screenScales)
 	}
 	if start != "" {
-		cmd.Env = append(cmd.Env, startVar+"="+start)
+		env = append(env, startVar+"="+start)
 	}
+	return env
+}
+
+func launchLocked(lock string, command, env []string, busy error) (func() error, error) {
+	// Close the descriptor before exec so detached children cannot hold
+	// the lock after the window closes.
+	argv := append([]string{"-n", "-E", strconv.Itoa(qsLockBusy), "-o", qsLockPath(lock)}, command...)
+	cmd := exec.Command("flock", argv...)
+	cmd.Env = env
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -394,19 +402,90 @@ func directHub(args []string) error {
 	}
 }
 
-var studioStartWait = 10 * time.Second
+// Electron may wait up to 20 s for its WebGL2 check before it serves the bus.
+var studioStartWait = 30 * time.Second
 
-// a package var so tests start a fake Card Studio instead of qs; start is the
-// section a cold launch opens first (RYOKU_STUDIO_START)
-var studioLaunch = func(screenScales, start string) (func() error, error) {
-	return qsLaunch("ryoku-card-studio", "studio", "RYOKU_STUDIO_START", screenScales, start, errStudioStarting)
+// studioNotify tells the person something a click cannot show.
+var studioNotify = func(text string) { _ = exec.Command("notify-send", "-a", "ryoku", text).Run() }
+var studioLauncher = func() (string, error) { return exec.LookPath("ryoku-card-studio") }
+
+type studioTarget struct {
+	appID, config, launcher string
+}
+
+func studioMarker() string { return filepath.Join(ryokuConfigDir(), "card-studio-qml") }
+
+func studioUse(args []string) error {
+	if len(args) != 2 || args[1] != "qml" && args[1] != "electron" {
+		return errors.New("studio: expected use qml|electron")
+	}
+	if ryokuConfigDir() == "" {
+		return errors.New("studio: cannot find the configuration folder")
+	}
+	if args[1] == "electron" {
+		err := os.Remove(studioMarker())
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if err := os.MkdirAll(ryokuConfigDir(), 0700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(studioMarker(), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if os.IsExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+func studioRoute() studioTarget {
+	const appID = "ryoku-card-studio"
+	launcher, err := studioLauncher()
+	mode := os.Getenv("RYOKU_CARD_STUDIO")
+	if mode != "qml" && mode != "electron" {
+		if _, err := os.Stat(studioMarker()); err == nil {
+			mode = "qml"
+		}
+	}
+	if err != nil || mode == "qml" {
+		return studioTarget{appID: appID, config: "studio"}
+	}
+	return studioTarget{appID: appID, config: "studio", launcher: launcher}
+}
+
+var studioLaunch = func(target studioTarget, screenScales, start string) (func() error, error) {
+	if target.launcher == "" {
+		return qsLaunch(target.appID, target.config, "RYOKU_STUDIO_START", screenScales, start, errStudioStarting)
+	}
+	return launchLocked(target.appID, target.command(start), studioEnvironment(screenScales, start), errStudioStarting)
+}
+
+func studioEnvironment(screenScales, start string) []string {
+	env := qsEnvironment("RYOKU_STUDIO_START", screenScales, start)
+	return append(env, "RYOKU_STUDIO_QML="+qsSelect("studio")[1])
+}
+
+func (target studioTarget) command(start string) []string {
+	if start == "" {
+		return []string{target.launcher}
+	}
+	section, project, _ := strings.Cut(start, "/")
+	command := []string{target.launcher, "--section", section}
+	if project != "" {
+		command = append(command, "--project", project)
+	}
+	return command
 }
 
 // studioSection keeps a named Card Studio section; "" (no section) stays empty
 // so a running studio keeps the one it shows, anything unknown is Design.
 func studioSection(name string) string {
 	switch name {
-	case "", "design", "resources", "picture", "adjust", "words", "layout", "badge", "submit", "share":
+	case "", "create", "current", "assistant", "import", "design", "resources", "picture", "adjust", "words", "layout", "badge", "submit", "share":
 		return name
 	}
 	return "design"
@@ -416,30 +495,55 @@ func studioSection(name string) string {
 // true when an instance answered. One attempt, so a cold open launches at
 // once instead of retrying a studio that is not there. Raising the window is
 // the compositor's job (ActionAppFocus), which Quickshell cannot do itself.
-func studioOpen(section string) bool {
-	if busServing("studio", "studio") {
+func studioOpen(target studioTarget, section string) bool {
+	if target.launcher != "" && busServing("studio", "studio") {
 		_, err := ipcInvoke("studio", "studio", "open", "", []string{section})
 		return err == nil
 	}
-	_, err := qsIpcOnce(ipcArgv("studio", "studio", "open", section))
+	_, err := qsIpcOnce(ipcArgv(target.config, target.config, "open", section))
 	return err == nil
 }
 
-// studioAwait hands a section to the studio another open is starting, once it answers.
-func studioAwait(section string) bool {
-	deadline := time.Now().Add(studioStartWait)
-	for time.Now().Before(deadline) {
-		if studioOpen(section) {
-			return true
+// The winner already sent its section at launch. An empty open confirms
+// readiness without resetting it. Only a lock loser needs to hand off its request.
+func studioAwait(target studioTarget, section string, wait func() error) bool {
+	exited := make(chan error, 1)
+	go func() { exited <- wait() }()
+	deadline := time.NewTimer(studioStartWait)
+	defer deadline.Stop()
+	tick := time.NewTicker(150 * time.Millisecond)
+	defer tick.Stop()
+	intent, ticks := "", 0
+	for {
+		select {
+		case <-deadline.C:
+			return false
+		case err := <-exited:
+			if errors.Is(err, errStudioStarting) {
+				// The QML Studio was asked for while Electron holds the lock:
+				// no open reaches it, so say what to do instead of waiting.
+				if target.launcher == "" && busServing("studio", "studio") {
+					studioNotify(i18n.T("Close Card Studio before switching to the other one"))
+					return false
+				}
+				intent = section
+			} else if err != nil || target.launcher == "" {
+				return false
+			}
+		case <-tick.C:
+			// The bus costs nothing to ask. qs costs a process, so Electron's
+			// QML fallback is looked for about once a second.
+			ticks++
+			if (target.launcher == "" || ticks%7 == 0 || busServing("studio", "studio")) && studioOpen(target, intent) {
+				return true
+			}
 		}
-		time.Sleep(150 * time.Millisecond)
 	}
-	return false
 }
 
 func studioStart(section string) string {
 	if section == "" {
-		return "design"
+		return "create"
 	}
 	return section
 }
@@ -468,21 +572,28 @@ func studioArgs(args []string) (string, bool) {
 // studio opens Ryoku Card Studio, its own app beside Settings: a running one
 // switches to the section and comes forward, a cold one starts on it.
 func (d *daemon) studio(args []string) string {
+	if len(args) > 0 && args[0] == "use" {
+		if err := studioUse(args); err != nil {
+			return "err " + err.Error()
+		}
+		return "ok"
+	}
 	section, ok := studioArgs(args)
 	if !ok {
 		return "err studio: expected open [design|resources|picture|adjust|words|layout|badge|submit|share] [project id]"
 	}
 	go func() {
-		if studioOpen(section) {
-			_ = d.wmc.Act(wm.ActionAppFocus, "ryoku-card-studio")
+		target := studioRoute()
+		if studioOpen(target, section) {
+			_ = d.wmc.Act(wm.ActionAppFocus, target.appID)
 			return
 		}
-		wait, err := studioLaunch(hubScreenScales(d.settingsFrame()), studioStart(section))
+		wait, err := studioLaunch(target, hubScreenScales(d.settingsFrame()), studioStart(section))
 		if err != nil {
 			return
 		}
-		if errors.Is(wait(), errStudioStarting) && studioAwait(section) {
-			_ = d.wmc.Act(wm.ActionAppFocus, "ryoku-card-studio")
+		if studioAwait(target, section, wait) {
+			_ = d.wmc.Act(wm.ActionAppFocus, target.appID)
 		}
 	}()
 	return "ok"
@@ -490,14 +601,32 @@ func (d *daemon) studio(args []string) string {
 
 // directStudio runs `studio open` with the daemon down, like directHub.
 func directStudio(args []string) error {
+	if len(args) > 0 && args[0] == "use" {
+		return studioUse(args)
+	}
 	section, ok := studioArgs(args)
 	if !ok {
 		return fmt.Errorf("studio: expected open [section] [project id]")
 	}
-	if studioOpen(section) {
+	target := studioRoute()
+	if studioOpen(target, section) {
 		return nil
 	}
 	raw, _, _ := loadSettingsFile(filepath.Join(ryokuConfigDir(), "shell.json"))
-	_, err := studioLaunch(hubScreenScales(raw), studioStart(section))
+	scales, start := hubScreenScales(raw), studioStart(section)
+	// Without the daemon there is no bus registry. A second Electron
+	// process passes the request to the owner via its single-instance lock,
+	// and a bare open keeps the section it shows. No flock holds the lock
+	// here, so the launcher's QML fallback takes it.
+	if target.launcher != "" {
+		command := target.command(section)
+		cmd := exec.Command(command[0], command[1:]...)
+		cmd.Env = append(studioEnvironment(scales, start), "RYOKU_STUDIO_LOCK="+qsLockPath(target.appID))
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		return cmd.Process.Release()
+	}
+	_, err := studioLaunch(target, scales, start)
 	return err
 }

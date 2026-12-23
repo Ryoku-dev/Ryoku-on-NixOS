@@ -27,25 +27,54 @@ var studioPartDefaults = map[string]string{
 
 // settings whose value is always text, so `text=2026` stays words and not a number
 var studioTextKeys = map[string]bool{
+	"parentPart": true,
+	"mood":       true,
+	"foilMask":   true,
+	"filter":     true, "reveal": true, "pinStyle": true,
 	"id": true, "name": true, "plane": true, "kind": true, "src": true, "text": true, "font": true, "group": true,
-	"color": true, "mask": true, "family": true, "align": true, "path": true, "face": true, "blend": true, "preset": true,
+	"color": true, "mask": true, "family": true, "align": true, "path": true, "pathTo": true, "textPath": true, "face": true, "finish": true, "blend": true, "preset": true,
 	"ink": true, "accent": true, "plate": true, "rim": true, "tagline": true, "epithet": true, "title": true, "kanji": true,
+}
+
+// Lock the directory because each write replaces project.json.
+func studioLock(dir string) (*os.File, error) {
+	lock, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		lock.Close()
+		return nil, err
+	}
+	// Delete may have moved the folder while we waited. An atomic save
+	// must never recreate a deleted project without its assets.
+	held, err := lock.Stat()
+	current, statErr := os.Lstat(dir)
+	if err != nil || statErr != nil || !os.SameFile(held, current) {
+		lock.Close()
+		return nil, errStudioGone
+	}
+	return lock, nil
 }
 
 // studioEdit changes one project under a lock, so two edits at once never lose one
 func studioEdit(id string, change func(doc map[string]any, dir string) error) (studioProject, error) {
+	return studioEditProject(id, false, change)
+}
+
+// Patch clients apply the same validated edit in memory, then save
+// their draft against its own base, and a dry run answers exactly what
+// the edit would store. Only a plain edit writes here.
+func studioEditProject(id string, patch bool, change func(doc map[string]any, dir string) error) (studioProject, error) {
 	dir, err := studioDir(id)
 	if err != nil {
 		return studioProject{}, err
 	}
-	lock, err := os.Open(dir)
+	lock, err := studioLock(dir)
 	if err != nil {
 		return studioProject{}, err
 	}
 	defer lock.Close()
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return studioProject{}, err
-	}
 	p, _, err := studioLoad(id)
 	if err != nil {
 		return p, err
@@ -57,6 +86,7 @@ func studioEdit(id string, change func(doc map[string]any, dir string) error) (s
 	if err = change(doc, dir); err != nil {
 		return p, err
 	}
+	studioReleaseParts(p.Layers, doc)
 	raw, err := json.Marshal(doc)
 	if err != nil {
 		return p, err
@@ -64,6 +94,9 @@ func studioEdit(id string, change func(doc map[string]any, dir string) error) (s
 	next, err := studioDecode(raw, dir)
 	if err != nil {
 		return p, err
+	}
+	if patch {
+		return next, nil
 	}
 	return next, studioWrite(dir, next)
 }
@@ -245,7 +278,7 @@ func studioStart(doc map[string]any, names []string, at any) (any, error) {
 		holder[last] = part
 		return part, nil
 	}
-	if len(names) == 3 && names[0] == "card" && names[1] == "effects" && submissionEffects[last] {
+	if len(names) == 3 && names[0] == "card" && names[1] == "effects" && designEffectIDs[last] {
 		card := doc["card"].(map[string]any)
 		color, _ := studioValue(doc, "color", "accent")
 		effect := map[string]any{"id": last, "strength": 0.4, "speed": 0.3, "color": color}
@@ -306,53 +339,60 @@ func studioAdd(id, kind string, pairs []string) (studioLayer, error) {
 		return studioLayer{}, fmt.Errorf("unknown layer kind %q; use shape, icon, image, text, path or qml", kind)
 	}
 	layerID := ""
-	p, err := studioEdit(id, func(doc map[string]any, dir string) error {
-		layers, _ := doc["layers"].([]any)
-		if len(layers) >= studioLayerLimit {
-			return fmt.Errorf("a project can have at most %d layers", studioLayerLimit)
-		}
-		for layerID == "" || studioIndex(layers, layerID) >= 0 {
-			made, err := studioNewID()
-			if err != nil {
-				return err
-			}
-			layerID = "l" + made[:4]
-		}
-		color := any("")
-		if kind != "image" && kind != "qml" {
-			color, _ = studioValue(doc, "color", "ink")
-		}
-		w, h := 0.4, 0.4
-		switch kind {
-		case "text":
-			w, h = 0.6, 0.16
-		case "path", "qml":
-			w, h = 1, 1
-		}
-		text := ""
-		if kind == "text" {
-			text = "RYOKU"
-		}
-		doc["layers"] = append(layers, map[string]any{
-			"id": layerID, "name": strings.ToUpper(kind[:1]) + kind[1:], "plane": "art0", "kind": kind, "src": "", "text": text, "font": "display",
-			"x": 0.5, "y": 0.5, "w": w, "h": h, "rotation": 0.0, "skewX": 0.0, "flipX": false, "flipY": false, "opacity": 1.0,
-			"color": color, "outline": map[string]any{"width": 0.0, "color": "#000000"}, "mirror": false, "visible": true,
-			"locked": false, "group": "", "motion": []any{},
-		})
-		if err := studioPairs(doc, layerID, pairs); err != nil {
-			return err
-		}
-		if err := studioKnownSources(doc); err != nil {
-			return err
-		}
-		layer, _ := studioStep(doc["layers"], layerID)
-		return studioFitNew(doc, layer.(map[string]any), pairs)
+	p, err := studioEdit(id, func(doc map[string]any, _ string) (err error) {
+		layerID, err = studioAddLayer(doc, kind, pairs)
+		return err
 	})
 	if err != nil {
 		return studioLayer{}, err
 	}
 	i := slices.IndexFunc(p.Layers, func(l studioLayer) bool { return l.ID == layerID })
 	return p.Layers[i], nil
+}
+
+// studioAddLayer is studioAdd on a project already open for an edit; it answers the new layer's id
+func studioAddLayer(doc map[string]any, kind string, pairs []string) (string, error) {
+	layers, _ := doc["layers"].([]any)
+	if len(layers) >= studioLayerLimit {
+		return "", fmt.Errorf("a project can have at most %d layers", studioLayerLimit)
+	}
+	layerID := ""
+	for layerID == "" || studioIndex(layers, layerID) >= 0 {
+		made, err := studioNewID()
+		if err != nil {
+			return "", err
+		}
+		layerID = "l" + made[:4]
+	}
+	color := any("")
+	if kind != "image" && kind != "qml" {
+		color, _ = studioValue(doc, "color", "ink")
+	}
+	w, h := 0.4, 0.4
+	switch kind {
+	case "text":
+		w, h = 0.6, 0.16
+	case "path", "qml":
+		w, h = 1, 1
+	}
+	text := ""
+	if kind == "text" {
+		text = "RYOKU"
+	}
+	doc["layers"] = append(layers, map[string]any{
+		"id": layerID, "name": strings.ToUpper(kind[:1]) + kind[1:], "plane": "art0", "kind": kind, "src": "", "text": text, "font": "display",
+		"x": 0.5, "y": 0.5, "w": w, "h": h, "rotation": 0.0, "skewX": 0.0, "flipX": false, "flipY": false, "opacity": 1.0,
+		"color": color, "outline": map[string]any{"width": 0.0, "color": "#000000"}, "mirror": false, "visible": true,
+		"locked": false, "group": "", "motion": []any{},
+	})
+	if err := studioPairs(doc, layerID, pairs); err != nil {
+		return "", err
+	}
+	if err := studioKnownSources(doc); err != nil {
+		return "", err
+	}
+	layer, _ := studioStep(doc["layers"], layerID)
+	return layerID, studioFitNew(doc, layer.(map[string]any), pairs)
 }
 
 func studioKeep(doc map[string]any, pictures map[string]studioAsset) {

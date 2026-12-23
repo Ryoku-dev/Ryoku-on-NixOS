@@ -44,10 +44,10 @@ func Run(args []string, out io.Writer) error {
 			"       ryoku agent run [--confirm] <operation> [args...]\n"+
 			"       ryoku agent prompt|skill|hook\n"+
 			"       ryoku agent mcp                       serve every tool over MCP on stdio\n"+
-			"       ryoku agent setup <harness> [--write] register the MCP server with an agent\n"+
+			"       ryoku agent setup <harness> [--write] register Ryoku's MCP servers with an agent\n"+
 			"       ryoku agent config get|set computer-use|web-apps|terminals [true|false]\n"+
 			"       ryoku agent stop|resume               take the mouse and keyboard back, or hand them over again\n"+
-			"       ryoku agent task pause|resume|cancel|status  control Ryoni's computer task\n"+
+			"       ryoku agent task pause|resume|cancel|yes|no|status  control Ryoni's computer task\n"+
 			"       ryoku agent voice [--json] <words>    run a spoken command\n"+
 			"       ryoku agent head start|stop|freeze|go|recalibrate  move the pointer with your head\n"+
 			"       ryoku agent key set|clear|status typesafe [--ask]  keep a TypeSafe Jev key in the keyring\n"+
@@ -64,14 +64,7 @@ func Run(args []string, out io.Writer) error {
 	case "config":
 		return runConfig(args[1:])
 	case "stop":
-		if err := stopComputerUse(); err != nil {
-			return err
-		}
-		// pause the task now, not at its next refused action, so the pill answers at once
-		if taskLive() {
-			_, _ = taskControl("pause")
-		}
-		return nil
+		return ownerStop()
 	case "resume":
 		if err := resumeComputerUse(); err != nil {
 			return err
@@ -80,7 +73,7 @@ func Run(args []string, out io.Writer) error {
 		if !taskLive() {
 			return nil
 		}
-		if _, err := taskControl("resume"); err != nil && !oldOrNoRyoni(err) {
+		if _, err := taskControl("resume", ""); err != nil && !oldOrNoRyoni(err) {
 			fmt.Fprintln(os.Stderr, "Ryoni's task did not resume:", err)
 		}
 		return nil
@@ -90,6 +83,11 @@ func Run(args []string, out io.Writer) error {
 		return runVoice(args[1:], out)
 	case "head":
 		return runHead(args[1:], out)
+	case "ready":
+		if !computerUseEnabled() {
+			return nil
+		}
+		return enableAccessibility()
 	case "eis":
 		return runEIS(args[1:])
 	case "key":
@@ -273,10 +271,15 @@ func executeCommand(ctx context.Context, program string, args []string, label st
 
 // taskControl runs computer-control, or computer-status for "status", on
 // Ryoni's engine and returns its computerTask.
-func taskControl(action string) (any, error) {
+// A yes or no names the question it answers, so a late one cannot answer the
+// next.
+func taskControl(action, question string) (any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	body := map[string]string{"op": "computer-control", "action": action}
+	if question != "" {
+		body["question"] = question
+	}
 	if action == "status" {
 		body = map[string]string{"op": "computer-status"}
 	}
@@ -292,10 +295,14 @@ func oldOrNoRyoni(err error) bool {
 }
 
 func runTask(args []string, out io.Writer) error {
-	if len(args) != 1 || !slices.Contains([]string{"pause", "resume", "cancel", "status"}, args[0]) {
-		return errors.New("use ryoku agent task pause|resume|cancel|status")
+	if len(args) < 1 || len(args) > 2 || !slices.Contains([]string{"pause", "resume", "cancel", "yes", "no", "status"}, args[0]) {
+		return errors.New("use ryoku agent task pause|resume|cancel|yes|no|status")
 	}
-	task, err := taskControl(args[0])
+	question := ""
+	if len(args) == 2 {
+		question = args[1]
+	}
+	task, err := taskControl(args[0], question)
 	if errors.Is(err, errNoRyoni) {
 		return errors.New("Ryoni is not installed")
 	}

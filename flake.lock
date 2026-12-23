@@ -170,17 +170,17 @@
         "skwdWall": "skwdWall"
       },
       "locked": {
-        "lastModified": 1797693799,
-        "narHash": "sha256-BnqtFqoFS2zq4PCIk482Bxy313uQDXjAU/NQ4lNUOSE=",
+        "lastModified": 1797987611,
+        "narHash": "sha256-fc4RZGLeb0KRgKF6kH2BlH0+dW2BFyypDrexQfb3sQ4=",
         "owner": "Ryoku-dev",
         "repo": "ryoku",
-        "rev": "a54190351d265fce981ffaa496f8c19ae9e7ca3c",
+        "rev": "4cf198f78f84f1c1ef440de71d1aac44584cdfe1",
         "type": "github"
       },
       "original": {
         "owner": "Ryoku-dev",
         "repo": "ryoku",
-        "rev": "a54190351d265fce981ffaa496f8c19ae9e7ca3c",
+        "rev": "4cf198f78f84f1c1ef440de71d1aac44584cdfe1",
         "type": "github"
       }
     },

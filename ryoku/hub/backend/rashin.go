@@ -58,7 +58,7 @@ func privileged(args ...string) error {
 	if nixManagedHost() {
 		return fmt.Errorf("packages and phone system setup are managed declaratively on NixOS")
 	}
-	cmd := exec.Command("pkexec", append([]string{"ryoku-host"}, args...)...)
+	cmd := exec.Command("pkexec", append([]string{"/usr/bin/ryoku-host"}, args...)...)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {
 		var exit *exec.ExitError

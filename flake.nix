@@ -3,9 +3,8 @@
 
   inputs = {
     ryokuUpstream.follows = "ryokuHyperion";
-    # This tested Hyperion revision is an ancestor of Arch unstable-dev.
-    # Advance it independently after rebasing the NixOS-specific patches.
-    ryokuHyperion.url = "github:Ryoku-dev/ryoku/a54190351d265fce981ffaa496f8c19ae9e7ca3c";
+    # Updated with nix/sync/ryoku-commit by nix/sync/ryoku-sync.
+    ryokuHyperion.url = "github:Ryoku-dev/ryoku/4cf198f78f84f1c1ef440de71d1aac44584cdfe1";
     ryokuHyperion.inputs.bibataMaterialSrc.follows = "bibataMaterialSrc";
     ryokuHyperion.inputs.skwdWall.inputs.nixpkgs.follows = "ryokuHyperion/nixpkgs";
     umbriel = {
@@ -200,6 +199,11 @@
       hyperionRyogami = hyperionRyoku.ryogami.overrideAttrs (old: {
         installPhase = hyperionQuickshellPath old.installPhase;
         postPatch = (old.postPatch or "") + ''
+          substituteInPlace daemon/web_test.go daemon/web_audio_test.go \
+            --replace-fail '/bin/cat' '${hyperionPkgs.coreutils}/bin/cat'
+          substituteInPlace web/build.sh \
+            --replace-fail '--libs gtk+-3.0' '--libs gio-unix-2.0 gtk+-3.0'
+          patchShebangs web/build.sh
           substituteInPlace daemon/library_import_test.go \
             --replace-fail 'filepath.Join("..", "..", "..", "apps", "dolphin"' \
               'filepath.Join("${ryokuHyperion}/ryoku/apps/dolphin"'
@@ -351,10 +355,10 @@
           mv "$out/bin/ryoku-hub" "$out/bin/ryoku-hub-hyperion"
           cat > "$out/bin/ryoku-hub" <<'EOF'
 #!${hyperionPkgs.runtimeShell}
-export PATH="${hyperionPkgs.lib.makeBinPath [ hyperionPkgs.glib ]}:$PATH"
+export PATH="${hyperionPkgs.lib.makeBinPath (with hyperionPkgs; [ glib qrencode zbar qt6.qtbase ])}:$PATH:${hyperionPkgs.wl-clipboard}/bin"
 export GSETTINGS_SCHEMA_DIR="${hyperionPkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${hyperionPkgs.gsettings-desktop-schemas.name}/glib-2.0/schemas"
 case "$1" in
-  mobile) exec ${hyperionMobileHub}/bin/ryoku-hub "$@" ;;
+  mobile|phone) exec ${hyperionMobileHub}/bin/ryoku-hub "$@" ;;
   *) exec "''${0%/*}/ryoku-hub-hyperion" "$@" ;;
 esac
 EOF
@@ -370,6 +374,10 @@ EOF
           ./nix/patches/hyperion-media-runtime-test.patch
         ];
         postPatch = (old.postPatch or "") + ''
+          substituteInPlace studiocardfile.go \
+            --replace-fail '/usr/lib/qt6/bin/qsb' '${hyperionPkgs.qt6.qtshadertools}/bin/qsb'
+          substituteInPlace studiorender.go \
+            --replace-fail 'var tried []string' 'tried := []string{"${hyperionDesktopData}/share/ryoku/config/quickshell/hub/studio"}'
           substituteInPlace lock.go \
             --replace-fail 'exec.Command("pkexec", selfExe(), "lock", "apply-greeter", slug, strconv.FormatBool(clock24h))' \
               'exec.Command("pkexec", "/run/current-system/sw/bin/ryoku-sddm-theme-apply", slug, strconv.FormatBool(clock24h))'
@@ -389,23 +397,21 @@ EOF
         '';
       });
 
-      # Restore local progression without replacing upstream Card Studio or account routes.
+      # Keep the NixOS computer facts component underneath the progression patch.
       hyperionDesktopData = hyperionRyoku.desktopData.overrideAttrs (old: {
+        prePatch = (old.prePatch or "") + ''
+          cp ${./ryoku/hub/quickshell/components/Home.qml} ryoku/hub/quickshell/components/Home.qml
+        '';
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-desktop-nixos.patch
           ./nix/patches/hyperion-tools-preview.patch
         ];
         postPatch = (old.postPatch or "") + ''
-          # The Hyperion pin predates Qylock's render-loop and DPMS fixes.
+          # Retain the NixOS Qylock render-loop and DPMS fixes.
           lock=ryoku/lockscreen/qylock/quickshell-lockscreen/lock.sh
           cp "${self}/$lock" "$lock"
 
-          # Keep Kit's phone panel on the shared Ryoku source. Hyperion's
-          # pinned desktop still only exposes the KDE Connect pages, while
-          # the shared panel also contains the Ryoku Hub QR pairing flow.
           phone=ryoku/shell/quickshell/shell/modules/kit/sections/phone
-          mkdir -p "$phone"
-          cp -r ${self}/ryoku/shell/quickshell/shell/modules/kit/sections/phone/. "$phone/"
           # NixOS owns the unit declaratively. Start it on demand without
           # trying to enable a mutable upstream user unit.
           substituteInPlace "$phone/HubStore.qml" \
@@ -420,6 +426,9 @@ EOF
             cp "${umbrielRyokuSrc}/$file" "$file"
           done
           hub=ryoku/hub/quickshell
+          for type in AchievementCard AchievementReveal ArchiveSeal BlackPrism ProfileStudio ProgressionTab StickerArtwork; do
+            echo "$type 1.0 $type.qml" >> "$hub/components/about/qmldir"
+          done
           ${import ./nix/packages/ryoku-timezone-qml.nix "$hub/components/time-language/TimeZoneStore.qml"}
           cp -f ${./ryoku/hub/quickshell/pages/OniHelper.qml} "$hub/pages/OniHelper.qml"
           cp -f ${./ryoku/hub/quickshell/schema/oni-helper.js} "$hub/schema/oni-helper.js"
@@ -538,8 +547,6 @@ EOF
 
       hyperionUi = hyperionRyoku.ui.overrideAttrs (old: {
         postPatch = (old.postPatch or "") + ''
-          cp ${./ryoku/ui/PathChooser.qml} PathChooser.qml
-          printf '\nPathChooser 1.0 PathChooser.qml\n' >> qmldir
           cp "${umbrielRyokuSrc}/ryoku/ui/Singletons/Wm.qml" Singletons/Wm.qml
         '';
       });
@@ -1218,7 +1225,10 @@ EOF
           touch "$out"
         '';
 
-        ryoku-hyperion-bundle-provenance = import ./nix/tests/hyperion-bundle-provenance.nix {
+        ryoku-hyperion-bundle-provenance =
+          assert pkgs.lib.assertMsg ((ryokuHyperion.rev or null) == pkgs.lib.removeSuffix "\n" (builtins.readFile ./nix/sync/ryoku-commit))
+            "The packaged Ryoku desktop differs from nix/sync/ryoku-commit; update ryokuHyperion and flake.lock";
+          import ./nix/tests/hyperion-bundle-provenance.nix {
           inherit pkgs hyperionRyoku hyperionShell hyperionRyogami hyperionHelpers hyperionHub hyperionRyoget hyperionCli hyperionRyostore hyperionDesktopData hyperionOptionalApps hyperionRetired hyperionModuleApps hyperionQmlRuntime hyperionWmHyprland hyperionWmNiri;
           hyperionPackages = ryokuHyperion.packages.${system};
           bridges = hyperionNixosBridges;
@@ -1254,6 +1264,10 @@ EOF
           '';
 
         ryoku-hyperion-card-studio = import ./nix/tests/hyperion-card-studio.nix {
+          upstreamBackend = ryokuHyperion + "/ryoku/hub/backend";
+          hubBackend = hyperionHub;
+          quickshell = hyperionQuickshell;
+          qmlRuntime = hyperionQmlRuntime;
           pkgs = hyperionPkgs;
           desktopData = hyperionDesktopData;
         };

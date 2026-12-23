@@ -619,6 +619,9 @@ say "installed $bindir/ryoku-shell"
 # other provider already on PATH. deploy routes the config-swap pause and reload
 # below through whichever one is live.
 piece wm "compositor providers"
+for component in rules compat; do
+  install -Dm644 "$here/../xkb/$component/ryoku" "$cfg/xkb/$component/ryoku"
+done
 for p in "$here/../wm"/*/; do
   [[ -f "$p/main.go" ]] || continue
   name=${p%/}; name=${name##*/}
@@ -627,6 +630,8 @@ for p in "$here/../wm"/*/; do
   install -m755 "$p/ryoku-wm-$name" "$bindir/ryoku-wm-$name"
   say "installed $bindir/ryoku-wm-$name"
 done
+# The Hyprland config asks this one for the group tabs' colours.
+build_go "$here/../../docs/lithic/library/go" "$bindir/ryoku-tab-style" ./cmd/ryoku-tab-style
 piece_end
 # Every shell leaf script the bar, launcher, Hub, keybinds, recorder and the
 # daemon call by bare name (ryoku-app, ryoku-cmd-*, ryoku-sysinfo, the recorder
@@ -705,6 +710,21 @@ build_go "$here/ryogami/daemon" ryogami
 piece_end
 install -m755 "$here/ryogami/daemon/ryogami" "$bindir/ryogami"
 say "installed $bindir/ryogami"
+
+# Build ryogami-web, the WebKitGTK layer-shell host for Wallpaper Engine web
+# wallpapers. Needs GTK3, WebKitGTK and gtk-layer-shell development files
+# (build-time only); skip cleanly when absent so a plain config deploy still
+# works (web wallpapers keep their still frame).
+piece web "ryogami-web, the web wallpaper host"
+if command -v cc >/dev/null 2>&1 && command -v pkg-config >/dev/null 2>&1 &&
+   pkg-config --exists gtk+-3.0 webkit2gtk-4.1 gtk-layer-shell-0 2>/dev/null &&
+   "$here/ryogami/web/build.sh" "$bindir/ryogami-web"; then
+  say "installed $bindir/ryogami-web"
+  piece_end
+else
+  say "skipped ryogami-web (GTK3/WebKitGTK/gtk-layer-shell dev libs absent; web wallpapers keep the still)"
+  piece_end skipped
+fi
 
 # The daemon finds the picker entry from the session's XDG data home at runtime.
 datadir="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -872,6 +892,11 @@ if command -v sudo >/dev/null 2>&1; then
     /usr/share/polkit-1/actions/dev.ryoku.apps.policy 644
   _desktop_install "$repo_root/system/policy/56-ryoku-apps.rules" \
     /usr/share/polkit-1/rules.d/56-ryoku-apps.rules 644
+  _desktop_install "$repo_root/system/policy/dev.ryoku.browser.policy" \
+    /usr/share/polkit-1/actions/dev.ryoku.browser.policy 644
+  _desktop_install "$repo_root/system/policy/57-ryoku-browser.rules" \
+    /usr/share/polkit-1/rules.d/57-ryoku-browser.rules 644
+  # shellcheck source=SCRIPTDIR/deploy-assets.sh
   source "$here/deploy-assets.sh"
   _deploy_asset "$package_manager" "$repo_root/ryoku/apps/npm/npmrc" /usr/share/ryoku/npmrc 644
   _deploy_assets "$package_manager" "$repo_root/ryoku/assets/brand" /usr/share/ryoku/brand
@@ -1086,6 +1111,123 @@ else
   piece_end skipped
 fi
 
+deploy_card_studio() {
+  local app="$repo_root/apps/card-studio" target="$HOME/.local/lib/ryoku-card-studio"
+  local launcher="$bindir/ryoku-card-studio" stamp="$state_dir/card-studio.tree" tree
+  local failed="$state_dir/card-studio.failed" limit="${RYOKU_CARD_STUDIO_TIMEOUT:-900}" lacking="" tool ftree fwhen rc
+  [[ -f $app/package.json ]] || return 0
+
+  for tool in node npm go; do command -v "$tool" >/dev/null || lacking+=" $tool"; done
+  # A machine with none of the three never builds it, so it hears nothing.
+  [[ $lacking != " node npm go" ]] || return 0
+  piece app-card-studio "Card Studio"
+  if [[ -n $lacking ]]; then
+    say "Card Studio skipped: needs${lacking} on PATH; the QML Studio stays"
+    piece_note "Card Studio skipped: needs${lacking}"
+    piece_end skipped
+    return 0
+  fi
+  # The build reads the app, the Hub QML JavaScript it imports through
+  # @hub/, the Lithic exporter and the Lithic mark the card draws, unstaged
+  # and new files included. Hash them into one tree without changing the
+  # checkout's staging area or including ignored output.
+  card_studio_key() (
+    index=$(mktemp -d) || exit 1
+    trap 'rm -rf -- "$index"' EXIT
+    export GIT_INDEX_FILE="$index/index"
+    cd "$repo_root" && git read-tree HEAD &&
+      git add -A -- apps/card-studio ryoku/hub/quickshell docs/lithic/library/go docs/lithic/library/qml/Lithic/RyokuMark.qml &&
+      studio=$(git write-tree --prefix=apps/card-studio/) &&
+      hub=$(git write-tree --prefix=ryoku/hub/quickshell/) &&
+      lithic=$(git write-tree --prefix=docs/lithic/library/go/) &&
+      mark=$(git rev-parse :docs/lithic/library/qml/Lithic/RyokuMark.qml) &&
+      printf '040000 tree %s\tapp\n040000 tree %s\thub\n040000 tree %s\tlithic\n100644 blob %s\tmark\n' "$studio" "$hub" "$lithic" "$mark" | git mktree
+  ) 2>/dev/null
+  tree=$(card_studio_key) || tree=
+  if [[ -n $tree && -f $stamp && $(<"$stamp") == "$tree" && -x $target/current/electron/electron && -x $launcher ]]; then
+    piece_end skipped
+  elif [[ -z ${RYOKU_CARD_STUDIO_RETRY:-} && -n $tree && -f $failed ]] && read -r ftree fwhen <"$failed" && [[ $ftree == "$tree" && $fwhen =~ ^[0-9]+$ ]] &&
+    (($(date +%s) - fwhen < 86400)); then
+    # A tree that could not build (offline, no cache) would stall every
+    # update; a newer tree has another key and tries at once.
+    say "Card Studio skipped: this version failed to build less than a day ago (retry now with RYOKU_CARD_STUDIO_RETRY=1, or delete ${failed/#"$HOME"/\~})"
+    piece_note "Card Studio skipped: this version failed to build less than a day ago (RYOKU_CARD_STUDIO_RETRY=1 retries now)"
+    piece_end skipped
+  elif [[ -n $tree ]] && (
+    mkdir -p "$target" || exit 1
+    tmp=$(mktemp -d "$target/.stage.XXXXXX") || exit 1
+    trap 'rm -rf -- "$tmp"' EXIT
+    # timeout runs in its own process group, so the terminal's Ctrl-C never
+    # reaches it. Pass the signal on (timeout then ends its whole group),
+    # clean up, and die by the same signal so the update stops too.
+    child=
+    # shellcheck disable=SC2329 # run by the INT and TERM traps
+    stop() {
+      trap - INT TERM EXIT
+      [[ -z $child ]] || kill -TERM "$child" 2>/dev/null
+      wait 2>/dev/null
+      rm -rf -- "$tmp"
+      kill -"$1" "$BASHPID"
+    }
+    trap 'stop INT' INT
+    trap 'stop TERM' TERM
+    bounded() {
+      timeout -k 10 "$limit" "$@" &
+      child=$!
+      wait "$child"
+      local r=$?
+      child=
+      return "$r"
+    }
+    if [[ ! -d $target/$tree ]]; then
+      # A cold cache or no network makes npm and Electron's download retry
+      # for minutes, so each step is bounded.
+      cd "$app" && bounded npm ci --prefer-offline && bounded npm run build &&
+        bounded release/stage.sh "$tmp/app" || exit $?
+      # An edit saved meanwhile is not in $tree, and later deploys of
+      # $tree would reuse this bundle without building again.
+      if [[ $(card_studio_key) != "$tree" ]]; then
+        say "Card Studio changed during its build; deploy again to build it" >&2
+        exit 3
+      fi
+      mv -T "$tmp/app" "$target/$tree" || exit 1
+    fi
+    [[ -x $target/$tree/electron/electron && -x $target/$tree/bin/ryoku-card-studio ]] || exit 1
+
+    # Each process resolves its own version. Switch one symlink once the
+    # new bundle is complete and retain the last working tree for rollback.
+    current=$(readlink "$target/current" || true)
+    if [[ -n $current && $current != "$tree" ]]; then
+      ln -s -- "$current" "$tmp/previous" && mv -Tf "$tmp/previous" "$target/previous" || exit 1
+    fi
+    ln -s "$tree" "$tmp/current" && mv -Tf "$tmp/current" "$target/current" || exit 1
+    ln -sfnT "$target/current/bin/ryoku-card-studio" "$launcher" || exit 1
+    printf '%s\n' "$tree" >"$stamp" || exit 1
+    rm -f -- "$failed"
+    # A running window reads its bundle on demand. Drop only bundles that
+    # are neither current, previous nor named in a process.
+    previous=$(readlink "$target/previous" || true)
+    for old in "$target"/*; do
+      name=${old##*/}
+      if [[ $name =~ ^[0-9a-f]{40}$ && $name != "$tree" && $name != "$previous" ]] &&
+        ! pgrep -f -- "ryoku-card-studio/$name" >/dev/null; then
+        rm -rf -- "$old"
+      fi
+    done
+  ); then
+    piece_end
+  else
+    rc=$?
+    # Status 3 is an edit saved mid-build, 130 and 143 an interrupted update:
+    # the tree is fine, so do not remember it.
+    [[ -z $tree || $rc == 3 || $rc == 130 || $rc == 143 ]] || printf '%s %s\n' "$tree" "$(date +%s)" >"$failed"
+    say "warning: Card Studio build failed, keeping the previous install or Quickshell" >&2
+    piece_note "Card Studio build failed; the previous install or the QML Studio stays"
+    piece_end failed
+  fi
+}
+deploy_card_studio
+
 # Compile first-party Qt apps before the copy-only module and config phases.
 # Their later install loop still owns launchers, icons and Quickshell trees.
 appshare="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -1203,9 +1345,9 @@ rm -f "$appshare/icons/hicolor/scalable/apps/dev.ryoku.Ryomarket.svg" "$appshare
 # shows in the app launcher search too, next to the Super+comma keybind. Card
 # Studio rides inside the Hub tree (hub/studio) and gets its own entry.
 install -Dm644 "$here/../hub/ryoku-hub.desktop" "$appshare/applications/ryoku-hub.desktop"
-install -Dm644 "$here/../assets/brand/logo.svg" "$appshare/icons/hicolor/scalable/apps/ryoku-hub.svg"
+install -Dm644 "$here/../hub/ryoku-hub.svg" "$appshare/icons/hicolor/scalable/apps/ryoku-hub.svg"
 install -Dm644 "$here/../hub/ryoku-card-studio.desktop" "$appshare/applications/ryoku-card-studio.desktop"
-install -Dm644 "$here/../assets/brand/logo.svg" "$appshare/icons/hicolor/scalable/apps/ryoku-card-studio.svg"
+install -Dm644 "$here/../hub/ryoku-card-studio.svg" "$appshare/icons/hicolor/scalable/apps/ryoku-card-studio.svg"
 say "installed ryoku-hub and ryoku-card-studio launcher entries"
 
 # In-session lockscreen (qylock). Every deploy stages the complete replacement

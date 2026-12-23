@@ -1,8 +1,10 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Lithic
 import Ryoku.Ui.Singletons
 import "../../Singletons"
+import "../../studio/editor/Studio.js" as Studio
 import ".."
 
 // Copy and Save draw only the owner's card. Friends collect the picture in their binder.
@@ -14,17 +16,18 @@ Item {
 
     property string message: ""
     property string error: ""
-    // copy, save, or a still for online sync
+    // copy, save, copyFile or portable
     property string job: ""
     property string last: ""
     property string renderPath: ""
     // the card goes out still even when it moves: some chats refuse GIFs
     property bool still: false
-    // the card may move (a design, or a moving picture), so the reader is offered both forms;
-    // a Secret rare's shine moves too but is only known once the card is drawn, and goes moving
-    readonly property bool mayMove: Badge.dressed || !!root.host || /\.(gif|webp)$/.test(CardMedia.file)
+    property bool stickerOnly: false
+    property bool frontCode: false
+    property bool signedImage: false
     // a Card Studio project to draw instead of what the card wears: its LiveDesign
     property var host: null
+    property string videoRevision: ""
     // a GIF even of a card on which only the tilt moves
     property bool forceMoving: false
     // the tool's own words for what went wrong, for whoever reads them instead of `error`
@@ -38,13 +41,19 @@ Item {
         property: "dressing"
         value: true
     }
-    signal captured(string path)
-    signal captureFailed(string reason)
 
+    function releaseFrames() {
+        settle.stop();
+        depthReady.stop();
+        root.depthCapture = null;
+        if (root.host && root.framesDir !== "")
+            root.host.time = 0;
+        root.dropFrames();
+        root.sceneCapture = null;
+    }
     function cleanup() {
         ready.stop();
-        settle.stop();
-        root.dropFrames();
+        root.releaseFrames();
         if (root.renderPath !== "")
             Changes.run(["rm", "-f", "--", root.renderPath]);
         root.renderPath = "";
@@ -53,13 +62,10 @@ Item {
     Component.onDestruction: root.cleanup()
 
     function fail(reason) {
-        var syncing = root.job === "sync";
         root.error = reason;
         root.cleanup();
         // Home reads the result synchronously when the job clears.
         root.job = "";
-        if (syncing)
-            root.captureFailed(reason);
     }
     readonly property var cardAll: ({ store: "card", key: "*" })
 
@@ -74,13 +80,16 @@ Item {
     }
 
     // the card is drawn once the machine's full read-out and the card's code are in
-    function take(job, still) {
+    function take(job, still, stickerOnly) {
         if (root.job !== "")
             return;
         root.error = "";
+        root.detail = "";
         root.message = "";
         root.last = job;
-        root.still = still === true;
+        root.signedImage = false;
+        root.stickerOnly = stickerOnly === true;
+        root.still = still === true || root.stickerOnly || job === "copyFile" || job === "portable";
         root.job = job;
         stillLoader.active = true;
         if (!SysInfo.loaded && !SysInfo.loading)
@@ -113,22 +122,43 @@ Item {
         active: false
         sourceComponent: TradingCard {
             id: drawnCard
-            // what is worn live stays on this machine: the published record never shows it
-            wearsLive: root.job !== "sync" && !root.host
+            wearsLive: !root.host
             Binding {
                 when: !!root.host
                 target: drawnCard
                 property: "liveDesign"
                 value: root.host ? root.host.design : null
             }
-            design: root.job === "sync" ? Badge.design : Badge.ownDesign
-            sealed: root.job !== "sync"
+            design: Badge.ownDesign
+            sealed: !drawnCard.sticker
+            // The local encoder places one signed sticker on every chat frame.
+            omitExportSticker: root.signsImage(drawnCard)
+            exportLegacySticker: !drawnCard.omitExportSticker
+            forceFrontCode: root.stickerOnly || !root.still || root.frontCode
         }
     }
 
+    function signsImage(card) {
+        return (root.job === "copy" || root.job === "save") && !!card.sticker
+            && !root.stickerOnly && !root.frontCode && !/\.ryokucard$/i.test(root.output);
+    }
     function draw(job) {
         var card = stillLoader.item;
-        if (job !== "sync" && !root.still && (card.animates || root.forceMoving)) {
+        root.signedImage = root.signsImage(card);
+        root.videoRevision = String(root.live?.video?.revision || "");
+        if (root.live?.project?.videoFailed || root.live?.project?.videoLoading) {
+            root.fail(I18n.tr("Could not verify the saved video. Reopen Video before sharing."));
+            return;
+        }
+        if (root.videoRevision && (!root.signedImage || !root.still)) {
+            root.fail(I18n.tr("Share a video as the original PNG."));
+            return;
+        }
+        if ((job === "copyFile" || job === "portable") && (!card.sticker || root.stickerOnly)) {
+            root.fail(I18n.tr("Choose Free canvas before sharing a playable file."));
+            return;
+        }
+        if (!root.signedImage && !root.still && (card.animates || root.forceMoving)) {
             root.drawMoving(job);
             return;
         }
@@ -147,6 +177,8 @@ Item {
         return "ryoku-card-" + (name || "card");
     }
     function destination(job, extension) {
+        if (job === "copyFile")
+            return "--copy-file";
         if (job === "copy")
             return "--copy";
         if (root.output !== "")
@@ -154,26 +186,203 @@ Item {
         return Paths.picturesDir + "/" + root.fileName() + "-" + Qt.formatDateTime(new Date(), "yyyyMMdd-HHmmss-zzz") + extension;
     }
     function drawStill(job, card, rendered) {
-        var ok = card.grabToImage(function (result) {
+        var target = root.stickerOnly ? card.stickerItem : card;
+        if (!target) {
+            root.fail(I18n.tr("Choose Free canvas before exporting a sticker."));
+            return;
+        }
+        var size = root.stickerOnly ? Qt.size(target.width * 4, target.height * 4) : Qt.size(card.designWidth * 2, card.designHeight * 2);
+        if (root.videoRevision)
+            size = Qt.size(card.designWidth, card.designHeight);
+        var ok = target.grabToImage(function (result) {
             if (!result.saveToFile(rendered)) {
                 root.fail(I18n.tr("The card could not be drawn into a picture. Try again."));
                 return;
             }
-            if (job === "sync") {
-                // Badge.publish owns the file until the upload finishes.
-                root.renderPath = "";
-                root.cleanup();
-                root.job = "";
-                root.captured(rendered);
+            // A GIF needs the exact same signed print as its PNG counterpart.
+            const stage = root.signedImage && !root.still;
+            const dst = stage ? rendered : root.destination(job, job === "portable" ? ".ryokucard" : ".png");
+            if (root.signedImage !== root.signsImage(card)) {
+                root.fail(I18n.tr("The design changed during export. Try sharing the card again."));
                 return;
             }
-            var dst = root.destination(job, ".png");
-            root.run(job, dst, ["ryoku-hub", "profile", "card", rendered, dst], false);
-        }, Qt.size(card.designWidth * 2, card.designHeight * 2));
+            if (root.stickerOnly || !card.sticker) {
+                root.run(job, dst, ["ryoku-hub", "profile", "card", rendered, dst], false);
+                return;
+            }
+            const stamp = Object.assign({}, card.sticker);
+            // The shared preview shows a sticker. Playback keeps its authored
+            // position and visibility unless --front explicitly overrides them.
+            if (root.frontCode) {
+                stamp.x = card.stampX;
+                stamp.y = card.stampY;
+                stamp.back = false;
+                stamp.hidden = false;
+            }
+            const scene = Object.assign({}, card.sceneSettings, {sticker: stamp});
+            if (card.liveDesign?.badge?.accent)
+                scene.pinAccent = card.liveDesign.badge.accent;
+            if (!card.worldShown)
+                scene.preset = "print";
+            // Only visible artwork is public. Never capture a face, badge,
+            // hidden plane, project data, or the diorama behind the artwork.
+            const art = card.publicArtwork;
+            const target = card.worldShown ? art : card.publicComposite;
+            const doc = root.live ? root.live.doc : null;
+            const loop = target && doc && Studio.planes.some(p => p !== "emblem" && Studio.planeAnimated(doc, p));
+            if (loop)
+                scene.loopMs = Math.round(root.live.loop * 1000);
+            if (loop && !card.worldShown)
+                scene.builtin = root.vectorTemplate(doc);
+            const pair = !loop && target && doc ? root.depthPair(card) : null;
+            if (pair)
+                scene.parallax = pair.settings;
+            const args = ["ryoku-hub", "profile", "card", root.signedImage ? "--signed-scene" : "--scene", JSON.stringify(scene), JSON.stringify(card.code.levels)];
+            if (loop) {
+                root.sceneCapture = {item: target, args: args, dst: dst, loopMs: scene.loopMs};
+                root.drawMoving(job);
+                return;
+            }
+            if (pair) {
+                root.withFrames(() => {
+                    const layer = root.framesDir + "/depth.png";
+                    root.depthCapture = { planes: pair.planes, path: layer,
+                        done: () => root.run(job, dst, args.concat([layer, rendered, dst]), false) };
+                    depthReady.restart();
+                });
+                return;
+            }
+            if (!art) {
+                root.run(job, dst, args.concat(["-", rendered, dst]), false);
+                return;
+            }
+            root.withFrames(() => {
+                const layer = root.framesDir + "/still.png";
+                root.grabArtwork(art, layer, () => root.run(job, dst, args.concat([layer, rendered, dst]), false));
+            });
+        }, size);
         if (!ok) {
             root.fail(I18n.tr("The card could not be drawn into a picture. Try again."));
         }
     }
+
+    Component {
+        id: templateFile
+        FileView { blockLoading: true; printErrors: false }
+    }
+    function vectorTemplate(doc) {
+        if (!doc?.layers?.length || doc.card.effects?.length || doc.layers.some(l => l.kind !== "path" || l.plane !== "background"))
+            return "";
+        // Some projects omit default values and object field order varies across a save.
+        function normalized(value) {
+            if (Array.isArray(value))
+                return value.map(normalized);
+            if (!value || typeof value !== "object")
+                return value;
+            var out = {};
+            for (const key of Object.keys(value).sort()) {
+                if (key !== "stroke" || value[key])
+                    out[key] = normalized(value[key]);
+            }
+            return out;
+        }
+        const shape = JSON.stringify(normalized(doc.layers));
+        for (const kind of ["puppet", "morph"]) {
+            const file = templateFile.createObject(root, {path: Qt.resolvedUrl("../../studio/templates/" + kind + ".json")});
+            try {
+                const template = JSON.parse(file.text());
+                if (shape === JSON.stringify(normalized(template.layers)) && template.loop === doc.loop)
+                    return kind;
+            } catch (error) {
+                continue;
+            } finally {
+                file.destroy();
+            }
+        }
+        return "";
+    }
+
+    // LiveDesign contains only visible planes. A hidden source photo,
+    // the badge and any Studio tooling are deliberately outside this pair.
+    function depthPair(card) {
+        const d = card.liveDesign;
+        if (!d || d.face || d.frame || d.effects?.length || !d.art?.length)
+            return null;
+        const layers = d.art.slice();
+        if (d.background)
+            layers.unshift({ item: d.background, depth: 0, flat: true });
+        if (layers.length !== 2 || layers[0].depth === layers[1].depth)
+            return null;
+        const settings = {back: layers[0].depth, front: layers[1].depth,
+            blend: d.background ? "normal" : layers[1].blend || "normal"};
+        if (!card.worldShown)
+            settings.plate = d.palette.plate;
+        return {planes: layers, settings: settings};
+    }
+
+    // Invert design-art.frag's cover transform. Include exactly the margin
+    // exposed at maximum tilt and none of the unused sides of a wide image.
+    function depthCrop(plane) {
+        const w = plane.item.width, h = plane.item.height;
+        if (plane.flat)
+            return Qt.rect(0, 0, w, h);
+        const aspect = (630 / 880) / (w / h);
+        const zoom = 1.025 + plane.depth * 0.12;
+        const dx = Math.min(1, aspect) / zoom + 0.07 * plane.depth;
+        const dy = Math.min(1, 1 / aspect) / zoom + 0.07 * plane.depth;
+        return Qt.rect(w * (1 - dx) / 2, h * (1 - dy) / 2, w * dx, h * dy);
+    }
+
+    property var depthCapture: null
+    Item {
+        id: depthSheet
+        width: 1260
+        height: 880
+        Repeater {
+            model: root.depthCapture ? root.depthCapture.planes : []
+            delegate: ShaderEffectSource {
+                required property int index
+                required property var modelData
+                x: index * 630
+                width: 630
+                height: 880
+                sourceItem: modelData.item
+                sourceRect: root.depthCrop(modelData)
+                smooth: true
+            }
+        }
+    }
+    Timer {
+        id: depthReady
+        interval: 60
+        onTriggered: {
+            const pending = root.depthCapture;
+            if (!pending) return;
+            if (!depthSheet.grabToImage(shot => {
+                if (root.depthCapture !== pending) return;
+                if (shot.saveToFile(pending.path))
+                    pending.done();
+                else
+                    root.fail(I18n.tr("The artwork could not be saved."));
+            }, Qt.size(1260, 880)))
+                root.fail(I18n.tr("The artwork could not be saved."));
+        }
+    }
+
+    function grabArtwork(art, layer, done) {
+        if (!art.grabToImage(shot => {
+            if (shot.saveToFile(layer))
+                done();
+            else
+                root.fail(I18n.tr("The artwork could not be saved."));
+        }, Qt.size(630, 880)))
+            root.fail(I18n.tr("The artwork could not be saved."));
+    }
+
+    // A portable loop contains 48 evenly spaced samples of the Studio timeline.
+    // The encoder can keep this still when the loop exceeds the transport budget.
+    property var sceneCapture: null
+    readonly property int sampleCount: root.sceneCapture ? 48 : root.movingFrames
 
     // A moving card leaves as a GIF chat apps play: frames a tenth of a second apart, a
     // 2.4 second loop that tilts the card once around, the first frame the still card so the
@@ -185,21 +394,40 @@ Item {
     readonly property int movingDelay: Math.round(root.movingSeconds * 100 / root.movingFrames) * 10
     property string framesDir: ""
     property int frame: 0
-    function drawMoving(job) {
+    function withFrames(done) {
         Changes.run(["mktemp", "-d", root.scratch + "/ryoku-card-frames-XXXXXXXX"], function(ok, out) {
             if (!ok) {
                 root.fail(I18n.tr("A temporary folder for the moving card could not be created. Check the free space and try again."));
                 return;
             }
             root.framesDir = out.trim();
-            root.frame = 0;
-            root.pose(0);
-            settle.tries = 0;
-            settle.restart();
+            done();
         });
+    }
+    function drawMoving(job) {
+        root.withFrames(() => {
+            root.frame = 0;
+            if (root.sceneCapture && stillLoader.item.worldShown)
+                root.grabArtwork(root.sceneCapture.item, root.framesDir + "/still.png", root.startFrames);
+            else
+                root.startFrames();
+        });
+    }
+    function startFrames() {
+        root.pose(0);
+        settle.tries = 0;
+        settle.restart();
     }
     function pose(i) {
         var card = stillLoader.item;
+        if (root.sceneCapture) {
+            // Stay on the requested side of exact frame boundaries. In
+            // binary seconds 5 * 1.92 / 48 can land just before 200 ms.
+            card.captureAt = (i * root.sceneCapture.loopMs / root.sampleCount + 1e-6) / 1000;
+            if (root.host)
+                root.host.time = card.captureAt;
+            return;
+        }
         var turn = 2 * Math.PI * i / root.movingFrames;
         card.foil = Qt.vector2d(0.5 * Math.sin(turn), 0.3 * Math.sin(2 * turn));
         card.captureAt = i * root.movingSeconds / root.movingFrames;
@@ -214,7 +442,7 @@ Item {
     Timer {
         id: settle
         property int tries: 0
-        interval: root.frame === 0 ? 60 : (settle.tries > 0 ? 16 : 0)
+        interval: root.frame === 0 ? 60 : (root.sceneCapture || settle.tries > 0 ? 16 : 0)
         onTriggered: {
             var card = stillLoader.item;
             if (!card.captureReady && ++settle.tries < 40) {
@@ -226,27 +454,37 @@ Item {
                 return;
             }
             var path = root.framesDir + "/frame-" + ("00" + root.frame).slice(-3) + ".png";
-            var ok = card.grabToImage(function (result) {
+            const target = root.sceneCapture ? root.sceneCapture.item : card;
+            const size = root.sceneCapture ? Qt.size(252, 352) : Qt.size(card.designWidth, card.designHeight);
+            var ok = target.grabToImage(function (result) {
                 if (!result.saveToFile(path)) {
                     root.fail(I18n.tr("The moving card could not be drawn. Try again."));
                     return;
                 }
-                if (++root.frame < root.movingFrames) {
+                if (++root.frame < root.sampleCount) {
                     root.pose(root.frame);
                     settle.tries = 0;
                     settle.restart();
                     return;
                 }
                 root.finishMoving();
-            }, Qt.size(card.designWidth, card.designHeight));
+            }, size);
             if (!ok) {
                 root.fail(I18n.tr("The moving card could not be drawn. Try again."));
             }
         }
     }
     function finishMoving() {
+        if (root.sceneCapture) {
+            const c = root.sceneCapture;
+            root.run(root.job, c.dst, c.args.concat([root.framesDir, root.renderPath, c.dst]), false);
+            return;
+        }
         var dst = root.destination(root.job, ".gif");
-        var argv = ["ryoku-hub", "profile", "card", "--frames", root.framesDir, "--delay", String(root.movingDelay), "--name", root.fileName(), dst];
+        var argv = ["ryoku-hub", "profile", "card"];
+        if (root.signedImage)
+            argv.push("--signed-frames", root.renderPath);
+        argv.push("--frames", root.framesDir, "--delay", String(root.movingDelay), "--name", root.fileName(), dst);
         root.run(root.job, dst, argv, true);
     }
     function dropFrames() {
@@ -268,22 +506,42 @@ Item {
         var e = String(err || "");
         if (/no space left/i.test(e))
             return I18n.tr("The disk is full, so the card could not be saved. Free some space, then press Retry.");
-        if (job === "copy" && /wl-copy/i.test(e))
+        if ((job === "copy" || job === "copyFile") && /wl-copy/i.test(e))
             return I18n.tr("The card could not be put on the clipboard. Save it instead, or press Retry.");
         if (/too large to send in a chat/i.test(e))
-            return I18n.tr("The moving card came out too large to send in a chat, so it was not shared.");
+            return I18n.tr("The GIF is too large to send. Try Share PNG or shorten your music clip.");
+        if (/picture exceeds the size limit/i.test(e))
+            return I18n.tr("The card is too large. Shorten the music clip or reduce the artwork size.");
+        if (/music|audio/i.test(e))
+            return I18n.tr("The music could not be included. Choose the clip again or remove it in Card Studio.");
         if (/could not be read back|read back as another card/i.test(e))
             return I18n.tr("The moving card's code did not come out readable, so it was not shared. Press Retry.");
         if (/needs ffmpeg/i.test(e))
             return I18n.tr("Sharing a moving card needs ffmpeg, which this Ryoku install is missing. Update Ryoku, then try again.");
         if (/permission denied|read-only file system|operation not permitted/i.test(e))
             return I18n.tr("Settings is not allowed to write in %1. Check the folder's permissions, then press Retry.").replace("%1", root.tilde(Paths.picturesDir));
+        if (/video changed/i.test(e))
+            return I18n.tr("The video changed. Share the card again.");
         if (/no such file|not a directory/i.test(e))
             return I18n.tr("%1 is not there. Create it, then press Retry.").replace("%1", root.tilde(Paths.picturesDir));
         return I18n.tr("The card could not be made. Press Retry.");
     }
 
     function run(job, dst, argv, moving) {
+        // A GIF carries the same signed print once. Classic previews
+        // must never receive a project reference or its clip.
+        if (root.signedImage && argv[3] === "--signed-scene") {
+            const project = root.live && root.live.project;
+            const id = String(project && project.dir || "").split("/").pop();
+            if (String(root.live?.video?.revision || "") !== (root.videoRevision || "") || (root.videoRevision && !/^[a-f0-9]{12}$/.test(id))) {
+                root.fail(I18n.tr("The video changed. Share the card again."));
+                return;
+            }
+            if (root.videoRevision)
+                argv = argv.concat(["--video-project", id, root.videoRevision]);
+            else if (/^[a-f0-9]{12}$/.test(id))
+                argv = argv.concat(["--music-project", id]);
+        }
         Changes.run(argv, function (ok, out, err, code) {
             if (code === -1) {
                 root.fail(err === Changes.missingText(argv[0])
@@ -296,9 +554,19 @@ Item {
                 root.fail(root.refusal(job, err));
                 return;
             }
-            if (job === "copy")
-                root.message = moving ? I18n.tr("Copied, moving. Paste it into a chat; friends can paste it into their binder.")
-                                      : I18n.tr("Copied. Send the picture to a friend; they can paste it into their binder.");
+            if (root.signedImage && !root.still && argv[3] === "--signed-scene") {
+                root.releaseFrames();
+                root.drawMoving(job);
+                return;
+            }
+            if (root.signedImage && job === "copy")
+                root.message = moving ? I18n.tr("GIF file copied. Send it as an attachment to keep the card playable.")
+                                      : I18n.tr("PNG file copied. Send it as an attachment to keep the card playable.");
+            else if (job === "copyFile")
+                root.message = I18n.tr("Playable file copied. Send it as an attachment. Your friend can choose Open a card in Binder.");
+            else if (job === "copy")
+                root.message = moving ? I18n.tr("GIF copied. It moves in chat and opens as a still in Binder.")
+                                      : I18n.tr("Picture copied. Send the original without resizing it.");
             else
                 root.message = I18n.tr("Saved to %1").replace("%1", root.tilde(dst));
             root.cleanup();
@@ -307,8 +575,8 @@ Item {
     }
 
     function retry() {
-        if (root.last === "copy" || root.last === "save")
-            root.take(root.last, root.still);
+        if (root.last === "copy" || root.last === "copyFile" || root.last === "save" || root.last === "portable")
+            root.take(root.last, root.still, root.stickerOnly);
     }
 
 }

@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
+import Quickshell.Io
 import Lithic
 import Ryoku.Ui as RyokuUi
 import Ryoku.Ui.Singletons
@@ -16,22 +18,22 @@ Item {
 
     // the host contract the pages bind to
     property int step: 0
-    property string barStyle: "karuma"
-    property real arrival: 0
-    readonly property int lastStep: steps.length - 1
-    readonly property string socketPath:
-        (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ryoku-shell.sock"
-    readonly property var steps: [
-        { label: I18n.tr("Hello"), next: I18n.tr("Show me around") },
-        { label: I18n.tr("Your bar"), next: I18n.tr("Make it mine") },
-        { label: I18n.tr("Make it yours"), next: I18n.tr("Show the essentials") },
-        { label: I18n.tr("Essentials"), next: I18n.tr("Almost done") },
-        { label: I18n.tr("Done"), next: I18n.tr("Finish") }
-    ]
+    readonly property int count: 6
+    readonly property string subshell: String(barStyleSetting.value || "")
+    property string subshellBusy: ""
+    readonly property string wallpaper: wallpaperState.text().trim()
+    readonly property string design: Lithic.design
+    readonly property string colours: String(coloursSetting.value || "wallpaper")
+    readonly property point pointer: pointerHover.hovered && root.width > 0 && root.height > 0
+        ? Qt.point(root._clamp((pointerHover.point.position.x - root.width / 2) / (root.width / 2)),
+                   root._clamp((pointerHover.point.position.y - root.height / 2) / (root.height / 2)))
+        : Qt.point(0, 0)
+    readonly property bool ambient: (Window.window ? Window.window.active : true) && !Lithic.reduceMotion
+    property real scan: -1
 
-    readonly property var pageNames: ["Hello", "How", "Subshell", "Style", "Keys", "Ready"]
+    readonly property var pageNames: ["Hello", "Subshell", "Wallpaper", "Style", "Keys", "Ready"]
     readonly property var steps: [
-        I18n.tr("Hello"), I18n.tr("How it works"), I18n.tr("Subshell"),
+        I18n.tr("Hello"), I18n.tr("Subshell"), I18n.tr("Wallpaper"),
         I18n.tr("Style"), I18n.tr("Keys"), I18n.tr("Ready")
     ]
     readonly property var nextLabels: [
@@ -82,13 +84,18 @@ Item {
             Spawn.run(argv);
     }
 
+    // the whole desktop, launcher included; Undo may lead back to a bar style, which has only the bar
+    function subshellCommand(id) {
+        return (root.subshellNames[id] ? "shells apply " : "barstyle ") + id;
+    }
+
     function chooseSubshell(id) {
         if (!id || id === root.subshell || root.subshellBusy !== "")
             return;
         const previous = root.subshell;
         const name = root.subshellNames[id] || id;
         root.subshellBusy = id;
-        Bus.run("barstyle " + id, (ok, output, error) => {
+        Bus.run(root.subshellCommand(id), (ok, output, error) => {
             root.subshellBusy = "";
             if (!ok) {
                 root.notify(I18n.tr("Could not switch the subshell"));
@@ -99,24 +106,78 @@ Item {
         });
     }
 
-    function applySettings(line) {
-        try {
-            const frame = JSON.parse(line)
-            const liveStyle = frame && typeof frame.barStyle === "string"
-                ? frame.barStyle : ""
-            if ([
-                "karuma",
-                "orpheus",
-                "sumi",
-                "qsbar",
-                "nomarchy",
-                "kairos",
-                "iris",
-                "python"
-            ].indexOf(liveStyle) >= 0) {
-                barStyle = liveStyle
-            }
-        } catch (e) {
+    function chooseDesign(id) {
+        if (!id || id === Lithic.design)
+            return;
+        const previous = Lithic.design;
+        const label = root.designNames[id] || id;
+        ShellSettings.patch("theme.design", id);
+        root.notify(I18n.tr("Style set to %1").arg(label),
+                    () => ShellSettings.patch("theme.design", previous));
+    }
+
+    function chooseColours(id) {
+        if (!id || id === root.colours)
+            return;
+        const previous = root.colours;
+        root._setColours(id);
+        root.notify(id === "wallpaper" ? I18n.tr("Colours follow your wallpaper") : I18n.tr("Ryoku's colours"),
+                    () => root._setColours(previous));
+    }
+
+    function chooseWallpaper(path) {
+        if (!path || path === root.wallpaper)
+            return;
+        const previous = root.wallpaper;
+        root._setWallpaper(path);
+        root.notify(I18n.tr("Wallpaper changed"), previous ? () => root._setWallpaper(previous) : null);
+    }
+
+    function _setWallpaper(path) {
+        // the tour's own picture joins the library first, so it stays in the list
+        Spawn.run(["ryogami", "wallpaper", path.startsWith(Quickshell.shellDir + "/") ? "import" : "set", path]);
+    }
+
+    // Ryogami owns the choice: writing only its mirror in shell.json lasts until the next wallpaper
+    function _setColours(id) {
+        Spawn.run(["ryogami", "settings", "set", "theme.policy", id]);
+    }
+
+    // one notice at a time: a new one swells in where the last one curls away
+    function notify(text, undoFn) {
+        const previous = root._notice;
+        const card = noticeComponent.createObject(noticeHost, {
+            parent: noticeHost,
+            message: text,
+            actionText: undoFn ? I18n.tr("Undo") : "",
+            undo: undoFn || null
+        });
+        root._notice = card;
+        if (previous)
+            previous.close();
+        card.open();
+    }
+
+    function _clamp(v) {
+        return Math.max(-1, Math.min(1, v));
+    }
+
+    function _show() {
+        const target = root.step;
+        root._slideFrom = Lithic.reduceMotion ? 0 : (target >= root._shownStep ? 14 : -14);
+        root._shownStep = target;
+        pageLoader.setSource(Qt.resolvedUrl("pages/" + root.pageNames[target] + ".qml"), { host: root });
+    }
+
+    onStepChanged: {
+        if (root._started)
+            swap.restart();
+    }
+
+    onAmbientChanged: {
+        if (!root.ambient) {
+            sweep.stop();
+            root.scan = -1;
         }
     }
 
@@ -140,7 +201,16 @@ Item {
     RyokuUi.ShellSetting {
         id: coloursSetting
         path: "theme.colours"
-        fallback: "ryoku"
+        fallback: "wallpaper"
+    }
+
+    // Ryogami writes the wallpaper it shows here
+    FileView {
+        id: wallpaperState
+        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/ryoku-wallpaper"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
     }
 
     HoverHandler {

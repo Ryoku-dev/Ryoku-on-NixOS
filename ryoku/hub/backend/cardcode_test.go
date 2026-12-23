@@ -213,7 +213,6 @@ func setCardMachine(t *testing.T) [8]byte {
 	t.Helper()
 	// Binder tests must never reach Ryoku's gate or a real device key.
 	t.Setenv("RYOKU_TEAM_URL", "http://127.0.0.1:1")
-	t.Setenv("RYOKU_CARDS_URL", "http://127.0.0.1:1")
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	id, err := ownCardID()
@@ -305,8 +304,6 @@ func TestProfileCodeDesignSharesOwnPicture(t *testing.T) {
 	}
 }
 
-// A crop is not a card; a whole card shrunk below the code's resolution says it is too small,
-// so the reader knows to open the full picture rather than ask for another.
 func TestCardCodeRefusesWhatItCannotRead(t *testing.T) {
 	levels, _ := encodeLevels(codedDesign{name: "x"})
 	paper, ink := color.RGBA{18, 12, 0, 255}, color.RGBA{226, 214, 196, 255}

@@ -35,6 +35,9 @@ Item {
         : ProfileStore.get("hero", ({}))
     readonly property string kind: hero.config.kind || "default"
     readonly property bool stock: hero.kind === "default"
+    // The software renderer can load the images but cannot draw their shaders.
+    readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
+    readonly property bool dithered: !hero.software && hero.kind === "custom" && hero.style === "dither"
     // the stock photograph is cut to its marble: whoever sizes the figure by it reads this
     readonly property real stockAspect: 665 / 874
     readonly property string src: hero.config.source || ""
@@ -43,15 +46,7 @@ Item {
         ? Ryodecors.dir + hero.galleryName + (/\.gif$/.test(hero.src) ? ".gif" : ".png") : ""
     // a picture file is rewritten in place when it changes, and Qt would keep showing the one it
     // loaded first: the URL carries the picture's revision so a new one loads
-    readonly property string ownFile: !hero.override && hero.kind === "custom" ? CardMedia.file : hero.tradedMotionFile
-    readonly property string tradedMotionFile: {
-        if (!hero.override || !hero.recordPicture || !/^[0-9a-f]{16}$/.test(hero.tradedId) || hero.cardsStoreRoot.charAt(0) !== "/")
-            return "";
-        var sha = String(hero.override.motionSha || "");
-        var path = String(hero.override.motionFile || "");
-        var base = hero.cardsStoreRoot + "/" + hero.tradedId + "-approved-" + sha;
-        return /^[0-9a-f]{64}$/.test(sha) && (path === base + ".webp" || path === base + ".gif" || path === base + ".png") ? path : "";
-    }
+    readonly property string ownFile: !hero.override && hero.kind === "custom" ? CardMedia.file : ""
     readonly property bool video: /\.(mp4|webm|mkv)$/.test(hero.ownFile)
     readonly property string stillFile: !hero.override && hero.kind === "custom" ? CardMedia.poster : ""
     readonly property bool mayMove: /\.(gif|webp)$/.test(hero.ownFile) || (hero.video && !!Badge.ownBadge)
@@ -119,7 +114,7 @@ Item {
     Item {
         id: framed
         anchors.fill: parent
-        visible: false
+        visible: hero.software && hero.kind === "custom"
         clip: true
         Image {
             id: customImage
@@ -151,7 +146,7 @@ Item {
             when: motion.status === Loader.Ready
             target: motion.item
             property: "url"
-            value: hero.fileUrl(hero.ownFile) + "?v=" + (hero.override ? String(hero.override.motionSha || "") : CardMedia.digest)
+            value: hero.fileUrl(hero.ownFile) + "?v=" + CardMedia.digest
         }
         Binding {
             when: motion.status === Loader.Ready
@@ -170,21 +165,21 @@ Item {
     MultiEffect {
         id: adjusted
         anchors.fill: parent
-        visible: hero.kind === "custom" && hero.style !== "dither"
-        source: framed
+        visible: !hero.software && hero.kind === "custom" && !hero.dithered
+        source: hero.software ? null : framed
         brightness: hero.brightness
         contrast: hero.contrast
         saturation: hero.style === "mono" ? -1 : hero.saturation
     }
     ShaderEffectSource {
         id: adjustedTexture
-        sourceItem: hero.kind === "custom" && hero.style === "dither" ? adjusted : null
+        sourceItem: hero.dithered ? adjusted : null
         hideSource: true
         live: true
     }
     ShaderEffect {
         anchors.fill: parent
-        visible: hero.kind === "custom" && hero.style === "dither"
+        visible: hero.dithered
         property variant src: adjustedTexture
         property color ink: hero.ink
         property color accent: hero.ink
@@ -201,7 +196,7 @@ Item {
     Image {
         id: inked
         anchors.fill: parent
-        visible: false
+        visible: hero.software && hero.kind === "gallery"
         source: hero.kind === "gallery" ? hero.gallerySource : ""
         fillMode: Image.PreserveAspectFit
         sourceSize.width: 1600
@@ -212,8 +207,8 @@ Item {
     }
     MultiEffect {
         anchors.fill: parent
-        visible: hero.kind === "gallery"
-        source: inked
+        visible: !hero.software && hero.kind === "gallery"
+        source: hero.software ? null : inked
         colorization: 1
         colorizationColor: hero.ink
     }

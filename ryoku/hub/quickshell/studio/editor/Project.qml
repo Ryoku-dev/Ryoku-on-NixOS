@@ -13,7 +13,57 @@ QtObject {
 
     property string projectId: ""
     property var data: null
+    // Media stays out of project.json, layer history and editable archives.
+    property var video: null
+    property bool videoLoading: false
+    property bool videoFailed: false
+    property int videoRequest: 0
+    function refreshVideo(value) {
+        if (!arguments.length) {
+            root.loadVideo();
+            return;
+        }
+        ++root.videoRequest;
+        root.videoLoading = false;
+        root.videoFailed = false;
+        root.video = value || null;
+    }
+    function loadVideo(done) {
+        const id = root.projectId;
+        if (!id)
+            return;
+        const request = ++root.videoRequest;
+        root.videoLoading = true;
+        Changes.run(["ryoku-hub", "studio", "video", "get", id], (ok, out, err) => {
+            if (id !== root.projectId || request !== root.videoRequest) {
+                if (done)
+                    done(false);
+                return;
+            }
+            let data = null;
+            try { data = ok && JSON.parse(out); } catch (_) {}
+            const gone = !ok && root.backendReason(out, err) === "this project no longer exists";
+            // A video deleted with its design still blocks sharing; a design without one was only deleted.
+            root.videoFailed = !data && (!gone || root.videoFailed || !!root.video);
+            root.video = data?.revision ? data : null;
+            root.videoLoading = false;
+            if (gone) {
+                // as a save that finds the folder gone: the draft can only become a new design
+                root.autosave.stop();
+                root.conflict = true;
+                root.deleted = true;
+                root.dirty = true;
+                root.error = root.explain("", out, err);
+            } else if (!data)
+                root.error = I18n.tr("The saved video could not be verified. Choose a replacement before sharing.");
+            if (done)
+                done(!!data);
+        }, {timeout: 15000});
+    }
     property var selected: []
+    // Editor views only, never part of a wearable or shared project.
+    property bool previewBack: false
+    property bool previewPin: false
     readonly property bool canUndo: root.undoStack.length > 0
     readonly property bool canRedo: root.redoStack.length > 0
     property bool busy: root.jobs > 0
@@ -35,27 +85,40 @@ QtObject {
 
     // what the project's file held when this window last read or wrote it
     property string diskSum: ""
+    property string outsideSum: ""
+    property bool conflict: false
+    // the project's folder went while this draft was open; only a copy keeps it
+    property bool deleted: false
 
     signal layersChanged()
     signal saved(bool ok)
 
-    // an edit from outside (the ryoku-hub studio commands) shows here as one Undo step; work not
-    // saved yet stays, and is saved over it
+    // Outside edits become one undo step when the draft is clean.
+    // While it is dirty, only the save response can advance its base.
     property FileView watcher: FileView {
         path: root.dir === "" ? "" : root.dir + "/project.json"
-        watchChanges: true
+        // A render uses one project revision from its first frame to its last.
+        watchChanges: !Quickshell.env("RYOKU_STUDIO_JOB")
         printErrors: false
-        onFileChanged: reload()
+        onFileChanged: {
+            reload();
+            if (!root.saving && !root.videoLoading)
+                root.refreshVideo();
+        }
         onLoaded: root.takeOutside(text())
     }
     function takeOutside(written) {
         var sum = Qt.md5(written);
-        if (!root.data || sum === root.diskSum || root.saving)
+        if (!root.data || sum === root.diskSum || !root.watcher.watchChanges)
             return;
-        var first = root.diskSum === "";
-        root.diskSum = sum;
-        if (first || root.dirty || root.jobs > 0)
+        if (root.dirty || root.saving || root.jobs > 0 || root.conflict) {
+            root.outsideSum = sum;
             return;
+        }
+        if (root.diskSum === "") {
+            root.diskSum = sum;
+            return;
+        }
         var next = null;
         try {
             next = JSON.parse(written);
@@ -64,6 +127,8 @@ QtObject {
         }
         if (!root.plainObject(next) || !Array.isArray(next.layers) || !root.plainObject(next.card))
             return;
+        root.diskSum = sum;
+        root.outsideSum = "";
         next.assets = root.plainObject(next.assets) ? next.assets : {};
         root.undoStack = root.undoStack.concat([root.data]).slice(-Studio.LIMITS.undo);
         root.redoStack = [];
@@ -98,6 +163,14 @@ QtObject {
 
     function explain(lead, out, err) {
         var why = root.backendReason(out, err);
+        if (why === "busy")
+            return I18n.tr("This design is already being packed. Wait for it to finish and try again.");
+        if (why === "changed")
+            return I18n.tr("The design changed while it was being drawn. Try again with the latest version.");
+        if (why === "conflict")
+            return I18n.tr("Someone else saved this design. Your changes are still here. Save a copy or reload their version.");
+        if (why === "this project no longer exists")
+            return I18n.tr("This design was deleted elsewhere. Your changes are still here. Save them as a new design.");
         return why === "" ? lead : lead + " " + why;
     }
 
@@ -117,20 +190,24 @@ QtObject {
         return root.dir === "" || !name ? "" : "file://" + root.dir + "/assets/" + name;
     }
 
-    function load(id, done) {
+    function load(id, done, history) {
         root.error = "";
         root.jobs++;
-        Changes.run(["ryoku-hub", "studio", "load", id], function (ok, out, err) {
-            root.jobs--;
+        var draft = root.data;
+        Changes.run(["ryoku-hub", "studio", "load", id, "--with-base"], function (ok, out, err) {
             var parsed = null;
-            if (ok) {
+            var revision = "";
+            if (ok && draft === root.data) {
                 try {
-                    parsed = JSON.parse(out);
+                    var result = JSON.parse(out);
+                    parsed = result.project;
+                    revision = result.md5;
                 } catch (e) {
                     parsed = null;
                 }
             }
-            if (!root.plainObject(parsed) || !Array.isArray(parsed.layers)) {
+            if (!revision || !root.plainObject(parsed) || !Array.isArray(parsed.layers)) {
+                root.jobs--;
                 root.error = root.explain(I18n.tr("This project could not be opened."), out, err);
                 if (done)
                     done(false);
@@ -139,22 +216,34 @@ QtObject {
             if (!root.plainObject(parsed.assets))
                 parsed.assets = {};
             root.autosave.stop();
-            root.diskSum = "";
+            root.diskSum = revision;
+            root.outsideSum = "";
+            root.conflict = false;
+            root.deleted = false;
+            root.previewBack = false;
+            root.previewPin = false;
+            root.video = null;
             root.projectId = id;
             root.data = parsed;
             root.selected = [];
-            root.undoStack = [];
+            root.undoStack = history || [];
             root.redoStack = [];
             root.lastKey = "";
             root.dirty = false;
+            root.watcher.reload();
             root.layersChanged();
-            if (done)
-                done(true);
+            // Only initial load owns an editor job. A watcher recheck after
+            // saving still gates exports but must leave the assistant usable.
+            root.loadVideo(verified => {
+                root.jobDone();
+                if (done)
+                    done(verified);
+            });
         }, { timeout: 15000 });
     }
 
-    function save() {
-        if (!root.data || root.projectId === "")
+    function save(asCopy) {
+        if (!root.data || root.projectId === "" || (root.conflict && !asCopy))
             return;
         root.autosave.stop();
         if (root.saving) {
@@ -164,23 +253,67 @@ QtObject {
         var snapshot = root.data;
         var id = root.projectId;
         root.saving = true;
+        var args = ["ryoku-hub", "studio", "save", id];
+        if (asCopy)
+            args.push("--copy");
+        else if (root.diskSum)
+            args.push("--base", root.diskSum);
         var p = root.writer.createObject(root, {
-            command: ["ryoku-hub", "studio", "save", id],
+            command: args,
             input: JSON.stringify(snapshot)
         });
         p.finished.connect(function (ok, out, err) {
             p.destroy();
             root.saving = false;
-            if (ok && id === root.projectId) {
-                try { root.diskSum = JSON.parse(out).md5 || root.diskSum; } catch (e) {}
-                root.watcher.reload();
+            var res = null;
+            try { res = JSON.parse(out); } catch (e) {}
+            ok = !!(ok && id === root.projectId && res && res.md5 && (!asCopy || res.id));
+            if (!ok && id === root.projectId && res && res.error === "conflict" && res.md5 === root.diskSum) {
+                // the disk holds this window's own newer write (a QML import)
+                root.saveAgain = false;
+                root.save();
+                return;
             }
-            if (ok && id === root.projectId && snapshot === root.data) {
-                root.dirty = false;
+            if (ok) {
+                root.diskSum = res.md5;
+                root.outsideSum = "";
+                root.conflict = false;
+                root.deleted = false;
+                if (asCopy) {
+                    root.projectId = res.id;
+                    // the copy's video: carried with its own path, or dropped
+                    root.loadVideo();
+                }
+                root.dirty = snapshot !== root.data;
                 root.error = "";
-            }
-            if (!ok)
+                const missing = asCopy && res.dropped?.length
+                    ? I18n.tr("Some files were missing from the copy: %1").replace("%1", res.dropped.join(", ")) : "";
+                if (missing && !root.dirty) {
+                    root.load(res.id, loaded => {
+                        if (loaded)
+                            root.error = missing;
+                    });
+                } else if (missing) {
+                    // Edits made during the copy are saved into it now and the notice follows,
+                    // so that save cannot clear it.
+                    root.flushWaiters = root.flushWaiters.concat([saved => {
+                        if (saved)
+                            root.error = missing;
+                    }]);
+                } else if (root.dirty) {
+                    root.autosave.restart();
+                }
+                root.watcher.reload();
+            } else {
+                if (res && (res.error === "conflict" || res.error === "this project no longer exists")) {
+                    root.autosave.stop();
+                    root.outsideSum = res.md5 || root.outsideSum;
+                    root.conflict = true;
+                    root.deleted = res.error !== "conflict";
+                    root.dirty = true;
+                }
                 root.error = root.explain(I18n.tr("Your changes could not be saved."), out, err);
+            }
             var again = root.saveAgain;
             root.saveAgain = false;
             if (ok && (again || (root.dirty && root.flushWaiters.length > 0))) {
@@ -198,6 +331,10 @@ QtObject {
 
     // save now instead of after the autosave delay; done(ok) once the disk holds this state
     function flush(done) {
+        if (root.conflict) {
+            done(false);
+            return;
+        }
         if (!root.dirty && !root.saving) {
             done(true);
             return;
@@ -207,9 +344,37 @@ QtObject {
             root.save();
     }
 
+    // Reload theirs keeps this draft one Undo away, as an outside edit does,
+    // from the moment theirs shows and whatever the video check says
+    function reloadTheirs() {
+        root.load(root.projectId, null, root.undoStack.concat([root.data]).slice(-Studio.LIMITS.undo));
+    }
+
+    // a write of this window's own moves the base it was made on; a conflict
+    // with exactly that write was never someone else's
+    function ownWrite(base, md5) {
+        if (!base || base !== root.diskSum)
+            return;
+        root.diskSum = md5;
+        if (root.conflict && root.outsideSum === md5) {
+            root.conflict = false;
+            root.outsideSum = "";
+            root.error = "";
+        }
+    }
+
+    // an outside write that came during a job is taken once it ends, so it
+    // becomes one undo step under the job's result instead of a conflict
+    function jobDone() {
+        root.jobs--;
+        if (root.jobs === 0 && root.outsideSum !== "")
+            root.takeOutside(root.watcher.text());
+    }
+
     function touched(layersMoved) {
         root.dirty = true;
-        root.autosave.restart();
+        if (!root.conflict)
+            root.autosave.restart();
         if (layersMoved)
             root.layersChanged();
     }
@@ -227,6 +392,8 @@ QtObject {
         root.lastKey = coalesceKey || "";
         root.lastAt = now;
         var layersMoved = next.layers !== root.data.layers;
+        if (layersMoved && next.layers.some(l => !!l.parentPart))
+            next = root.withFields(next, { layers: Studio.releaseParts(next.layers) });
         root.data = next;
         root.touched(layersMoved);
     }
@@ -331,9 +498,10 @@ QtObject {
             group: "",
             motion: []
         };
-        for (var k in s)
+        Object.keys(s).forEach(k => {
             if (k !== "id" && k !== "kind" && k !== "plane" && k !== "name" && s[k] !== undefined)
                 out[k] = s[k];
+        });
         if (kind === "text")
             out.src = "";
         return Studio.clampLayer(out);
@@ -398,7 +566,7 @@ QtObject {
             return [];
         var by = offset === undefined ? 0.03 : offset;
         var taken = root.data.layers.map(l => l.id);
-        var groups = {};
+        var groups = {}, links = {};
         var out = [];
         var fresh = [];
         for (var i = 0; i < root.data.layers.length; i++) {
@@ -414,12 +582,17 @@ QtObject {
                     groups[l.group] = Studio.newId(root.data.layers.map(x => x.group).concat(Object.keys(groups).map(g => groups[g])), "g");
                 copy.group = groups[l.group];
             }
+            links[l.id] = copy.id;
             taken.push(copy.id);
             fresh.push(copy.id);
             out.push(copy);
         }
         if (fresh.length === 0)
             return [];
+        out.forEach(l => {
+            if (fresh.includes(l.id) && links[l.parentPart])
+                l.parentPart = links[l.parentPart];
+        });
         out = out.concat(root.data.layers.slice(out.length - fresh.length));
         root.commit(root.withFields(root.data, { layers: out }), "");
         root.selected = fresh;
@@ -457,6 +630,8 @@ QtObject {
 
     // the art plane a new layer joins: the front one in use that draws its layers as they are
     function homePlane() {
+        if (root.data.card.sticker && root.data.card.sticker.enabled)
+            return "frame";
         for (var i = 3; i > 0; i--) {
             var name = "art" + i, plane = root.data.planes[name] || {};
             if ((plane.blend || "normal") === "normal" && root.data.layers.some(l => l.plane === name && l.visible))
@@ -470,7 +645,7 @@ QtObject {
     function pasteLayers(specs) {
         if (!root.data || !Array.isArray(specs) || root.full(root.data.layers.length + specs.length - 1))
             return 0;
-        var work = root.data, fresh = [], groups = {};
+        var work = root.data, fresh = [], groups = {}, links = {};
         specs.forEach(spec => {
             if (!root.plainObject(spec) || spec.kind === "image" && !(work.assets || {})[spec.src] || spec.kind === "qml" && !(work.qml || {})[spec.src])
                 return;
@@ -479,9 +654,14 @@ QtObject {
                 groups[spec.group] = Studio.newId(work.layers.map(l => l.group).concat(Object.keys(groups).map(g => groups[g])), "g");
             var made = root.makeLayer(Object.assign({}, spec, { x: spec.x + aside, y: spec.y + aside, group: groups[spec.group] || "" }), work);
             work = root.withFields(work, { layers: work.layers.concat([made]) });
+            links[spec.id] = made.id;
             fresh.push(made.id);
         });
         if (fresh.length > 0) {
+            work.layers.forEach(l => {
+                if (fresh.includes(l.id) && l.parentPart)
+                    l.parentPart = links[l.parentPart] || "";
+            });
             root.commit(work, "");
             root.selected = fresh;
         }
@@ -515,11 +695,43 @@ QtObject {
     function setCard(patch, coalesceKey) {
         if (!root.data || !patch)
             return;
+        root.commit(root.withFields(root.data, { card: root.mergedCard(patch) }), coalesceKey || "");
+    }
+
+    function mergedCard(patch) {
         var card = root.data.card || {};
         var next = Object.assign({}, card);
         for (var k in patch)
             next[k] = root.plainObject(patch[k]) && root.plainObject(card[k]) ? Object.assign({}, card[k], patch[k]) : patch[k];
-        root.commit(root.withFields(root.data, { card: next }), coalesceKey || "");
+        return next;
+    }
+
+    // depth and cloud run with --patch: they answer the layers to add after the
+    // one to hide, picture entries and card fields, and never write the project.
+    // One undo step here, saved against this window's base like any edit
+    function applyPatch(id, out) {
+        var res = null;
+        try {
+            res = JSON.parse(out);
+        } catch (e) {
+        }
+        if (id !== root.projectId || !root.data || !root.plainObject(res))
+            return false;
+        var fresh = Array.isArray(res.layers) ? res.layers : [];
+        var layers = root.data.layers.slice();
+        var at = res.hide ? layers.findIndex(l => l.id === res.hide) : layers.length - 1;
+        if (res.hide && at < 0 || layers.length + fresh.length > Studio.LIMITS.layers)
+            return false;
+        if (res.hide)
+            layers[at] = Object.assign({}, layers[at], { visible: false });
+        var work = root.withFields(root.data, {
+            card: root.mergedCard(root.plainObject(res.card) ? res.card : {}),
+            assets: Object.assign({}, root.data.assets, root.plainObject(res.assets) ? res.assets : {})
+        });
+        for (var i = 0; i < fresh.length; i++)
+            layers.splice(at + 1 + i, 0, root.makeLayer(fresh[i], root.withFields(work, { layers: layers })));
+        root.commit(root.withFields(work, { layers: layers }), "");
+        return true;
     }
 
     // a ready set of colours; effects wearing the old accent follow it
@@ -561,7 +773,7 @@ QtObject {
     // brings a file into the project and adds it as a layer: a picture, decoded, or the reader's
     // own QML, copied and run on this machine only. `at` may hold the plane and the centre for
     // it; callback(answer) gets the backend's answer, or null when it could not be added
-    function importFile(path, callback, at) {
+    function importFile(path, callback, at, cover) {
         var done = callback || function () {};
         if (!root.data || root.projectId === "" || root.full(root.data.layers.length)) {
             done(null);
@@ -576,7 +788,7 @@ QtObject {
         // drawings stay sharp at any size, so an SVG comes in as pasted markup does
         if (/\.svg$/i.test(file)) {
             Changes.run(["cat", "--", file], function (ok, out, err) {
-                root.jobs--;
+                root.jobDone();
                 if (!ok) {
                     root.error = root.explain(I18n.tr("That file could not be added."), "", err);
                     done(null);
@@ -592,8 +804,10 @@ QtObject {
             }, { timeout: 15000 });
             return;
         }
-        Changes.run(["ryoku-hub", "studio", "import", id, file], function (ok, out, err) {
-            root.jobs--;
+        var args = ["ryoku-hub", "studio", "import", id, file];
+        if (!/\.qml$/i.test(file))
+            args.push("--file-only");
+        Changes.run(args, function (ok, out, err) {
             var res = null;
             if (ok) {
                 try {
@@ -602,6 +816,9 @@ QtObject {
                     res = null;
                 }
             }
+            if (res && res.qml && id === root.projectId)
+                root.ownWrite(res.base, res.md5);
+            root.jobDone();
             if (!res || !res.asset && !res.qml) {
                 root.error = root.explain(I18n.tr("That file could not be added."), out, err);
                 done(null);
@@ -613,7 +830,8 @@ QtObject {
             }
             var withFile = res.qml ? root.withQml(res) : root.withPicture(res);
             var base = file.replace(/^.*\//, "").replace(/\.[^.]*$/, "");
-            var made = root.makeLayer(Object.assign({ plane: root.homePlane(), name: base }, at || {},
+            const layout = cover && res.asset ? Studio.framePicture(at.plane, res, true) : {};
+            var made = root.makeLayer(Object.assign({ plane: root.homePlane(), name: base }, at || {}, layout,
                 res.qml ? { kind: "qml", src: res.qml } : { kind: "image", src: res.asset }), withFile);
             root.commit(root.withFields(withFile, { layers: withFile.layers.concat([made]) }), "");
             root.selected = [made.id];
@@ -659,7 +877,7 @@ QtObject {
         });
         p.finished.connect(function (ok, out, err) {
             p.destroy();
-            root.jobs--;
+            root.jobDone();
             var res = null;
             if (ok) {
                 try {

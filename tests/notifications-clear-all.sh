@@ -8,7 +8,8 @@
 # server on a private session bus, fills the history with 100 messages, and
 # times the call the Clear all button makes. It then replaces one notification
 # in place under a new app name and icon, and checks the card's group heading
-# and icon follow, which only works through the card's signal watches.
+# and icon follow, which only works through the card's signal watches. Last, the
+# sender closes that message, and the history must keep it until it is dismissed.
 #
 #   bash tests/notifications-clear-all.sh
 set -euo pipefail
@@ -19,7 +20,7 @@ mkdir -p "$tmp/imports/Ryoku" "$tmp/bin" "$tmp/home" "$tmp/config" "$tmp/state" 
 chmod 700 "$tmp/runtime"
 # Offscreen there is no compositor behind Quickshell's WindowManager, so the
 # copy of Ryoku.Ui gets a Wm that reports one output with nothing fullscreen.
-cp -r "$root/ryoku/ui" "$tmp/imports/Ryoku/Ui"
+cp -R "$root/ryoku/ui" "$tmp/imports/Ryoku/Ui"
 cat > "$tmp/imports/Ryoku/Ui/Singletons/Wm.qml" <<'EOF'
 pragma Singleton
 import Quickshell
@@ -58,6 +59,10 @@ env -u WAYLAND_DISPLAY -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u NIRI_SOCKET 
         grep -a 'PROBE:' "$tmp/output" || tail -20 "$tmp/output"
         exit 1
     }
+if grep -aE 'NotificationsCard.qml.*TypeError' "$tmp/output"; then
+    echo "FAIL: the card read a notification that was already closed"
+    exit 1
+fi
 if grep -qa 'FAIL:' "$tmp/output" || ! grep -qa 'PASS:' "$tmp/output"; then
     grep -a 'PROBE:' "$tmp/output"
     exit 1

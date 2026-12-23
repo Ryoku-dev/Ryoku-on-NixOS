@@ -85,10 +85,10 @@ func TestPictureFileLimitBeforeRead(t *testing.T) {
 func TestClipboardLimitKillsWriter(t *testing.T) {
 	bin := t.TempDir()
 	// An endless real child exercises the kill-and-reap path without the live clipboard.
-	if err := os.WriteFile(filepath.Join(bin, "wl-paste"), []byte("#!/bin/sh\nexec /usr/bin/yes x\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "wl-paste"), []byte("#!/bin/sh\nexec yes x\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	start := time.Now()
 	if _, err := cardPicture("--clipboard"); !errors.Is(err, errPictureTooLarge) {
 		t.Fatalf("oversized clipboard: %v", err)
@@ -132,7 +132,7 @@ func TestStoredCardCannotOverridePictureOrWords(t *testing.T) {
 	// an untrusted saved card is left out, and the rest of the binder still opens
 	only := func(why string) {
 		t.Helper()
-		view, err := listCards(false)
+		view, err := listCards()
 		if err != nil || len(view.Cards) != 1 || view.Cards[0].ID != other.ID {
 			t.Fatalf("%s: %+v (%v)", why, view.Cards, err)
 		}
@@ -143,7 +143,7 @@ func TestStoredCardCannotOverridePictureOrWords(t *testing.T) {
 	if err := os.WriteFile(path, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	view, err := listCards(false)
+	view, err := listCards()
 	cards := view.Cards
 	if err != nil || len(cards) != 2 || cards[0].Name != "friend" && cards[1].Name != "friend" || cards[0].Name == "\u202eevil" || cards[1].Name == "\u202eevil" {
 		t.Fatalf("unsafe stored words: %+v (%v)", cards, err)

@@ -1,11 +1,16 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtTest as Testing
 import Quickshell
 import Lithic
 import Ryoku.Ui.Singletons
 import "Singletons"
 import "components"
+import "components/about" as About
+// The probe loads through qs: rather than Studio’s file: URL. Let Quickshell
+// discover the types normally resolved by SceneView’s relative file imports.
+import "components/about/scenes" as Scenes
 import "studio"
 import "studio/panels"
 
@@ -32,6 +37,45 @@ ShellRoot {
         const found = find(parent, it => it.visible && (prop !== "toggled" || it instanceof Toggle) && prop in it && it.Accessible.name === label);
         check(found, "missing " + label);
         return found;
+    }
+    Component {
+        id: traded
+        About.TradingCard {
+            sceneFocused: true
+            showPrint: true
+            wearsLive: false
+            cardsStoreRoot: Quickshell.env("HOME")
+        }
+    }
+    Component {
+        id: pocket
+        About.BinderCard {
+            width: 248
+            cardsStoreRoot: Quickshell.env("HOME")
+            showPrint: true
+        }
+    }
+    function checkPrint(studio) {
+        const sticker = { enabled:true, back:false, pinMoved:true, pinX:.1, pinY:.1, pinStyle:"halo" };
+        const scene = { preset:"print", sticker, reveal:"none", pinAccent:"#ffae34" };
+        const badge = { role:"tester" };
+        const entry = { id:"0011223344556677", printRev:"abcde0123456", hero:{}, hw:{ threads:4, ramGb:8, refresh:60, width:1920 },
+            name:"Test", epithet:"", scene, levels:[[0],[1],[2]], badge, signed:true, verified:true, badgeCheck:"ok", style:"stand" };
+        const card = traded.createObject(studio, { traded:entry });
+        check(card.posterOnly && !card.stickerItem.visible && !card.badgePinItem, "poster contains its code and cannot borrow a signed record's badge");
+        card.traded = Object.assign({}, entry, { scene:Object.assign({}, scene, { loopMs:2000 }), scenePin:badge });
+        check(!card.posterOnly && card.stickerItem.visible && card.classic, "animated print restores the front code independently of the signed style");
+        check(card.badgePinItem && !card.badgePinItem.sample && card.pinBadge.role === "tester", "device-verified print gets its pin");
+        check(card.badgePinItem.badgeSpec.accent === scene.pinAccent, "the pin keeps the maker's colour");
+        const thumb = pocket.createObject(studio, { entry: card.traded });
+        const poster = find(thumb, it => it instanceof About.TradingCard);
+        check(thumb.rim > 0 && poster.badgePinItem && !poster.portableScene, "grid frames a verified print and keeps its pin without running a scene");
+        thumb.showPrint = false;
+        check(thumb.rim === 0 && !poster.badgePinItem, "classic cards keep their own frame");
+        thumb.destroy();
+        card.traded = Object.assign({}, entry, { scene:Object.assign({}, scene, { sticker:Object.assign({}, sticker, { back:true }), loopMs:2000 }) });
+        check(!card.badgePinItem && !card.stickerItem.visible, "switching editions clears the pin and respects the back");
+        card.destroy();
     }
     // the canvas as a pointer and the keys drive it, on a design of its own
     function canvas(studio) {
@@ -97,6 +141,61 @@ ShellRoot {
         check(project.layer(first).color === "#00ff88", "layers in the card's accent follow it");
         check(control(studio, "Use on my card", "put").enabled, "the design can be worn");
     }
+    function preview(studio) {
+        const stage = find(studio, it => "penPoints" in it && "hitAt" in it);
+        const project = stage.project;
+        const original = project.data;
+        project.setCard({ sticker: { enabled: true, back: true, details: false, large: false, finish: "orbit" }, scene: { preset: "mesh" } }, "");
+        const selection = project.selected.join();
+        const before = JSON.stringify(project.data);
+        stage.playing = false;
+        stage.focusPlane = "art0";
+        studio.togglePreview();
+        const card = find(studio, it => it.visible && it.enabled && it.worldShown && "navigateScene" in it);
+        check(card && stage.playing && !studio.editing, "Preview exposes an interactive whole card");
+        const view = find(card, it => "meshEdited" in it && "pan" in it);
+        check(view && view.interactive, "Preview accepts scene gestures");
+        check(events.keyClick(Qt.Key_Right, 0, 1) && view.pan > 0, "Preview arrows turn the camera");
+        const previousTool = stage.tool;
+        events.keyClick(Qt.Key_Space, 0, 1);
+        events.keyClick(Qt.Key_T, 0, 1);
+        events.keyClick(Qt.Key_A, Qt.ControlModifier, 1);
+        check(stage.playing && stage.tool === previousTool && !project.selected.length, "Preview ignores editor shortcuts");
+        const moved = view.mesh.points.slice();
+        if (view.fallback) {
+            // The software renderer uses a still. Exercise the same release
+            // signal without pretending the still has draggable handles.
+            moved[0] = view.mesh.shift(moved[0], .1, .1);
+            view.mesh.local = moved;
+            view.meshEdited(moved);
+        } else {
+            const pan = view.pan;
+            const drag = (x, y, dx, dy) => {
+                events.mousePress(view, x, y, Qt.LeftButton, 0, 1);
+                events.mouseMove(view, x + dx, y + dy, 10, Qt.LeftButton, 0);
+                events.mouseRelease(view, x + dx, y + dy, Qt.LeftButton, 0, 1);
+            };
+            drag(view.width / 2, view.height / 2, 70, 85);
+            events.mouseWheel(view, view.width / 2, view.height / 2, 0, 0, 0, 120, 1);
+            check(view.pan !== pan && view.pinch > 1, "Preview receives camera drag and zoom");
+            const p = view.mesh.projected[0];
+            drag(p.x * view.width, p.y * view.height, 60, 35);
+            check(view.mesh.local && view.mesh.local[0].x !== moved[0].x, "Preview receives mesh gestures");
+            moved[0] = view.mesh.local[0];
+        }
+        check(JSON.stringify(project.data) === before, "Preview mesh drag left the design untouched");
+        studio.togglePreview();
+        check(!stage.playing && stage.focusPlane === "art0" && project.selected.join() === selection,
+            "Preview restores selection, playback and plane focus");
+        stage.focusPlane = "";
+        stage.playing = true;
+        const editView = find(stage.cardItem, it => "meshEdited" in it && "pan" in it);
+        check(editView && !editView.mesh.local && editView.pan === 0, "Preview leaves no temporary camera or mesh state");
+        editView.meshEdited(moved);
+        check(project.data.card.scene.mesh[0].x === moved[0].x, "editing a mesh still updates its design");
+        stage.playing = false;
+        project.data = original;
+    }
     property int sizeIndex: 0
     function run() {
         const studio = windowBody.item;
@@ -110,6 +209,10 @@ ShellRoot {
                 const width = sizes[sizeIndex - 1];
                 const card = find(studio, it => "scaleTo" in it && "crown" in it);
                 check(card && card.visible && card.width > 0 && card.x >= 0 && card.x + card.width <= width + 1, "card bounds at " + width);
+                const world = find(card, it => "pan" in it && "tap" in it);
+                const rim = find(card, it => it.part === "card" && it.visible && it.strokeWidth > 0);
+                check(world && world.preset === "pond" && world.interactive, "Home accepts scene input before ambient playback at " + width);
+                check(rim && rim.width === card.width && rim.height === card.height, "Home fits the frame to the scene at " + width);
                 check(toggle.x >= 0, "toggle bounds at " + width);
             }
             if (sizeIndex < sizes.length) {
@@ -159,33 +262,66 @@ ShellRoot {
         check(ProfileStore.get("text.name", "") === "Private fixture", "name applied");
         editor.setHero({kind: "custom", style: "dither"}, "test picture");
         studio.go("adjust");
+        const originalWidth = studio.width;
+        studio.width = 960;
+        for (const [label, prop] of [["Look", "select"], ["Frame", "select"], ["Zoom", "from"]]) {
+            const choice = control(studio, label, prop);
+            const row = find(studio, it => it.visible && it instanceof SettingRow && it.title === label);
+            const start = choice.mapToItem(row, 0, 0).x;
+            check(row && start >= 0 && start + choice.width <= row.width + 1, label + " fits the picture panel at laptop width");
+        }
+        Badge.live = { id:"0123456789ab", dir:Quickshell.env("HOME") };
+        const classic = find(studio, it => it.visible && it instanceof About.TradingCard);
+        check(editor.covered && classic && !classic.wearsLive && !classic.design, "a worn design cannot hide the picture being adjusted");
+        studio.go("current");
+        const active = find(studio, it => it.visible && it instanceof About.TradingCard);
+        check(active && active.wearsLive && active.sceneInteractive && !studio.projectsStarted, "current shows the Home card without loading an unrelated project");
+        studio.go("adjust");
+        Badge.live = null;
+        studio.width = originalWidth;
         const ink = control(studio, "Ink the dark parts", "toggled");
         ink.click();
         check(ink.checked && ProfileStore.get("hero.invert", false), "invert ink");
         control(studio, "Frame", "select").select(1);
         check(ProfileStore.get("hero.fit", false), "whole picture");
-        studio.sections.forEach((name, i) => {
+        studio.sections.forEach(name => {
             studio.go(name);
             const place = studio.places.findIndex(p => p.sections.indexOf(name) >= 0);
             check(studio.section === name && rail.currentIndex === place, "section " + name);
-            check(editor.showing === (i > 1), "editor lifecycle " + name);
-            if (i > 1)
+            const editing = ["picture", "adjust", "words", "layout", "badge", "share"].includes(name);
+            check(editor.showing === editing, "editor lifecycle " + name);
+            if (editing)
                 check(editor.tab === name, "tab " + name);
+            if (name === "share") {
+                const panel = find(studio, it => it.visible && it instanceof About.ShareImages);
+                check(panel && panel.exporter && panel.exporter.forceMoving, "Share uses the card renderer even for still designs");
+                const choices = () => ["Share PNG", "Share GIF", "Legacy sticker"]
+                    .filter(label => find(panel, it => it.visible && it instanceof SettingRow && it.title === label));
+                check(choices().join() === "Share PNG,Share GIF", "only two local image formats on Share");
+                panel.free = true;
+                control(panel, "Advanced", "clicked").click();
+                check(choices().join() === "Share PNG,Share GIF,Legacy sticker", "only the standalone sticker joins them under Advanced");
+                panel.advanced = false;
+            }
         });
-        rail.destinationTriggered(0, null);
+        function visit(section) {
+            rail.destinationTriggered(studio.places.findIndex(p => p.sections[0] === section), null);
+        }
+        visit("current");
+        check(studio.section === "current" && !editor.showing, "Your card always opens the active card");
+        visit("design");
         check(studio.section === "design", "Design opens on the canvas");
-        rail.destinationTriggered(3, null);
-        check(studio.section === "submit", "another place opens where it was left");
+        visit("share");
+        check(studio.section === "share", "another place opens where it was left");
         studio.go("nowhere/else");
-        check(studio.section === "submit", "unknown sections change nothing");
+        check(studio.section === "share", "unknown sections change nothing");
         studio.go("design");
+        checkPrint(studio);
         canvas(studio);
+        preview(studio);
         studio.togglePreview();
         studio.go("layout");
         check(!studio.previewing && editor.shownView === "home", "left preview");
-        studio.publishToFriends("/tmp/probe-pack");
-        const submit = find(studio, it => "submissionPath" in it && "chooseDesign" in it);
-        check(editor.tab === "submit" && submit && submit.submissionPath === "/tmp/probe-pack" && !submit.rights, "review before sharing");
         check(!Changes.failures().length, "writes succeeded");
 
         let removed = false;
@@ -219,6 +355,7 @@ ShellRoot {
 
         Item {
             id: host
+            Testing.TestEvent { id: events }
             anchors.fill: parent
             readonly property Item overlayItem: host
             readonly property string sizeClass: "expanded"

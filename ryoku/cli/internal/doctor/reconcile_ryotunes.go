@@ -50,7 +50,7 @@ type appReconcileSpec struct {
 func reconcileRyotunes(checkOnly bool) recResult {
 	if sys.NixBackend() {
 		bin := filepath.Join(sys.Xdg("XDG_BIN_HOME", ".local/bin"), "ryotunes")
-		if !sys.Has("ryotunes") {
+		if nixExecutable("ryotunes") == "" {
 			return okRes(i18n.T("ryotunes not installed"))
 		}
 		return reconcileRyotunesNixOS(checkOnly, bin, staleUserRyotunes(bin), nil, nil)
@@ -324,7 +324,7 @@ func reconcileRyotunesNixOS(
 	problems []string,
 	fixes []string,
 ) recResult {
-	available := sys.Has("ryotunes")
+	available := nixExecutable("ryotunes") != ""
 	if !available {
 		problems = append(problems, i18n.T("ryotunes is not available from the active NixOS generation"))
 		fixes = append(fixes, i18n.T("rebuild the NixOS configuration with Ryoku enabled"))

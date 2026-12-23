@@ -20,20 +20,25 @@ import (
 //go:embed studioguide/*.md
 var studioGuides embed.FS
 
-var studioGuideOrder = []string{"start", "layers", "motion", "qml", "share", "submit", "card"}
+var studioGuideOrder = []string{"start", "interactive", "agent", "layers", "motion", "qml", "share", "card"}
 
 const studioUsage = `Card Studio: design the system card. Answers are JSON; a failed command answers {"error": "..."}.
 
-  ryoku-hub studio guide [start|layers|motion|qml|share|submit|card]   how to use all of this
+  ryoku-hub studio guide [start|interactive|agent|layers|motion|qml|share|card]   how to use all of this
   ryoku-hub studio schema                        every setting, its range and its choices
+  ryoku-hub studio mcp [--project ID] [--private] [--scope card|selection|ask] [--selected id,id]   serve these as tools over MCP on stdio
 
 Designs
   ryoku-hub studio list
   ryoku-hub studio templates
   ryoku-hub studio create [--name N] [--template T | --from-worn]
-  ryoku-hub studio load|duplicate|delete <id>
+  ryoku-hub studio export-project <id> <file.ryokuproject>     save editable layers and art, without QML
+  ryoku-hub studio import-project <file.ryokuproject>          open a new editable copy
+  ryoku-hub studio load <id> [--with-base]
+  ryoku-hub studio duplicate|delete <id>
   ryoku-hub studio rename <id> <name>
-  ryoku-hub studio save <id> < project.json      the whole project at once
+  ryoku-hub studio save <id> [--base md5] < project.json   refuse a changed base
+  ryoku-hub studio save <id> --copy [--name N] < project.json   recover a draft with its assets
 
 Settings and layers
   ryoku-hub studio get <id> [path]               as in card.palette.ink or layers.l5f32.x
@@ -44,18 +49,29 @@ Settings and layers
   ryoku-hub studio update <id> <layer,layer|all> key=value...
   ryoku-hub studio remove <id> <layer,layer|all>
   ryoku-hub studio order <id> <layer> front|back|forward|backward
-  ryoku-hub studio import <id> <picture or .qml file>
+  ryoku-hub studio import <id> <picture or .qml file> [--file-only]   file only for pictures
+  ryoku-hub studio video inspect <id> <local-video>           prepare a private preview, up to 60 seconds
+  ryoku-hub studio video set <id> <poster-ms> <revision>      use this video and cover frame
+  ryoku-hub studio video get <id>                             read its dimensions, sound and size
+  ryoku-hub studio video remove|cancel <id> <revision>        restore the design or discard a preview
+  ryoku-hub studio music inspect <id> <local-song>            preview the waveform privately
+  ryoku-hub studio music set <id> <start-ms> <length-ms> [revision]   attach a 5 to 60 second clip
+  ryoku-hub studio music get <id>                             read a saved clip
+  ryoku-hub studio music remove|cancel <id> [revision]        remove a clip or discard a preview
+  ryoku-hub studio depth install | <id> <layer> cutout|map|parallax|lasso [x,y,1 x,y,0 ...] [--patch]
+  ryoku-hub studio cloud <id> <points.ply> [--patch]   import up to 4096 XYZ or XYZRGB points
   ryoku-hub studio paste <id> --add [--plane NAME] [--mode auto|layers|picture] < pasted text
 
 Look and use
-  ryoku-hub studio check <id>                    can it be submitted, and what to change
-  ryoku-hub studio render <id> <file.png|file.gif> [--at SECONDS] [--plane NAME]
+  ryoku-hub studio check <id>                    can it become a design pack, and what to change
+  ryoku-hub studio render <id> <file.png|file.gif|file.webp|file.ryokucard> [--at SECONDS] [--front] [--plane NAME|sticker] [--base md5] [--copy]
+  ryoku-hub studio render <id> <file.webp> [--plane NAME] [--base md5]   one loop of the face (or one plane) as a lossy animated WebP
   ryoku-hub studio wear <id>                     this machine's card draws the design, live
   ryoku-hub studio unwear
   ryoku-hub studio worn
   ryoku-hub studio open <id> [section]           open it in Card Studio
-  ryoku-hub studio pack <id>                     the design pack a submission sends
-  ryoku-hub studio submit <id>                   pack it and open Submit, where a person confirms`
+  ryoku-hub studio pack <id>                     the design pack, saved to a folder or zip
+  ryoku-hub studio card-file <id> <out.ryocard>  a sealed card file; its QR text is in the answer`
 
 func studioCLI(args []string, stdin io.Reader) (any, error) {
 	ok := map[string]bool{"ok": true}
@@ -64,6 +80,24 @@ func studioCLI(args []string, stdin io.Reader) (any, error) {
 	switch args[0] {
 	case "help", "--help", "-h":
 		return studioText(studioUsage), nil
+	case "export-project":
+		if len(rest) != 2 {
+			return usage("export-project <id> <file.ryokuproject>")
+		}
+		return studioExportProject(rest[0], rest[1])
+	case "import-project":
+		if len(rest) != 1 {
+			return usage("import-project <file.ryokuproject>")
+		}
+		return studioImportProject(rest[0])
+	case "cloud":
+		patch := len(rest) == 3 && rest[2] == "--patch"
+		if len(rest) != 2 && !patch {
+			return usage("cloud <id> <points.ply> [--patch]")
+		}
+		return studioCloud(rest[0], rest[1], patch)
+	case "depth":
+		return studioDepth(rest)
 	case "guide":
 		topic := studioGuideOrder[0]
 		if len(rest) > 0 {
@@ -160,16 +194,25 @@ func studioCLI(args []string, stdin io.Reader) (any, error) {
 		}
 		return studioCheck(rest[0])
 	case "render":
+		const renderUsage = "render <id> <file.png|file.gif|file.webp|file.ryokucard> [--at SECONDS] [--front] [--plane NAME] [--base md5] [--copy]"
 		if len(rest) < 2 {
-			return usage("render <id> <file.png|file.gif> [--at SECONDS] [--plane NAME]")
+			return usage(renderUsage)
 		}
 		fs := flag.NewFlagSet("studio render", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
 		at, plane := fs.Float64("at", 0, ""), fs.String("plane", "", "")
+		front := fs.Bool("front", false, "")
+		copyFile := fs.Bool("copy", false, "")
+		var base string
+		fs.Func("base", "", func(value string) error {
+			var err error
+			base, err = studioBase(value)
+			return err
+		})
 		if err := fs.Parse(rest[2:]); err != nil || fs.NArg() != 0 {
-			return usage("render <id> <file.png|file.gif> [--at SECONDS] [--plane NAME]")
+			return usage(renderUsage)
 		}
-		return studioExport(rest[0], rest[1], *plane, *at)
+		return studioExport(rest[0], rest[1], *plane, *at, *front, base, *copyFile)
 	case "pack":
 		if len(rest) != 1 {
 			return usage("pack <id>")
@@ -189,11 +232,6 @@ func studioCLI(args []string, stdin io.Reader) (any, error) {
 			return usage("open <id> [section]")
 		}
 		return ok, studioOpenWindow(rest[0], append(rest[1:], "design")[0])
-	case "submit":
-		if len(rest) != 1 {
-			return usage("submit <id>")
-		}
-		return studioSubmit(rest[0])
 	}
 	return nil, fmt.Errorf("unknown studio command %q; ryoku-hub studio help lists them", args[0])
 }
@@ -210,30 +248,6 @@ func studioOpenWindow(id, section string) error {
 		return fmt.Errorf("Card Studio did not open: %s", strings.TrimSpace(string(out)))
 	}
 	return nil
-}
-
-// studioSubmit goes as far as a program may: the pack is drawn and checked, then the studio opens
-// at Submit, where the person signs in and confirms the rights, the rules and the review
-func studioSubmit(id string) (any, error) {
-	check, err := studioCheck(id)
-	if err != nil {
-		return nil, err
-	}
-	if !check.CanSubmit {
-		return check, nil
-	}
-	packed, err := studioPack(id)
-	if err != nil {
-		return nil, err
-	}
-	if !packed.OK {
-		return packed, nil
-	}
-	if err = studioOpenWindow(id, "submit"); err != nil {
-		return nil, err
-	}
-	return map[string]any{"ok": true, "pack": packed.Pack, "stored": packed.Stored, "limit": packed.Limit,
-		"next": "Card Studio is open at Submit. The person whose card this is signs in there, confirms the three statements and sends it; nothing has been sent yet."}, nil
 }
 
 type studioLibraryItem struct {
@@ -368,14 +382,14 @@ func studioTemplates() ([]studioTemplate, error) {
 		if err != nil {
 			return nil, err
 		}
-		moves := slices.ContainsFunc(p.Layers, func(l studioLayer) bool { return len(l.Motion) > 0 })
+		moves := p.Card.Scene.Preset != "" || slices.ContainsFunc(p.Layers, func(l studioLayer) bool { return len(l.Motion) > 0 })
 		out = append(out, studioTemplate{ID: id, Name: p.Name, Moves: moves, Thumb: strings.TrimSuffix(file, ".json") + ".png"})
 	}
 	return out, nil
 }
 
 // studioReadTemplate reads a ready-made design. Templates hold library shapes and words only, so
-// nothing has to be copied with them and any of them can be submitted
+// nothing has to be copied with them
 func studioReadTemplate(id string) (studioProject, error) {
 	if !studioGroupPattern.MatchString(id) || id == "" {
 		return studioProject{}, fmt.Errorf("unknown template %q", id)
@@ -400,7 +414,7 @@ type studioProblem struct {
 	Fix     string `json:"fix"`
 }
 type studioCheckResult struct {
-	CanSubmit  bool            `json:"canSubmit"`
+	CanPack    bool            `json:"canPack"`
 	Problems   []studioProblem `json:"problems"`
 	Notes      []string        `json:"notes"`
 	Pixels     int64           `json:"pixels"`
@@ -422,8 +436,8 @@ func studioMoves(p studioProject, plane string) (drawn, moves bool) {
 	return drawn, moves
 }
 
-// studioCheck says before anything is drawn whether a project can become a submission. The pack
-// itself is checked again when it is made, by the same checks the server runs
+// studioCheck says before anything is drawn whether a project can become a design pack. The pack
+// itself is checked again when it is made
 func studioCheck(id string) (studioCheckResult, error) {
 	r := studioCheckResult{Problems: []studioProblem{}, Notes: []string{}, PixelLimit: designPixelLimit, Frames: map[string]int{}}
 	p, _, err := studioLoad(id)
@@ -434,7 +448,7 @@ func studioCheck(id string) (studioCheckResult, error) {
 	most, art := int64(0), false
 	for _, plane := range slices.Sorted(maps.Keys(studioPlaneSizes)) {
 		drawn, moves := studioMoves(p, plane)
-		if !drawn {
+		if !drawn && !(plane == "background" && p.Face == "" && p.Card.Sticker.Enabled && p.Card.Scene.Preset != "" && p.Card.Scene.Preset != "print") {
 			continue
 		}
 		frames := 1
@@ -469,14 +483,16 @@ func studioCheck(id string) (studioCheckResult, error) {
 	if len(r.Frames) == 0 {
 		problem("nothing is drawn on any plane", "add a layer with studio add, or start from a template")
 	}
+	if p.Card.Sticker.Enabled {
+		r.Notes = append(r.Notes, "share the original PNG or .ryokucard for interaction")
+	}
 	if p.Face != "" {
-		r.Notes = append(r.Notes, "the card's own QML face stays on this machine; a submission uses Ryoku's card with these planes, colours and words")
+		r.Notes = append(r.Notes, "the card's own QML face stays on this machine; a design pack holds Ryoku's card with these planes, colours and words")
 	}
 	if slices.ContainsFunc(p.Layers, func(l studioLayer) bool { return l.Kind == "qml" && l.Visible }) {
-		r.Notes = append(r.Notes, "QML layers are sent as the pictures they draw over one loop; the QML itself never leaves this machine")
+		r.Notes = append(r.Notes, "QML layers pack as the pictures they draw over one loop; the QML itself stays on this machine")
 	}
-	r.Notes = append(r.Notes, "a person must hold the rights to every picture, font and word, keep it safe for work, and confirm that themselves")
-	r.CanSubmit = len(r.Problems) == 0
+	r.CanPack = len(r.Problems) == 0
 	return r, nil
 }
 
@@ -498,8 +514,22 @@ func studioSchema() any {
 	}
 	keys := func(m map[string]bool) []string { return slices.Sorted(maps.Keys(m)) }
 	return map[string]any{
+		"capabilities": []string{"save-base", "save-copy", "save-copy-missing", "import-file-only", "render-base", "render-copy", "pack-lease", "depth-patch", "cloud-patch", "render-webp"},
 		"project": map[string]string{
 			"name": "1..24 characters", "loop": "1..6 seconds, what every motion repeats in", "face": "a .qml file of the project that draws the whole card on this machine; unset to go back",
+			"card.scene.preset": strings.Join(scenePresets, " | ") + " (enable Free canvas first)",
+			"card.scene.finish": strings.Join(sceneFinishes, " | "), "card.scene.filter": strings.Join(sceneFilters, " | "),
+			"card.scene.yaw": "-60..60 degrees", "card.scene.pitch": "-25..25 degrees", "card.scene.zoom": "0.75..1.4, ignored in dragon (fixed camera distance, drag to orbit 360 degrees)",
+			"card.scene.night": "true for night lighting", "card.scene.wind": "-1..1, zero is automatic",
+			"card.scene.amount": "0..1 motion", "card.scene.strength": "0..1 surface intensity", "card.scene.grain": "0..1 cell size",
+			"card.scene.mood": "noir, tide, ember or signal",
+			"card.scene.mesh": "four {color,x,y,toX,toY} stops in 0..1", "card.scene.foilMask": "spot, rim or ink",
+			"card.scene.spotX": "0..1", "card.scene.spotY": "0..1", "card.scene.radius": "0..1",
+			"card.scene.reveal": "rise, turn or none", "card.sticker.back": "put the code on the reverse",
+			"card.sticker.pinX": "0..1", "card.sticker.pinY": "0..1", "card.sticker.pinMoved": "use the custom pin location",
+			"card.sticker.pinStyle": "seal, halo, crest", "card.sticker.pinSize": "0.6..1.4",
+			"card.sticker.finish": "foil (default), prism, orbit or plain",
+			"card.sticker.color":  "#rrggbb, optional trim colour", "card.sticker.enabled": "true for a free layout with a movable system code", "card.sticker.x": "0..1, left to right", "card.sticker.y": "0..1, top to bottom", "card.sticker.large": "true for larger cells", "card.sticker.details": "true for name and hardware",
 			"card.palette.ink": "#rrggbb, words", "card.palette.accent": "#rrggbb", "card.palette.plate": "#rrggbb, the card itself", "card.palette.rim": "#rrggbb, edges",
 			"card.words.tagline": "0..36 characters", "card.words.epithet": "0..12 characters",
 			"card.badge.title": "0..12 characters", "card.badge.kanji": "0..4 characters", "card.badge.accent": "#rrggbb",
@@ -518,12 +548,18 @@ func studioSchema() any {
 			"mask": "a library shape an image or qml layer shows through", "motion": "up to 3, as preset:amount:speed:phase with commas between, or JSON; none clears",
 			"text": "0..160 characters, line breaks allowed", "font": strings.Join(keys(studioFonts), "|"), "family": "an installed font's name instead", "weight": "100..900",
 			"italic": "true|false", "align": "left|center|right", "spacing": "-0.2..1, between letters as a share of their size",
-			"path": "SVG path data starting with M, in a box of 1000 by 1000", "stroke": "0 fills the path, else a line 1..400 thousandths of the plane wide",
+			"textPath":     "lay words along one SVG contour in 1000 by 1000, empty for a straight line",
+			"pivotX":       "0..1, horizontal rotation anchor, defaults to 0.5",
+			"pivotY":       "0..1, vertical anchor for motion=puppet or another rotation, defaults to 0.5",
+			"parentPart":   "layer ID on the same plane whose rotation and travel this part follows, empty to release",
+			"pixelPerfect": "true for nearest-neighbour scaling of bitmap images and pixel animations",
+			"pathTo":       "single SVG contour for motion=morph:1:1:0, same open or closed form as path, amount 0..1",
+			"path":         "SVG path data starting with M, in a box of 1000 by 1000", "stroke": "0 fills the path, else a line 1..400 thousandths of the plane wide",
 		},
 		"planes": planes, "kinds": keys(studioKinds), "motions": keys(studioPresets),
 		"motionRanges": map[string]string{"amount": "0..2", "speed": "1..4 whole turns a loop", "phase": "0..1"},
-		"effects":      keys(submissionEffects),
+		"effects":      keys(designEffectIDs),
 		"limits": map[string]any{"layers": studioLayerLimit, "pictures": studioAssetLimit, "qmlBytes": studioQMLLimit, "framesPerSecond": studioFPS,
-			"submission": map[string]any{"pixels": designPixelLimit, "storedBytes": designZipLimit, "contrast": 4.5}},
+			"pack": map[string]any{"pixels": designPixelLimit, "storedBytes": designZipLimit, "contrast": 4.5}},
 	}
 }

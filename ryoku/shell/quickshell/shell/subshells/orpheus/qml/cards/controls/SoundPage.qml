@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import shell.services
 import "../../kit" as K
+import Ryoku.Ui.Singletons
 
 Item {
     id: page
@@ -21,6 +22,7 @@ Item {
     readonly property var outputs: (Audio.outputs || []).filter(Audio.alive)
     readonly property var inputs: (Audio.inputs || []).filter(Audio.alive)
     readonly property var streams: (Audio.streams || []).filter(Audio.alive)
+    readonly property real scrollbarGutter: page.card && page.card.scrollable ? K.Style.s3 : 0
 
     function setVolume(audio, value) {
         if (!audio)
@@ -50,7 +52,7 @@ Item {
 
         icon: Audio.nodeIcon(node)
         title: Audio.nodeLabel(node)
-        subtitle: activeDevice ? (input ? "Current input" : "Current output") : ""
+        subtitle: activeDevice ? (input ? I18n.tr("Current input") : I18n.tr("Current output")) : ""
         selected: activeDevice
         onClicked: {
             if (input)
@@ -73,29 +75,29 @@ Item {
         required property var audio
         required property string iconOn
         required property string iconOff
+        readonly property bool silent: !control.audio || control.audio.muted || control.audio.volume <= 0
 
         spacing: K.Style.s2
+
+        K.IconButton {
+            id: muteButton
+            anchors.verticalCenter: parent.verticalCenter
+            variant: "plain"
+            icon: control.silent ? control.iconOff : control.iconOn
+            toggled: !!control.audio && control.audio.muted
+            enabled: control.audio !== null
+            onClicked: page.toggleMute(control.audio)
+        }
 
         K.Slider {
             id: volumeSlider
             anchors.verticalCenter: parent.verticalCenter
             width: Math.max(0, control.width - muteButton.width - control.spacing)
             value: control.audio ? control.audio.volume : 0
-            icon: !control.audio || control.audio.muted || control.audio.volume <= 0
-                ? control.iconOff : control.iconOn
             valueText: Math.round(value * 100) + "%"
             enabled: control.audio !== null
             onMoved: value => page.setVolume(control.audio, value)
             onCommitted: value => page.setVolume(control.audio, value)
-        }
-
-        K.IconButton {
-            id: muteButton
-            anchors.verticalCenter: parent.verticalCenter
-            icon: control.audio && control.audio.muted ? control.iconOff : control.iconOn
-            toggled: !!control.audio && control.audio.muted
-            enabled: control.audio !== null
-            onClicked: page.toggleMute(control.audio)
         }
     }
 
@@ -113,7 +115,7 @@ Item {
             width: parent.width
             image: Audio.streamIcon(streamRow.stream)
             title: Audio.streamName(streamRow.stream)
-            subtitle: streamRow.audio && streamRow.audio.muted ? "Muted" : "Application"
+            subtitle: streamRow.audio && streamRow.audio.muted ? I18n.tr("Muted") : I18n.tr("Application")
             divider: streamRow.divider
         }
 
@@ -131,7 +133,7 @@ Item {
     Column {
         id: content
 
-        width: parent.width
+        width: Math.max(0, parent.width - page.scrollbarGutter)
         spacing: K.Style.s4
 
         Column {
@@ -140,7 +142,7 @@ Item {
 
             K.Label {
                 width: parent.width
-                text: "Output"
+                text: I18n.tr("Output")
                 role: "micro"
             }
 
@@ -166,7 +168,7 @@ Item {
             K.Label {
                 visible: page.outputs.length === 0
                 width: parent.width
-                text: "No output devices"
+                text: I18n.tr("No output devices")
                 role: "body"
                 tone: "variant"
             }
@@ -178,7 +180,7 @@ Item {
 
             K.Label {
                 width: parent.width
-                text: "Input"
+                text: I18n.tr("Input")
                 role: "micro"
             }
 
@@ -204,7 +206,7 @@ Item {
             K.Label {
                 visible: page.inputs.length === 0
                 width: parent.width
-                text: "No input devices"
+                text: I18n.tr("No input devices")
                 role: "body"
                 tone: "variant"
             }
@@ -217,7 +219,7 @@ Item {
 
             K.Label {
                 width: parent.width
-                text: "Applications"
+                text: I18n.tr("Applications")
                 role: "micro"
             }
 

@@ -33,6 +33,7 @@ REQUIRED = {
     "ryoku-hyperion-umbriel",
     "ryoku-hyperion-runtime-integrity",
     "ryoku-hyperion-cli-lithic",
+    "ryoku-hyperion-card-studio",
     "ryoku-sddm-theme-apply",
     "ryoku-bridge-command-ownership",
     "ryoku-installer-tui",

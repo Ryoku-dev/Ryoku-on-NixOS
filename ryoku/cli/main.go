@@ -37,6 +37,7 @@ import (
 	"os"
 
 	"ryoku-cli/internal/agentdesktop"
+	"ryoku-cli/internal/browserext"
 	"ryoku-cli/internal/doctor"
 	"ryoku-cli/internal/importer"
 	"ryoku-cli/internal/keyboard"
@@ -102,7 +103,13 @@ func main() {
 	case "profile":
 		os.Exit(profile.UserMain(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	case "apps":
+		if len(os.Args) == 3 && os.Args[2] == "offer-ryoni" {
+			err = doctor.OfferRyoni()
+			break
+		}
 		os.Exit(ryokuapps.Main(os.Args[2:], os.Stdout, os.Stderr))
+	case "browser":
+		err = browserext.OnSystemBrowser(os.Args[2:], os.Stdout, false)
 	case "version", "--version", "-v":
 		err = updater.Version(os.Args[2:])
 	case "reload":
@@ -165,7 +172,10 @@ func usage() {
 		nixUsage()
 		return
 	}
-	fmt.Print(i18n.T("Usage: ryoku <command>\n\n  update         update Ryoku packages/channel commits, redeploy and reload\n  update --system  the same, plus the host distribution package upgrade\n  update --wait  wait for an in-progress channel build/source check\n  update --force update despite an in-progress build/source check\n  update -v      stream full raw update output instead of the summary\n  update --gui   run the update in the background, driven from Ryoku Hub\n  track <chan>   NixOS: stable|unstable; packages: stable|unstable|v<tag>; --source builds a checkout\n  rollback       list releases/snapshots; --to <tag> moves back to a release; [id] guides snapshot restore\n  snapshots      list snapper snapshots\n  status         show channel, installed/latest version, pending changes and snapshots\n  version        print version/commit information (--pretty, --branch)\n  materialize    compose the Ryoku base config into ~/.config while preserving overrides\n  reset [path]   drop a user_edits override (no path: all, -y skips confirmation)\n  owner <path>   classify config ownership (--json, --map)\n  reload         restart the shell and reload the compositor\n  wm <cmd>       provider-backed window-manager controls\n  host <cmd>     internal host abstraction used by scripts and the Hub\n  bind <cmd>     set/reset/list keybindings\n  bar <cmd>      add/remove/move/show/hide/list/configure bar modules\n  deploy         DEV ONLY: deploy from a repository checkout\n  recovery       last-resort reset/redeploy recovery path\n  doctor         converge system/config drift (--check, --explain)\n  verify         report whether this box matches its configured release/channel\n  debug          print a shareable diagnostic bundle\n  keyring        show or configure GNOME keyring sign-in unlock\n  security-key   enroll and wire a FIDO2/U2F security key for PAM\n  import <path>  import existing config with conflict resolution (--undo)\n  plugin <cmd>   create/validate/add/remove/share shell plugins\n  help           show this help\n"))
+	fmt.Print(i18n.T("Usage: ryoku <command>\n\n  update         update the Ryoku packages (or channel commits), redeploy, reload\n  update --system  the same, plus your distribution's package upgrade\n  update --wait wait for a channel build or source check to finish\n  update --force  update despite an in-progress build or source check\n  update -v      the same, streaming the full raw output instead of the summary\n  update --gui   run the update in the background, driven from Ryoku Settings\n  track <chan>   packages: stable|unstable|v<tag>; add --source to build from a checkout\n  rollback       list releases and snapshots; --to <tag> moves back to a release; [id] guides a snapshot restore\n  status         show channel, installed/latest version, pending changes, snapshot count\n  channel        show the effective update channel; --json for machine-readable output\n  profile        status|scope|reset|check|first-run|session-stop|lay ...\n  apps           list [--json]: Ryoku's own apps, installed and latest versions\n  version        <version> [<commit>]; --pretty -> <version> · <commit>, --branch -> channel\n  owner          <path>... [--json] | --map: classify config ownership\n  vault          status|refresh|wire|unwire|path|migrate|repo-index ...\n  materialize    (internal) compose immutable base + user_edits into ~/.config\n  doctor         converge drift (--check reports only; --explain shows every reconciler)\n  wm             list|status|caps|config|act ... (provider-backed window-manager seam)\n  host           internal host abstraction used by scripts and Ryoku Settings\n  bind            set|reset <action> <chord>; list [--json]\n  plugin          new|validate|add|remove|share ...\n  bar             add|remove|move|show|hide|list|settings|position|form ...\n  help           show this help\n"))
+	fmt.Print(i18n.T("  secureboot      status|enable|disable: start this machine with Secure Boot on\n"))
+	fmt.Print(i18n.T("  agent           discover and use the local desktop through the agent CLI\n"))
+	fmt.Print(i18n.T("  browser         status|install|remove firefox|zen: the signed Ryoku add-on for system browsers\n"))
 }
 
 func die(format string, a ...any) {
