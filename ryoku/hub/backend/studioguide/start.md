@@ -1,5 +1,8 @@
 # Designing a system card
 
+For playable cards, run `ryoku-hub studio guide interactive`. Assistants can
+follow `ryoku-hub studio guide agent` for complete command examples.
+
 A design is a project: colours, words, effects and up to 64 layers on seven
 planes of a 630 by 880 card. Everything the Card Studio window can set, these
 commands can set. Answers are JSON. An open window shows a change at once, and
@@ -13,11 +16,13 @@ its Undo takes it back.
     ryoku-hub studio set <id> card.palette.accent=#ff7a1a loop=3
     ryoku-hub studio library --search "flame"           # shapes and icons
     ryoku-hub studio add <id> icon src=game/flame plane=art2 color=accent motion=flicker
-    ryoku-hub studio render <id> /tmp/card.png          # look at it
+    ryoku-hub studio render <id> /tmp/art.png --plane art2   # look at a plane
     ryoku-hub studio wear <id>                          # on this machine's card
 
-Draw it and look at the picture after every few changes; a list of numbers
-does not show whether a design reads. `studio schema` lists every setting with
+Draw a plane and look at it after every few changes; a list of numbers does
+not show whether a design reads. A whole card (`studio render <id> card.png`)
+shows the card's ID, your profile and system specs: open it yourself, and never
+send it to an assistant or upload it. `studio schema` lists every setting with
 its range.
 
 ## The planes, back to front
@@ -45,4 +50,4 @@ nine tenths. A design's art takes the place of the reader's own picture.
 - One or two slow motions. Everything moving at once reads as noise.
 - Effects (`card.effects.foil.strength=0.4`) are finishing touches: one or two.
 
-More: `studio guide layers`, `motion`, `qml`, `share`, `submit`, `card`.
+More: `studio guide layers`, `motion`, `qml`, `share`, `card`.

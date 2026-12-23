@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,12 +11,10 @@ import (
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
-	"image/png"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 )
@@ -56,31 +55,37 @@ type cardHardware struct {
 }
 
 type binderCard struct {
-	ID            string           `json:"id"`
-	Added         time.Time        `json:"added"`
-	Name          string           `json:"name"`
-	Tagline       string           `json:"tagline"`
-	Epithet       string           `json:"epithet"`
-	Hero          cardHero         `json:"hero"`
-	HW            cardHardware     `json:"hw"`
-	Levels        [][]int          `json:"levels"`
-	Badge         *badgeView       `json:"badge"`
-	Design        *badgeCardDesign `json:"design"`
-	Verified      bool             `json:"verified"`
-	BadgeCheck    string           `json:"badgeCheck"`
-	DesignError   string           `json:"designError,omitempty"`
-	Signed        bool             `json:"signed"`
-	Publication   string           `json:"publication,omitempty"`
-	ApprovalState string           `json:"approvalState,omitempty"`
-	// Record is "live" for the owner's verified record from Ryoku's card service, "kept" for the
-	// last one verified after the service let it go, and empty for the shared picture alone
-	Record        string `json:"record"`
-	RecordUpdated int64  `json:"recordUpdated"`
-	// Style is the built-in card style of a badge-verified record; a shared picture is classic
-	Style string `json:"style,omitempty"`
-	// StandName is a badge-verified record's own name for the Stand; Tagline then holds the
-	// record's whole motto rather than the card code's first 20 bytes of it
-	StandName string `json:"standName,omitempty"`
+	// A sealed card file from cardfile accept: its pictures are the box's own, never a picture it holds.
+	Sealed      bool     `json:"sealed,omitempty"`
+	Poster      string   `json:"poster,omitempty"`
+	Loop        string   `json:"loop,omitempty"`
+	AuthorKey   string   `json:"authorKey,omitempty"`
+	RenderError string   `json:"renderError,omitempty"`
+	Editions    []string `json:"editions,omitempty"`
+	// Full artwork from the shared picture, always separate from signed data.
+	Scene         *studioScene `json:"scene,omitempty"`
+	StickerProof  []byte       `json:"stickerProof,omitempty"`
+	SceneSticker  bool         `json:"sceneSticker,omitempty"`
+	SceneOriginal bool         `json:"sceneOriginal,omitempty"`
+	SceneCreator  string       `json:"sceneCreator,omitempty"`
+	SceneSigned   bool         `json:"sceneSigned,omitempty"`
+	ScenePin      *badgeView   `json:"scenePin,omitempty"`
+	SceneArtRev   string       `json:"sceneArtRev,omitempty"`
+	SceneLevels   [][]int      `json:"sceneLevels,omitempty"`
+	PrintRev      string       `json:"printRev,omitempty"`
+	VideoRev      string       `json:"videoRev,omitempty"`
+	MusicRev      string       `json:"musicRev,omitempty"`
+	ID            string       `json:"id"`
+	Added         time.Time    `json:"added"`
+	Name          string       `json:"name"`
+	Tagline       string       `json:"tagline"`
+	Epithet       string       `json:"epithet"`
+	Hero          cardHero     `json:"hero"`
+	HW            cardHardware `json:"hw"`
+	Levels        [][]int      `json:"levels"`
+	Badge         *badgeView   `json:"badge"`
+	Verified      bool         `json:"verified"`
+	BadgeCheck    string       `json:"badgeCheck"`
 }
 
 func cardsDir() string {
@@ -103,20 +108,22 @@ func cardPicture(path string) ([]byte, error) {
 	if path != "--clipboard" {
 		return readPictureFile(path)
 	}
-	for _, kind := range []string{"image/png", "image/jpeg", "image/gif"} {
+	// A file manager can offer the signed attachment alongside a re-encoded
+	// preview. Only accept one local file, never a network URL.
+	list, err := readLimitedCommand(exec.Command("wl-paste", "--no-newline", "--type", "text/uri-list"), 64<<10)
+	if err == nil {
+		if path, ok := clipboardFile(string(list)); ok {
+			return readPictureFile(path)
+		}
+	}
+	// Prefer the full GIF over an application's flattened PNG preview.
+	for _, kind := range []string{"image/gif", "image/png", "image/jpeg"} {
 		raw, err := readLimitedCommand(exec.Command("wl-paste", "--no-newline", "--type", kind), maxPictureBytes)
 		if err == nil && len(raw) > 0 {
 			return raw, nil
 		}
 		if errors.Is(err, errPictureTooLarge) {
 			return nil, err
-		}
-	}
-	// a moving card is copied as its file, since chat apps play only a file they receive
-	list, err := readLimitedCommand(exec.Command("wl-paste", "--no-newline", "--type", "text/uri-list"), 64<<10)
-	if err == nil {
-		if path, ok := clipboardFile(string(list)); ok {
-			return readPictureFile(path)
 		}
 	}
 	return nil, fmt.Errorf("the clipboard holds no picture: %w", errNoCardCode)
@@ -147,6 +154,10 @@ func addCard(path string) (binderCard, error) {
 }
 
 func importCard(path string, scan bool) (binderCard, error) {
+	return collectCard(path, scan, editionChoice{})
+}
+
+func collectCard(path string, scan bool, choice editionChoice) (binderCard, error) {
 	var entry binderCard
 	raw, err := cardPicture(path)
 	if err != nil {
@@ -156,7 +167,11 @@ func importCard(path string, scan bool) (binderCard, error) {
 	if err != nil {
 		return entry, errors.Join(errNoCardCode, err)
 	}
-	_, d, err := readCard(img)
+	gift, err := readCardImage(raw, img, choice.id != "")
+	if gift.img == nil {
+		return entry, err
+	}
+	img, d, sticker, scene, art := gift.img, gift.design, gift.sticker, gift.scene, gift.art
 	if scan && (errors.Is(err, errNoCardCode) || errors.Is(err, errSmallCardCode)) {
 		img, d, err = scanCard(img)
 	}
@@ -182,20 +197,54 @@ func importCard(path string, scan bool) (binderCard, error) {
 	}
 	jsonPath := filepath.Join(dir, entry.ID+".json")
 	imagePath := filepath.Join(dir, entry.ID+".png")
-	if old, err := readBoundedFile(jsonPath, 64<<10); err == nil {
-		var previous binderCard
+	artPath := filepath.Join(dir, entry.ID+".scene.png")
+	var previous binderCard
+	if old, err := readBoundedFile(jsonPath, 96<<10); err == nil {
 		if err := json.Unmarshal(old, &previous); err != nil {
 			return binderCard{}, err
+		}
+		// Keep old Ryoku formats readable, but don't let an unsigned print
+		// impersonate a device and displace its authenticated edition.
+		if previous.SceneSticker && len(gift.packet) == 0 && choice.id == "" {
+			return binderCard{}, errStickerSignature
 		}
 		entry.Added = previous.Added
 	} else if !os.IsNotExist(err) {
 		return binderCard{}, err
 	}
-	var picture bytes.Buffer
-	switch d.kind {
-	case 1:
+	// Upgrade an old frame-only collection to its full original in place.
+	if choice.id == "" && previous.SceneSticker && entry.ID == previous.ID && bytes.Equal(gift.packet, previous.StickerProof) && len(gift.packet) > 0 {
+		if old, ok := previousSticker(imagePath, previous.PrintRev, gift.packet); ok && !old.full {
+			previous.PrintRev = ""
+		}
+	}
+	var picture []byte
+	switch {
+	case sticker:
+		print, err := pngBytes(img)
+		if err != nil {
+			return binderCard{}, err
+		}
+		picture = gift.media.embed(print)
+		if len(picture) > maxPictureBytes {
+			return binderCard{}, errPictureTooLarge
+		}
+		switch gift.media.kind {
+		case videoChunk:
+			entry.VideoRev = pictureRev(gift.media.body)
+		case musicChunk:
+			entry.MusicRev = pictureRev(gift.media.body)
+		}
+		entry.PrintRev = pictureRev(picture)
+		entry.Scene = scene
+		entry.creditSticker(gift.packet)
+		entry.StickerProof = gift.packet
+		if len(art) > 0 {
+			entry.SceneArtRev = pictureRev(art)
+		}
+	case d.kind == 1:
 		entry.Hero = cardHero{Kind: "gallery", Source: d.gallerySrc + ".png"}
-	case 2:
+	case d.kind == 2:
 		// Only the visible window travels with the card, never the original photo.
 		s := float64(img.Bounds().Dx()) / cardW
 		r := image.Rect(int(float64(windowRect.Min.X)*s), int(float64(windowRect.Min.Y)*s),
@@ -206,31 +255,34 @@ func importCard(path string, scan bool) (binderCard, error) {
 		if !ok {
 			return binderCard{}, errNoCardCode
 		}
-		if err := png.Encode(&picture, sub.SubImage(r)); err != nil {
+		picture, err = pngBytes(sub.SubImage(r))
+		if err != nil {
 			return binderCard{}, err
 		}
-		entry.Hero = cardHero{Kind: "custom", File: imagePath, Rev: pictureRev(picture.Bytes())}
+		entry.Hero = cardHero{Kind: "custom", File: imagePath, Rev: pictureRev(picture)}
 	}
-	s, err := binderPullAdded(entry.ID)
-	if err != nil {
-		return binderCard{}, err
-	}
-	if slices.Contains(s.Erased, entry.ID) {
-		return binderCard{}, fmt.Errorf("its owner deleted this card, so it can't be added")
-	}
-	if s.Checked == 0 {
-		entry.BadgeCheck = "offline"
+	if choice.id != "" && (entry.ID != choice.id || entry.PrintRev != choice.rev || pictureRev(raw) != choice.rev || previous.ID != entry.ID || !validPictureRev(previous.PrintRev) || choice.discard != "" && previous.PrintRev != choice.discard) {
+		return binderCard{}, errors.New("edition does not match this card")
 	}
 	encoded, err := json.Marshal(entry)
 	if err != nil {
 		return binderCard{}, err
 	}
-	before, err := snapshotFiles(jsonPath, imagePath)
+	if info, e := os.Lstat(artPath); e == nil && (!info.Mode().IsRegular() || info.Size() > maxSceneArtBytes) {
+		return binderCard{}, errScenePrint
+	} else if e != nil && !os.IsNotExist(e) {
+		return binderCard{}, e
+	}
+	before, err := snapshotFiles(jsonPath, imagePath, artPath)
 	if err != nil {
 		return binderCard{}, err
 	}
-	if entry.Hero.Kind == "custom" {
-		err = atomicWrite(imagePath, picture.Bytes(), 0o644)
+	backup, err := retainPrint(&entry, previous, choice)
+	if err != nil {
+		return binderCard{}, err
+	}
+	if entry.PrintRev != "" || entry.Hero.Kind == "custom" {
+		err = atomicWrite(imagePath, picture, 0o644)
 	} else {
 		err = os.Remove(imagePath)
 		if os.IsNotExist(err) {
@@ -238,12 +290,43 @@ func importCard(path string, scan bool) (binderCard, error) {
 		}
 	}
 	if err == nil {
+		if len(art) > 0 {
+			err = atomicWrite(artPath, art, 0o644)
+		} else {
+			err = removeIfPresent(artPath)
+		}
+	}
+	if err == nil {
 		err = atomicWrite(jsonPath, encoded, 0o644)
 	}
 	if err != nil {
-		return binderCard{}, errors.Join(err, before.restore())
+		// If restoring the active files fails, retain the recoverable print.
+		restoreErr := before.restore()
+		if backup != "" && restoreErr == nil {
+			err = errors.Join(err, removeIfPresent(backup))
+		}
+		return binderCard{}, errors.Join(err, restoreErr)
 	}
-	return recordEnrichCard(entry, s, s.team()), nil
+	if entry.PrintRev != "" {
+		_ = removeIfPresent(editionPath(entry.ID, entry.PrintRev))
+		if choice.discard != "" {
+			_ = removeIfPresent(editionPath(entry.ID, choice.discard))
+		}
+	}
+	list, ok := binderBadges()
+	result := binderEnrichCard(entry, list, ok)
+	result.StickerProof = nil
+	return result, nil
+}
+
+// Capture the signed name before a newer record can replace the display
+// name. Rebuild credit from the verified packet on every Binder read.
+func (entry *binderCard) creditSticker(packet []byte) {
+	if len(packet) != 0 {
+		entry.SceneSticker = true
+		entry.SceneOriginal = bytes.HasPrefix(packet, []byte(playableMagic))
+		entry.SceneCreator = entry.Name
+	}
 }
 
 func entryForDesign(d codedDesign, levels [][]int) binderCard {
@@ -260,7 +343,7 @@ func entryForDesign(d codedDesign, levels [][]int) binderCard {
 	}
 }
 
-// storedCards reads the binder as shared, before any record from Ryoku's card service
+// storedCards reads the binder as shared, before the team badge list is applied
 func storedCards() ([]binderCard, error) {
 	cards := []binderCard{}
 	files, err := os.ReadDir(cardsDir())
@@ -270,12 +353,13 @@ func storedCards() ([]binderCard, error) {
 	if err != nil {
 		return nil, err
 	}
+	editions := editionIndex(files)
 	// a saved card that can't be trusted is left out on its own: the rest of the binder still opens
 	for _, file := range files {
 		if !file.Type().IsRegular() || !strings.HasSuffix(file.Name(), ".json") || !validCardID(strings.TrimSuffix(file.Name(), ".json")) {
 			continue
 		}
-		raw, err := readBoundedFile(filepath.Join(cardsDir(), file.Name()), 64<<10)
+		raw, err := readBoundedFile(filepath.Join(cardsDir(), file.Name()), 96<<10)
 		if err != nil {
 			continue
 		}
@@ -289,21 +373,38 @@ func storedCards() ([]binderCard, error) {
 		}
 		safe := entryForDesign(d, entry.Levels)
 		safe.Added = entry.Added
-		if d.kind == 1 {
+		if entry.PrintRev == "" && d.kind == 1 {
 			safe.Hero = cardHero{Kind: "gallery", Source: d.gallerySrc + ".png"}
 		}
-		if d.kind == 2 {
+		if d.kind == 2 || entry.PrintRev != "" {
 			expected, err := filepath.Abs(filepath.Join(cardsDir(), entry.ID+".png"))
-			if err != nil || entry.Hero.File != expected {
+			if err != nil || (entry.PrintRev == "" && entry.Hero.File != expected) {
 				continue
 			}
 			info, err := os.Lstat(expected)
 			if err != nil || !info.Mode().IsRegular() {
 				continue
 			}
-			safe.Hero = cardHero{Kind: "custom", File: expected}
-			if validPictureRev(entry.Hero.Rev) {
-				safe.Hero.Rev = entry.Hero.Rev
+			if entry.PrintRev != "" {
+				if !validPictureRev(entry.PrintRev) {
+					continue
+				}
+				safe.PrintRev = entry.PrintRev
+				safe.Editions = printRevisions(editions[entry.ID], entry.PrintRev)
+				safe.Scene, safe.SceneArtRev = storedScene(entry)
+				if safe.Scene != nil {
+					safe.creditSticker(entry.StickerProof)
+					if safe.SceneOriginal && validPictureRev(entry.VideoRev) {
+						safe.VideoRev = entry.VideoRev
+					} else if safe.SceneOriginal && validPictureRev(entry.MusicRev) {
+						safe.MusicRev = entry.MusicRev
+					}
+				}
+			} else {
+				safe.Hero = cardHero{Kind: "custom", File: expected}
+				if validPictureRev(entry.Hero.Rev) {
+					safe.Hero.Rev = entry.Hero.Rev
+				}
 			}
 		}
 		cards = append(cards, safe)
@@ -311,15 +412,40 @@ func storedCards() ([]binderCard, error) {
 	return cards, nil
 }
 
+// A missing or changed overlay should leave the complete still on display.
+func storedScene(entry binderCard) (*studioScene, string) {
+	if entry.Scene == nil || entry.Scene.Preset == "" || !entry.Scene.Sticker.Enabled || validateStudioScene(*entry.Scene) != nil {
+		return nil, ""
+	}
+	if (entry.Scene.LoopMS != 0 || entry.Scene.Parallax != nil) && entry.SceneArtRev == "" && !(entry.SceneSticker && entry.Scene.Builtin != "" && entry.Scene.Parallax == nil) {
+		return nil, ""
+	}
+	var art []byte
+	if entry.SceneArtRev != "" {
+		var err error
+		art, err = readBoundedFile(filepath.Join(cardsDir(), entry.ID+".scene.png"), maxSceneArtBytes)
+		if err != nil || !validPictureRev(entry.SceneArtRev) || pictureRev(art) != entry.SceneArtRev {
+			return nil, ""
+		}
+	}
+	if (entry.SceneSticker || len(entry.StickerProof) > 0) && !storedStickerMatches(entry, art) {
+		return nil, ""
+	}
+	return entry.Scene, entry.SceneArtRev
+}
+
 func removeCard(id string) error {
 	if !validCardID(id) {
 		return fmt.Errorf("invalid card id: %s", id)
+	}
+	if err := removePrefixed(cardsDir(), id+"-edition-"); err != nil {
+		return err
 	}
 	// the approved animation's hero files carry their digest, so every one of them goes
 	if err := removePrefixed(cardsDir(), id+"-approved-"); err != nil {
 		return err
 	}
-	for _, ext := range []string{".json", ".png", "-record.png", "-record.sha"} {
+	for _, ext := range []string{".json", ".png", ".scene.png", "-record.png", "-record.sha"} {
 		if err := os.Remove(filepath.Join(cardsDir(), id+ext)); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -332,12 +458,52 @@ func removeCard(id string) error {
 	if err := removePrefixed(cache, "animation-"+id+"-"); err != nil {
 		return err
 	}
+	if err := removePrefixed(cache, "card-video-"+id+"-"); err != nil {
+		return err
+	}
+	if err := removePrefixed(cache, "card-audio-"+id+"-"); err != nil {
+		return err
+	}
 	for _, ext := range []string{".json", ".jpg"} {
 		if err := os.Remove(filepath.Join(cache, "record-"+id+ext)); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 	}
 	return nil
+}
+
+// copyCard hands a card file this machine already made to the clipboard without touching its
+// bytes: cards copy <file>. A GIF, a .ryokucard and a PNG carrying a proof go out as one
+// persistent file offered as text/uri-list, because a chat app plays an attachment and Binder
+// reads the proof off the exact file. A plain PNG has no proof to lose, so its pixels go to the
+// clipboard as image/png.
+func copyCard(args []string) error {
+	if len(args) != 2 {
+		return errors.New("cards copy needs one card file")
+	}
+	raw, err := readPictureFile(args[1])
+	if err != nil {
+		return err
+	}
+	switch ext := strings.ToLower(filepath.Ext(args[1])); ext {
+	case ".gif", ".ryokucard", ".png":
+		if ext != ".png" || hasPNGProof(raw) {
+			err = copyCardFile("Ryoku-"+rand.Text()+ext, raw)
+		} else {
+			cmd := exec.Command("wl-copy", "--type", "image/png")
+			cmd.Stdin = bytes.NewReader(raw)
+			var out []byte
+			if out, err = readLimitedCommand(cmd, 64<<10); err != nil {
+				err = fmt.Errorf("wl-copy: %v: %s", err, bytes.TrimSpace(out))
+			}
+		}
+	default:
+		err = errors.New("cards copy takes a .png, a .gif or a .ryokucard")
+	}
+	if err != nil {
+		return err
+	}
+	return printJSON(map[string]bool{"copied": true})
 }
 
 // removePrefixed deletes the files in dir whose names start with prefix
@@ -362,9 +528,20 @@ func removePrefixed(dir, prefix string) error {
 
 func runCards(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("cards needs add|scan|render|list|refresh|remove")
+		return fmt.Errorf("cards needs add|scan|render|list|refresh|edition|music|video|copy|remove")
 	}
 	switch args[0] {
+	case "copy":
+		return copyCard(args)
+	case "video", "music":
+		if len(args) != 3 {
+			return errors.New("card playback needs a card id and media revision")
+		}
+		path, err := playCardMedia(args[1], args[2], args[0] == "video")
+		if err != nil {
+			return err
+		}
+		return printJSON(map[string]string{"source": path})
 	case "add", "scan":
 		if len(args) != 2 {
 			return fmt.Errorf("cards %s needs a picture path or --clipboard", args[0])
@@ -374,21 +551,35 @@ func runCards(args []string) error {
 			return err
 		}
 		return printJSON(entry)
-	case "list", "refresh":
+	case "list":
 		if len(args) != 1 {
-			return fmt.Errorf("cards list|refresh takes no arguments")
+			return fmt.Errorf("cards list takes no arguments")
 		}
-		// refresh asks no sooner than list, except that a badge holder's may spend an early refresh
-		view, err := listCards(args[0] == "refresh")
+		view, err := listCards()
 		if err != nil {
 			return err
 		}
 		return printJSON(view)
+	case "edition":
+		discard := ""
+		if len(args) == 5 && args[3] == "--discard-current" && validPictureRev(args[4]) {
+			discard = args[4]
+		} else if len(args) != 3 {
+			return errors.New("cards edition needs a card id and print revision [--discard-current REV]")
+		}
+		entry, err := chooseEdition(args[1], args[2], discard)
+		if err != nil {
+			return err
+		}
+		return printJSON(entry)
 	case "render":
 		return renderCard(args[1:])
 	case "remove":
+		if len(args) == 3 && args[2] == "--sealed" {
+			return removeSealedCard(args[1])
+		}
 		if len(args) != 2 {
-			return fmt.Errorf("cards remove needs a card id")
+			return fmt.Errorf("cards remove needs a card id, and --sealed for a card file")
 		}
 		return removeCard(args[1])
 	default:

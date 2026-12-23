@@ -5,6 +5,7 @@ import Quickshell.Services.Mpris
 import shell.services
 import "../kit" as K
 import "../settings" as S
+import Ryoku.Ui.Singletons
 
 Item {
     id: root
@@ -285,7 +286,7 @@ Item {
                     text: root.playerName(modelData)
                     icon: "music_note"
                     selected: modelData === root.player
-                    onClicked: Media.player = modelData
+                    onClicked: Media.choose(modelData)
                 }
             }
         }
@@ -327,7 +328,7 @@ Item {
         K.Label {
             visible: !root.hasTrack
             width: parent.width
-            text: "Nothing playing"
+            text: I18n.tr("Nothing playing")
             role: "body"
             tone: "variant"
             horizontalAlignment: Text.AlignHCenter
@@ -346,7 +347,7 @@ Item {
                     text: root.playerName(modelData)
                     icon: "music_note"
                     selected: modelData === root.player
-                    onClicked: Media.player = modelData
+                    onClicked: Media.choose(modelData)
                 }
             }
         }

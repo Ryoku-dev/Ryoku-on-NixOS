@@ -5,6 +5,7 @@ import shell.services
 import "../kit" as K
 import "../settings" as S
 import "." as V
+import Ryoku.Ui.Singletons
 
 Item {
     id: root
@@ -22,7 +23,7 @@ Item {
     property real squashY: 1
 
     readonly property var newestNotice: {
-        const tracked = Notifs.tracked || [];
+        const tracked = [...Notifs.tracked, ...Notifs.kept];
         let newest = null;
         let newestAt = 0;
         for (let index = 0; index < tracked.length; ++index) {
@@ -57,7 +58,7 @@ Item {
         const pages = ["today"];
         if (mediaRecent)
             pages.push("media");
-        if ((Notifs.history || []).length > 0)
+        if ((Notifs.inbox || []).length > 0)
             pages.push("notifications");
         if (Recorder.active)
             pages.push("recording");
@@ -67,7 +68,7 @@ Item {
             ? String(newestNotice.summary || "Notifications")
         : voiceState === "media" && Media.player
             ? String(Media.player.trackTitle || "Now playing")
-        : "Today"
+        : I18n.tr("Today")
 
     state: voiceState
     states: [

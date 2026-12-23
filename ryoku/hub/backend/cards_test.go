@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -90,6 +92,8 @@ func TestCardsAddStoresEntryAndLiftsOwnPicture(t *testing.T) {
 		t.Fatal(err)
 	}
 	var saved binderCard
+	// the badge check is made when the binder is read, so what is stored carries none
+	entry.BadgeCheck = "none"
 	if err := json.Unmarshal(stored, &saved); err != nil || !reflect.DeepEqual(saved, entry) {
 		t.Fatalf("stored entry differs: %+v (%v)", saved, err)
 	}
@@ -130,7 +134,7 @@ func TestCardsSameOwnerReplacesKeepingAdded(t *testing.T) {
 	if _, err := os.Stat(entry.Hero.File); !os.IsNotExist(err) {
 		t.Fatalf("replacement left the old own picture: %v", err)
 	}
-	view, err := listCards(false)
+	view, err := listCards()
 	cards := view.Cards
 	if err != nil || len(cards) != 1 || !reflect.DeepEqual(cards[0], updated) {
 		t.Fatalf("replaced card list = %+v (%v)", cards, err)
@@ -170,7 +174,7 @@ func TestCardsReplacedPictureGetsANewRevision(t *testing.T) {
 	if err != nil || second.Hero.File != first.Hero.File || second.Hero.Rev == first.Hero.Rev || !validPictureRev(second.Hero.Rev) {
 		t.Fatalf("replaced picture kept its revision: %+v then %+v (%v)", first.Hero, second.Hero, err)
 	}
-	view, err := listCards(false)
+	view, err := listCards()
 	cards := view.Cards
 	if err != nil || len(cards) != 1 || cards[0].Hero.Rev != second.Hero.Rev {
 		t.Fatalf("listed revision: %+v (%v)", cards, err)
@@ -207,8 +211,7 @@ func TestCardsListOrderAndRemove(t *testing.T) {
 		}
 	})
 	var empty binderView
-	if e := json.Unmarshal([]byte(out), &empty); e != nil || empty.Cards == nil || len(empty.Cards) != 0 || empty.Checked != 0 || empty.Next != 0 || empty.Paused != "" ||
-		empty.Holder || empty.HolderLeft != -1 || empty.HolderReset%86400 != 0 || empty.HolderReset <= time.Now().Unix() {
+	if e := json.Unmarshal([]byte(out), &empty); e != nil || empty.Cards == nil || len(empty.Cards) != 0 || empty.BadgeList != "ok" {
 		t.Fatalf("empty binder = %q", out)
 	}
 	var entries []binderCard
@@ -228,7 +231,7 @@ func TestCardsListOrderAndRemove(t *testing.T) {
 		}
 		entries = append(entries, entry)
 	}
-	view, err := listCards(false)
+	view, err := listCards()
 	cards := view.Cards
 	if err != nil || len(cards) != 3 || cards[0].ID != entries[2].ID || cards[1].ID != entries[1].ID || cards[2].ID != entries[0].ID {
 		t.Fatalf("list order = %+v (%v)", cards, err)
@@ -241,7 +244,7 @@ func TestCardsListOrderAndRemove(t *testing.T) {
 			t.Fatalf("remove left %s: %v", ext, err)
 		}
 	}
-	view, err = listCards(false)
+	view, err = listCards()
 	cards = view.Cards
 	if err != nil || len(cards) != 2 {
 		t.Fatalf("list after remove = %+v (%v)", cards, err)
@@ -266,5 +269,130 @@ func TestCardsClipboardFallsBackToJPEG(t *testing.T) {
 	entry, err := addCard("--clipboard")
 	if err != nil || entry.ID != hex.EncodeToString(d.cardID[:]) || entry.Hero != (cardHero{Kind: "default"}) {
 		t.Fatalf("clipboard card = %+v (%v)", entry, err)
+	}
+}
+
+// fakeClipboardCopy is a private wl-copy that leaves the real clipboard alone: it keeps the MIME
+// type it was handed and the bytes, so a test can read exactly what Card Studio would have copied.
+func fakeClipboardCopy(t *testing.T) (dir string, kind func() string, copied func() []byte) {
+	t.Helper()
+	dir = t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	if err := os.Mkdir(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "wl-copy"),
+		[]byte("#!/bin/sh\nprintf '%s' \"$2\" > \"$CLIP_TYPE\"\ncat > \"$CLIP_DATA\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
+	t.Setenv("CLIP_TYPE", filepath.Join(dir, "type"))
+	t.Setenv("CLIP_DATA", filepath.Join(dir, "data"))
+	kind = func() string {
+		raw, err := os.ReadFile(filepath.Join(dir, "type"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	copied = func() []byte {
+		raw, err := os.ReadFile(filepath.Join(dir, "data"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	return
+}
+
+func cardFile(t *testing.T, dir, name string, raw []byte) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// proofPNG is a picture that carries a ryOK chunk before IEND, which is all cards copy reads.
+func proofPNG(t *testing.T, proof bool) []byte {
+	t.Helper()
+	var raw bytes.Buffer
+	if err := png.Encode(&raw, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	if !proof {
+		return raw.Bytes()
+	}
+	chunk := make([]byte, pngProofSize)
+	binary.BigEndian.PutUint32(chunk, ed25519.SignatureSize)
+	copy(chunk[4:], pngProofType)
+	body := raw.Bytes()
+	return append(append(body[:len(body)-len(pngEnd)], chunk...), []byte(pngEnd)...)
+}
+
+func TestCardsCopyPlainPNGGoesAsPixels(t *testing.T) {
+	dir, kind, copied := fakeClipboardCopy(t)
+	plain := proofPNG(t, false)
+	if err := runCards([]string{"copy", cardFile(t, dir, "plain.png", plain)}); err != nil {
+		t.Fatal(err)
+	}
+	if kind() != "image/png" || !bytes.Equal(copied(), plain) {
+		t.Fatalf("a plain PNG copied as %s of %d bytes", kind(), len(copied()))
+	}
+}
+
+// A GIF, a .ryokucard and a proof PNG leave as one persistent file, because Binder reads the proof
+// off the exact bytes and a chat plays a GIF only as an attachment.
+func TestCardsCopyPlayableFilesKeepTheirBytes(t *testing.T) {
+	dir, kind, copied := fakeClipboardCopy(t)
+	for _, card := range []struct {
+		name string
+		raw  []byte
+	}{
+		{"signed.png", proofPNG(t, true)},
+		{"card.gif", []byte("GIF89a moving card")},
+		{"card.ryokucard", []byte("RYM\x02 packet")},
+	} {
+		if err := runCards([]string{"copy", cardFile(t, dir, card.name, card.raw)}); err != nil {
+			t.Fatalf("copy %s: %v", card.name, err)
+		}
+		if kind() != "text/uri-list" {
+			t.Fatalf("%s copied as %s", card.name, kind())
+		}
+		queued, ok := clipboardFile(string(copied()))
+		if !ok || filepath.Dir(queued) != filepath.Join(dir, "cache", "ryoku", "card-share") {
+			t.Fatalf("%s queued %q", card.name, copied())
+		}
+		if held, err := os.ReadFile(queued); err != nil || !bytes.Equal(held, card.raw) {
+			t.Fatalf("%s lost its bytes: %v", card.name, err)
+		}
+		if base := filepath.Base(queued); !strings.HasPrefix(base, "Ryoku-") || filepath.Ext(queued) != filepath.Ext(card.name) {
+			t.Fatalf("%s was named %q", card.name, base)
+		}
+		// a chat that has not read the last attachment yet must still be able to
+		again := cardFile(t, dir, "again"+filepath.Ext(card.name), card.raw)
+		if err := runCards([]string{"copy", again}); err != nil {
+			t.Fatalf("copy %s twice: %v", card.name, err)
+		}
+		if second, _ := clipboardFile(string(copied())); second == queued {
+			t.Fatalf("the second %s reused %q", card.name, queued)
+		}
+	}
+}
+
+func TestCardsCopyRefuses(t *testing.T) {
+	dir, _, _ := fakeClipboardCopy(t)
+	write := []byte("not a card")
+	for _, args := range [][]string{
+		{"copy"},
+		{"copy", cardFile(t, dir, "one.png", write), "extra"},
+		{"copy", cardFile(t, dir, "note.txt", write)},
+		{"copy", filepath.Join(dir, "missing.png")},
+	} {
+		if err := runCards(args); err == nil {
+			t.Fatalf("%v was accepted", args)
+		}
 	}
 }

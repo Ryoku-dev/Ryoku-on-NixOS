@@ -135,11 +135,13 @@ Scope {
             easing.type: Easing.OutCubic
         }
     }
+    // Typing in a widget brings the desktop forward, so it clears then too.
     // The frost is a desktop-wide effect, so skip even the workspace count when
     // its user switch is off or its strength is zero.
     readonly property bool deckFrostEnabled: Services.Config.deckFrostEnabled !== false
         && Number(Services.Config.deckFrost) > 0
     readonly property int deckFrostCount: (root.deckFrostEnabled && !root.itemOwnsWidgets
+        && win.kbWanted === 0
         && !root.stageComposing && !root.stageEditing)
         ? WindowPresence.countOnActiveWorkspace(Wm.windows, Wm.workspaces, root.monitorName)
         : 0
@@ -1450,6 +1452,8 @@ Scope {
                                 root.stageRecordGesture(contributedSlot);
                             }
                             onResized: root.stageRecordGesture(contributedSlot)
+                            onEditingChanged: win.kbWanted += editing ? 1 : -1
+                            Component.onDestruction: if (editing) win.kbWanted -= 1
 
                             Loader {
                                 id: contributedWidget
@@ -1457,6 +1461,8 @@ Scope {
                                 // A widget that draws its own cards and effects says so, as
                                 // a built-in does, so the slot never flattens it into its layer.
                                 readonly property bool managesOwnEffects: item?.managesOwnEffects === true
+                                readonly property bool editing: item?.editing === true
+                                function tapped(x, y) { item?.tapped?.(x, y); }
                                 source: contributedLoader.set.widgetUrl
                             }
                             Binding { target: contributedWidget.item; property: "faceId"; value: contributedLoader.record.id; when: contributedWidget.item !== null }
@@ -2015,8 +2021,9 @@ Scope {
     // The desktop's right-click menu lives on its own Overlay layer-shell
     // surface, not inside the Bottom-layer widget window, so an open menu
     // always draws above every window instead of being buried under whatever
-    // overlaps the click. exclusiveZone 0 keeps the surface inside the work
-    // area, so the menu clamps clear of the bars and the dock. It is mapped
+    // overlaps the click. It spans the whole output like the widget window
+    // whose click opened it, so both measure the pointer from the same corner;
+    // inside the work area the menu opened a bar's height away. It is mapped
     // only while the menu shows, so it never blocks the desktop's own input;
     // while shown a press anywhere outside the menu dismisses it, and it takes
     // keyboard on demand for the menu's keys. The host is built once the
@@ -2026,7 +2033,10 @@ Scope {
         screen: root.screen
         visible: root.menusShowing
         color: "transparent"
-        exclusiveZone: 0
+        exclusionMode: ExclusionMode.Ignore
+        // A closing menu lets go at once, so the next press is not lost to it.
+        mask: menuLoader.item && menuLoader.item.leaving ? noInput : null
+        Region { id: noInput }
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "ryoku-desktop-menu"
         WlrLayershell.keyboardFocus: root.menusShowing ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None

@@ -30,14 +30,14 @@ K.Sheet {
 
     // The groups are built away from the history binding. Clear all dismisses
     // every tracked notification in one loop, and each dismissal re-evaluates
-    // Notifs.history, so a live binding re-creates every row once per message:
+    // Notifs.inbox, so a live binding re-creates every row once per message:
     // at 100 notifications that is 10,000 delegates in one burst, and the panel
     // stops responding for seconds. A zero-interval timer restarted on each
     // change collapses a burst into one rebuild, keeping the work linear.
     //
     // The heading is a copy of appName and appIcon. A sender can replace a
     // notification in place, which writes those fields and does not change
-    // Notifs.history, so the same timer is restarted from those two signals.
+    // Notifs.inbox, so the same timer is restarted from those two signals.
     property var groups: []
     property var groupWatches: []
 
@@ -76,7 +76,7 @@ K.Sheet {
         const result = [];
         const watches = [];
         const byName = ({});
-        const history = Notifs.history || [];
+        const history = Notifs.inbox || [];
         for (let index = 0; index < history.length; ++index) {
             const notification = history[index];
             const name = String(notification.appName || "System").trim() || "System";
@@ -108,7 +108,7 @@ K.Sheet {
     Connections {
         target: Notifs
 
-        function onHistoryChanged() { groupRebuild.restart() }
+        function onInboxChanged() { groupRebuild.restart() }
     }
 
     Component.onCompleted: root.rebuildGroups()
@@ -117,7 +117,7 @@ K.Sheet {
     Component.onDestruction: root.unwatchGroups()
 
     pageWidth: 420
-    title: "Notifications"
+    title: I18n.tr("Notifications")
     trailing: [dndAction, clearAction]
 
     function iconSource(name) {
@@ -172,7 +172,7 @@ K.Sheet {
 
             K.Label {
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Do not disturb"
+                text: I18n.tr("Do not disturb")
                 role: "caption"
                 tone: "dim"
             }
@@ -190,9 +190,9 @@ K.Sheet {
 
     K.Button {
         id: clearAction
-        text: "Clear all"
+        text: I18n.tr("Clear all")
         variant: "outline"
-        enabled: Notifs.history.length > 0
+        enabled: Notifs.inbox.length > 0
         onClicked: Notifs.clearAll()
     }
 
@@ -322,7 +322,9 @@ K.Sheet {
                                 property real collapseProgress: 1
                                 property bool dismissing: false
 
-                                width: parent.width
+                                // The server destroys a closed notification before
+                                // the list is rebuilt, so a row outlives it briefly.
+                                width: parent ? parent.width : 0
                                 height: rowSurface.implicitHeight * collapseProgress
                                 opacity: collapseProgress
                                 clip: true
@@ -395,7 +397,7 @@ K.Sheet {
                                                 anchors.right: timeLabel.left
                                                 anchors.rightMargin: K.Style.s2
                                                 anchors.verticalCenter: parent.verticalCenter
-                                                text: String(notificationRow.notification.summary
+                                                text: String(notificationRow.notification?.summary
                                                     || "Notification")
                                                 role: "bodyStrong"
                                             }
@@ -431,7 +433,7 @@ K.Sheet {
                                         K.Label {
                                             width: parent.width
                                             visible: text.length > 0
-                                            text: String(notificationRow.notification.body || "")
+                                            text: String(notificationRow.notification?.body || "")
                                             role: "body"
                                             tone: "dim"
                                             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
@@ -500,7 +502,7 @@ K.Sheet {
 
                 K.Label {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "No notifications"
+                    text: I18n.tr("No notifications")
                     role: "body"
                     tone: "variant"
                 }

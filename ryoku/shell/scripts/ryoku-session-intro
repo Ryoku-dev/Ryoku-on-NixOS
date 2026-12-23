@@ -8,13 +8,15 @@
 #             only after qs actually ran the tour, so a first-boot launch
 #             failure retries next login, and the flock guards a double fire.
 #             Bump the version when the tour changes materially (beta 19 = 19).
+#             After the tour, `ryoku apps offer-ryoni` tells an account from
+#             before Ryoni shipped about it, once; the rule is in the CLI.
 #   default   an installer marker names the packaged rice for a new account.
 #             The marker survives unavailable services or a failed apply, so
 #             another login can finish without affecting existing accounts.
 #   keys-hint shown exactly once ever: the marker is written before the async
 #             launch, so a reboot before the toast is dismissed cannot bring
-#             it back. It rides the overlay layer above the tour and stays
-#             until its X is clicked.
+#             it back. It waits for the tour to finish and stays until its X
+#             is clicked.
 #
 # qs surfaces launched here bypass ryoku-shell's daemon, which is what injects
 # the shared QML module path into the configs it supervises, so the env is
@@ -23,7 +25,7 @@ set -uo pipefail
 
 state="${XDG_STATE_HOME:-$HOME/.local/state}/ryoku"
 qml_env=(QML_IMPORT_PATH="$HOME/.local/lib/qt6/qml" QML2_IMPORT_PATH="$HOME/.local/lib/qt6/qml")
-welcome_version=20
+welcome_version=21
 if [[ ${1:-} == version ]]; then
 	printf '%s\n' "$welcome_version"
 	exit 0
@@ -109,24 +111,32 @@ consume_profile_welcome() {
 	) &
 }
 
+welcome_due() {
+	local v=0
+	[[ -r $state/welcome-seen ]] && v=$(head -n1 "$state/welcome-seen")
+	[[ $v =~ ^[0-9]+$ ]] || v=0
+	(( v < welcome_version ))
+}
 
 case "${1:-}" in
 welcome)
 	consume_default_rice || true
 	consume_profile_welcome || true
-	seen=0
-	if [[ -r $state/welcome-seen ]]; then
-		v=$(head -n1 "$state/welcome-seen")
-		[[ $v =~ ^[0-9]+$ ]] && seen=$v
-	fi
-	if (( seen < welcome_version )); then
+	if welcome_due; then
 		flock -n "${XDG_RUNTIME_DIR:-/tmp}/ryoku-welcome-$UID.lock" \
 			env "${qml_env[@]}" qs -c welcome &&
-			mkdir -p "$state" && printf '%s' "$welcome_version" >"$state/welcome-seen"
+			mkdir -p "$state" && printf '%s' "$welcome_version" >"$state/welcome-seen" &&
+			exec "$0" keys-hint
+	fi
+	if command -v ryoku >/dev/null 2>&1; then
+		ryoku apps offer-ryoni || log_intro "could not offer Ryoni; it will retry next login"
 	fi
 	;;
 keys-hint)
 	[[ -e $state/keys-hint-seen ]] && exit 0
+	# Both start with the session. The hint sat over Welcome's own steps, so
+	# Welcome shows it when it is done.
+	welcome_due && exit 0
 	mkdir -p "$state" && printf 'seen' >"$state/keys-hint-seen"
 	flock -n "${XDG_RUNTIME_DIR:-/tmp}/ryoku-keys-hint-$UID.lock" \
 		env "${qml_env[@]}" qs -c keys-hint &

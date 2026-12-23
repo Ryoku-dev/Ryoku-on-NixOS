@@ -72,15 +72,17 @@ Scope {
         Component { id: studio; StudioDrawing {} }
         Component {
             id: owner
-            CardShare {
-                id: own
-                hub: null
-                output: root.job.out
-                scratch: root.job.answer.slice(0, root.job.answer.lastIndexOf("/"))
-                forceMoving: root.job.action === "moving"
-                onErrorChanged: if (own.error !== "") root.fail(own.detail || own.error)
-                onMessageChanged: if (own.message !== "") root.drew([])
-                Component.onCompleted: own.take("save", !own.forceMoving)
+            Item {
+                CardShare {
+                    id: own
+                    hub: null
+                    output: root.job.out
+                    scratch: root.job.answer.slice(0, root.job.answer.lastIndexOf("/"))
+                    forceMoving: root.job.action === "moving"
+                    onErrorChanged: if (own.error !== "") root.fail(own.detail || own.error)
+                    onMessageChanged: if (own.message !== "") root.drew([])
+                    Component.onCompleted: own.take("save", !own.forceMoving)
+                }
             }
         }
         Component {
@@ -136,6 +138,7 @@ Scope {
         }
         Editor.Baker {
             id: baker
+            preparedFrames: root.job.frames || ""
             project: project
             canvas: stage
             onDone: result => root.answer(result)
@@ -143,6 +146,7 @@ Scope {
         }
         CardShare {
             id: share
+            frontCode: !!root.job.front
             hub: null
             host: stage.design
             output: root.job.out || ""
@@ -156,17 +160,78 @@ Scope {
                 root.fail(library.error);
                 return;
             }
-            project.load(root.job.project, ok => ok ? drawing.draw() : root.fail(project.error));
+            // Saves may land while this draws, so a checked render refuses
+            // any revision other than the one studiorender.go checked.
+            project.load(root.job.project, ok => !ok ? root.fail(project.error)
+                : root.job.base && project.diskSum !== root.job.base ? root.fail("changed") : drawing.draw());
         }
         function draw() {
             var loop = project.data.loop;
             stage.renderAt((root.job.at || 0) % loop);
             if (root.job.action === "bake")
                 baker.bake();
+            else if (root.job.action === "loop")
+                looper.begin();
+            else if (root.job.plane === "sticker")
+                share.take("save", true, true);
             else if (root.job.plane)
                 plane.restart();
             else
                 share.take("save", root.job.action === "still");
+        }
+        // one loop of the face, the front or one plane, a PNG per frame for the backend to encode
+        Timer {
+            id: looper
+            property int frame: 0
+            property int count: 1
+            property int tries: 0
+            property size size: Qt.size(630, 880)
+            // each frame settles a moment: faces own images and animations lag the clock
+            interval: looper.tries > 0 ? 50 : 60
+
+            function begin() {
+                var s = root.job.plane ? Studio.bakedSize(root.job.plane, true) : null;
+                looper.size = s ? Qt.size(s.width, s.height) : Qt.size(630, 880);
+                looper.count = Studio.framesFor(project.data.loop);
+                // the whole front is drawn bare: no sticker, no pin or seal, no code rulers
+                stage.cardItem.omitExportSticker = true;
+                stage.cardItem.sealed = false;
+                looper.frame = 0;
+                looper.pose();
+            }
+            function pose() {
+                stage.renderAt(looper.frame / Studio.FPS);
+                looper.tries = 0;
+                looper.restart();
+            }
+            onTriggered: {
+                var card = stage.cardItem;
+                var face = !root.job.plane && card.faceItem.active;
+                var item = root.job.plane ? stage.planeItem(root.job.plane) : face ? card.faceItem : card;
+                var ready = !!item && item.captureReady !== false && card.captureReady !== false
+                    && !(face && card.faceItem.status === Loader.Loading);
+                if (!ready && ++looper.tries < 80) {
+                    looper.restart();
+                    return;
+                }
+                if (!ready) {
+                    root.fail("the card's pictures could not be loaded in time");
+                    return;
+                }
+                var path = root.job.frames + "/" + ("000" + looper.frame).slice(-4) + ".png";
+                var grabbed = item.grabToImage(shot => {
+                    if (!shot.saveToFile(path)) {
+                        root.fail("a frame could not be written");
+                        return;
+                    }
+                    if (++looper.frame < looper.count)
+                        looper.pose();
+                    else
+                        root.answer({ frames: looper.count, width: looper.size.width, height: looper.size.height, loop: looper.count / Studio.FPS, problems: stage.problems });
+                }, looper.size);
+                if (!grabbed)
+                    root.fail("the card could not be drawn");
+            }
         }
         Timer {
             id: plane

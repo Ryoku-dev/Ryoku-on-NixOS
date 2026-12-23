@@ -9,6 +9,7 @@ import "design"
 import "styles"
 import "../../registry/rarity.js" as Rarity
 import "Shimmer.js" as Shimmer
+import "PinLayout.js" as PinLayout
 
 // the system card as a collectible: a portrait trading card of this computer, drawn at its
 // design size (63 x 88 mm, a playing card's) and scaled by whoever shows it. The figure stands
@@ -28,19 +29,15 @@ Item {
     property var traded: null
     property string cardsStoreRoot: ""
     readonly property bool badgeVerified: !!card.traded && card.traded.verified === true && card.traded.badgeCheck === "ok"
-    readonly property bool approvedPublication: !!card.traded && card.traded.signed === true
-        && /^[0-9a-f-]{36}$/.test(String(card.traded.publication || ""))
-        && (card.traded.approvalState === "current" || card.traded.approvalState === "historical" || card.traded.approvalState === "last-known")
-    // The device signature authenticates a record; a restricted publication
-    // authenticates its whole design. Neither grants a team badge.
-    readonly property bool recordPicture: card.badgeVerified || (!!card.traded && (card.traded.record === "live" || card.traded.record === "kept"))
+    // The device signature authenticates a record. It does not grant a team badge.
+    readonly property bool recordPicture: card.badgeVerified
     property var badge: card.traded ? (card.badgeVerified ? card.traded.badge || null : null) : Badge.ownBadge
     // the seal overlaps the figure's corner: the still a record's picture is cut from leaves it
     // off, or a friend's binder shows a clipped copy under (or, unverified, instead of) the seal
     property bool sealed: true
     // the seal, and with it the emblem plane, is on badge holders' cards only
     readonly property bool sealShown: card.sealed && !!card.badge
-    property var design: card.traded ? (card.badgeVerified || card.approvedPublication ? card.traded.design || null : null) : Badge.ownDesign
+    property var design: card.traded ? (card.badgeVerified ? card.traded.design || null : null) : Badge.ownDesign
     // Card Studio's design while it is being made: {name, palette, effects, words, badge,
     // background, art: [{name, item, depth, blend}], frame, emblem}, the planes as Items drawn
     // live where a baked pack's pictures would be. By itself a card has one only while this
@@ -53,7 +50,137 @@ Item {
         card: { palette: card.liveDesign.palette, effects: card.liveDesign.effects, words: card.liveDesign.words },
         badge: card.liveDesign.badge
     } : null
+    readonly property var videoCover: card.liveHost?.video || null
     readonly property var liveHost: card.liveDesign ? card.liveDesign.host || null : null
+    // Direct cards are unverified pictures. Only a focused card instantiates
+    // an environment. Tiles keep the exact poster even on a slower GPU.
+    property bool sceneFocused: false
+    function navigateScene(key) {
+        var view = world.item;
+        if (!view || card.reverse || card.scenePaused)
+            return false;
+        switch (key) {
+        case Qt.Key_Left: view.turn(-5, 0); break;
+        case Qt.Key_Right: view.turn(5, 0); break;
+        case Qt.Key_Up: view.turn(0, 4); break;
+        case Qt.Key_Down: view.turn(0, -4); break;
+        case Qt.Key_Space:
+            if (view.orbitOnly)
+                return false;
+            view.tap(.5, .55);
+            break;
+        default: return false;
+        }
+        return true;
+    }
+    property bool sceneInteractive: card.live || !!card.liveHost?.playing
+    property bool scenePaused: false
+    readonly property var printScene: card.sharedPrint ? card.traded.scene || null : null
+    readonly property var portableScene: card.sceneFocused ? card.printScene : null
+    readonly property var sticker: card.portableScene ? card.portableScene.sticker
+        : card.liveDesign && card.liveDesign.sticker && card.liveDesign.sticker.enabled ? card.liveDesign.sticker : null
+    readonly property var sceneSettings: card.portableScene || (card.sticker && card.liveDesign && card.liveDesign.scene ? card.liveDesign.scene : ({}))
+    readonly property bool sceneActive: !!card.sticker && !!card.sceneSettings.preset && !card.ownFace
+    readonly property bool worldShown: card.sceneActive && card.sceneSettings.preset !== "print"
+    readonly property bool sceneFallback: card.worldShown && (world.status === Loader.Error || !!world.item?.fallback)
+    readonly property bool posterOnly: !!card.portableScene && !card.worldShown
+        && !card.portableScene.loopMs && !card.portableScene.parallax
+    readonly property real sceneTime: card.liveHost && (card.capturing || !card.live)
+        ? (card.capturing ? card.captureAt : card.liveHost.time) * 6 / Math.max(1, card.liveHost.loop) : -1
+    readonly property bool scenePlaying: !card.scenePaused && !card.reverse && !Lithic.reduceMotion
+        && (card.live || !!(card.liveHost && card.liveHost.playing))
+    // Keep the world and lens on the same clock. A paused binder still
+    // displays the exact phase and highlight at which playback stopped.
+    readonly property real sceneClock: card.sceneTime >= 0 ? card.sceneTime
+        : !Lithic.reduceMotion && (card.portableScene || card.scenePlaying) ? card.elapsed % 6 : 0
+    property vector2d heldTilt: Qt.vector2d(0, 0)
+    readonly property vector2d sceneTilt: card.scenePaused && !Lithic.reduceMotion ? card.heldTilt : card.tilt
+    onScenePausedChanged: if (card.scenePaused) card.heldTilt = card.foil
+    // The reviewed Classic pack carries a raster background. No scene code enters the gate.
+    readonly property Item reviewBackdrop: card.worldShown && world.item && world.item.ready
+        ? (card.publicArtwork ? world.item : sceneClip) : null
+    readonly property Item publicComposite: !card.videoCover && !card.ownFace && card.liveDesign && card.sticker ? composite : null
+    readonly property var meshPoints: world.item ? world.item.defaultMesh : []
+    signal meshEdited(var points)
+    Connections {
+        target: world.item
+        function onMeshEdited(points) { card.meshEdited(points); }
+    }
+    readonly property Item publicArtwork: card.worldShown && card.liveDesign
+        && (card.liveDesign.background || card.liveDesign.art.length || card.liveDesign.frame || card.designEffects.length) ? artwork : null
+    // Print-only editions have no world loader. Start both kinds once their
+    // poster and optional environment are ready, after the settings bindings.
+    readonly property string entranceEdition: card.portableScene && card.captureReady
+        && (!card.worldShown || world.item?.ready) && !Lithic.reduceMotion
+        ? card.traded.id + "/" + card.traded.printRev : ""
+    property real entranceScale: 1
+    onEntranceEditionChanged: {
+        arrive.stop();
+        entranceScale = 1;
+        if (entranceEdition)
+            Qt.callLater(card.enterEdition);
+    }
+    function enterEdition() {
+        if (entranceEdition)
+            card.replayScene();
+    }
+    function replayScene() {
+        if (Lithic.reduceMotion)
+            return;
+        // Restart the creature's loop in place, keeping the viewer's angle.
+        if (world.item?.orbitOnly && card.sceneTime < 0 && motionClock.running)
+            motionClock.restart();
+        if (card.sceneSettings.reveal === "none")
+            return;
+        if (world.item && world.item.replay)
+            world.item.replay();
+        if (card.sceneSettings.reveal === "turn" || !world.item)
+            arrive.restart();
+    }
+    NumberAnimation {
+        id: arrive
+        target: card
+        property: "entranceScale"
+        paused: running && !card.scenePlaying
+        from: card.sceneSettings.reveal === "turn" ? 0.78 : 1.15
+        to: 1
+        duration: Lithic.duration(900)
+        easing.type: Easing.OutCubic
+    }
+    readonly property Item stickerItem: stickerLoader.item
+    readonly property Item badgePinItem: pinLoader.item
+    property bool editingPin: false
+    property bool previewPin: false
+    property bool forceFrontCode: false
+    // A screen capture of a preview or a traded scene must not double as a legacy card.
+    property bool exportLegacySticker: false
+    // Signed image exports stamp the same matrix on every frame in the encoder.
+    property bool omitExportSticker: false
+    readonly property bool placeFront: card.forceFrontCode && !!card.sticker && (card.sticker.back || card.sticker.hidden)
+    readonly property real stampX: card.placeFront ? .965 : card.sticker?.x || 0
+    readonly property real stampY: card.placeFront ? .975 : card.sticker?.y || 0
+    property bool flipped: false
+    function flip() {
+        if (card.sticker)
+            card.flipped = !card.flipped;
+    }
+    // Turn the paper edge-on before swapping sides. A capture always
+    // leaves the editor's preview state alone and draws the front.
+    property real turn: card.flipped && !!card.sticker && !card.forceFrontCode ? 1 : 0
+    readonly property bool reverse: card.turn >= .5
+    Behavior on turn {
+        enabled: !Lithic.reduceMotion && (!card.capturing || card.editingPin)
+        NumberAnimation { duration: Lithic.duration(390); easing.type: Easing.InOutCubic }
+    }
+    transform: Rotation {
+        origin.x: card.width / 2
+        origin.y: card.height / 2
+        axis { x: 0; y: 1; z: 0 }
+        angle: (card.reverse ? card.turn - 1 : card.turn) * 180
+    }
+    property bool showPrint: !!card.traded && !card.traded.signed
+    readonly property bool sharedPrint: card.showPrint && !!card.traded && /^[0-9a-f]{12}$/.test(card.traded.printRev || "")
+        && /^[0-9a-f]{16}$/.test(card.traded.id) && card.cardsStoreRoot.charAt(0) === "/"
     // the reader's own QML drawing the whole face; until it loads, or if it cannot, Ryoku's stands
     readonly property bool ownFace: ownFaceLoader.status === Loader.Ready
     readonly property string faceProblem: ownFaceLoader.status === Loader.Error ? Qt.createComponent(ownFaceLoader.source).errorString().trim().replace(/file:\/\/\S*\//g, "") : ""
@@ -70,7 +197,7 @@ Item {
     // a card style is one badge holder's own look: "stand" draws it as a Stand card
     // (styles/StandCard.qml). Your card wears it only while your badge's login owns it; a friend's
     // only from their verified live record, which the binder vouches for the same way
-    readonly property string style: card.liveDesign ? "classic"
+    readonly property string style: card.liveDesign || card.sharedPrint ? "classic"
         : card.traded ? (card.badgeVerified && card.traded.style === "stand" ? "stand" : "classic")
         : (Badge.ownStyles.indexOf("stand") >= 0 && card.f("style", "classic") === "stand" ? "stand" : "classic")
     readonly property bool classic: card.style === "classic"
@@ -83,14 +210,14 @@ Item {
     readonly property bool capturing: card.classic && card.captureAt >= 0
     readonly property vector2d tilt: card.classicMoving || card.capturing ? card.foil : Qt.vector2d(0, 0)
     readonly property bool selectionReady: !!card.traded || !!card.liveDesign || !!card.design || Badge.loaded
-    readonly property bool imagesReady: card.selectionReady && (!card.liveHost || card.liveHost.ready)
+    readonly property bool imagesReady: card.selectionReady && (!card.videoCover || videoFrame.status === Image.Ready) && (!card.liveHost || card.liveHost.ready)
         && ownFaceLoader.status !== Loader.Loading && (card.classic
         ? background.ready && artLayers.ready && frameOverlay.ready && (card.cardSpec || cardFigure.ready) && (!card.badge || badgeSeal.ready)
         : !!standFace.item && standFace.item.ready)
     // something on the card moves, so Share sends it moving
     readonly property bool animates: card.classic && (card.secret || card.designEffects.length > 0 || artLayers.moves || (!!card.liveHost && card.liveHost.moves)
         || background.moves || frameOverlay.moves || (!card.cardSpec && cardFigure.sharesMotion))
-    readonly property bool captureReady: card.imagesReady && (!!card.cardSpec || cardFigure.motionReady)
+    readonly property bool captureReady: card.sharedPrint ? printImage.status === Image.Ready : card.imagesReady && (!card.worldShown || (!!world.item && world.item.ready)) && (!!card.cardSpec || cardFigure.motionReady)
     // Keep decoding while transparent; hiding the item would stop its motion.
     // Never flash the default face or a partly loaded set of animated layers.
     opacity: card.captureReady
@@ -107,7 +234,9 @@ Item {
         return 0;
     }
     readonly property var hw: card.traded ? card.traded.hw : null
-    readonly property var code: card.traded ? { x: 40, ys: [550, 608, 666], pitch: 4, tick: 2, unit: 2.5, levels: card.traded.levels } : CardCode.code
+    // Only CardShare's offscreen card gets an edition code. Home and sync
+    // keep the ordinary identity even while a linked GIF is being drawn.
+    readonly property var code: card.traded ? { x: 40, ys: [550, 608, 666], pitch: 4, tick: 2, unit: 2.5, levels: card.sharedPrint && card.traded.sceneLevels ? card.traded.sceneLevels : card.traded.levels } : CardCode.code
     // a tier to show instead of the machine's own (About's rarity ladder previews them), or -1
     property int showLevel: -1
     // the figure, for whoever lets the reader drag it to frame it
@@ -118,11 +247,14 @@ Item {
     property real elapsed: 0
     readonly property real clock: card.capturing ? card.captureAt : card.classicMoving ? card.elapsed : 0
     NumberAnimation on elapsed {
+        id: motionClock
         from: 0
         to: 3600
         duration: 3600000
         loops: Animation.Infinite
-        running: card.classicMoving && (card.secret || card.designEffects.length > 0 || !!liveWear.item)
+        running: (!!card.portableScene && !Lithic.reduceMotion)
+            || (card.classicMoving && (card.secret || card.sceneActive || card.designEffects.length > 0 || !!liveWear.item))
+        paused: running && (card.scenePaused || (!!card.portableScene && !card.scenePlaying))
     }
     readonly property real shimmerSeed: Math.random() * 100
     readonly property real sweepAt: card.classicMoving || card.capturing ? Shimmer.at(card.clock, card.shimmerSeed, card.capturing) : -1
@@ -142,6 +274,10 @@ Item {
     // units: background and frame cover their boxes, art planes sit in the window at their
     // depth, the emblem in the seal's centre
     function livePlaneRect(name, aspect, depth) {
+        if (card.sticker && name !== "emblem")
+            return name.indexOf("art") === 0 ? freeArt.planeRect(aspect, depth) : Qt.rect(0, 0, card.width, card.height);
+        if (name === "emblem" && card.badgePinItem)
+            return card.badgePinItem.centreOn(card);
         if (name === "emblem")
             return badgeSeal.mapToItem(card, Qt.rect(badgeSeal.size * 0.365, badgeSeal.size * 0.365, badgeSeal.size * 0.27, badgeSeal.size * 0.27));
         var box = name === "background" ? liveBackground : name === "frame" ? liveFrame : null;
@@ -149,6 +285,8 @@ Item {
     }
     // the box that clips plane `name` on this card, in card units
     function livePlaneBox(name) {
+        if (card.sticker && name !== "emblem")
+            return Qt.rect(0, 0, card.width, card.height);
         if (name === "emblem")
             return card.livePlaneRect(name, 1, 0);
         var box = name === "background" ? liveBackground : name === "frame" ? liveFrame : artLayers;
@@ -167,7 +305,7 @@ Item {
         : card.traded ? (card.tradedTagline !== "" ? card.tradedTagline : card.stockTagline) : card.f("text.tagline", card.stockTagline)
     readonly property bool stockWords: !card.designTagline && card.tagline === card.stockTagline
     readonly property int threads: card.hw ? card.hw.threads : card.num(/(\d+)\s*T/, SysInfo.sysCpuCores) || card.num(/(\d+)/, SysInfo.sysCpuCores)
-    readonly property int ramGb: card.hw ? card.hw.ramGb : card.num(/\/\s*(\d+)/, SysInfo.sysRam) || Math.round(SysInfo.memoryKb / 1048576)
+    readonly property int ramGb: card.hw ? card.hw.ramGb : card.num(/\/\s*(\d+)/, SysInfo.sysRam) || Math.ceil(SysInfo.memoryKb / 1048576)
     readonly property int refresh: card.hw ? card.hw.refresh : card.num(/(\d+)/, SysInfo.sysRefresh)
     readonly property bool discrete: card.hw ? Rarity.discrete(card.hw.gpuClass, card.hw.gpu)
         : Rarity.discrete(CardCode.graphicsClass, CardCode.strongestGpu)
@@ -234,7 +372,7 @@ Item {
         source: liveWear.active ? Qt.resolvedUrl("../../studio/editor/LiveWear.qml") : ""
         onLoaded: {
             liveWear.item.folder = Qt.binding(() => Badge.live ? Badge.live.dir : "");
-            liveWear.item.time = Qt.binding(() => card.clock % Math.max(1, liveWear.item.loop));
+            liveWear.item.time = Qt.binding(() => card.clock % Math.max(1, liveWear.item?.loop || 1));
             liveWear.item.playing = Qt.binding(() => card.classicMoving);
         }
     }
@@ -243,7 +381,7 @@ Item {
     Item {
         id: classicFace
         anchors.fill: parent
-        visible: card.classic && !card.ownFace
+        visible: card.classic && !card.ownFace && !card.sticker && !card.sharedPrint
 
         // the card's border and its face. A Secret rare's border is cut like a diamond
         CutRect {
@@ -797,6 +935,127 @@ Item {
         }
     }
 
+    Item {
+        id: sceneClip
+        anchors.fill: parent
+        visible: !!card.sticker && !card.ownFace
+        clip: true
+        Item {
+            id: composite
+            anchors.fill: parent
+            scale: lens.applied ? 1 : card.entranceScale
+            Rectangle {
+                anchors.fill: parent
+                color: card.plate
+            }
+            Loader {
+                id: world
+                anchors.fill: parent
+                active: card.worldShown
+                source: active ? Qt.resolvedUrl("scenes/SceneView.qml") : ""
+                Binding { target: world.item; property: "settings"; value: card.sceneSettings; when: !!world.item }
+                Binding { target: world.item; property: "playing"; value: card.scenePlaying; when: !!world.item }
+                Binding { target: world.item; property: "interactive"; value: !card.reverse && !card.scenePaused && card.sceneInteractive; when: !!world.item }
+                Binding { target: world.item; property: "time"; value: card.sceneClock; when: !!world.item }
+                Binding { target: world.item; property: "reducedMotion"; value: Lithic.reduceMotion; when: !!world.item }
+            }
+            Loader {
+                id: vector
+                anchors.fill: parent
+                active: !!card.portableScene?.builtin
+                sourceComponent: VectorLoop {
+                    kind: card.portableScene?.builtin || ""
+                    playing: card.scenePlaying
+                    loopMs: card.portableScene?.loopMs || 4000
+                }
+            }
+            SceneOverlay {
+                id: imported
+                loopMs: card.portableScene ? card.portableScene.loopMs || 0 : 0
+                playing: card.scenePlaying
+                parallax: card.portableScene?.parallax || null
+                tilt: card.sceneTilt
+                anchors.fill: parent
+                visible: !!card.portableScene && !vector.item?.ready
+                source: !visible ? "" : !card.worldShown && !loopMs && !parallax ? printImage.source
+                    : /^[0-9a-f]{12}$/.test(card.traded.sceneArtRev || "")
+                    ? cardFigure.fileUrl(card.cardsStoreRoot + "/" + card.traded.id + ".scene.png") + "?v=" + card.traded.sceneArtRev : ""
+                fillMode: Image.PreserveAspectFit
+                mipmap: true
+                scale: card.worldShown || parallax ? 1 : 1.012
+                transform: Translate {
+                    x: imported.parallax ? 0 : card.sceneTilt.x * (card.worldShown ? 7 : 3)
+                    y: imported.parallax ? 0 : card.sceneTilt.y * (card.worldShown ? 5 : 3)
+                }
+            }
+            // Portrait covers fill the print. Keep wide shots intact over
+            // a soft wash sampled from the very same frame.
+            Image {
+                anchors.fill: parent
+                source: videoFrame.fillMode === Image.PreserveAspectFit ? videoFrame.source : ""
+                sourceSize: Qt.size(12, 12)
+                fillMode: Image.PreserveAspectCrop
+                smooth: true
+                cache: false
+                opacity: 0.46
+            }
+            Image {
+                id: videoFrame
+                anchors.fill: parent
+                source: card.videoCover ? cardFigure.fileUrl(card.videoCover.poster) + "?v=" + card.videoCover.revision : ""
+                readonly property real ratio: card.videoCover ? card.videoCover.width / card.videoCover.height : 0
+                fillMode: ratio > 0.5 && ratio < 0.9 ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+                mipmap: true
+                cache: false
+            }
+            Item {
+                id: artwork
+                anchors.fill: parent
+                visible: !card.videoCover && !!card.liveDesign && sceneClip.visible
+                LivePlane {
+                    anchors.fill: parent
+                    plane: artwork.visible ? card.liveDesign.background || null : null
+                }
+                ArtLayers {
+                    id: freeArt
+                    anchors.fill: parent
+                    planes: artwork.visible ? card.liveDesign.art || [] : []
+                    live: card.classicMoving
+                    at: card.capturing ? card.captureAt : -1
+                    tilt: card.tilt
+                    time: card.clock * card.glitchSpeed
+                    glitch: card.glitchStrength
+                }
+                LivePlane {
+                    anchors.fill: parent
+                    plane: artwork.visible ? card.liveDesign.frame || null : null
+                }
+                DesignEffects {
+                    anchors.fill: parent
+                    effects: artwork.visible ? card.designEffects : []
+                    accent: card.accent
+                    ink: card.ink
+                    time: card.clock
+                    tilt: card.tilt
+                    looped: card.capturing
+                }
+            }
+        }
+        SceneLens {
+            id: lens
+            anchors.fill: parent
+            scale: card.entranceScale
+            input: composite
+            settings: card.sceneSettings
+            printed: card.posterOnly
+            tilt: card.sceneTilt
+            seconds: card.sceneClock
+        }
+    }
+
+    // the face alone, for a render that wants it without the card's chrome
+    readonly property Item faceItem: ownFaceLoader
+
     // a project's own QML in place of the face: only ever this machine's, from its own folder
     Loader {
         id: ownFaceLoader
@@ -815,7 +1074,7 @@ Item {
                 planes: card.liveHost ? card.liveHost.planeItems : ({}), card: card
             })
             Binding {
-                when: card.ownFace && modelData in ownFaceLoader.item
+                when: !!ownFaceLoader.item && modelData in ownFaceLoader.item
                 target: ownFaceLoader.item
                 property: modelData
                 value: given[modelData]
@@ -826,9 +1085,59 @@ Item {
     // a badge holder's Stand card, drawn from this card's facts
     Loader {
         id: standFace
-        active: !card.classic
+        active: !card.classic && !card.sharedPrint
         sourceComponent: StandCard {
             host: card
+        }
+    }
+
+    Image {
+        id: printImage
+        anchors.fill: parent
+        visible: card.sharedPrint && (!card.portableScene || world.status === Loader.Error || imported.status === Image.Error)
+        fillMode: Image.PreserveAspectFit
+        sourceSize: Qt.size(1260, 1760)
+        source: card.sharedPrint ? cardFigure.fileUrl(card.cardsStoreRoot + "/" + card.traded.id + ".png") + "?v=" + card.traded.printRev : ""
+    }
+    // A signed online record for the same ID cannot vouch for a shared picture.
+    readonly property var pinBadge: card.traded
+        ? (card.printScene ? card.traded.scenePin || null : null) : card.badge
+    readonly property var pinSettings: card.printScene?.sticker || card.sticker
+    Loader {
+        id: pinLoader
+        active: !!card.pinSettings && !card.reverse && card.sealed
+            && (!card.capturing || card.editingPin)
+            && (!!card.pinBadge || (!card.traded && card.editingPin && card.previewPin))
+        width: active ? Math.round(116 * (card.pinSettings.pinSize || 1)) : 0
+        height: width
+        readonly property var stamp: active && card.printScene && !card.sceneFocused
+            ? PinLayout.posterCode(card.pinSettings, card.width, card.height)
+            : stickerLoader.front ? stickerLoader : null
+        readonly property var anchor: active
+            ? PinLayout.position(card.pinSettings, width, card.width, card.height, stamp)
+            : null
+        x: anchor ? anchor.x : 0
+        y: anchor ? anchor.y : 0
+        sourceComponent: CardPin { host: card }
+    }
+    Loader {
+        anchors.fill: parent
+        active: card.reverse
+        sourceComponent: CardReverse {
+            host: card
+            sticker: stickerLoader
+        }
+    }
+    Loader {
+        id: stickerLoader
+        active: !!card.sticker && !card.omitExportSticker
+        readonly property bool front: active && (card.forceFrontCode || (!card.sticker.back && !card.sticker.hidden))
+        visible: active && (card.reverse || (front && !card.posterOnly))
+        x: active ? Math.round((card.width - width) * card.stampX) : 0
+        y: active ? Math.round((card.height - height) * card.stampY) : 0
+        sourceComponent: CardSticker {
+            host: card
+            settings: card.sticker || ({})
         }
     }
 
@@ -837,7 +1146,7 @@ Item {
     // opens as a card (Singletons/CardCode.qml, backend/cardcode.go). Where they stand,
     // the card keeps clear. The window above stays where the code reads an own picture
     Repeater {
-        model: card.code ? card.code.ys.length : 0
+        model: !card.sharedPrint && !card.sticker && !card.omitExportSticker && card.code ? card.code.ys.length : 0
         delegate: Item {
             id: ruler
             required property int index

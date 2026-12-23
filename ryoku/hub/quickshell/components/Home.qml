@@ -71,18 +71,19 @@ Item {
 
     function focusRow(rowId) {}
 
-    // the look is personalised in Card Studio, its own window, opened on a section: "design"
-    // (the emblem editor), "picture", "adjust", "words", "layout", "badge", "submit" or "share"
+    // Customise starts with the same card the reader is looking at here.
     function customise(tab) {
-        Quickshell.execDetached(["ryoku-shell", "studio", "open", tab || "picture"]);
+        Quickshell.execDetached(["ryoku-shell", "studio", "open", tab || "current"]);
     }
 
-    // Share on the top bar copies the system card as a picture that carries its design. A card
-    // that may move asks which: a moving GIF, or a still picture for chats that refuse GIFs
     property bool shareDone: false
-    function shareCard(still) {
+    readonly property bool videoCard: !!Badge.live && !!Badge.video
+    readonly property bool videoLoading: !!Badge.live && Badge.videoLoading
+    function shareCard(format) {
+        if (root.videoLoading || (format !== "png" && (format !== "gif" || root.videoCard)))
+            return;
         root.shareDone = false;
-        homeShare.take("copy", still);
+        homeShare.take("copy", format === "png");
     }
     Popover {
         id: shareForms
@@ -94,19 +95,21 @@ Item {
         Menu {
             id: shareFormMenu
             focus: true
+            menuWidth: Lithic.style.size.menuWidthMin
             items: [
-                { label: I18n.tr("Moving card (GIF)"), glyph: "gif_box" },
-                { label: I18n.tr("Still card (picture)"), glyph: "image" }
-            ]
+                { label: I18n.tr("Share PNG"), glyph: "image", format: "png" },
+                { label: I18n.tr("Share GIF"), glyph: "gif_box", format: "gif" }
+            ].filter(item => !root.videoCard || item.format === "png")
             onTriggered: index => {
                 shareForms.close();
-                root.shareCard(index === 1);
+                root.shareCard(shareFormMenu.items[index].format);
             }
         }
     }
     CardShare {
         id: homeShare
         hub: root.hub
+        forceMoving: true
         onJobChanged: {
             if (homeShare.job === "" && homeShare.last === "copy") {
                 root.shareDone = homeShare.error === "";
@@ -545,7 +548,7 @@ Item {
                     Translate { x: root.tiltX * 10; y: root.tiltY * 5 }
                 ]
                 // lit from the pointer while it is on the plate
-                layer.enabled: root.depthOn && root.lightStrength > 0.6
+                layer.enabled: !figure.software && root.depthOn && root.lightStrength > 0.6
                 layer.effect: ShaderEffect {
                     property color tint: Lithic.sel
                     property vector2d texel: Qt.vector2d(1 / Math.max(1, figure.width), 1 / Math.max(1, figure.height))
@@ -580,8 +583,8 @@ Item {
                 }
             }
 
-            // the system card in the figure's place, when Home shows the card; it turns toward
-            // the pointer and its foil slides, as on the studio's preview
+            // A free canvas has its own camera and foil. Keep its frame steady
+            // so dragging the scene never moves the surface under the pointer.
             Item {
                 id: homeCard
                 visible: root.cardView
@@ -597,19 +600,35 @@ Item {
                 x: !root.roomy ? Math.round((plate.width - width) / 2)
                     : Math.round((root.heroLeft ? root.gutter : column.x + column.width + LithicTokens.space.s5) + (homeCard.room - width) / 2)
                 y: root.roomy ? Math.round(homeCard.crown + (homeCard.maxHeight - height) / 2) : homeCard.crown
+                readonly property bool framed: !!cardLoader.item?.sticker
                 transform: [
-                    Rotation { origin.x: homeCard.width / 2; origin.y: homeCard.height / 2; axis { x: 0; y: 1; z: 0 } angle: root.tiltX * 9 },
-                    Rotation { origin.x: homeCard.width / 2; origin.y: homeCard.height / 2; axis { x: 1; y: 0; z: 0 } angle: -root.tiltY * 6 }
+                    Rotation { origin.x: homeCard.width / 2; origin.y: homeCard.height / 2; axis { x: 0; y: 1; z: 0 } angle: homeCard.framed ? 0 : root.tiltX * 9 },
+                    Rotation { origin.x: homeCard.width / 2; origin.y: homeCard.height / 2; axis { x: 1; y: 0; z: 0 } angle: homeCard.framed ? 0 : -root.tiltY * 6 }
                 ]
-                Loader {
-                    id: cardLoader
-                    active: root.cardView
-                    sourceComponent: TradingCard {
-                        transformOrigin: Item.TopLeft
-                        scale: homeCard.scaleTo
-                        foil: Qt.vector2d(root.tiltX, root.tiltY)
-                        live: root.pointed && Ambient.on
+                CutClip {
+                    anchors.fill: parent
+                    cut: homeCard.framed ? rim.cut * Lithic.scaleOf(rim) : 0
+                    behind: root.preview ? Lithic.ground : Tone.pane
+                    Loader {
+                        id: cardLoader
+                        active: root.cardView
+                        sourceComponent: TradingCard {
+                            transformOrigin: Item.TopLeft
+                            scale: homeCard.scaleTo
+                            foil: Qt.vector2d(root.tiltX, root.tiltY)
+                            // Input starts on the first press, even if the ambient clock is stopped.
+                            sceneInteractive: root.shown && !root.preview
+                            live: Ambient.on && (root.pointed || root.shown && !root.preview && sceneActive)
+                        }
                     }
+                }
+                CutRect {
+                    id: rim
+                    visible: homeCard.framed
+                    anchors.fill: parent
+                    part: "card"
+                    strokeWidth: Lithic.style.size.hairline
+                    strokeColor: Lithic.mix(Lithic.edge, Lithic.gold, 0.45)
                 }
             }
 
@@ -618,6 +637,8 @@ Item {
             Item {
                 id: topBar
                 visible: !root.preview
+                readonly property bool mediaActive: root.shown && !root.preview && root.cardView && !!cardLoader.item?.liveDesign
+                    && !viewerLoader.item?.opened && !binderLoader.item?.opened
                 x: root.side + (root.hub.wide ? 0 : 40)
                 y: LithicTokens.space.s3
                 // the window's close control stands in the pane's top right corner
@@ -643,7 +664,7 @@ Item {
                 }
                 Toggle {
                     id: showCard
-                    anchors.right: expandPlaque.left
+                    anchors.right: homeVideo.visible ? homeVideo.left : homeMusic.visible ? homeMusic.left : expandPlaque.left
                     anchors.rightMargin: LithicTokens.space.s3
                     anchors.verticalCenter: parent.verticalCenter
                     text: I18n.tr("Show card")
@@ -651,6 +672,26 @@ Item {
                     Binding on checked { value: root.cardView }
                     onToggled: Changes.set({ store: "card", key: "homeView", fallback: "plate" },
                         checked ? "card" : "plate", I18n.tr("Home view"), "")
+                }
+                CardVideo {
+                    id: homeVideo
+                    anchors.right: expandPlaque.left
+                    anchors.rightMargin: LithicTokens.space.s2
+                    anchors.verticalCenter: parent.verticalCenter
+                    compact: true
+                    owner: true
+                    activeView: topBar.mediaActive && root.videoCard && !cardLoader.item?.flipped
+                        && x > showCard.implicitWidth + LithicTokens.space.s3
+                }
+                CardMusic {
+                    id: homeMusic
+                    anchors.right: expandPlaque.left
+                    anchors.rightMargin: LithicTokens.space.s2
+                    anchors.verticalCenter: parent.verticalCenter
+                    compact: true
+                    owner: true
+                    activeView: topBar.mediaActive && !root.videoLoading && !root.videoCard
+                        && x > showCard.implicitWidth + LithicTokens.space.s3
                 }
                 Plaque {
                     id: expandPlaque
@@ -684,16 +725,14 @@ Item {
                     kind: "quiet"
                     small: true
                     glyph: homeShare.error !== "" && shareSaid.running ? "error" : root.shareDone ? "check" : "share"
-                    text: topBar.width < 530 ? "" : root.shareDone ? I18n.tr("Copied") : I18n.tr("Share")
-                    accessibleName: I18n.tr("Copy your system card to share it")
-                    busy: homeShare.job === "copy"
+                    text: topBar.width < 530 ? "" : !root.shareDone ? I18n.tr("Share")
+                        : homeShare.signedImage ? I18n.tr("File copied") : I18n.tr("Copied")
+                    accessibleName: root.shareDone ? homeShare.message : I18n.tr("Copy your system card to share it")
+                    enabled: !root.videoLoading
+                    busy: root.videoLoading || homeShare.job === "copy"
                     onClicked: {
                         if (homeShare.job !== "")
                             return;
-                        if (!homeShare.mayMove) {
-                            root.shareCard(false);
-                            return;
-                        }
                         shareForms.toggle();
                     }
                 }

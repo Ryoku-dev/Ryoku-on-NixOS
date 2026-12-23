@@ -251,7 +251,10 @@ func validateProfileHero(raw json.RawMessage) error {
 		case "source":
 			var source string
 			err = json.Unmarshal(value, &source)
-			if err == nil && (bytes.Equal(bytes.TrimSpace(value), []byte("null")) || len(source) > 128 || source != "" && !profilePictureName.MatchString(source)) {
+			// profile picture keeps a moving hero as hero.webp or a video, and the card keeps
+			// naming it; an unrelated edit must not fail because the picture moves.
+			if err == nil && (bytes.Equal(bytes.TrimSpace(value), []byte("null")) || len(source) > 128 ||
+				source != "" && !profilePictureName.MatchString(source) && !profileMovingName.MatchString(source)) {
 				err = fmt.Errorf("hero source must be a bare image filename")
 			}
 		case "style":
@@ -479,7 +482,7 @@ func importProfile(srcPath string) error {
 
 func runProfile(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("profile needs get|set|unset|export|import|card|code|picture|cutout|wallpaper")
+		return fmt.Errorf("profile needs get|set|unset|reset|export|import|card|code|picture|cutout|wallpaper")
 	}
 	switch args[0] {
 	case "get":
@@ -498,6 +501,11 @@ func runProfile(args []string) error {
 			return fmt.Errorf("profile unset needs a path, as in hero.zoom")
 		}
 		return profileUnset(args[1])
+	case "reset":
+		if len(args) != 1 {
+			return fmt.Errorf("profile reset takes no arguments")
+		}
+		return profileReset()
 	case "export":
 		if len(args) < 2 {
 			return fmt.Errorf("profile export needs a path")
@@ -511,15 +519,43 @@ func runProfile(args []string) error {
 	case "code":
 		return printCardCode(args[1:])
 	case "card":
+		if len(args) == 10 && args[1] == "--signed-scene" && args[7] == "--video-project" {
+			dir, err := studioDir(args[8])
+			if err != nil {
+				return err
+			}
+			m, clip, err := readStudioVideo(filepath.Join(dir, "video"))
+			if err != nil || m == nil || m.Revision != args[9] {
+				return errVideoChanged
+			}
+			return writeSceneImage(args[5], args[6], args[2], args[3], args[4], true, cardMedia{videoChunk, clip})
+		}
+		if len(args) == 9 && args[1] == "--signed-scene" && args[7] == "--music-project" {
+			music, err := studioMusicBytes(args[8])
+			if err != nil {
+				return err
+			}
+			return writeSceneImage(args[5], args[6], args[2], args[3], args[4], true, cardMedia{musicChunk, music})
+		}
+		if len(args) == 7 && (args[1] == "--scene" || args[1] == "--signed-scene") {
+			return writeSceneImage(args[5], args[6], args[2], args[3], args[4], args[1] == "--signed-scene", cardMedia{})
+		}
+		var signed string
+		if len(args) == 10 && args[1] == "--signed-frames" && args[2] != "" && args[3] == "--frames" {
+			signed, args = args[2], args[2:]
+		}
+		if dst := args[len(args)-1]; dst == "--copy-file" || strings.EqualFold(filepath.Ext(dst), ".ryokucard") {
+			return errors.New("a playable card requires a scene. Choose Free canvas in Card Studio")
+		}
 		// profile card --frames DIR --delay MS --name NAME (PATH|--copy): a moving card as a GIF
 		if len(args) == 8 && args[1] == "--frames" && args[3] == "--delay" && args[5] == "--name" {
 			delay, err := strconv.Atoi(args[4])
 			if err != nil {
 				return fmt.Errorf("profile card --delay takes milliseconds")
 			}
-			return writeMovingCard(args[2], delay, args[6], args[7])
+			return writeMovingImage(args[2], delay, args[6], args[7], signed)
 		}
-		if len(args) < 3 {
+		if len(args) != 3 {
 			return fmt.Errorf("profile card needs the rendered picture and a path or --copy")
 		}
 		return writeCard(args[1], args[2])

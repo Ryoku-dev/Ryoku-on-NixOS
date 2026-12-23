@@ -9,29 +9,43 @@ Read the guide the installed version carries before you design anything; it has
 the planes, the sizes, the layer settings and the limits:
 
 ```bash
-ryoku-hub studio guide            # then: layers, motion, qml, share, submit, card
+ryoku-hub studio guide            # then: interactive, agent, layers, motion, qml, share, card
 ryoku-hub studio schema           # every setting, its range and its choices
 ryoku-hub studio templates        # designs to start from
 ```
 
 Work in a loop: `create`, a few `set` and `add`, then `studio render <id>
-/tmp/card.png` and look at the picture. Finish with `studio wear <id>`, which puts
-it on this machine's card and sends nothing.
+/tmp/art.png --plane art2` and look at that plane. A whole card shows the reader's
+card ID, profile and system specs: leave it for them to open, and never look at it
+or upload it yourself. Finish with `studio wear <id>`, which puts it on this
+machine's card and sends nothing.
 
-## Ask once: is it for this machine, or for friends?
+An agent harness can work the same loop as tools: `ryoku agent setup <harness>
+--write` registers `ryoku-studio`, which is `ryoku-hub studio mcp`. Its tools are
+studio_guide, studio_schema, studio_library, studio_templates, studio_list,
+studio_get, studio_check, studio_render (one plane as a picture), studio_create,
+studio_duplicate, studio_open, studio_wear and studio_edit, the one write: up to 64
+operations as one locked save and one undo step, with dryRun to check them first.
 
-- **For this machine**: no limits. Any size, any motion, the reader's own QML. A GIF
-  from `studio render <id> card.gif` can go anywhere, but a friend who adds it to
-  their binder keeps a still picture. Say so before they share it.
-- **For friends to see it move**: it goes to Ryoku's server and a person reviews it.
-  Read `studio guide submit` first and design inside its limits from the start: data
-  only, 64 million pixels, 8 MB, six effects, readable words, safe for work, and
-  nothing the reader has no right to use. `studio check <id>` and `studio pack <id>`
-  must both pass.
+## Choose the output with the owner
 
-`studio submit <id>` packs the design and opens Submit. Stop there. The reader signs
-in, confirms the rights and the rules and sends it; never do that for them, and
-never send a refused design again under another name.
+- **Share → Add video** makes a local video card from a clip up to 60
+  seconds. Pause on the cover frame, save and share the original signed
+  PNG file. It contains the video and its sound. The owner opens it in
+  Binder and chooses **Play video**. Remove the video to restore the design.
+  See `studio guide agent` for the preview and revision commands.
+- **Design → Music** trims a local song to 5–60 seconds. Use
+  `ryoku-hub studio guide agent` for the CLI. Only the saved excerpt rides
+  in the original signed Free canvas PNG or GIF. The owner opens it in Binder
+  and chooses **Play music**. Chat previews are silent.
+- For chat, choose **Share PNG** or **Share GIF**. Both carry a Free canvas
+  design for offline playback. Send the original file as an attachment.
+  Paste the file in Binder or choose Open a card. Screenshots and single
+  GIF frames fail verification. The original credit stays on forwarded files.
+  Older .ryokucard files still open through Studio → Import.
+- To collaborate, share a .ryokuproject. Check for private source images before
+  sharing. This includes hidden and cropped art. Projects containing QML stay local.
+- Run `studio check <id>` and `studio pack <id>` before sharing a design pack.
 
 ## Rules
 

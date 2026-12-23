@@ -36,12 +36,11 @@ var ryogamiWallpaper = ["ryogami", "wallpaper", "settings"];
 
 var pages = {
     "ryoku-account": { title: "Ryoku Account", category: "account", file: "RyokuAccount",
-        keywords: ["ryoku account", "account", "sign in", "online", "cards", "live card", "share card", "friends", "animated card",
-                   "creator", "subscription", "ember", "models", "usage", "billing", "ai.ryoku.dev"] },
+        keywords: ["ryoku account", "account", "sign in", "subscription", "ember", "assistant", "models", "usage", "billing", "ai.ryoku.dev"] },
     "style": { title: "Style", category: "appearance", file: "Style",
         keywords: ["style", "design", "design language", "look", "material", "material you", "lithic", "adwaita", "gnome", "fluent", "windows 11", "rounded", "shape", "colour scheme"] },
     "wallpaper-colours": { title: "Wallpaper & colours", category: "appearance", handoff: ryogamiTheme,
-        keywords: ["wallpaper", "background", "colours", "colors", "theme", "palette", "scheme", "accent", "dark", "light", "matugen", "ryogami"] },
+        keywords: ["wallpaper", "background", "colours", "colors", "theme", "palette", "scheme", "accent", "accent colour", "accent color", "dark", "light", "matugen", "ryogami"] },
     "window-style": { title: "Window style", category: "appearance", file: "WindowStyle",
         keywords: ["corners", "rounding", "border", "frame", "opacity", "transparency", "dim", "blur", "glass", "shadow", "glow", "title bar", "titlebar", "csd", "decoration", "frost"] },
     "fonts-icons": { title: "Fonts & icons", category: "appearance", file: "FontsIcons",
@@ -52,7 +51,7 @@ var pages = {
         keywords: ["lock", "lockscreen", "screensaver", "greeter", "skin", "qylock"] },
 
     "bar": { title: "Bar", category: "appearance", file: "Bar",
-        keywords: ["bar", "bar style", "subshell", "panel", "taskbar", "frame", "edge bars", "widgets"] },
+        keywords: ["bar", "bar style", "subshell", "panel", "taskbar", "frame", "edge bars", "modules", "bar position", "move the bar", "bar settings", "bar size"] },
     "dock": { title: "Dock", category: "appearance", file: "Dock",
         keywords: ["dock", "skin", "design", "pinned apps", "autohide"] },
     "subshells": { title: "Subshells", category: "desktop", file: "Subshells",
@@ -62,7 +61,7 @@ var pages = {
     "parts": { title: "Desktop parts", category: "desktop", file: "Parts",
         keywords: ["parts", "components", "mix and match", "subshell", "design", "style", "install"] },
     "desktop-dock": { title: "Desktop", category: "desktop", file: "DesktopDock",
-        keywords: ["desktop", "dock", "widgets", "stage", "visualizer", "reload cover", "icons"] },
+        keywords: ["desktop", "widgets", "desktop widgets", "stage", "visualizer", "reload cover", "icons"] },
     "quick-settings": { title: "Quick settings", category: "desktop", file: "QuickSettings",
         keywords: ["quick settings", "controls", "sidebar", "super escape", "panel", "toggles", "blocks"] },
     "notifications": { title: "Notifications & pop-ups", category: "desktop", file: "Notifications",
@@ -74,7 +73,7 @@ var pages = {
     "clipboard": { title: "Clipboard", category: "desktop", file: "Clipboard",
         keywords: ["clipboard", "copy", "paste", "history", "clear"] },
     "game-bar": { title: "Game bar", category: "desktop", file: "GameBar",
-        keywords: ["game bar", "gamebar", "game overlay", "overlay", "in-game", "gaming", "games", "discord", "voice", "snap", "widgets"] },
+        keywords: ["game bar", "gamebar", "game overlay", "overlay", "in-game", "gaming", "games", "discord", "voice", "snap"] },
 
     "window-behaviour": { title: "Window behaviour", category: "windows", file: "WindowBehaviour",
         keywords: ["tiling", "layout", "gaps", "spacing", "focus follows mouse", "new windows", "resize", "snap", "tabbed", "workspaces", "overview", "switcher", "urgent", "xwayland", "zoom", "dwindle", "master", "scrolling", "mosaic"] },
@@ -169,7 +168,7 @@ var aliases = {
     "gpk": "installed-apps", "ryoni": "ryoku-apps", "agents": "ryoku-apps", "defaults": "default-apps", "at-login": "startup-apps",
     "desktop-add-ons": "add-ons", "at-sign-in": "startup-apps",
     "doctor": "system-check", "health": "system-check", "check": "system-check", "troubleshoot": "system-check",
-    "account": "ryoku-account", "ryoku-accounts": "ryoku-account", "creator": "ryoku-account", "ember": "ryoku-account"
+    "account": "ryoku-account", "ryoku-accounts": "ryoku-account", "ember": "ryoku-account"
 };
 
 // ryogami's settings, offered by search as hand-offs

@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Lithic
 import Ryoku.Ui.Singletons
 import "../../Singletons"
@@ -18,20 +19,10 @@ Item {
     property var selected: null
     property string job: ""
     property bool inspecting: false
+    property bool printChosen: false
+    readonly property bool showingPrint: !!root.selected?.printRev && (root.printChosen || !root.selected.signed)
     property string error: ""
     property string message: ""
-    // the last pull of friends' card records, in the card service's epoch seconds
-    property real checked: 0
-    property real next: 0
-    // "", "busy", "daily" or "offline": why the last pull did not reach the card service
-    property string paused: ""
-    // a badge holder's binder: the early refreshes the gate has left them today (-1 before it has
-    // said), and when, at the gate's UTC midnight, they come back
-    property bool holder: false
-    property int holderLeft: -1
-    property real holderReset: 0
-    // Refresh asked before the next check is due: the backend answers from its cache, so no spinner
-    property bool quiet: false
     property real arrival: 1
     readonly property string configDir: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryoku"
     readonly property string cardsStoreRoot: (Quickshell.env("XDG_DATA_HOME") || (Quickshell.env("HOME") + "/.local/share")) + "/ryoku/cards"
@@ -41,8 +32,9 @@ Item {
     Certificate {
         id: certificate
         parent: root.parent
-        badge: root.selected && root.badgeVerified(root.selected) ? root.selected.badge : null
-        spec: certificate.badge && root.selected.design && root.selected.design.spec ? root.selected.design.spec.badge : null
+        badge: root.showingPrint ? root.selected.scenePin || null
+            : root.selected && root.badgeVerified(root.selected) ? root.selected.badge : null
+        spec: !root.showingPrint && certificate.badge && root.selected.design && root.selected.design.spec ? root.selected.design.spec.badge : null
     }
 
     // the rarest cards lead the binder; cards as rare as each other, the newest first
@@ -50,74 +42,10 @@ Item {
         return list.slice().sort((a, b) => Rarity.rarest(a.hw, b.hw) || Date.parse(b.added) - Date.parse(a.added));
     }
     function take(out) {
-        var pull = JSON.parse(out);
-        if (!pull || !Array.isArray(pull.cards))
+        var list = JSON.parse(out);
+        if (!list || !Array.isArray(list.cards))
             throw new Error("binder shape");
-        root.entries = root.ordered(pull.cards);
-        root.checked = Number(pull.checked) || 0;
-        root.next = Number(pull.next) || 0;
-        root.paused = String(pull.paused || "");
-        root.holder = pull.holder === true;
-        root.holderLeft = Number.isInteger(pull.holderLeft) ? pull.holderLeft : -1;
-        root.holderReset = Number(pull.holderReset) || 0;
-    }
-    // the gate paces binders by a next check, which an early refresh skips (next <= checked)
-    readonly property bool paced: root.next > root.checked
-    // a holder's Refresh asks the gate at once until it says the day's early refreshes are used
-    readonly property bool early: root.holder && root.holderLeft !== 0
-    function refresh() {
-        if (root.job !== "")
-            return;
-        var before = root.checked;
-        root.quiet = !root.early && root.paced && root.next > Date.now() / 1000;
-        root.run("refresh", ["ryoku-hub", "cards", "refresh"], function(out) {
-            try {
-                var id = root.selected ? root.selected.id : "";
-                root.take(out);
-                if (id !== "")
-                    root.selected = root.entries.find(entry => entry.id === id) || null;
-                if (!root.selected)
-                    root.inspecting = false;
-                // a paused pull explains itself in the line under the header
-                if (root.paused === "")
-                    root.message = root.checked > before || !root.paced ? I18n.tr("Binder refreshed")
-                        : I18n.tr("Cards update again after %1").replace("%1", root.clock(root.next));
-            } catch (e) { root.error = I18n.tr("Your binder could not be refreshed. Try again."); }
-        });
-    }
-    // the server's epoch seconds in this machine's clock and zone; a day other than today names it
-    function clock(seconds) {
-        var d = new Date(seconds * 1000);
-        var time = TimeFormat.format(d);
-        return d.toDateString() === new Date().toDateString() ? time
-            : Qt.formatDate(d, TimeFormat.locale.dateFormat(Locale.ShortFormat)) + " " + time;
-    }
-    // what the gate said of a badge holder's early refreshes, said plainly
-    readonly property string holderLine: {
-        if (!root.holder)
-            return "";
-        if (root.holderLeft === 0)
-            return I18n.tr("Your badge's early refreshes for today are used. They come back at %1; until then cards update on the usual schedule.").replace("%1", root.clock(root.holderReset));
-        if (root.holderLeft === 1)
-            return I18n.tr("Your badge can refresh early once more today.");
-        if (root.holderLeft > 1)
-            return I18n.tr("Your badge can refresh early %1 more times today.").replace("%1", root.holderLeft);
-        return I18n.tr("Your badge lets Refresh check at once a few times a day.");
-    }
-    readonly property string pulse: {
-        var line = "";
-        if (root.paused === "daily")
-            line = root.early ? I18n.tr("Ryoku's card service has used up today's requests, for badges too. Your cards stay as you last saw them; Refresh asks again.")
-                : I18n.tr("Card updates are paused for today. Your cards stay as you last saw them. They resume at %1.").replace("%1", root.clock(root.next));
-        else if (root.paused === "busy")
-            line = root.early ? I18n.tr("Ryoku's card service turned this check away as too many at once. Press Refresh to ask again.")
-                : I18n.tr("Too many checks at once. Try again in a minute.");
-        else if (root.paused === "offline")
-            line = I18n.tr("Card updates could not be checked. Your cards stay as you last saw them. Connect and press Refresh.");
-        else if (root.checked > 0)
-            line = !root.paced ? I18n.tr("Checked %1").replace("%1", root.clock(root.checked))
-                : I18n.tr("Checked %1 · next check after %2").replace("%1", root.clock(root.checked)).replace("%2", root.clock(root.next));
-        return [line, root.holderLine].filter(s => s !== "").join(" ");
+        root.entries = root.ordered(list.cards);
     }
 
     function badgeVerified(entry) {
@@ -126,41 +54,43 @@ Item {
     function verification(entry) {
         if (!entry)
             return "";
-        if (entry.publication && entry.signed === true) {
-            return entry.approvalState === "historical"
-                ? I18n.tr("Signed animation kept on this machine. Its online approval is no longer current.")
-                : entry.approvalState === "last-known"
-                ? I18n.tr("Signed animation kept on this machine. Online approval could not be refreshed.")
-                : I18n.tr("Signed animation · inspected and approved for this card. Playback keeps the complete package signature.");
-        }
         if (root.badgeVerified(entry)) {
             var badge = entry.badge;
             var role = badge.role.charAt(0).toUpperCase() + badge.role.slice(1);
             return I18n.tr("Verified %1 · issued by %2 · %3").replace("%1", role)
                 .replace("%2", "neur0map").replace("%3", badge.issued);
         }
-        if (entry.record === "live")
-            return I18n.tr("Live card: when they change it, your binder shows it.");
-        if (entry.record === "kept")
-            return I18n.tr("This card is no longer online: its owner turned it off. This is the last version you got. It leaves your binder on %1, three months after it was last shared.")
-                .replace("%1", new Date((Number(entry.recordUpdated || 0) + 90 * 86400) * 1000).toLocaleDateString(Qt.locale(), Locale.ShortFormat));
         return I18n.tr("This card is a picture. It changes only when they send you a new one.");
     }
 
-    function open() {
+    // Studio can ask for a paste or a file. Wait for the collection first so
+    // the list response cannot replace a card we just added.
+    property string pendingImport: ""
+    function open(action) {
+        root.pendingImport = action || "";
+        if (root.pendingImport)
+            root.inspecting = false;
         root.opened = true;
         root.forceActiveFocus();
         root.load();
     }
     function close() {
+        root.pendingImport = "";
         root.opened = false;
         arrive.stop();
         root.arrival = 1;
     }
+    // A device signature can cover the print or its playable controls.
+    function pinnedScene(entry) {
+        return !!entry.printRev && !!entry.scene && (!!entry.scenePin || entry.sceneSigned === true || entry.sceneSticker === true);
+    }
     function show(entry, fresh) {
         root.selected = entry;
+        root.printChosen = fresh ? !!entry.scene : root.pinnedScene(entry);
         root.inspecting = true;
-        root.message = fresh ? I18n.tr("Added to your binder") : "";
+        root.message = !fresh ? "" : entry.printRev && !entry.scene
+            ? I18n.tr("Added as a still picture. Ask for a new PNG or GIF from Share, or open the original .ryokucard file to play.")
+            : I18n.tr("Added to your binder");
         if (fresh && root.opened && !Lithic.reduceMotion)
             arrive.restart();
     }
@@ -168,18 +98,28 @@ Item {
         var e = String(err || "");
         if (/media inspection|media validation|GIF:|WebP:|requires bubblewrap|card media runtime/i.test(e))
             return e;
+        if (/missing the original Ryoku file signature|needs the original artwork/i.test(e))
+            return I18n.tr("Screenshots and chat previews lose the file signature. Download the original PNG or GIF, then choose Open a card.");
+        if (/failed verification/i.test(e))
+            return I18n.tr("Binder could not verify the Ryoku sticker or picture. Ask for the original PNG or GIF.");
+        if (/more than one card code/i.test(e))
+            return I18n.tr("This picture has more than one card code. Ask for a single card.");
+        if (/edition limit/i.test(e))
+            return I18n.tr("You can keep 12 prints per friend. Open their shared picture and remove one print to make room.");
+        if (action === "edition")
+            return I18n.tr("This print could not be opened. Check the saved card, then reopen your binder.");
         if (/your own card/i.test(e))
             return I18n.tr("That is your own card; your binder holds your friends'.");
         if (/no picture|clipboard.*empty/i.test(e))
-            return I18n.tr("The clipboard holds no picture. Copy a friend's card picture, then paste it here.");
+            return I18n.tr("Copy a friend’s original card file, then paste it here.");
         if (/older Ryoku/i.test(e))
             return I18n.tr("That card was made by an older Ryoku. Ask your friend to update Ryoku and share their card again.");
         if (/newer Ryoku/i.test(e))
             return I18n.tr("That card was made by a newer Ryoku. Update Ryoku, then add it again.");
         if (/too small to read/i.test(e))
-            return I18n.tr("That copy is too small to read, likely the chat's preview. Open the picture at full size first, or save it and use Open a card.");
+            return I18n.tr("That copy is too small to read. Download the original file, then choose Open a card.");
         if (/card code|not a Ryoku card/i.test(e))
-            return I18n.tr("That card could not be read. Ask for the whole card picture, not a crop or part of a screenshot.");
+            return I18n.tr("That card could not be read. Ask for the original PNG or GIF as a file attachment.");
         if (/no space left/i.test(e))
             return I18n.tr("The disk is full. Free some space, then try again.");
         if (/permission denied|read-only|operation not permitted/i.test(e))
@@ -189,8 +129,6 @@ Item {
                 : I18n.tr("That took too long. Try again.");
         if (action === "list")
             return I18n.tr("Your binder could not be read. Close it and open it again to retry.");
-        if (action === "refresh")
-            return I18n.tr("Your binder could not be refreshed. Check your connection and try again.");
         if (action === "remove")
             return I18n.tr("That card could not be removed. Try again.");
         if (action === "picture")
@@ -214,15 +152,46 @@ Item {
         if (root.job !== "")
             return;
         root.run("list", ["ryoku-hub", "cards", "list"], function (out) {
+            const action = root.pendingImport;
+            root.pendingImport = "";
             try { root.take(out); }
-            catch (e) { root.error = I18n.tr("Your binder could not be read. Close it and open it again to retry."); }
+            catch (e) {
+                root.error = I18n.tr("Your binder could not be read. Close it and open it again to retry.");
+                return;
+            }
+            if (root.pendingSealed !== "") {
+                const fresh = root.entries.find(e => e.sealed === true && e.id === root.pendingSealed);
+                root.pendingSealed = "";
+                if (fresh) {
+                    root.show(fresh, false);
+                    root.message = root.addedNote;
+                }
+            }
+            if (root.opened && action === "paste")
+                root.add("");
+            else if (root.opened && action === "file")
+                chooser.open();
         });
     }
     function add(file) {
         if (root.job !== "")
             return;
-        root.addPicture(file);
+        // A sealed card file is opened with its QR and the warning sheet, never as a picture.
+        if (/\.ryocard$/i.test(String(file || "")))
+            cardFile.begin(file);
+        else
+            root.addPicture(file);
     }
+    // the card file the sheet just added: reload the binder and open it
+    property string pendingSealed: ""
+    function cardFileAdded(reply) {
+        root.pendingSealed = String(reply.cardId || "");
+        root.addedNote = reply.rendered === false
+            ? I18n.tr("Added to your binder. The locked box could not draw its picture yet.")
+            : I18n.tr("Added to your binder");
+        root.load();
+    }
+    property string addedNote: ""
     function addPicture(file) {
         root.run("add", ["ryoku-hub", "cards", "add", file || "--clipboard"], function (out) {
             try {
@@ -234,16 +203,54 @@ Item {
             }
         });
     }
+    function choosePrint(step, discard) {
+        const card = root.selected;
+        if (root.job !== "" || !card || !card.editions || card.editions.length < 2)
+            return;
+        const n = card.editions.length;
+        const target = card.editions[(card.editions.indexOf(card.printRev) + step + n) % n];
+        const args = ["ryoku-hub", "cards", "edition", card.id, target];
+        if (discard)
+            args.push("--discard-current", card.printRev);
+        function openPrint() {
+            if (root.job !== "" || root.selected !== card)
+                return;
+            root.run("edition", args, function(out) {
+                try {
+                    const next = JSON.parse(out);
+                    root.entries = root.ordered(root.entries.map(e => e.id === next.id ? next : e));
+                    if (root.selected && root.selected.id === next.id)
+                        root.selected = next;
+                    if (discard)
+                        root.message = I18n.tr("Print removed");
+                } catch (e) {
+                    root.error = I18n.tr("Reopen the binder to see this print.");
+                }
+            });
+        }
+        if (discard)
+            root.hub.confirm({
+                title: I18n.tr("Remove this print?"),
+                text: I18n.tr("Your friend's other prints and their signed card stay in your binder."),
+                actionText: I18n.tr("Remove print"),
+                destructive: true
+            }, openPrint);
+        else
+            openPrint();
+    }
     function remove() {
         var card = root.selected;
         root.hub.confirm({
             title: I18n.tr("Remove %1's card?").replace("%1", card.name || I18n.tr("this")),
-            text: I18n.tr("It leaves your binder. To have it again, ask them for their card picture."),
+            text: card.editions && card.editions.length > 1
+                ? I18n.tr("All %1 prints from this friend will leave your binder.").replace("%1", card.editions.length)
+                : I18n.tr("It leaves your binder. To have it again, ask them for their card picture."),
             actionText: I18n.tr("Remove card"),
             destructive: true
         }, function () {
-            root.run("remove", ["ryoku-hub", "cards", "remove", card.id], function () {
-                root.entries = root.entries.filter(e => e.id !== card.id);
+            const argv = ["ryoku-hub", "cards", "remove", card.id].concat(card.sealed ? ["--sealed"] : []);
+            root.run("remove", argv, function () {
+                root.entries = root.entries.filter(e => !(e.id === card.id && (e.sealed === true) === (card.sealed === true)));
                 root.inspecting = false;
                 root.message = I18n.tr("Card removed from your binder");
             });
@@ -258,7 +265,7 @@ Item {
     function picturePath(entry) {
         if (!entry || !entry.hero || !/^[0-9a-f]{16}$/.test(String(entry.id || "")) || root.cardsStoreRoot.charAt(0) !== "/")
             return "";
-        var record = root.badgeVerified(entry) || entry.record === "live" || entry.record === "kept";
+        var record = root.badgeVerified(entry);
         var base = root.cardsStoreRoot + "/" + entry.id;
         var path = String(entry.hero.file || "");
         return path === base + ".png" || (record && path === base + "-record.png") ? path : "";
@@ -294,6 +301,7 @@ Item {
     }
     ImageChooser {
         id: chooser
+        extraFilters: ["*.ryokucard", "*.ryocard"]
         inspectImages: true
         // Telegram and WhatsApp save a shared moving card as a short video
         videos: true
@@ -338,29 +346,13 @@ Item {
             spacing: LithicTokens.space.s2
             Plaque { kind: "gold"; small: true; glyph: "content_paste"; text: I18n.tr("Paste a card"); enabled: root.job === ""; busy: root.job === "add"; onClicked: root.add("") }
             Plaque { kind: "line"; small: true; glyph: "file_open"; text: I18n.tr("Open a card"); enabled: root.job === ""; busy: root.job === "convert"; onClicked: chooser.open() }
-            Plaque { kind: "quiet"; small: true; glyph: "refresh"; text: I18n.tr("Refresh"); enabled: root.job === ""; busy: root.job === "refresh" && !root.quiet; onClicked: root.refresh() }
             IconButton { glyph: "close"; accessibleName: I18n.tr("Close the binder"); onClicked: root.close() }
-        }
-        Label {
-            id: pulseLine
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: heading.bottom
-            anchors.leftMargin: LithicTokens.space.s5
-            anchors.rightMargin: LithicTokens.space.s5
-            anchors.topMargin: LithicTokens.space.s2
-            text: root.pulse
-            visible: text !== ""
-            typeRole: "caption"
-            inkRole: root.paused !== "" ? "fg2" : "fg3"
-            wrapMode: Text.Wrap
-            elide: Text.ElideNone
         }
         Label {
             id: notice
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: pulseLine.visible ? pulseLine.bottom : heading.bottom
+            anchors.top: heading.bottom
             anchors.margins: LithicTokens.space.s5
             text: root.error || root.message || (root.job === "list" ? I18n.tr("Reading your binder…") : "")
             textFormat: Text.PlainText
@@ -374,11 +366,58 @@ Item {
             id: body
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: notice.visible ? notice.bottom : pulseLine.visible ? pulseLine.bottom : heading.bottom
+            anchors.top: notice.visible ? notice.bottom : heading.bottom
             anchors.bottom: parent.bottom
             anchors.margins: LithicTokens.space.s5
             active: root.opened
-            sourceComponent: root.inspecting ? detail : collection
+            sourceComponent: root.inspecting ? (root.selected && root.selected.sealed === true ? sealedDetail : detail) : collection
+        }
+    }
+    CardFileOpen {
+        id: cardFile
+        z: 20
+        overlayParent: root.parent
+        onAdded: reply => root.cardFileAdded(reply)
+    }
+    // Play runs the card in its locked box, in a window of its own, until that window closes.
+    Process {
+        id: player
+        stderr: StdioCollector { id: playErr }
+        onExited: code => {
+            if (code !== 0)
+                root.error = /locked box|bwrap|weston|not in your binder|checks/i.test(String(playErr.text))
+                    ? String(playErr.text).replace(/^ryoku-hub: /, "").trim().slice(0, 240)
+                    : I18n.tr("The card could not be played. Try again.");
+        }
+    }
+    function play(card) {
+        if (player.running)
+            return;
+        root.error = "";
+        player.command = ["ryoku-hub", "cardfile", "play", card.id];
+        player.running = true;
+    }
+    // Keep the signing device legible even when a long display name is cut short.
+    component CreatorCredit: Row {
+        id: credit
+        required property var entry
+        required property bool showPrint
+        visible: showPrint && entry?.sceneSticker === true
+        spacing: LithicTokens.space.s2
+        Label {
+            visible: !!credit.entry?.sceneCreator
+            width: Math.min(implicitWidth, Math.max(0, credit.parent.width - device.width - credit.spacing))
+            text: I18n.tr("Original by %1").replace("%1", () => credit.entry?.sceneCreator || "")
+            textFormat: Text.PlainText
+            typeRole: "caption"
+            elide: Text.ElideRight
+        }
+        Label {
+            id: device
+            text: I18n.tr("Device %1").replace("%1", String(credit.entry?.id || "").slice(0, 8))
+            textFormat: Text.PlainText
+            typeRole: "caption"
+            inkRole: "fg2"
         }
     }
     Component {
@@ -424,7 +463,7 @@ Item {
                 Label { width: parent.width; text: I18n.tr("A place for your friends' cards"); typeRole: "title"; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; elide: Text.ElideNone }
                 Label {
                     width: parent.width
-                    text: I18n.tr("Ask a friend to press Share on their Home and send you the picture. Copy the picture, then press Paste a card here. Their card comes alive in your binder.")
+                    text: I18n.tr("Paste or open a friend’s original PNG or GIF to play it here. Older .ryokucard files still work.")
                     typeRole: "body"
                     inkRole: "fg2"
                     horizontalAlignment: Text.AlignHCenter
@@ -442,7 +481,7 @@ Item {
                 visible: root.entries.length > 0
                 clip: true
                 cellWidth: cardWidth + 48
-                cellHeight: cardWidth * 880 / 630 + 84
+                cellHeight: cardWidth * 880 / 630 + 84 + (root.entries.some(e => e.sceneSticker) ? LithicTokens.space.s5 : 0)
                 model: root.entries
                 boundsBehavior: Flickable.StopAtBounds
                 delegate: Item {
@@ -451,36 +490,155 @@ Item {
                     readonly property var rarity: Rarity.of(modelData.hw)
                     width: grid.cellWidth
                     height: grid.cellHeight
-                    BinderCard {
+                    Item {
                         id: thumbnail
+                        readonly property bool sealed: slot.modelData.sealed === true
+                        readonly property bool showPrint: !slot.modelData.signed || root.pinnedScene(slot.modelData)
+                        readonly property bool pointed: sealed ? (sealedThumb.item ? sealedThumb.item.pointed : false) : (plainThumb.item ? plainThumb.item.pointed : false)
                         anchors.horizontalCenter: parent.horizontalCenter
                         // a card under the pointer lifts out of its pocket
                         y: 14 - (thumbnail.pointed ? 8 : 0)
                         Behavior on y { NumberAnimation { duration: Tone.move; easing.type: Easing.OutCubic } }
                         width: grid.cardWidth
-                        entry: slot.modelData
-                        cardsStoreRoot: root.cardsStoreRoot
-                        onChosen: root.show(slot.modelData, false)
+                        height: width * 880 / 630
+                        Loader {
+                            id: plainThumb
+                            anchors.fill: parent
+                            active: !thumbnail.sealed
+                            sourceComponent: BinderCard {
+                                width: plainThumb.width
+                                entry: slot.modelData
+                                showPrint: thumbnail.showPrint
+                                cardsStoreRoot: root.cardsStoreRoot
+                                onChosen: root.show(slot.modelData, false)
+                            }
+                        }
+                        Loader {
+                            id: sealedThumb
+                            anchors.fill: parent
+                            active: thumbnail.sealed
+                            sourceComponent: SealedCard {
+                                width: sealedThumb.width
+                                entry: slot.modelData
+                                onChosen: root.show(slot.modelData, false)
+                            }
+                        }
                     }
-                    Label {
+                    Column {
                         anchors.top: thumbnail.bottom
                         anchors.topMargin: 14
                         width: parent.width - 16
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: slot.modelData.name
-                        typeRole: "label"
-                        font.weight: Font.DemiBold
-                        horizontalAlignment: Text.AlignHCenter
-                        elide: Text.ElideRight
+                        spacing: LithicTokens.space.s1
+                        Label {
+                            width: parent.width
+                            text: slot.modelData.name
+                            textFormat: Text.PlainText
+                            typeRole: "label"
+                            font.weight: Font.DemiBold
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
+                        }
+                        CreatorCredit {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            entry: slot.modelData
+                            showPrint: thumbnail.showPrint
+                        }
+                        Label {
+                            width: parent.width
+                            text: thumbnail.sealed ? I18n.tr("Card file") : (thumbnail.showPrint && slot.modelData.scene ? "▶  " : "") + slot.rarity.tier.mark + "  " + I18n.tr(slot.rarity.tier.name) + "  ·  " + I18n.tr("%1 pts").replace("%1", slot.rarity.points)
+                            typeRole: "caption"
+                            horizontalAlignment: Text.AlignHCenter
+                            ink: slot.rarity.level >= 2 ? Lithic.gold : Lithic.fg2
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Component {
+        id: sealedDetail
+        Item {
+            id: sealedRoot
+            readonly property real cardWidth: Math.min(430, width * 0.43, height * 630 / 880)
+            SealedCard {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: sealedRoot.cardWidth
+                entry: root.selected
+                interactive: false
+                animate: true
+            }
+            Flickable {
+                anchors.left: parent.left
+                anchors.leftMargin: sealedRoot.cardWidth + LithicTokens.space.s6
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                contentWidth: width
+                contentHeight: sealedFacts.height
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
+                Column {
+                    id: sealedFacts
+                    width: parent.width
+                    spacing: LithicTokens.space.s4
+                    Plaque { kind: "quiet"; small: true; glyph: "arrow_back"; text: I18n.tr("Back"); onClicked: { root.inspecting = false; root.message = ""; } }
+                    Label { width: parent.width; text: root.selected.name; textFormat: Text.PlainText; typeRole: "name"; elide: Text.ElideRight }
+                    Label {
+                        width: parent.width
+                        text: I18n.tr("Card file · added %1").replace("%1", Qt.formatDate(new Date(root.selected.added), "yyyy-MM-dd"))
+                        typeRole: "detail"
+                        inkRole: "fg2"
+                        wrapMode: Text.Wrap
+                        elide: Text.ElideNone
+                    }
+                    Column {
+                        width: parent.width
+                        spacing: 2
+                        Label { text: I18n.tr("Author key"); typeRole: "caption"; inkRole: "fg3" }
+                        Label {
+                            width: parent.width
+                            text: String(root.selected.authorKey || "").split(" ").slice(0, 4).join("  ") + "\n" + String(root.selected.authorKey || "").split(" ").slice(4).join("  ")
+                            textFormat: Text.PlainText
+                            typeRole: "mono"
+                            numeric: true
+                            elide: Text.ElideNone
+                        }
                     }
                     Label {
-                        anchors.top: thumbnail.bottom
-                        anchors.topMargin: 38
                         width: parent.width
-                        text: slot.rarity.tier.mark + "  " + I18n.tr(slot.rarity.tier.name) + "  ·  " + I18n.tr("%1 pts").replace("%1", slot.rarity.points)
-                        typeRole: "caption"
-                        horizontalAlignment: Text.AlignHCenter
-                        ink: slot.rarity.level >= 2 ? Lithic.gold : Lithic.fg2
+                        visible: root.badgeVerified(root.selected)
+                        text: root.badgeVerified(root.selected) ? I18n.tr("Ryoku team member: %1").replace("%1", root.selected.badge.login) : ""
+                        textFormat: Text.PlainText
+                        typeRole: "label"
+                        ink: Lithic.gold
+                        wrapMode: Text.Wrap
+                        elide: Text.ElideNone
+                    }
+                    Label {
+                        width: parent.width
+                        visible: String(root.selected.renderError || "") !== ""
+                        text: I18n.tr("The locked box could not draw this card: %1").replace("%1", String(root.selected.renderError || ""))
+                        textFormat: Text.PlainText
+                        typeRole: "detail"
+                        ink: Lithic.jasper
+                        wrapMode: Text.Wrap
+                        elide: Text.ElideNone
+                    }
+                    Label {
+                        width: parent.width
+                        text: I18n.tr("Playing opens the card in its own window, inside a locked box. Its title bar says Untrusted card. Everything under it comes from the card, not from Ryoku, so never type a password there.")
+                        typeRole: "detail"
+                        inkRole: "fg2"
+                        wrapMode: Text.Wrap
+                        elide: Text.ElideNone
+                    }
+                    Flow {
+                        width: parent.width
+                        spacing: LithicTokens.space.s2
+                        Plaque { kind: "gold"; glyph: "play_arrow"; text: I18n.tr("Play"); enabled: !player.running; busy: player.running; onClicked: root.play(root.selected) }
+                        Plaque { kind: "quiet"; glyph: "delete"; text: I18n.tr("Remove"); enabled: root.job === ""; busy: root.job === "remove"; onClicked: root.remove() }
                     }
                 }
             }
@@ -490,14 +648,18 @@ Item {
         id: detail
         Item {
             id: detailRoot
+            readonly property bool printShown: root.showingPrint
+            readonly property var editions: root.selected.editions || []
             readonly property real cardWidth: Math.min(430, width * 0.43, height * 630 / 880)
             BinderCard {
+                id: focusedCard
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 width: detailRoot.cardWidth
                 entry: root.selected
                 cardsStoreRoot: root.cardsStoreRoot
                 interactive: false
+                showPrint: detailRoot.printShown
                 opacity: 0.5 + 0.5 * root.arrival
                 scale: 0.94 + 0.06 * root.arrival
             }
@@ -516,7 +678,83 @@ Item {
                     width: parent.width
                     spacing: LithicTokens.space.s4
                     Plaque { kind: "quiet"; small: true; glyph: "arrow_back"; text: I18n.tr("Back"); onClicked: { root.inspecting = false; root.message = ""; } }
-                    Label { width: parent.width; text: root.selected.name; typeRole: "name"; elide: Text.ElideRight }
+                    Flow {
+                        width: parent.width
+                        visible: focusedCard.playable
+                        spacing: LithicTokens.space.s2
+                        CardVideo {
+                            id: sharedVideo
+                            cacheRoot: Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")
+                            compact: facts.width < 170
+                            entry: root.selected
+                            activeView: root.opened && root.inspecting && detailRoot.printShown && focusedCard.playable && !focusedCard.flipped
+                        }
+                        Plaque {
+                            small: true
+                            kind: "line"
+                            glyph: "flip"
+                            text: focusedCard.flipped ? I18n.tr("Front") : I18n.tr("Back of card")
+                            onClicked: focusedCard.flip()
+                        }
+                        Plaque {
+                            small: true
+                            kind: "line"
+                            glyph: focusedCard.paused ? "play_arrow" : "pause"
+                            visible: !focusedCard.previewOnly && !root.selected.videoRev
+                            text: focusedCard.paused ? I18n.tr("Play") : I18n.tr("Pause")
+                            onClicked: focusedCard.paused = !focusedCard.paused
+                        }
+                        Plaque {
+                            small: true
+                            kind: "quiet"
+                            glyph: "replay"
+                            visible: !focusedCard.previewOnly && !root.selected.videoRev
+                            text: I18n.tr("Replay")
+                            onClicked: {
+                                focusedCard.replay();
+                                sharedMusic.replay();
+                            }
+                        }
+                        CardMusic {
+                            id: sharedMusic
+                            cacheRoot: sharedVideo.cacheRoot
+                            compact: facts.width < 170
+                            entry: root.selected
+                            activeView: root.opened && root.inspecting && detailRoot.printShown && focusedCard.playable && !root.selected.videoRev
+                            scenePaused: focusedCard.paused
+                        }
+                    }
+                    Label {
+                        width: parent.width
+                        visible: sharedMusic.visible && sharedMusic.failed
+                        text: sharedMusic.mediaMissing ? I18n.tr("Music playback needs Qt Multimedia.") : I18n.tr("This clip could not be played.")
+                        typeRole: "detail"
+                        inkRole: "fg2"
+                        wrapMode: Text.Wrap
+                        elide: Text.ElideNone
+                    }
+                    Label {
+                        width: parent.width
+                        visible: text !== "" && !root.selected.videoRev
+                        text: focusedCard.previewOnly ? I18n.tr("This file contains a scene, but the 3D renderer is unavailable. Showing a still preview.")
+                            : focusedCard.canOrbit && focusedCard.entry.scene?.preset === "dragon"
+                                ? I18n.tr("Drag sideways to circle the dragon. Drag vertically to switch between side and overhead views. You can also use the arrow keys.")
+                            : focusedCard.canOrbit ? I18n.tr("Drag to rotate, scroll to zoom, or use the arrow keys.")
+                            : ""
+                        typeRole: "detail"
+                        inkRole: "fg2"
+                        wrapMode: Text.Wrap
+                        elide: Text.ElideNone
+                    }
+                    Column {
+                        width: parent.width
+                        spacing: LithicTokens.space.s1
+                        Label { width: parent.width; text: root.selected.name; textFormat: Text.PlainText; typeRole: "name"; elide: Text.ElideRight }
+                        CreatorCredit {
+                            entry: root.selected
+                            showPrint: detailRoot.printShown
+                        }
+                    }
                     Label {
                         width: parent.width
                         text: I18n.tr("Traded card · added %1").replace("%1", Qt.formatDate(new Date(root.selected.added), "yyyy-MM-dd"))
@@ -527,9 +765,16 @@ Item {
                     }
                     Label {
                         width: parent.width
-                        text: root.verification(root.selected)
+                        text: !detailRoot.printShown ? root.verification(root.selected)
+                            : !root.selected.scene ? I18n.tr("Still picture · The sticker identifies the card. This copy has no interactive scene. The artwork is unverified.")
+                            : root.selected.scenePin ? I18n.tr("Team pin verified for %1.").replace("%1", root.selected.scenePin.login)
+                            : root.selected.sceneSticker && root.selected.sceneOriginal ? I18n.tr("Original file verified at import. The creator chose this display name.")
+                            : root.selected.sceneSigned ? I18n.tr("Signed by the card owner’s device.")
+                            : root.selected.sceneSticker ? I18n.tr("The device signed the scene settings. The picture is unverified.")
+                            : I18n.tr("Shared print · The sticker identifies the card. The artwork is unverified.")
+                        textFormat: Text.PlainText
                         typeRole: "detail"
-                        ink: root.badgeVerified(root.selected) ? Lithic.gold : Lithic.fg2
+                        ink: certificate.badge ? Lithic.gold : Lithic.fg2
                         wrapMode: Text.Wrap
                         elide: Text.ElideNone
                     }
@@ -543,12 +788,59 @@ Item {
                         wrapMode: Text.Wrap
                         elide: Text.ElideNone
                     }
-                    Plaque {
-                        visible: root.badgeVerified(root.selected)
-                        small: true
-                        kind: "line"
-                        text: I18n.tr("View certificate")
-                        onClicked: certificate.open()
+                    Flow {
+                        width: parent.width
+                        spacing: LithicTokens.space.s2
+                        visible: !!certificate.badge || (!!root.selected.printRev && !!root.selected.signed)
+                        Plaque {
+                            visible: !!certificate.badge
+                            small: true
+                            kind: "line"
+                            glyph: "verified"
+                            text: I18n.tr("View certificate")
+                            onClicked: certificate.open()
+                        }
+                        Plaque {
+                            visible: !!root.selected.printRev && !!root.selected.signed
+                            small: true
+                            kind: detailRoot.printShown ? "quiet" : "gold"
+                            text: detailRoot.printShown ? I18n.tr("Show classic card")
+                                : root.selected.scene ? I18n.tr("Play shared card")
+                                : detailRoot.editions.length > 1 ? I18n.tr("Show shared prints (%1)").replace("%1", detailRoot.editions.length)
+                                : I18n.tr("Show shared picture")
+                            onClicked: root.printChosen = !root.printChosen
+                        }
+                    }
+                    Flow {
+                        width: parent.width
+                        spacing: LithicTokens.space.s2
+                        visible: detailRoot.printShown && detailRoot.editions.length > 1
+                        Plaque {
+                            kind: "line"
+                            small: true
+                            glyph: "chevron_left"
+                            text: I18n.tr("Previous")
+                            enabled: root.job === ""
+                            onClicked: root.choosePrint(-1, false)
+                        }
+                        Plaque {
+                            kind: "line"
+                            small: true
+                            glyph: "chevron_right"
+                            text: I18n.tr("Print %1 of %2").replace("%1", detailRoot.editions.indexOf(root.selected.printRev) + 1).replace("%2", detailRoot.editions.length)
+                            accessibleName: I18n.tr("Next print")
+                            enabled: root.job === ""
+                            busy: root.job === "edition"
+                            onClicked: root.choosePrint(1, false)
+                        }
+                        Plaque {
+                            kind: "quiet"
+                            small: true
+                            glyph: "delete"
+                            text: I18n.tr("Remove this print")
+                            enabled: root.job === ""
+                            onClicked: root.choosePrint(1, true)
+                        }
                     }
                     Label { text: I18n.tr(Rarity.of(root.selected.hw).tier.name) + " · " + I18n.tr("%1 pts").replace("%1", Rarity.of(root.selected.hw).points); typeRole: "label"; ink: Lithic.gold }
                     BinderCompare { width: parent.width; entry: root.selected }

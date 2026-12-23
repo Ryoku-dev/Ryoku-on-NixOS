@@ -23,6 +23,8 @@ Item {
     property int frame: 0
     property int drawn: 0
     property int total: 1
+    // A headless pack holds its own lease and finishes encoding in Go.
+    property string preparedFrames: ""
     property string framesDir: ""
     property string projectId: ""
     property bool wasPlaying: false
@@ -31,15 +33,7 @@ Item {
     readonly property size thumbSize: Qt.size(315, 440)
 
     function explain(lead, out, err) {
-        var why = "";
-        try {
-            var o = JSON.parse(out);
-            why = o && o.error ? String(o.error) : "";
-        } catch (e) {
-        }
-        if (why === "")
-            why = String(err || "").trim();
-        return why === "" ? lead : lead + " " + why;
+        return root.project.explain(lead, out, err);
     }
 
     function bake() {
@@ -61,6 +55,10 @@ Item {
                 root.stop(I18n.tr("Your changes could not be saved, so the design was not baked. Try again."));
                 return;
             }
+            if (root.preparedFrames !== "") {
+                root.drawFrames(root.preparedFrames);
+                return;
+            }
             Changes.run(["ryoku-hub", "studio", "frames", root.projectId], function (ok, out, err) {
                 var dir = "";
                 try {
@@ -72,22 +70,26 @@ Item {
                     root.stop(root.explain(I18n.tr("A folder for the frames could not be made. Check the free space and try again."), out, err));
                     return;
                 }
-                root.framesDir = dir;
-                if (root.plan.length === 0) {
-                    root.thumb();
-                    return;
-                }
-                Changes.run(["mkdir", "-p", "--"].concat(root.plan.map(p => dir + "/" + p.name)), function (ok, out, err) {
-                    if (!ok) {
-                        root.stop(root.explain(I18n.tr("A folder for the frames could not be made. Check the free space and try again."), out, err));
-                        return;
-                    }
-                    root.planeIndex = 0;
-                    root.frame = 0;
-                    root.pose();
-                }, { timeout: 10000 });
+                root.drawFrames(dir);
             }, { timeout: 30000 });
         });
+    }
+
+    function drawFrames(dir) {
+        root.framesDir = dir;
+        if (root.plan.length === 0) {
+            root.thumb();
+            return;
+        }
+        Changes.run(["mkdir", "-p", "--"].concat(root.plan.map(p => dir + "/" + p.name)), function (ok, out, err) {
+            if (!ok) {
+                root.stop(root.explain(I18n.tr("A folder for the frames could not be made. Check the free space and try again."), out, err));
+                return;
+            }
+            root.planeIndex = 0;
+            root.frame = 0;
+            root.pose();
+        }, { timeout: 10000 });
     }
 
     function pose() {
@@ -104,7 +106,7 @@ Item {
         interval: settle.tries > 0 ? 50 : (root.frame === 0 ? 60 : 0)
         onTriggered: {
             var step = root.plan[root.planeIndex];
-            var item = root.canvas.planeItem(step.name);
+            var item = step.world ? root.canvas.cardItem.reviewBackdrop : root.canvas.planeItem(step.name);
             var ready = !!item && item.captureReady !== false;
             if (!ready && ++settle.tries < 80) {
                 settle.restart();
@@ -202,6 +204,11 @@ Item {
     }
 
     function pack() {
+        if (root.preparedFrames !== "") {
+            root.restore();
+            root.done({ ok: true });
+            return;
+        }
         Changes.run(["ryoku-hub", "studio", "bake", root.projectId], function (ok, out, err) {
             var res = null;
             try {
@@ -211,7 +218,7 @@ Item {
             }
             root.result = res;
             if (!ok || !res || !res.ok) {
-                root.stop(res && res.error ? String(res.error) : root.explain(I18n.tr("The design could not be packed."), out, err));
+                root.stop(root.explain(I18n.tr("The design could not be packed."), out, err));
                 return;
             }
             root.progress = 1;

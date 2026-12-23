@@ -3,7 +3,7 @@ package main
 // A bake turns the planes the studio rendered into an ordinary design pack: each plane a still
 // PNG or a lossless animated WebP at the plane's baked size, the badge emblem, the glow mask the
 // atmosphere effects read, and design.json. The pack goes through the same design checks and
-// stored-size estimate as a submission, so what bakes can be worn and submitted.
+// stored-size estimate the card wears, so what bakes can be worn.
 //
 // Stills bake at twice the card's scale and moving planes at the card's own: the decoded-pixel
 // budget counts every frame, and the card cover-fits design images, so a moving plane only
@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -26,6 +27,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 var studioPlaneSizes = map[string][2]int{
@@ -73,11 +76,11 @@ type studioBakePlane struct {
 }
 type studioBakeResult struct {
 	OK       bool                       `json:"ok"`
-	Pack     string                     `json:"pack"`
-	Bytes    int64                      `json:"bytes"`
-	Stored   int64                      `json:"stored"`
-	Limit    int64                      `json:"limit"`
-	Planes   map[string]studioBakePlane `json:"planes"`
+	Pack     string                     `json:"pack,omitzero"`
+	Bytes    int64                      `json:"bytes,omitzero"`
+	Stored   int64                      `json:"stored,omitzero"`
+	Limit    int64                      `json:"limit,omitzero"`
+	Planes   map[string]studioBakePlane `json:"planes,omitzero"`
 	Heaviest string                     `json:"heaviest,omitempty"`
 	Error    string                     `json:"error"`
 }
@@ -144,13 +147,8 @@ func studioReadBakeRequest(dir string, loop float64) (studioBakeRequest, error) 
 	return req, nil
 }
 
-func studioBake(id string) (studioBakeResult, error) {
-	result := studioBakeResult{Limit: submissionStoredLimit, Planes: map[string]studioBakePlane{}}
-	p, dir, err := studioLoad(id)
-	if err != nil {
-		return result, err
-	}
-	framesDir := filepath.Join(dir, "frames")
+func studioBakeFrames(ctx context.Context, dir, framesDir, base string, p studioProject) (studioBakeResult, error) {
+	result := studioBakeResult{Limit: designStoredLimit, Planes: map[string]studioBakePlane{}}
 	req, err := studioReadBakeRequest(framesDir, p.Loop)
 	if err != nil {
 		return result, err
@@ -189,7 +187,7 @@ func studioBake(id string) (studioBakeResult, error) {
 		studioTooMuchMotion(&result, heaviest)
 		return result, nil
 	}
-	baked, err := studioBakePlanes(framesDir, req)
+	baked, err := studioBakePlanes(ctx, framesDir, req)
 	if err != nil {
 		return result, err
 	}
@@ -249,9 +247,24 @@ func studioBake(id string) (studioBakeResult, error) {
 		result.Error = "This design can't be baked: " + err.Error()
 		return result, nil
 	}
-	if d.bytes > designZipLimit || submissionStoredPrecheck(d) != nil {
+	if d.bytes > designZipLimit || designStoredPrecheck(d) != nil {
 		studioTooHeavy(&result, heaviest)
 		return result, nil
+	}
+	lock, err := studioLock(dir)
+	if err != nil {
+		return result, err
+	}
+	defer lock.Close()
+	disk, err := studioMD5(dir)
+	if err != nil {
+		return result, err
+	}
+	if disk != base {
+		return studioBakeResult{Error: "changed"}, nil
+	}
+	if err = ctx.Err(); err != nil {
+		return result, err
 	}
 	if err = studioInstallPack(d); err != nil {
 		return result, err
@@ -261,12 +274,12 @@ func studioBake(id string) (studioBakeResult, error) {
 	return result, nil
 }
 
-// studioStored weighs the pack the way submissionStoredPrecheck does and names the plane that
+// studioStored weighs the pack the way designStoredPrecheck does and names the plane that
 // weighs the most
 func studioStored(d designPack, baked map[string]studioBaked) (float64, string) {
 	weight := func(name string, data []byte) float64 {
 		factor := 1.05
-		if strings.HasSuffix(name, ".webp") && !submissionAnimatedWebP(data) {
+		if strings.HasSuffix(name, ".webp") && !designAnimatedWebP(data) {
 			factor = 1.6
 		}
 		return float64(len(data))*factor + 128
@@ -304,13 +317,13 @@ func studioPackSpec(p studioProject, baked map[string]studioBaked) designSpec {
 
 // studioBakePlanes encodes every requested plane, each on its own: img2webp works one frame at
 // a time, so planes are what run side by side
-func studioBakePlanes(framesDir string, req studioBakeRequest) (map[string]studioBaked, error) {
+func studioBakePlanes(parent context.Context, framesDir string, req studioBakeRequest) (map[string]studioBaked, error) {
 	scratch, err := os.MkdirTemp("", "ryoku-studio-bake-")
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(scratch)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
 	defer cancel()
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -350,10 +363,30 @@ func studioFramePaths(framesDir, plane string, frames int) ([]string, error) {
 			return nil, fmt.Errorf("%s frame %d: %w", plane, i, err)
 		}
 		if cfg.Width != size[0] || cfg.Height != size[1] {
-			return nil, fmt.Errorf("%s frame %d is %dx%d, not %dx%d", plane, i, cfg.Width, cfg.Height, size[0], size[1])
+			if err := studioScaledFrame(paths[i], raw, cfg, size[0], size[1]); errors.Is(err, errFrameShape) {
+				return nil, fmt.Errorf("%s frame %d is %dx%d, not %dx%d", plane, i, cfg.Width, cfg.Height, size[0], size[1])
+			} else if err != nil {
+				return nil, fmt.Errorf("%s frame %d: %w", plane, i, err)
+			}
 		}
 	}
 	return paths, nil
+}
+
+var errFrameShape = errors.New("a frame of another shape")
+
+// studioScaledFrame writes a rendered frame again at w x h. Qt's grabToImage multiplies the
+// asked size by the window's scale (630x880 came back 840x1173 on a 4/3 screen), so a frame of
+// the same shape is scaled back, as sceneCaptureSize allows for scene captures.
+func studioScaledFrame(path string, raw []byte, cfg image.Config, w, h int) error {
+	if !sceneCaptureSize(cfg.Width, cfg.Height, image.Pt(w, h)) {
+		return errFrameShape
+	}
+	img, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	return studioWritePNG(path, studioScale(studioNRGBA(img), w, h), png.BestSpeed)
 }
 
 func studioEncodePlane(ctx context.Context, framesDir, scratch, plane string, frames int) (studioBaked, error) {
@@ -373,7 +406,7 @@ func studioEncodePlane(ctx context.Context, framesDir, scratch, plane string, fr
 	for i := range durations {
 		durations[i] = 1000 / studioFPS
 	}
-	data, err := studioAnimatedWebP(ctx, paths, durations, filepath.Join(scratch, plane+".webp"), designTotalLimit)
+	data, err := studioAnimatedWebP(ctx, paths, durations, filepath.Join(scratch, plane+".webp"), designTotalLimit, false)
 	if err != nil {
 		return studioBaked{}, err
 	}
@@ -458,6 +491,8 @@ func studioSegmentDistance(px, py float64, a, b [2]float64) float64 {
 	return math.Hypot(px-a[0]-t*dx, py-a[1]-t*dy)
 }
 
+var studioExchange = unix.Renameat2
+
 // studioInstallPack replaces pack/ whole: the new pack is laid beside it and swapped in
 func studioInstallPack(d designPack) error {
 	tmp, err := os.MkdirTemp(filepath.Dir(d.root), ".pack-")
@@ -470,8 +505,16 @@ func studioInstallPack(d designPack) error {
 			return err
 		}
 	}
-	if err = studioDiscard(d.root); err != nil {
-		return err
+	// A cancellation must leave either the old pack or the complete new one.
+	err = studioExchange(unix.AT_FDCWD, tmp, unix.AT_FDCWD, d.root, unix.RENAME_EXCHANGE)
+	if err == unix.EINVAL || err == unix.ENOSYS || err == unix.EOPNOTSUPP {
+		if err := studioDiscard(d.root); err != nil {
+			return err
+		}
+		return os.Rename(tmp, d.root)
 	}
-	return os.Rename(tmp, d.root)
+	if os.IsNotExist(err) {
+		return os.Rename(tmp, d.root)
+	}
+	return err
 }

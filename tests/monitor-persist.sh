@@ -81,7 +81,7 @@ has "$conf" 'output = "HDMI-A-1", mode = "1920x1080@60"' \
 has "$conf" 'position = "2560x0"' "the absent TV lost its saved position"
 has "$conf" 'output = "eDP-1", mode = "2560x1600@60", position = "0x0", scale = 1.6' \
   "the panel lost its own applied settings"
-grep 'output = "eDP-1"' "$conf" | grep -qF 'supports_hdr = -1' \
+grep -qF 'supports_hdr = -1' <<<"$(grep 'output = "eDP-1"' "$conf")" \
   || fail "login trusted HDR support on an output without HDR enabled"
 
 # --- identity: a drifting serial still resolves to the same TV by make|model ---
@@ -295,7 +295,7 @@ listed="$(RYOKU_MONITOR_JSON="$tmp/mirror-id.json" "$mon" list)"
 [[ $(jq -r '.[] | select(.name == "DP-2") | .disabled' <<<"$listed") == false ]] ||
   fail "a mirror without a workspace of its own was reported off"
 RYOKU_MONITOR_JSON="$tmp/mirror-id.json" "$mon" persist >/dev/null
-grep 'output = "DP-2"' "$conf" | grep -qF 'mirror = "HDMI-A-1"' ||
+grep -qF 'mirror = "HDMI-A-1"' <<<"$(grep 'output = "DP-2"' "$conf")" ||
   fail "monitors.lua saved a mirror by monitor ID, not by name"
 hasnt "$conf" 'mirror = "0"' "monitors.lua saved a mirror by monitor ID"
 page_layout="$(jq -c '[ .[] | { id, output: .name, mode: "\(.width)x\(.height)@\(.refresh)",
@@ -323,5 +323,30 @@ login both.json
 [[ -L $linked ]] || fail "an atomic monitor write replaced a user-owned symlink"
 [[ $(stat -c '%a' "$backing") == 600 ]] || fail "an atomic monitor write changed the target mode"
 hasnt "$backing" '-- stale' "an atomic monitor write did not refresh the symlink target"
+
+# Hyprland clears HDR metadata only while the rule allows HDR (#1202): an output
+# leaving HDR gets its colours with support on, then the rule that turns it off.
+# An output that was not in HDR gets the final rule alone.
+mkdir -p "$tmp/live"
+cat >"$tmp/live/hyprctl" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  monitors) cat "$RYOKU_TEST_LIVE" ;;
+  eval) grep -oE 'output = "[^"]*"|supports_hdr = -?[0-9]+' <<<"$2" | paste -sd ' ' >>"$RYOKU_TEST_EVAL" ;;
+esac
+STUB
+chmod +x "$tmp/live/hyprctl"
+cat >"$tmp/live.json" <<'JSON'
+[ {"name":"DP-1","make":"A","model":"M","serial":"1","width":3440,"height":1440,"refreshRate":60,"x":0,"y":0,"scale":1,"disabled":false,"colorManagementPreset":"hdr"},
+  {"name":"DP-2","make":"B","model":"M","serial":"2","width":1920,"height":1080,"refreshRate":60,"x":3440,"y":0,"scale":1,"disabled":false,"colorManagementPreset":"srgb"} ]
+JSON
+env -u RYOKU_MONITOR_JSON PATH="$tmp/live:$PATH" RYOKU_TEST_LIVE="$tmp/live.json" RYOKU_TEST_EVAL="$tmp/eval" \
+  RYOKU_MONITOR_HDR_SETTLE=0 RYOKU_MONITORS_CONF="$tmp/live.lua" "$mon" apply '[
+  {"output":"DP-1","mode":"3440x1440@60","position":"0x0","scale":1,"cm":"srgb"},
+  {"output":"DP-2","mode":"1920x1080@60","position":"3440x0","scale":1,"cm":"srgb"} ]' >/dev/null
+want='output = "DP-1" supports_hdr = 0
+output = "DP-2" supports_hdr = -1
+output = "DP-1" supports_hdr = -1'
+[[ $(cat "$tmp/eval") == "$want" ]] || fail "leaving HDR sent: $(cat "$tmp/eval")"
 
 echo "monitor-persist: all checks passed"

@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
+import Ryoku.Text
 import Ryoku.Ui
 import Ryoku.Ui.Singletons
 import shell.services
@@ -113,6 +115,42 @@ Item {
         return result;
     }
 
+    // Pinned apps first, then running ones, so an app can be pinned while it is open.
+    readonly property var appPins: Dock.pinnedOrStarter()
+    readonly property var appPinChoices: {
+        const result = [];
+        const seen = {};
+        const add = id => {
+            const key = Dock.canonicalId(id);
+            if (!key || seen[key])
+                return;
+            seen[key] = true;
+            const entry = Dock.entryFor(key);
+            result.push({ value: key, label: entry && entry.name ? entry.name : key, icon: "apps" });
+        };
+        root.appPins.forEach(add);
+        (Dock.clients || []).forEach(client => add(client.className));
+        return result;
+    }
+    property string appQuery: ""
+    readonly property var appSearchChoices: {
+        if (root.appQuery.trim().length === 0)
+            return [];
+        const catalogue = DesktopEntries.applications.values.filter(entry => !entry.noDisplay);
+        const result = [];
+        const seen = {};
+        for (const entry of FuzzyRanker.prefixRank(catalogue, root.appQuery, "name")) {
+            const key = Dock.canonicalId(entry.id);
+            if (!key || seen[key] || root.contains(root.appPins, key))
+                continue;
+            seen[key] = true;
+            result.push({ value: key, label: entry.name || key, icon: "add" });
+            if (result.length === 12)
+                break;
+        }
+        return result;
+    }
+
     Column {
         id: content
         width: root.width
@@ -148,7 +186,7 @@ Item {
                             id: workspaceTile
                             required property var modelData
                             width: styleFlow.tileWidth
-                            label: modelData.label
+                            label: I18n.tr(modelData.label)
                             selected: S.Prefs.workspaceStyle === modelData.value
                             onClicked: S.Prefs.set("workspaceStyle", modelData.value)
 
@@ -293,7 +331,7 @@ Item {
 
             SettingRow {
                 width: parent.width
-                label: "12-hour clock"
+                label: I18n.tr("12-hour clock")
                 desc: I18n.tr("Use a shorter clock cycle.")
                 controlWidth: 54
                 divider: true
@@ -382,7 +420,7 @@ Item {
                         model: root.statusChoices
                         delegate: K.Chip {
                             required property var modelData
-                            text: modelData.label
+                            text: I18n.tr(modelData.label)
                             icon: modelData.icon
                             selected: root.contains(S.Prefs.statusItems, modelData.value)
                             onClicked: root.toggleList("statusItems", modelData.value)
@@ -426,7 +464,7 @@ Item {
                         model: root.trayPinChoices
                         delegate: K.Chip {
                             required property var modelData
-                            text: modelData.label
+                            text: I18n.tr(modelData.label)
                             icon: modelData.icon
                             selected: root.contains(S.Prefs.trayPinned, modelData.value)
                             onClicked: S.Prefs.set("trayPinned",
@@ -497,7 +535,7 @@ Item {
                         model: root.readingChoices
                         delegate: K.Chip {
                             required property var modelData
-                            text: modelData.label
+                            text: I18n.tr(modelData.label)
                             icon: modelData.icon
                             selected: root.contains(S.Prefs.sysmonItems, modelData.value)
                             onClicked: root.toggleList("sysmonItems", modelData.value)
@@ -525,7 +563,7 @@ Item {
                         model: root.aiChoices
                         delegate: K.Chip {
                             required property var modelData
-                            text: modelData.label
+                            text: I18n.tr(modelData.label)
                             icon: modelData.icon
                             selected: root.contains(S.Prefs.aiTools, modelData.value)
                             onClicked: root.toggleList("aiTools", modelData.value)
@@ -555,6 +593,71 @@ Item {
 
         SettingCard {
             width: parent.width
+            title: I18n.tr("APPS")
+            collapsible: false
+
+            SettingRow {
+                width: parent.width
+                label: I18n.tr("Pinned apps")
+                desc: I18n.tr("Choose the apps the Apps module shows. They are the dock's pins, so the dock and the bar stay in step. Open apps are offered too.")
+                block: true
+
+                Flow {
+                    width: parent.width
+                    spacing: K.Style.s2
+
+                    Repeater {
+                        model: root.appPinChoices
+                        delegate: K.Chip {
+                            required property var modelData
+                            text: I18n.tr(modelData.label)
+                            icon: modelData.icon
+                            selected: root.contains(root.appPins, modelData.value)
+                            onClicked: Dock.togglePin(modelData.value)
+                        }
+                    }
+                }
+            }
+
+            SettingRow {
+                width: parent.width
+                label: I18n.tr("Add an app")
+                desc: I18n.tr("Search every installed app and click one to pin it.")
+                block: true
+                divider: true
+
+                Column {
+                    width: parent.width
+                    spacing: K.Style.s2
+
+                    K.TextField {
+                        width: parent.width
+                        placeholder: I18n.tr("Search apps")
+                        onTextChanged: root.appQuery = text
+                        onCancelled: text = ""
+                    }
+
+                    Flow {
+                        width: parent.width
+                        spacing: K.Style.s2
+                        visible: root.appSearchChoices.length > 0
+
+                        Repeater {
+                            model: root.appSearchChoices
+                            delegate: K.Chip {
+                                required property var modelData
+                                text: I18n.tr(modelData.label)
+                                icon: modelData.icon
+                                onClicked: Dock.togglePin(modelData.value)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        SettingCard {
+            width: parent.width
             title: I18n.tr("SHORTCUTS")
             collapsible: false
 
@@ -571,7 +674,7 @@ Item {
                         model: [{ value: "settings", label: I18n.tr("Orpheus settings"), icon: "tune" }].concat(root.actionChoices)
                         delegate: K.Chip {
                             required property var modelData
-                            text: modelData.label
+                            text: I18n.tr(modelData.label)
                             icon: modelData.icon
                             selected: S.Prefs.logoAction === modelData.value
                             onClicked: S.Prefs.set("logoAction", modelData.value)
@@ -594,7 +697,7 @@ Item {
                         model: root.actionChoices
                         delegate: K.Chip {
                             required property var modelData
-                            text: modelData.label
+                            text: I18n.tr(modelData.label)
                             icon: modelData.icon
                             selected: root.contains(S.Prefs.actions, modelData.value)
                             onClicked: root.toggleList("actions", modelData.value)
