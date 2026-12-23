@@ -1,0 +1,76 @@
+--- a/cardbox.go
++++ b/cardbox.go
+@@ -89 +88,0 @@
+-		"--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64", "--symlink", "usr/bin", "/bin",
+@@ -91 +90,2 @@
+-		"--ro-bind", "/etc/fonts", "/etc/fonts", "--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache",
++		"--ro-bind", "{{xkb}}", "/xkb", "--setenv", "XKB_CONFIG_ROOT", "/xkb",
++		"--ro-bind", "{{fonts}}", "/fonts", "--ro-bind", "{{config}}", "/etc/fonts/fonts.conf",
+@@ -105,2 +105,2 @@
+-	args := append(cardboxBase(), cardboxHideQt5()...)
+-	args = append(args, "--tmpfs", "/usr/bin", "--tmpfs", j.QtDir, "--ro-bind", j.Weston, "/usr/bin/weston", "--bind", j.Sock, "/sock")
++	args := cardboxRuntime("weston")
++	args = append(args, "--ro-bind", j.Weston, "/usr/bin/weston", "--bind", j.Sock, "/sock")
+@@ -124,7 +124,9 @@
+-// cardboxHideQt5 empties the Qt 5.15 tree (modules and plugins) that sits beside Qt 6 and is
+-// bound with /usr, so a card cannot import it by file path.
+-func cardboxHideQt5() (args []string) {
+-	for _, d := range []string{"/usr/lib/qt", "/usr/lib64/qt"} {
+-		if st, err := os.Stat(d); err == nil && st.IsDir() {
+-			args = append(args, "--tmpfs", d)
+-		}
++// The manifests are immutable build outputs, not supplied by the card.
++func cardboxRuntime(name string) []string {
++	args := cardboxBase()
++	libs, err := os.ReadFile("{{runtime}}/" + name + ".libs")
++	if err != nil {
++		return args // no loader: the sandbox cannot start
++	}
++	for _, path := range strings.Fields(string(libs)) {
++		args = append(args, "--ro-bind", path, path)
+@@ -136,9 +138,8 @@
+-	args := append(cardboxBase(), "--tmpfs", "/usr/bin", "--tmpfs", "/usr/local", "--tmpfs", "/usr/share")
+-	args = append(args, "--tmpfs", j.QtDir+"/bin", "--ro-bind", j.QtDir+"/bin/qml", j.QtDir+"/bin/qml", "--tmpfs", j.QtDir+"/qml")
+-	for _, dir := range []string{"/usr/share/fonts", "/usr/share/fontconfig", "/usr/share/glvnd", "/usr/share/X11/xkb"} {
+-		args = append(args, "--ro-bind-try", dir, dir)
+-	}
+-	args = append(args, cardboxHideQt5()...)
+-	for _, m := range cardboxModules {
+-		args = append(args, "--ro-bind-try", j.QtDir+"/qml/"+m, j.QtDir+"/qml/"+m)
+-	}
++	args := append(cardboxRuntime("qt"),
++		"--ro-bind", "{{qml}}", j.QtDir+"/bin/qml",
++		"--ro-bind", "{{runtime}}/qml", j.QtDir+"/qml",
++		"--ro-bind", "{{runtime}}/plugins", "/plugins", "--setenv", "QT_PLUGIN_PATH", "/plugins",
++		"--setenv", "QML_IMPORT_PATH", j.QtDir+"/qml",
++		"--ro-bind", "{{mesa}}/share/glvnd/egl_vendor.d/50_mesa.json", "/mesa.json",
++		"--setenv", "__EGL_VENDOR_LIBRARY_FILENAMES", "/mesa.json",
++		"--setenv", "LIBGL_DRIVERS_PATH", "{{mesa}}/lib/dri")
+--- a/cardboxrun.go
++++ b/cardboxrun.go
+@@ -38,19 +38,6 @@
+-	if t.weston, err = exec.LookPath("weston"); err != nil {
+-		return t, errors.New("the locked box needs weston; a received card is never drawn without it")
+-	}
+-	if t.weston, err = filepath.EvalSymlinks(t.weston); err != nil {
+-		return t, err
+-	}
+-	for _, d := range []string{"/usr/lib/qt6", "/usr/lib64/qt6"} {
+-		if st, e := os.Stat(d + "/bin/qml"); e == nil && st.Mode().IsRegular() {
+-			t.qtDir = d
+-			break
+-		}
+-	}
+-	if t.qtDir == "" {
+-		return t, errors.New("the locked box needs the Qt qml tool in /usr/lib/qt6/bin")
+-	}
+-	if !strings.HasPrefix(t.weston, "/usr/") {
+-		return t, errors.New("the locked box needs weston under /usr")
+-	}
+-	var tried []string
++	t.weston = "{{weston}}"
++	t.qtDir = "/usr/lib/qt6"
++	if !studioRegular(t.weston) || !studioRegular("{{qml}}") {
++		return t, errors.New("the locked box needs the packaged Weston and Qt runtime")
++	}
++	tried := []string{"{{host}}"}

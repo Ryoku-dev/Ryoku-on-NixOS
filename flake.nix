@@ -355,7 +355,7 @@
           mv "$out/bin/ryoku-hub" "$out/bin/ryoku-hub-hyperion"
           cat > "$out/bin/ryoku-hub" <<'EOF'
 #!${hyperionPkgs.runtimeShell}
-export PATH="${hyperionPkgs.lib.makeBinPath (with hyperionPkgs; [ glib qrencode zbar qt6.qtbase ])}:$PATH:${hyperionPkgs.wl-clipboard}/bin"
+export PATH="${hyperionPkgs.lib.makeBinPath (with hyperionPkgs; [ glib qrencode zbar qt6.qtbase util-linux ])}:$PATH:${hyperionPkgs.wl-clipboard}/bin"
 export GSETTINGS_SCHEMA_DIR="${hyperionPkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${hyperionPkgs.gsettings-desktop-schemas.name}/glib-2.0/schemas"
 case "$1" in
   mobile|phone) exec ${hyperionMobileHub}/bin/ryoku-hub "$@" ;;
@@ -374,6 +374,11 @@ EOF
           ./nix/patches/hyperion-media-runtime-test.patch
         ];
         postPatch = (old.postPatch or "") + ''
+          ${import ./nix/packages/cardbox.nix {
+            pkgs = hyperionPkgs;
+            desktopData = hyperionDesktopData;
+            backend = ryokuHyperion + "/ryoku/hub/backend";
+          }}
           substituteInPlace studiocardfile.go \
             --replace-fail '/usr/lib/qt6/bin/qsb' '${hyperionPkgs.qt6.qtshadertools}/bin/qsb'
           substituteInPlace studiorender.go \
@@ -389,7 +394,7 @@ EOF
         doCheck = true;
         checkPhase = ''
           runHook preCheck
-          go test -mod=vendor -run '^(TestSetLockSkin|TestMediaRuntimeResolvesOwnExecutable)' .
+          go test -mod=vendor -run '^(TestSetLockSkin|TestMediaRuntimeResolvesOwnExecutable|TestNixCardboxRuntime|TestCardboxArgumentsAreLocked|TestCardboxModulesMatchTheCheck)' .
           RYOKU_TEST_CLI=${hyperionCli}/bin/.ryoku-wrapped \
             RYOKU_TEST_HUB="$PWD/ryoku-hub" \
             bash ${./nix/tests/test-hyperion-wm-switch.sh}

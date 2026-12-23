@@ -17,6 +17,10 @@ pkgs.stdenv.mkDerivation {
   ];
 
   postPatch = ''
+    ${import ./cardbox.nix {
+      inherit pkgs desktopData;
+      backend = src + "/ryoku/hub/backend";
+    }}
     substituteInPlace studiocardfile.go \
       --replace-fail '/usr/lib/qt6/bin/qsb' '${pkgs.qt6.qtshadertools}/bin/qsb'
     substituteInPlace studiorender.go \
@@ -63,7 +67,7 @@ pkgs.stdenv.mkDerivation {
       "$out/libexec/ryoku-hub" \
       "$out/bin/ryoku-hub" \
       --prefix PATH : "${pkgs.lib.makeBinPath (with pkgs; [
-        qrencode zbar bubblewrap libwebp ffmpeg libsecret
+        qrencode zbar bubblewrap libwebp ffmpeg libsecret util-linux qt6.qtbase
       ])}" \
       --suffix PATH : "${pkgs.lib.makeBinPath [ pkgs.wl-clipboard ]}" \
       --prefix PATH : "${pkgs.lib.makeBinPath [ pkgs.glib ]}" \
