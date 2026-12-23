@@ -1,6 +1,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, main
+from unittest.mock import patch
 import hashlib
 import json
 import subprocess
@@ -11,6 +12,24 @@ edit = api['edit']
 
 
 class Apps(TestCase):
+    @patch('subprocess.run')
+    def test_profile_cleanup(self, run):
+        api['remove_profile_apps']('1001')
+        cmd = run.call_args.args[0]
+        self.assertIn('--uid=1001', cmd)
+        self.assertEqual(cmd[cmd.index('profile'):],
+                         ['profile', 'remove', 'ryomanager', 'ryoni', 'ryotunes', 'ryoport'])
+        self.assertTrue(run.call_args.kwargs['check'])
+        api['remove_profile_apps']()
+        self.assertEqual(run.call_args.args[0][0], 'nix')
+
+    @patch('subprocess.check_output')
+    def test_profile_entries(self, output):
+        output.return_value = b'{"elements":{"ryoni-extra":{},"other":{}}}'
+        self.assertFalse(api['has_profile_apps']())
+        output.return_value = b'{"elements":{"ryoni":{}}}'
+        self.assertTrue(api['has_profile_apps']())
+
     def test_existing(self):
         text = b'''{...}: {
   programs.ryoku = {

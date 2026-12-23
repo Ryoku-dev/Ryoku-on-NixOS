@@ -1126,7 +1126,7 @@ EOF
           assert builtins.all (group: builtins.hasAttr group offline.users.groups)
             [ "users" "audio" "input" "networkmanager" "video" "wheel" ];
           assert generic.config.programs.ryoku.enable;
-          assert generic.config.programs.ryoku.apps.ryomanager.enable;
+          assert !generic.config.programs.ryoku.apps.ryomanager.enable;
           assert !generic.config.programs.ryoku.apps.ryoni.enable;
           assert !generic.config.programs.ryoku.apps.ryotunes.enable;
           assert !generic.config.programs.ryoku.apps.ryoport.enable;
@@ -1518,7 +1518,7 @@ EOF
             (map toString withoutOni.environment.systemPackages));
           assert withoutOni.systemd.user.services.oni-helper.wantedBy == [ ];
           assert !(withoutOni.systemd.user.services ? oni-helper-shortcuts);
-          assert check host.config [ "ryomanager" ];
+          assert check host.config [ ];
           assert check (withApps [ ]) [ ];
           assert check (withApps apps) apps;
           assert check (withApps [ "ryoni" "ryoport" ]) [ "ryoni" "ryoport" ];

@@ -787,11 +787,11 @@ EOF
   appsSave = pkgs.writeShellScript "ryoku-save-apps" ''
     exec ${config.systemd.package}/bin/systemd-run --quiet --wait --collect \
       --unit=ryoku-nix-apps-save --service-type=exec --expand-environment=no \
-      -- ${appsHelper} save "$1"
+      -- ${appsHelper} save "$1" "$PKEXEC_UID"
   '';
   appsPicker = pkgs.writeShellScriptBin "ryoku-nix-apps" ''
-    if [[ "$#" == 1 && "$1" == status ]]; then
-      exec ${appsHelper} status
+    if [[ "$#" == 1 && ( "$1" == status || "$1" == cleanup ) ]]; then
+      exec ${appsHelper} "$1"
     fi
     [[ "$#" == 2 && "$1" == save ]] || exit 2
     exec ${config.security.wrapperDir}/pkexec ${appsSave} "$2"
@@ -1176,11 +1176,7 @@ in
     };
 
     apps = {
-      ryomanager.enable = lib.mkOption {
-        type = lib.types.bool;
-        default = true;
-        description = "Install RyoManager system-wide with Ryoku.";
-      };
+      ryomanager.enable = lib.mkEnableOption "RyoManager system-wide";
       ryoni.enable = lib.mkEnableOption "Ryoni system-wide";
       ryotunes.enable = lib.mkEnableOption "Ryotunes system-wide";
       ryoport.enable = lib.mkEnableOption "Ryoport system-wide";

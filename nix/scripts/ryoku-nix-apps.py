@@ -144,16 +144,44 @@ def plan(root, options, changes):
     return files
 
 
+PROFILE = ['nix', '--extra-experimental-features', 'nix-command flakes', 'profile']
+
+
+def has_profile_apps():
+    try:
+        profile = json.loads(subprocess.check_output([*PROFILE, 'list', '--json']))
+        return any(app in profile.get('elements', {}) for app in APPS)
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        # An unreadable profile must not block editing NixOS settings.
+        return False
+
+
+def remove_profile_apps(uid=None):
+    command = [*PROFILE, 'remove', *APPS]
+    if uid is not None:
+        # pkexec supplies the invoking UID. Never run profile operations as
+        # root on a user-controlled profile, or use the root service's HOME.
+        if not uid.isdecimal() or int(uid) == 0:
+            raise ValueError('Missing desktop user')
+        command = ['systemd-run', '--quiet', '--wait', '--collect', f'--uid={uid}',
+                   '--', '/run/current-system/sw/bin/nix', *command[1:]]
+    subprocess.run(command, check=True)
+
+
 def main():
+    if sys.argv[1:] == ['cleanup']:
+        remove_profile_apps()
+        return
     root = Path('/etc/nixos').resolve()
     args, switch = nix['host_options'](root, 'programs.ryoku')
     def read():
         return nix['evaluate'](*args, '--apply', OPTIONS)
     if sys.argv[1:] == ['status']:
         apps = read()['apps']
-        print(json.dumps({k: apps[k]['value'] for k in APPS}))
+        state = {k: apps[k]['value'] for k in APPS}
+        print(json.dumps(dict(state, profileApps=has_profile_apps())))
         return
-    if len(sys.argv) != 3 or sys.argv[1] != 'save':
+    if len(sys.argv) != 4 or sys.argv[1] != 'save':
         raise ValueError('Expected status or save')
     changes = json.loads(sys.argv[2])
     with open('/run/ryoku-nix-settings.lock', 'w') as lock:
@@ -165,6 +193,12 @@ def main():
                 raise ValueError('Nix did not accept the requested app settings')
             subprocess.run(['nixos-rebuild', 'switch', *switch], check=True)
         apply_changes(files, rebuild)
+        # A profile failure must not roll back an already activated generation.
+        try:
+            remove_profile_apps(sys.argv[3])
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            print(f'Profile cleanup failed: {error}', file=sys.stderr)
+            sys.exit(3)
 
 
 if __name__ == '__main__':

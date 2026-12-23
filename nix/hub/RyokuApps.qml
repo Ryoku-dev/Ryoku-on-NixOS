@@ -16,7 +16,7 @@ Item {
 
     function focusRow(rowId) { page.focusRow(rowId); }
 
-    function load(afterSave = false) {
+    function load(afterSave = false, cleanupFailed = false) {
         if (busy)
             return;
         busy = true;
@@ -29,7 +29,8 @@ Item {
                     if (Schema.rows.every(app => typeof state[app.id] === "boolean")) {
                         root.saved = state;
                         root.pending = {};
-                        root.message = afterSave ? I18n.tr("NixOS rebuilt. Your app choices are saved.") : "";
+                        root.message = cleanupFailed ? I18n.tr("NixOS rebuilt, but profile cleanup failed. Check your Nix profile.")
+                            : afterSave ? I18n.tr("Your app choices are saved.") : "";
                         return;
                     }
                 } catch (e) {}
@@ -53,14 +54,22 @@ Item {
     }
 
     function save() {
-        if (busy || !dirty)
+        if (busy || !saved || (!dirty && !saved.profileApps))
             return;
         busy = true;
-        message = I18n.tr("Waiting for authorization and rebuilding NixOS…");
-        Changes.run(["ryoku-nix-apps", "save", JSON.stringify(pending)], function(ok, out, err, code) {
+        const rebuild = dirty;
+        message = rebuild ? I18n.tr("Waiting for authorization and rebuilding NixOS…")
+            : I18n.tr("Removing apps from your Nix profile…");
+        const command = rebuild ? ["ryoku-nix-apps", "save", JSON.stringify(pending)]
+            : ["ryoku-nix-apps", "cleanup"];
+        Changes.run(command, function(ok, out, err, code) {
             root.busy = false;
             if (ok) {
                 root.load(true);
+            } else if (!rebuild) {
+                root.message = I18n.tr("Could not remove apps from your Nix profile.");
+            } else if (code === 3) {
+                root.load(true, true);
             } else {
                 root.message = code === 126 || code === 127 ? I18n.tr("Authorization canceled or denied.")
                     : I18n.tr("Could not apply app settings. Check /etc/nixos and retry.");
@@ -120,7 +129,7 @@ Item {
                 Plaque {
                     text: root.saved ? I18n.tr("Save") : I18n.tr("Retry")
                     busy: root.busy
-                    enabled: !root.busy && (!root.saved || root.dirty)
+                    enabled: !root.busy && (!root.saved || root.dirty || !!root.saved.profileApps)
                     onClicked: root.saved ? root.save() : root.load()
                 }
                 Plaque {

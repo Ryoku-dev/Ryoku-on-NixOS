@@ -1,7 +1,7 @@
 .pragma library
 
 var title = "Ryoku apps";
-var lead = "Choose which apps NixOS installs for everyone. Save applies all changes in one rebuild. Turning an app off keeps your personal data.";
+var lead = "Choose which apps NixOS installs for everyone. Save also removes all four apps from your Nix profile. Your personal data is kept.";
 var sections = [{ id: "apps", title: "System applications" }];
 var rows = [
     { id: "ryomanager", label: "RyoManager", detail: "Monitor processes and system resources" },

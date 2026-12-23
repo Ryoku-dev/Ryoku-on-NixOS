@@ -40,14 +40,13 @@ Sandboxed browser packages may restrict access to the native host.
 
 ## Optional applications
 
-With Ryoku enabled, RyoManager is installed system-wide by default. The other
-three apps are opt-in. These are the defaults:
+All four system-wide apps are opt-in, including on fresh ISO installs:
 
 ```nix
 programs.ryoku = {
   enable = true;
   apps = {
-    ryomanager.enable = true;
+    ryomanager.enable = false;
     ryoni.enable = false;
     ryotunes.enable = false;
     ryoport.enable = false;
@@ -71,13 +70,12 @@ Ryoku flake revision as the desktop, so `ryoku update` and system rollbacks
 cover them too. No separate Ryostore install is needed. Enabling Ryoport does
 not grant VM permissions or configure GPU passthrough.
 
-**Migrating from a user profile:** The login service no longer installs these
-four apps. Existing profile copies remain installed and can shadow system
-versions, even when the corresponding option is disabled. After rebuilding,
-check `nix profile list` and verify the new executable under
-`/run/current-system/sw/bin/`. To remove a redundant profile entry named
-`ryoni`, for example, run `nix profile remove ryoni`. Use the exact entry name
-from your profile. This does not remove application data.
+**Migrating from a user profile:** After a successful rebuild, Save also removes
+`ryoport`, `ryomanager`, `ryoni` and `ryotunes` from your Nix profile, even if
+you changed only one switch. Enable any apps you want to keep system-wide.
+If only profile copies need removal, Save does that without a rebuild. Other
+users' profiles and application data are untouched. Login and manual rebuilds
+do not perform this cleanup.
 
 ## Requirements
 
