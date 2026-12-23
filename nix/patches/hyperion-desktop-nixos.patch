@@ -3543,7 +3543,7 @@ index a1935b9e9..8edfd9e12 100644
  
      function isCurrent(c) {
 -        if (!c || c.id !== root.active || !root.wearable(c))
-+        if (!c || !root.wearable(c) || root.missingPart(c) !== "")
++        if (!root.wearable(c))
 +            return false;
 +        if (c.componentsOnly)
 +            return c.id === root.selectedBar;

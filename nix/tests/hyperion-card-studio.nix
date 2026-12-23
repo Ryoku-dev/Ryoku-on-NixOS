@@ -60,7 +60,36 @@ pkgs.runCommand "ryoku-hyperion-card-studio-check" {
   editor="$hub/components/about/CardEditor.qml"
   test "$(grep -c '^    Component.onCompleted:' "$editor")" -eq 1
   grep -A1 '^    Component.onCompleted:' "$editor" | grep -Fq 'Changes.ensureStore("card", Qt.resolvedUrl("CardStore.qml"))'
-  grep -Fq 'return c.id === root.selectedBar;' "$hub/components/shells/ShellCatalog.qml"
+  # Exercise the packaged bar gallery, including a split install without its bar.
+  export XDG_STATE_HOME="$TMPDIR/state"
+  mkdir -p "$XDG_STATE_HOME/ryoku/store"
+  cat >"$XDG_STATE_HOME/ryoku/store/shells.json" <<'EOF'
+  {"schema":1,"fallback":"orpheus","items":[
+    {"category":"subshells","id":"orpheus","source":"shipped"},
+    {"category":"subshells","id":"standalone","standaloneBar":true,"componentsOnly":true},
+    {"category":"subshells","id":"partial","standaloneBar":true,"parts":["dock"]}
+  ]}
+  EOF
+  cat >bars.qml <<EOF
+  import QtQuick
+  import Quickshell
+  ShellRoot {
+      Loader {
+          id: catalog
+          source: "file://$hub/components/shells/ShellCatalog.qml"
+      }
+      Timer {
+          running: true; repeat: true; interval: 100
+          onTriggered: {
+              const tiles = catalog.item?.tiles || [];
+              if (tiles.length === 2 && tiles.some(t => t.id === "orpheus")
+                      && tiles.some(t => t.id === "standalone" && t.action === "use"))
+                  Qt.quit();
+          }
+      }
+  }
+  EOF
+  timeout 10 ${quickshell}/bin/qs -p "$PWD/bars.qml" >bars.log 2>&1 || { cat bars.log >&2; exit 1; }
   node --test "$hub"/components/shells/{gallery,media,components,split-picks}.test.mjs
   test -s "$hub/pages/KeepsakePage.qml"
   test -s "$hub/components/about/TradingCard.qml"
