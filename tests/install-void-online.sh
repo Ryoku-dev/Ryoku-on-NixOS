@@ -63,6 +63,8 @@ source "$repo/void/iso/backend/lib/online.sh"
 # shellcheck source=void/iso/backend/lib/bootloader.sh
 source "$repo/void/iso/backend/lib/bootloader.sh"
 die() { exit 1; }
+# The sourced Void installer functions read these globals outside this file.
+# shellcheck disable=SC2034
 RYOKU_REPO=$tmp
 printf '2.0.0\n' >"$tmp/VERSION"
 curl() { printf '%s\n' "$fixture_manifest"; }
@@ -77,9 +79,12 @@ if (void_pin_online_repo "$pointer"); then fail 'accepted a stable manifest for 
 fixture_manifest='{"channel":"testing","release":"v1.1.0","version":"1.1.0.r1"}'
 if (void_pin_online_repo "$pointer"); then fail 'accepted v1 for v2'; fi
 
-RYOKU_KERNEL=linux-cachyos
-RYOKU_COMPOSITOR=niri
-declare -A RYOKU_CHOICE_REASON_BY_PACKAGE=()
+# shellcheck disable=SC2034
+{
+  RYOKU_KERNEL=linux-cachyos
+  RYOKU_COMPOSITOR=niri
+  declare -A RYOKU_CHOICE_REASON_BY_PACKAGE=()
+}
 cat >"$tmp/plan" <<PLAN
 linux6.18-6.18.67_1 install x86_64 official
 linux6.18-headers-6.18.67_1 install x86_64 official
@@ -88,6 +93,7 @@ linux-cachyos-headers-7.3.8+cachyos1_2 install x86_64 $VOID_UNIVERSAL_URL
 PLAN
 void_verify_plan "$tmp/plan"
 (
+  # shellcheck disable=SC2034
   VOID_XBPS_WORK=$tmp
   mkdir -p "$tmp/void/packages/repo"
   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$tmp/key" 2>/dev/null

@@ -140,7 +140,7 @@ test('the read after a take-back says what the row does next', () => {
     const foreign = guidance.leftoverRow('foreign', 'Firefox', path, tr);
     assert.equal(foreign.done, false);
     assert.equal(foreign.plain, true);
-    assert.match(foreign.text, new RegExp(path.replace(/\//g, '\\/')));
+    assert.ok(foreign.text.includes(path));
     assert.match(foreign.text, /Ryoku did not write/);
     assert.match(foreign.text, /administrator/);
     assert.doesNotMatch(foreign.text, /browser remove/, "a line that names no button must not name a command");

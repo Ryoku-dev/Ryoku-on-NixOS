@@ -65,8 +65,8 @@ source of truth:
 - Before blaming your change for a failing check, reproduce it on the base:
   `git show origin/<base>:<path>` and
   `git diff --stat origin/<base> -- <path>`. The "Validate Markdown relative
-  links" job, for example, flags a regex such as `](?:...)` in a pre-existing
-  README. Say so and leave that file alone.
+  links" job, for example, can mistake a regex in a pre-existing README for a link.
+  Say so and leave that file alone.
 - `gh pr checks` exits non-zero when anything fails and prints event-listener
   hints. Filter it (`grep -P "\tfail\t"`, `grep pending`) and give CI 60 to 120
   seconds after a push.

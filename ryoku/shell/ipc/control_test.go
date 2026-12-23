@@ -717,7 +717,11 @@ func TestStudioFormSectionOpensElectronCold(t *testing.T) {
 // cannot start (exit 78, no WebGL2) the same open lands in the QML Studio on the same section;
 // RYOKU_CARD_STUDIO=qml never runs Electron at all.
 func TestDirectStudioElectronFallsBackToQML(t *testing.T) {
-	launcherScript, err := os.ReadFile("../../../apps/card-studio/bin/ryoku-card-studio")
+	const appDir = "../../../apps/card-studio"
+	if _, err := os.Stat(appDir); os.IsNotExist(err) {
+		t.Skip("the NixOS source tree excludes the upstream Electron app")
+	}
+	launcherScript, err := os.ReadFile(filepath.Join(appDir, "bin/ryoku-card-studio"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -755,6 +759,23 @@ func TestDirectStudioElectronFallsBackToQML(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDirectStudioWithoutElectron(t *testing.T) {
+	stubStudioLauncher(t, "")
+	bin := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", "/cfg")
+	t.Setenv("XDG_RUNTIME_DIR", bin)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("LOG", filepath.Join(bin, "log"))
+	writeCommandStub(t, bin, "qs", `case "$*" in *" ipc "*) exit 1;; esac; echo "$* $RYOKU_STUDIO_START" > "$LOG"`)
+	if err := directStudio([]string{"open", "design", "0123456789ab"}); err != nil {
+		t.Fatal(err)
+	}
+	hubWaitFor(t, func() bool {
+		b, _ := os.ReadFile(os.Getenv("LOG"))
+		return strings.TrimSpace(string(b)) == "-p /cfg/quickshell/hub/studio design/0123456789ab"
+	})
 }
 
 func TestStudioColdCommands(t *testing.T) {
