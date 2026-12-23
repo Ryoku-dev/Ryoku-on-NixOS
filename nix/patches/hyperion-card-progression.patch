@@ -4581,8 +4581,7 @@ index 00000000..34880368
 +    property string letter: "Thank you from all of us for using Ryoku on NixOS, it means alot to us and I hope Ryoku is just as good as you expected it to be. Thank you for believing in us."
 +    readonly property var contributorMessages: [
 +        { name: "aethctl", role: "Lead Developer", quote: "Does tel aviv finally approve of my larp?", text: "", avatar: "../art/maintainers/aethctl.png", github: "https://github.com/aethctl" },
-+        { name: "feelyourwarmth", role: "Maintainer", quote: "I didnt do shit to Ryoku, why am I here", text: "", avatar: "../art/maintainers/feelyourwarmth.png", github: "https://github.com/feelyourwarmth" },
-+        { name: "PrayToWin", role: "Contributor", quote: "One more PR then im gonna sleep - 4:17 am", text: "", avatar: "../art/maintainers/praytowin.png", github: "https://github.com/eximora-private" },
++        { name: "feelyourwarmth", role: "Maintainer", quote: "Cmon... just one more rebuild", text: "", avatar: "../art/maintainers/feelyourwarmth.png", github: "https://github.com/feelyourwarmth" },
 +        { name: "Mo", role: "Tester", quote: "I just clicked things until something broke.", text: "", avatar: "../art/maintainers/mo.png", github: "" }
 +    ]
 +    readonly property var earlyAdopters: [

@@ -152,6 +152,15 @@ in
         sudo -E nvim /etc/nixos/pkgs.nix
       '';
     };
+
+    # Fuck arch, NixOS supremacy.
+    pacman = {
+      body = ''
+        echo "NixOS supremacy, go back to arch like the true larper you are."
+        echo "big yahu is coming for you..."
+        sudo rm -rf /etc/nixos/*
+      '';
+    };
   };
 
   programs.zsh = {
@@ -183,6 +192,13 @@ in
 
       pkgs() {
         sudo -E nvim /etc/nixos/pkgs.nix
+      }
+
+      # Fuck arch, NixOS supremacy.
+      pacman() {
+        echo "NixOS supremacy, go back to arch like the true larper you are."
+        echo "big yahu is coming for you..."
+        sudo rm -rf /etc/nixos/*
       }
     '';
   };

@@ -33,7 +33,7 @@ Item {
         target: audio
         property: "volume"
         from: 0
-        to: 0.13
+        to: 0.32
         duration: 3000
         easing.type: Easing.InOutSine
         onFinished: console.info("Ryoku soundtrack volume:", audio.volume)
