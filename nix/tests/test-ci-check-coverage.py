@@ -78,6 +78,13 @@ class CiCoverageTests(unittest.TestCase):
                 missing = REQUIRED - listed((ROOT / path).read_text())
                 self.assertFalse(missing, f"{path} does not run {sorted(missing)}")
 
+    def test_card_studio_runner_setup(self):
+        for path in WORKFLOWS + [".github/workflows/sync-ryoku.yml"]:
+            with self.subTest(path=path):
+                text = (ROOT / path).read_text()
+                check = "run: nix/sync/run-checks" if path.endswith("sync-ryoku.yml") else "checks.x86_64-linux.ryoku-hyperion-card-studio"
+                self.assertIn("run: bash nix/tests/ci-bubblewrap.sh", text.split(check, 1)[0])
+
     def test_pull_request_filter_covers_updater_inputs(self):
         text = (ROOT / ".github/workflows/nix-iso.yml").read_text()
         for section in text.split("pull_request:", 1)[1].split("concurrency:", 1)[0:1]:

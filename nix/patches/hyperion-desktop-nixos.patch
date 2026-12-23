@@ -2304,7 +2304,7 @@ index 763d840c1..e7a71a4dc 100644
                  }
                  Plaque {
                      id: binderPlaque
-@@ -758,14 +1056,23 @@
+@@ -758,8 +1056,16 @@
                      kind: "quiet"
                      small: true
                      glyph: "edit"
@@ -2324,7 +2324,7 @@ index 763d840c1..e7a71a4dc 100644
 +                    }
                  }
              }
-
+@@ -767,5 +1073,6 @@
              Column {
                  id: column
 +                z: 5

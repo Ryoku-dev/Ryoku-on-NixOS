@@ -112,6 +112,10 @@ jobs:
             extra-substituters = https://ryotunes.cachix.org
             extra-trusted-public-keys = ryotunes.cachix.org-1:QNocajCsVm/IAMb8LPOWJi72XwqiexW9ec0UqeXLpGs=
 
+      - name: Prepare Bubblewrap for card media checks
+        if: steps.result.outputs.eligible == 'true'
+        run: bash nix/tests/ci-bubblewrap.sh
+
       - name: Run NixOS checks
         if: steps.result.outputs.eligible == 'true'
         run: nix/sync/run-checks

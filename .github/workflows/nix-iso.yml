@@ -36,6 +36,7 @@ on:
       - 'nix/tests/test-ryoku-install-edit.py'
       - 'nix/tests/test-ci-check-coverage.py'
       - 'nix/sync/run-checks'
+      - 'nix/tests/ci-bubblewrap.sh'
       - '.github/workflows/nix-iso.yml'
   pull_request:
     paths:
@@ -70,6 +71,7 @@ on:
       - 'nix/tests/test-ryoku-install-edit.py'
       - 'nix/tests/test-ci-check-coverage.py'
       - 'nix/sync/run-checks'
+      - 'nix/tests/ci-bubblewrap.sh'
       - '.github/workflows/nix-iso.yml'
   workflow_dispatch:
     inputs:
@@ -109,6 +111,9 @@ jobs:
         uses: DeterminateSystems/nix-installer-action@v23
         with:
           determinate: false
+
+      - name: Prepare Bubblewrap for card media checks
+        run: bash nix/tests/ci-bubblewrap.sh
 
       - name: Run installer and ISO checks
         shell: bash
