@@ -17,45 +17,6 @@
         "type": "github"
       }
     },
-    "hyperionRyoport": {
-      "inputs": {
-        "nixpkgs": [
-          "ryokuHyperion",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1794197785,
-        "narHash": "sha256-00q0Rl5bAKc+B+X7diTn1SmI3twJKFBXEiHlHG+t28g=",
-        "owner": "Ryoku-dev",
-        "repo": "ryoport",
-        "rev": "e24939ed5b45deaf0e1cafb9d6f8c76bc08ff2ac",
-        "type": "github"
-      },
-      "original": {
-        "owner": "Ryoku-dev",
-        "ref": "hyperion",
-        "repo": "ryoport",
-        "type": "github"
-      }
-    },
-    "hyperionRyotunesSrc": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1794874360,
-        "narHash": "sha256-uKibBbpA0hRCbK530qFUVHLsa+XCjfk704v+LHCoUN4=",
-        "owner": "Ryoku-dev",
-        "repo": "ryotunes",
-        "rev": "20638ba282de8a6d2062a8bcf8f471035b334feb",
-        "type": "github"
-      },
-      "original": {
-        "owner": "Ryoku-dev",
-        "ref": "hyperion",
-        "repo": "ryotunes",
-        "type": "github"
-      }
-    },
     "hyprglassSrc": {
       "flake": false,
       "locked": {
@@ -176,8 +137,6 @@
     "root": {
       "inputs": {
         "bibataMaterialSrc": "bibataMaterialSrc",
-        "hyperionRyoport": "hyperionRyoport",
-        "hyperionRyotunesSrc": "hyperionRyotunesSrc",
         "hyprglassSrc": "hyprglassSrc",
         "imgbordersSrc": "imgbordersSrc",
         "inirSrc": "inirSrc",
@@ -309,11 +268,11 @@
     "ryostoreUnified": {
       "flake": false,
       "locked": {
-        "lastModified": 1797795608,
-        "narHash": "sha256-3XKcSmQsWNz4QabhSXeShvVzZyq0FVwh92oqU1fW1V4=",
+        "lastModified": 1797984428,
+        "narHash": "sha256-DEhXEky5xAAgwphUtVvqxn4Bc+zzF3trSo2U3Tcgjks=",
         "ref": "unstable-dev",
-        "rev": "627ceda458c67844305fecf4e0ca20cc3620cd43",
-        "revCount": 162,
+        "rev": "1dac4fdef08fbab7b3cb4738fdc2f0113ccea93b",
+        "revCount": 177,
         "type": "git",
         "url": "https://github.com/Ryoku-dev/ryostore-app.git"
       },

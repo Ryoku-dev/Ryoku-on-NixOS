@@ -10,36 +10,72 @@ underneath is managed.
 On NixOS, Ryoku uses Nix packages, NixOS modules and normal NixOS generations
 instead of Pacman, the AUR, mkinitcpio or an Arch-specific boot stack.
 
+## Oni Helper
+
+Ryoku starts the standalone selection assistant by default. No Ryoni install
+or setup script is needed. On first login it asks the Hub to register
+**Super + Alt + Space** (toggle) and **Super + Shift + O** (open) without
+replacing occupied shortcuts. Press **Esc** to dismiss. Check with
+`oni-helper shortcuts status` or run `oni-helper shortcuts repair` to retry.
+Set `programs.ryoku.oniHelper.enable = false;` to opt out of the system
+package and startup. Existing user-installed units and shortcuts are separate.
+
+For answers without Ryoni, configure a running OpenAI-compatible model in
+`~/.config/oni-helper/model.env` (mode `0600`) and restart `oni-helper.service`
+with `systemctl --user restart oni-helper.service`. For example:
+
+```ini
+ONI_HELPER_MODEL=my-model
+ONI_HELPER_BASE_URL=http://127.0.0.1:11434/v1
+```
+
+Use the actual model ID and server address. The model picker and Ember, Pi
+and OMP integrations use the optional Ryoni engine. An explicit model chosen
+there takes precedence over the standalone endpoint. Browser integration is
+opt-in under **Ryoku Hub → Apps → Oni Helper**. For Helium, enable Developer
+mode on the extensions page and choose **Load unpacked** with the copied
+folder. For Zen, approve the signed `.xpi` when prompted. Firefox, Zen and
+LibreWolf share native messaging registration, but each needs the add-on.
+Sandboxed browser packages may restrict access to the native host.
+
 ## Optional applications
 
-On Hyperion, the first online login after upgrading installs Ryoni in your
-Nix profile. Remove or reinstall it through RyoStore. Removing it persists
-across logins. To try it from a local checkout, run `nix run .#ryoni`.
+All four system-wide apps are opt-in, including on fresh ISO installs:
 
-The Ryoku module installs RyoMarket by default. Use it to install Ryotunes,
-RyoManager, RyoStore, RyoMotion, Rashin and Ryoport when needed. The marketplace
-is pinned through this flake's lock file, with its own package set. Its optional
-applications are not added to the base system.
-
-To keep the desktop without the marketplace, set
-`programs.ryomarket.enable = false;`.
-
-Outside a Ryoku installation, run the marketplace directly:
-
-```sh
-nix run github:Ryoku-dev/ryomarket
+```nix
+programs.ryoku = {
+  enable = true;
+  apps = {
+    ryomanager.enable = false;
+    ryoni.enable = false;
+    ryotunes.enable = false;
+    ryoport.enable = false;
+  };
+};
 ```
 
-Applications can also be installed directly, for example:
+Use **Ryoku Hub → Apps → Ryoku apps** or edit these flags manually. In the Hub,
+choose any combination and press **Save** to authenticate and rebuild once.
+**Discard** drops pending changes without touching disk. **Sync** replaces the
+switches (including unsaved choices) with the settings evaluated from `/etc/nixos`.
+It does not rebuild or change files. Saves run outside the desktop session so a
+shell restart cannot interrupt the rebuild. The Hub asks Nix which
+modules under `/etc/nixos` define the active host's options. It edits literal
+switches in place, adding missing ones to an existing apps module or the module
+that enables Ryoku. A shared module also affects other hosts importing it.
+Edit computed or ambiguous definitions manually instead.
 
-```sh
-nix run github:Ryoku-dev/ryomarket#install-ryotunes
-```
+Enabled apps come from the same
+Ryoku flake revision as the desktop, so `ryoku update` and system rollbacks
+cover them too. No separate Ryostore install is needed. Enabling Ryoport does
+not grant VM permissions or configure GPU passthrough.
 
-Replace `ryotunes` with `ryomanager`, `ryostore`, `ryomotion`, `rashin` or
-`ryoport`. The managed installer provides desktop entries and commands and keeps
-application data when removed. VM permissions, GPU passthrough and application
-accounts remain explicit configuration choices.
+**Migrating from a user profile:** After a successful rebuild, Save also removes
+`ryoport`, `ryomanager`, `ryoni` and `ryotunes` from your Nix profile, even if
+you changed only one switch. Enable any apps you want to keep system-wide.
+If only profile copies need removal, Save does that without a rebuild. Other
+users' profiles and application data are untouched. Login and manual rebuilds
+do not perform this cleanup.
 
 ## Requirements
 

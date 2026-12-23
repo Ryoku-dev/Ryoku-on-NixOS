@@ -13,7 +13,7 @@ case "${1:-}" in
             *) exec @hyperion@ "$@" ;;
         esac
         ;;
-    update|status|track|rollback|recovery|snapshots|boot-guard|boot-menu|version|--version|-v)
+    doctor|update|status|track|rollback|recovery|snapshots|boot-guard|boot-menu|version|--version|-v)
         exec @native@ "$@"
         ;;
     *)

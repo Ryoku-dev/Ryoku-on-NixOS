@@ -5,3 +5,7 @@
 # isolation. Scoped to keyboards; runs after 60-input-id sets the tag and before
 # 73-seat-late applies the ACL (see the file number).
 SUBSYSTEM=="input", ENV{ID_INPUT_KEYBOARD}=="1", TAG+="uaccess"
+
+# GPU Screen Recorder forwards grabbed keys through a virtual keyboard with no
+# physical path. Give the standalone Key Sounds engine its usual discovery link.
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEYBOARD}=="1", ATTRS{name}=="gsr-ui virtual keyboard", SYMLINK+="input/by-path/ryoku-gsr-%k-event-kbd"

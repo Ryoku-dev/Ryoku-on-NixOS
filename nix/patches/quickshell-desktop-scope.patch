@@ -1,0 +1,21 @@
+--- a/src/core/desktopentry.cpp
++++ b/src/core/desktopentry.cpp
+@@ -337,7 +337,17 @@
+ 
+ void DesktopEntry::doExec(const QList<QString>& execString, const QString& workingDirectory) {
+ 	qs::io::process::ProcessContext ctx;
+-	ctx.setCommand(execString);
++	// Third-party launchers can call DesktopEntry.execute() directly. Move
++	// the process into its own scope before it can fork any app children.
++	const auto runner = qEnvironmentVariable("RYOKU_SYSTEMD_RUN");
++	if (!runner.isEmpty() && !execString.isEmpty()) {
++		QStringList command {runner, "--user", "--scope", "--quiet", "--collect",
++		                     "--slice=app.slice", "--expand-environment=no", "--"};
++		command.append(execString);
++		ctx.setCommand(command);
++	} else {
++		ctx.setCommand(execString);
++	}
+ 	ctx.setWorkingDirectory(workingDirectory);
+ 	QuickshellGlobal::execDetached(ctx);
+ }

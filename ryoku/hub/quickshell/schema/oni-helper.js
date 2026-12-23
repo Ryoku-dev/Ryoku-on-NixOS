@@ -20,7 +20,7 @@ var rows = [
       detail: "Show actions when you select text on a page. Text goes to your model only when you ask.",
       keywords: ["automatic", "bubble", "menu"] },
     { id: "oni-browser", section: "extension", label: "Browser", control: "custom",
-      keywords: ["Chromium", "Chrome", "Brave", "Vivaldi", "Edge", "Firefox", "Zen", "LibreWolf"] },
+      keywords: ["Chromium", "Helium", "Chrome", "Brave", "Vivaldi", "Edge", "Firefox", "Zen", "LibreWolf"] },
     { id: "oni-install", section: "extension", label: "Install extension", control: "custom", activatable: true,
       keywords: ["connect", "native messaging", "enable", "remove", "disconnect"] },
     { id: "oni-path", section: "extension", label: "Extension folder", control: "custom", activatable: true,

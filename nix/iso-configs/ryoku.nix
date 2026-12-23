@@ -10,5 +10,13 @@
     shell = install.shell;
     optionalApps = install.optionalApps;
     updateFlake = "/etc/nixos";
+
+    # All system-wide Ryoku applications are opt-in.
+    apps = {
+      ryomanager.enable = false;
+      ryoni.enable = false;
+      ryotunes.enable = false;
+      ryoport.enable = false;
+    };
   };
 }

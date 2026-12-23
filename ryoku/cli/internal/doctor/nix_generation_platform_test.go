@@ -19,6 +19,8 @@ func TestNixPlatformReconcilersPreserveGenerationAndSkipArchMutations(t *testing
 		i18n.T("limine boot entry"), i18n.T("pacman database lock"),
 		i18n.T("NVIDIA update guard hook"), pendingConfigCheckName(),
 		i18n.T("orphaned packages"),
+		i18n.T("NVIDIA sleep units"), i18n.T("stale dev residue"),
+		i18n.T("Hyakki and Rashin leftovers"), i18n.T("snapshot read access"),
 	} {
 		if present[name] {
 			t.Fatalf("NixOS must skip %q", name)

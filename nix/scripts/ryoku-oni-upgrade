@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Called by the new generation's ryoku-materialize.service, including when
+# the updater itself still belongs to the previous generation.
+set -euo pipefail
+target=${1:-/run/current-system/sw/bin/oni-helper}
+[[ -x $target ]] || exit 0
+share=$HOME/.local/share/oni-helper
+receipt=$share/.install.json
+client=$HOME/.local/bin/oni-helper
+
+# Old launchers and bindings can refer to this path directly. Only migrate
+# the exact file recorded by the installer. Never follow or replace a link.
+if [[ -f $client && ! -L $client && -f $receipt && ! -L $receipt ]]; then
+    expected=$(jq -er '.files[".local/bin/oni-helper"] // empty' "$receipt" 2>/dev/null || true)
+    actual=$(sha256sum < "$client")
+    if [[ ${actual%% *} == "$expected" ]]; then
+        backups=${XDG_STATE_HOME:-$HOME/.local/state}/ryoku/nix/backups
+        mkdir -p "$backups"
+        saved=$(mktemp -d "$backups/oni-helper.XXXXXXXX")/oni-helper
+        mv -T -- "$client" "$saved"
+        if ! ln -sT -- "$target" "$client"; then
+            mv -nT -- "$saved" "$client"
+            exit 1
+        fi
+        echo "Oni Helper: backed up previous executable to $saved" >&2
+    else
+        echo "Oni Helper: leaving unverified $client untouched" >&2
+    fi
+fi
+
+# Login starts these units via the session target. On a live switch the
+# target is already up, and Oni rejects IPC from a different executable.
+# Never wait for jobs ordered after this materialization.
+systemctl --user is-active --quiet ryoku-session.target || exit 0
+pid=$(systemctl --user show -p MainPID --value oni-helper.service)
+if [[ $pid == 0 ]]; then
+    # The obsolete binary may already have hit the unit start limit.
+    systemctl --user reset-failed oni-helper.service
+    systemctl --user --no-block start oni-helper.service
+elif [[ $pid =~ ^[0-9]+$ && ! /proc/$pid/exe -ef $target ]]; then
+    systemctl --user --no-block restart oni-helper.service
+fi
+if [[ ! -e $share/.nixos-shortcuts.json ]]; then
+    systemctl --user --no-block start oni-helper-shortcuts.service
+fi

@@ -5,10 +5,10 @@
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "ryoni";
-  version = "0.4.1";
+  version = "0.5.1";
   src = fetchurl {
     url = "https://github.com/Ryoku-dev/ryoni/releases/download/ryoni-v${finalAttrs.version}/ryoni-linux-x86_64.tar.gz";
-    hash = "sha256-wiaWEHO1Up4chK9SZYsRj10GquQfrNFk+ti4lY9X0tQ=";
+    hash = "sha256-/2c1ay0TfE2EYzvsiP/RW9zxEVjYdB1+n9FrrzSdNXg=";
   };
 
   nativeBuildInputs = [ autoPatchelfHook ];
@@ -29,9 +29,14 @@ stdenv.mkDerivation (finalAttrs: {
     # Host audio libraries can require a newer glibc than the pinned runtime.
     substituteInPlace "$root/bin/ryoku-ryoni" \
       --replace-fail 'unset ELECTRON_RUN_AS_NODE' 'unset LD_LIBRARY_PATH ELECTRON_RUN_AS_NODE'
+    # Prefer the desktop helper. Retain the bundled installer outside Ryoku.
+    substituteInPlace "$root/desktop/dist-electron/oni-helper.mjs" \
+      --replace-fail 'const installed = join(homedir(), ".local/bin/oni-helper");' \
+        'const systemHelper = "/run/current-system/sw/bin/oni-helper";
+    const installed = existsSync(systemHelper) ? systemHelper : join(homedir(), ".local/bin/oni-helper");'
     substituteInPlace "$root/units/ryoni-runtime.service" \
       --replace-fail '/usr/bin/env ryoku-ryoni-engine' 'ryoku-ryoni-engine' \
-      --replace-fail '%h/.local/bin:/usr/local/bin:/usr/bin' '%h/.nix-profile/bin:/etc/profiles/per-user/%u/bin:/run/current-system/sw/bin'
+      --replace-fail '%h/.local/bin:/usr/local/bin:/usr/bin' '%h/.local/bin:%h/.nix-profile/bin:/etc/profiles/per-user/%u/bin:/run/current-system/sw/bin'
     ln -s "$root"/bin/ryoku-ryoni{,-engine} "$out/bin/"
     ln -s ryoku-ryoni "$out/bin/ryoni"
     install -Dm644 ryoku-ryoni.desktop "$out/share/applications/ryoku-ryoni.desktop"

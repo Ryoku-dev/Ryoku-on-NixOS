@@ -5379,3 +5379,28 @@ index 49245d98b..4e5f62cf3 100644
          }
  
          Menu {
+diff --git a/ryoku/hub/quickshell/pages/Sounds.qml b/ryoku/hub/quickshell/pages/Sounds.qml
+--- a/ryoku/hub/quickshell/pages/Sounds.qml
++++ b/ryoku/hub/quickshell/pages/Sounds.qml
+@@ -287,4 +287,12 @@
+                 if (!/^[A-Za-z0-9@._+-]+$/.test(pkg) || (launch && !/^[A-Za-z0-9._+-]+$/.test(launch)))
+                     return;
++                if (pkg === "ryoku-keysounds-niri") {
++                    Changes.run(["systemctl", "--user", "enable", "--now", "ryoku-keysounds.service"], function(ok, out, err) {
++                        if (!ok)
++                            Changes.run(["notify-send", "Ryoku Key Sounds", err.trim() || "Could not start the sound engine"]);
++                        inst.check();
++                    });
++                    return;
++                }
+                 var cmd = "sudo ryoku-host pkg install " + pkg;
+                 // a second reader of the keyboard would play every press twice, so start one only when none runs
+@@ -309,5 +317,7 @@
+                     return;
+                 }
+-                probe.command = ["ryoku-host", "pkg", "installed", pkg];
++                probe.command = pkg === "ryoku-keysounds-niri"
++                    ? ["systemctl", "--user", "is-active", "--quiet", "ryoku-keysounds.service"]
++                    : ["ryoku-host", "pkg", "installed", pkg];
+                 probe.running = true;
+             }

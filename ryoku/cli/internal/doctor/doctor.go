@@ -485,6 +485,22 @@ func (f finding) saved() findings.Finding {
 
 func nixIrrelevantReconcilerNames() map[string]bool {
 	return map[string]bool{
+		// These probes assume a mutable package database, Arch snapshots or
+		// independently installed components owned by the NixOS generation.
+		i18n.T("stale dev residue"):           true,
+		i18n.T("swap kept out of snapshots"):  true,
+		i18n.T("snapper configuration"):       true,
+		i18n.T("snapshot read access"):        true,
+		i18n.T("snapshot cleanup"):            true,
+		i18n.T("BlackArch repository"):        true,
+		i18n.T("kernel header packages"):      true,
+		i18n.T("Hyakki and Rashin leftovers"): true,
+		i18n.T("Shelly Flatpak support"):      true,
+		i18n.T("NVIDIA sleep units"):          true,
+		i18n.T("package install reasons"):     true,
+		i18n.T("ryoport"):                     true,
+		i18n.T("RyoManager window rendering"): true,
+
 		i18n.T("limine boot menu layout"):    true,
 		i18n.T("limine boot entry"):          true,
 		i18n.T("alongside boot entry"):       true,

@@ -5,6 +5,12 @@
 let
   cfg = config.programs.ryoku;
   niriOnly = cfg.hyperionNiriOnly.enable;
+  oniHelper = self.packages.${system}.oni-helper;
+  desktopApps = with self.packages.${system};
+    lib.optional cfg.apps.ryomanager.enable ryomanager
+    ++ lib.optional cfg.apps.ryoni.enable ryoni
+    ++ lib.optional cfg.apps.ryotunes.enable ryotunes
+    ++ lib.optional cfg.apps.ryoport.enable ryoport;
 
   withUmbriel = cfg.hyperionPackages.enable && !niriOnly;
 
@@ -754,6 +760,43 @@ EOF
     ln -s       "${config.security.wrapperDir}/sudo"       "$out/bin/sudo"
   '';
 
+  # Require normal administrator authentication for every system rebuild.
+  timezoneHelper = pkgs.writeShellScript "ryoku-set-timezone" ''
+    export PATH=/run/current-system/sw/bin
+    exec ${pkgs.python3}/bin/python3 -I ${../scripts/ryoku-nix-timezone.py} "$@"
+  '';
+  # The picker may disappear mid-switch. The new Hub can query this unit
+  # without authentication and resume its spinner until the transaction exits.
+  timezoneSave = pkgs.writeShellScript "ryoku-save-timezone" ''
+    exec ${config.systemd.package}/bin/systemd-run --quiet --wait --collect \
+      --unit=ryoku-nix-timezone --service-type=exec --expand-environment=no \
+      -- ${timezoneHelper} "$1"
+  '';
+  timezonePicker = pkgs.writeShellScriptBin "ryoku-nix-timezone" ''
+    [[ "$#" == 1 ]] || exit 2
+    exec ${config.security.wrapperDir}/pkexec ${timezoneSave} "$1"
+  '';
+
+  appsPython = pkgs.python3.withPackages (ps: [ ps.tree-sitter ps.tree-sitter-grammars.tree-sitter-nix ]);
+  appsHelper = pkgs.writeShellScript "ryoku-manage-apps" ''
+    export PATH=/run/current-system/sw/bin
+    exec ${appsPython}/bin/python3 -I ${../scripts}/ryoku-nix-apps.py "$@"
+  '';
+  # A switch can restart ryoku-shell.service and kill everything in its
+  # cgroup. Keep the whole edit/rebuild transaction in a system service.
+  appsSave = pkgs.writeShellScript "ryoku-save-apps" ''
+    exec ${config.systemd.package}/bin/systemd-run --quiet --wait --collect \
+      --unit=ryoku-nix-apps-save --service-type=exec --expand-environment=no \
+      -- ${appsHelper} save "$1" "$PKEXEC_UID"
+  '';
+  appsPicker = pkgs.writeShellScriptBin "ryoku-nix-apps" ''
+    if [[ "$#" == 1 && ( "$1" == status || "$1" == cleanup ) ]]; then
+      exec ${appsHelper} "$1"
+    fi
+    [[ "$#" == 2 && "$1" == save ]] || exit 2
+    exec ${config.security.wrapperDir}/pkexec ${appsSave} "$2"
+  '';
+
   runtimePackages = with pkgs; [
     # ─────────────────────────────────────────────────────────
     # Ryoku
@@ -761,6 +804,8 @@ EOF
 
     ryokuBundle
     ryokuHelpers
+    timezonePicker
+    appsPicker
     materializer
     ryokuNixSessionStart
     ryokuQylockLock
@@ -1123,6 +1168,19 @@ in
 
   options.programs.ryoku = {
     enable = lib.mkEnableOption "Ryoku desktop";
+
+    oniHelper.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Start the standalone Oni selection assistant with the Ryoku session.";
+    };
+
+    apps = {
+      ryomanager.enable = lib.mkEnableOption "RyoManager system-wide";
+      ryoni.enable = lib.mkEnableOption "Ryoni system-wide";
+      ryotunes.enable = lib.mkEnableOption "Ryotunes system-wide";
+      ryoport.enable = lib.mkEnableOption "Ryoport system-wide";
+    };
 
     softwareRendering = lib.mkEnableOption "software rendering for Ryoku's Qt surfaces when EGL is unavailable";
 
@@ -1591,8 +1649,22 @@ in
     ];
 
     systemd.packages = lib.mkAfter (
-      ([ pkgs.iwd ] ++ lib.optional withUmbriel legacyRyokuPkgs.umbriel)
+      [ pkgs.iwd ]
+      ++ lib.optional withUmbriel legacyRyokuPkgs.umbriel
+      ++ lib.optional cfg.apps.ryotunes.enable self.packages.${system}.ryotunes
+      ++ lib.optional cfg.oniHelper.enable oniHelper
     );
+
+    # Use the packaged units, including the daemon's store-pinned ExecStart.
+    systemd.user.sockets.ryotunesd = lib.mkIf cfg.apps.ryotunes.enable {
+      overrideStrategy = "asDropin";
+      wantedBy = [ "sockets.target" ];
+    };
+    systemd.user.services.ryotunesd = lib.mkIf cfg.apps.ryotunes.enable {
+      overrideStrategy = "asDropin";
+      enableDefaultPath = false;
+      wantedBy = [ "graphical-session.target" ];
+    };
 
     environment.pathsToLink = [ "/share/xfce4/helpers" "/share/ryoku/vault" ] ++ lib.optional withUmbriel "/share/umbriel/effects";
 
@@ -1745,6 +1817,24 @@ in
       ryokuUdevRules
     ];
 
+    # Installing a rule does not replay events for an already running GSR.
+    # Key Sounds discovers the new link on its next device scan.
+    system.activationScripts.ryokuGsrKeyboard = lib.mkIf cfg.hyperionPackages.enable {
+      deps = [ "etc" ];
+      text = let udevadm = "${config.systemd.package}/bin/udevadm"; in ''
+        if [[ -S /run/udev/control ]]; then
+          for dev in /sys/devices/virtual/input/input*/event*; do
+            [[ -r "$dev/device/name" ]] || continue
+            [[ "$(<"$dev/device/name")" == 'gsr-ui virtual keyboard' ]] || continue
+            [[ ! -e /dev/input/by-path/ryoku-gsr-''${dev##*/}-event-kbd ]] || continue
+            ${udevadm} control --reload-rules &&
+              ${udevadm} trigger --action=change --settle "$dev" ||
+              echo "Ryoku: could not refresh $dev for Key Sounds" >&2
+          done
+        fi
+      '';
+    };
+
     # Ryoku's clamshell daemon is the only component that inhibits
     # lid suspend, and only while on AC with an external display.
     environment.etc."systemd/logind.conf.d/10-ryoku-lid.conf".text = ''
@@ -1770,6 +1860,8 @@ in
 
     environment.systemPackages =
       runtimePackages
+      ++ desktopApps
+      ++ lib.optional cfg.oniHelper.enable oniHelper
       ++ lib.optional cfg.shima.enable self.packages.${system}.ryoku-shima
       ++ lib.optional cfg.hyperionPackages.enable self.packages.${system}.ryoku-v2;
 
@@ -1922,6 +2014,7 @@ in
       # The Hub's account manager stays read-only when NixOS owns the accounts.
       mutableUsers = config.users.mutableUsers;
       optionalApps = cfg.optionalApps;
+      apps = lib.mapAttrs (_: app: app.enable) cfg.apps;
       packages = nixIntegrationPackages;
     };
 
@@ -2125,13 +2218,60 @@ in
       };
     };
 
-    # The optional helper installs its own user unit, including on existing profiles.
+    # The Hub enables this per user. Keep the engine off PATH so compositor
+    # autostart cannot start a second instance or bypass the user's opt-in.
+    systemd.user.units."ryoku-keysounds.service" = lib.mkIf cfg.hyperionPackages.enable {
+      text = ''
+        [Unit]
+        Description=Ryoku keyboard sounds
+        PartOf=ryoku-session.target
+        ConditionEnvironment=!HYPRLAND_INSTANCE_SIGNATURE
+
+        [Service]
+        ExecStart=${self.packages.${system}.ryoku-keysounds-engine}/libexec/ryoku-keysounds
+        Restart=on-failure
+        RestartSec=5
+
+        [Install]
+        WantedBy=ryoku-session.target
+      '';
+    };
+
+    # Apply the same command to the packaged unit and older user-installed units.
     systemd.user.services.oni-helper = {
       overrideStrategy = "asDropin";
       enableDefaultPath = false;
       startLimitIntervalSec = 120;
       startLimitBurst = 3;
       serviceConfig.RestartSec = "10s";
+      # Oni launches qs by name. Use the same Qt modules as ryoku-qs, without
+      # exporting its import paths to unrelated Qt applications.
+      wantedBy = lib.optional cfg.oniHelper.enable "ryoku-session.target";
+      environment.PATH = lib.mkIf cfg.oniHelper.enable (let
+        helperShell = pkgs.runCommand "oni-helper-quickshell" { } ''
+          mkdir -p "$out/bin"
+          ln -s ${ryokuQs}/bin/ryoku-qs "$out/bin/qs"
+          ln -s qs "$out/bin/quickshell"
+        '';
+      in "${helperShell}/bin:/run/current-system/sw/bin");
+      serviceConfig.ExecStart = lib.mkIf cfg.oniHelper.enable [
+        ""
+        "${oniHelper}/bin/oni-helper serve"
+      ];
+    };
+
+    # Seed free shortcuts once. A user who later removes one keeps that choice.
+    systemd.user.services.oni-helper-shortcuts = lib.mkIf cfg.oniHelper.enable {
+      description = "Register Oni Helper desktop shortcuts once";
+      enableDefaultPath = false;
+      wantedBy = [ "ryoku-session.target" ];
+      after = [ "ryoku-materialize.service" "ryoku-shell.service" ];
+      unitConfig.ConditionPathExists = "!%h/.local/share/oni-helper/.nixos-shortcuts.json";
+      environment.PATH = "/run/current-system/sw/bin";
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${oniHelper}/bin/oni-helper shortcuts repair";
+      };
     };
 
     # Refresh the AI usage caches consumed by Ryoku's bar.
@@ -2183,6 +2323,7 @@ in
     # directly from the package store.
     systemd.user.services.ryoku-materialize = {
       description = "Materialize the current Ryoku desktop generation";
+      path = lib.optional cfg.oniHelper.enable pkgs.jq;
 
       before = [
         "ryoku-shell.service"
@@ -2205,7 +2346,10 @@ in
         # expose a partially materialized tree during `nixos-rebuild switch`.
         # Quiesce autoreload for the transaction, then reload exactly once.
         ExecStart = materializeLive;
-
+        # Run the new generation's migration even when an older updater
+        # requested this refresh. An optional helper must not block login.
+        ExecStartPost = lib.mkIf cfg.oniHelper.enable
+          "-${pkgs.bash}/bin/bash ${../scripts/ryoku-oni-upgrade}";
       };
     };
 
@@ -2219,12 +2363,10 @@ in
       pathConfig.PathExists = "%S/ryoku/nix/materialize-failed";
     };
 
-    # Hyperion's optional apps live in the user's Nix profile, managed by
-    # RyoMarket. Like Arch Hyperion's doctor, deliver the shipped ones once
-    # and never bring back one the user removed. Ryotunes, Ryoni and Ryoport carry
-    # their own release lines on Arch and are delivered with Ryoku v2 too.
+    # Keep the existing one-time profile delivery only for waifu2x.
+    # Desktop apps are owned by programs.ryoku.apps, never by this service.
     systemd.user.services.ryoku-hyperion-apps = lib.mkIf cfg.hyperionPackages.enable {
-      description = "Deliver Ryoku Hyperion's shipped apps once";
+      description = "Deliver waifu2x once";
       after = [ "ryoku-materialize.service" ];
       wantedBy = [ "ryoku-session.target" ];
       path = [ config.nix.package pkgs.coreutils pkgs.gnugrep pkgs.jq ];
@@ -2237,10 +2379,6 @@ in
         ExecStart = "${pkgs.bash}/bin/bash ${../scripts/ryoku-hyperion-shipped-apps} "
           + lib.escapeShellArgs [
             "github:Ryoku-dev/Ryoku-on-NixOS/main"
-            "ryotunes"
-            "ryoport"
-            "ryoni"
-            "ryomanager"
             "waifu2x-ncnn-vulkan"
           ];
         # Offline at login: try again later in the session.
@@ -2348,7 +2486,7 @@ in
         "ryoku-materialize.service"
       ];
 
-      path = [ ryokuPrivilegePath ] ++ runtimePackages;
+      path = [ ryokuPrivilegePath ] ++ runtimePackages ++ desktopApps;
 
       environment = {
         QT_QUICK_BACKEND = lib.mkIf cfg.softwareRendering "software";

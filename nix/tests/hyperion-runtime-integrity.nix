@@ -27,6 +27,44 @@ pkgs.runCommand "ryoku-hyperion-runtime-integrity" {
   export QT_QPA_PLATFORM=offscreen
   mkdir -m 700 -p "$HOME" "$XDG_RUNTIME_DIR" "$WATCH_TEST_DIR"
 
+  # Store launchers can call DesktopEntry.execute() instead of Spawn.runApp.
+  # Record the scope request without requiring a systemd user manager in CI.
+  export XDG_DATA_HOME="$HOME/.local/share"
+  mkdir -p "$XDG_DATA_HOME/applications"
+  cat > "$XDG_DATA_HOME/applications/ryoku-scope-test.desktop" <<EOF
+  [Desktop Entry]
+  Type=Application
+  Name=Scope test
+  Path=$HOME
+  Exec=scope-probe "two words"
+  EOF
+  cat > "$TMPDIR/runner" <<'EOF'
+  #!${pkgs.runtimeShell}
+  printf '%s\n' "$PWD" "$@" > "$HOME/launch"
+  EOF
+  chmod +x "$TMPDIR/runner"
+  cat > "$TMPDIR/launch.qml" <<'EOF'
+  import QtQuick
+  import Quickshell
+  ShellRoot {
+      Timer {
+          running: true; repeat: true; interval: 100
+          onTriggered: {
+              const entry = DesktopEntries.byId("ryoku-scope-test");
+              if (!entry) return;
+              stop();
+              entry.execute();
+              finish.start();
+          }
+      }
+      Timer { id: finish; interval: 500; onTriggered: Qt.quit() }
+  }
+  EOF
+  RYOKU_SYSTEMD_RUN="$TMPDIR/runner" timeout 20 dbus-run-session --config-file=${busConfig} -- \
+    ${quickshell}/bin/qs -p "$TMPDIR/launch.qml"
+  printf '%s\n' "$HOME" --user --scope --quiet --collect --slice=app.slice --expand-environment=no \
+    -- scope-probe 'two words' | cmp - "$HOME/launch"
+
   python3 ${./quickshell-watcher-stress.py} &
   writer=$!
   trap 'kill "$writer" 2>/dev/null || true; wait "$writer" 2>/dev/null || true' EXIT
