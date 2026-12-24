@@ -83,11 +83,6 @@ on:
         options:
           - online
           - offline
-      publish:
-        description: 'Upload the offline ISO to Cloudflare R2 (offline variant only)'
-        required: false
-        default: true
-        type: boolean
 
 permissions:
   contents: read
@@ -160,23 +155,6 @@ jobs:
           nix build --dry-run --no-link .#ryoku-iso
           nix eval --raw .#nixosConfigurations.ryoku-iso-stable.config.system.build.isoImage.drvPath >/dev/null
 
-      - name: Verify R2 secrets are present
-        if: github.event_name == 'workflow_dispatch' && inputs.variant == 'offline' && inputs.publish
-        env:
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-        run: |
-          set -euo pipefail
-          missing=()
-          [[ -n "$R2_ACCESS_KEY_ID" ]] || missing+=("R2_ACCESS_KEY_ID")
-          [[ -n "$R2_SECRET_ACCESS_KEY" ]] || missing+=("R2_SECRET_ACCESS_KEY")
-          [[ -n "$R2_ENDPOINT" ]] || missing+=("R2_ENDPOINT")
-          if (( ${#missing[@]} > 0 )); then
-            echo "::error::Missing required secrets: ${missing[*]}"
-            exit 1
-          fi
-
       - name: Free build disk space
         if: github.event_name == 'workflow_dispatch' && inputs.variant == 'offline'
         run: |
@@ -203,67 +181,8 @@ jobs:
           echo "name=$(basename "$iso")" >> "$GITHUB_OUTPUT"
           ls -lh "$iso"
 
-      - name: Generate checksum and sign ISO
-        if: github.event_name == 'workflow_dispatch' && inputs.variant == 'offline' && inputs.publish
-        env:
-          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
-          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-        run: |
-          set -euo pipefail
-          iso="${{ steps.build.outputs.path }}"
-          name="${{ steps.build.outputs.name }}"
-          dist="$RUNNER_TEMP/ryoku-iso-dist"
-          mkdir -p "$dist"
-          echo "RYOKU_ISO_DIST=$dist" >> "$GITHUB_ENV"
-          (cd "$(dirname "$iso")" && sha256sum "$name") > "$dist/$name.sha256"
-
-          if [[ -z "${GPG_PRIVATE_KEY:-}" ]]; then
-            echo "::notice::GPG_PRIVATE_KEY is not configured; publishing without a signature"
-            exit 0
-          fi
-
-          export GNUPGHOME
-          GNUPGHOME="$(mktemp -d)"
-          chmod 700 "$GNUPGHOME"
-          echo "$GPG_PRIVATE_KEY" | gpg --batch --import
-          if [[ -n "${GPG_PASSPHRASE:-}" ]]; then
-            echo "$GPG_PASSPHRASE" | gpg --batch --pinentry-mode loopback \
-              --passphrase-fd 0 --output "$dist/$name.sig" --detach-sign "$iso"
-          else
-            gpg --batch --output "$dist/$name.sig" --detach-sign "$iso"
-          fi
-          gpg --verify "$dist/$name.sig" "$iso"
-
-      - name: Install rclone
-        if: github.event_name == 'workflow_dispatch' && inputs.variant == 'offline' && inputs.publish
-        run: |
-          if ! command -v rclone >/dev/null 2>&1; then
-            curl -fsSL https://rclone.org/install.sh | sudo bash
-          fi
-
-      - name: Upload offline ISO to Cloudflare R2
-        if: github.event_name == 'workflow_dispatch' && inputs.variant == 'offline' && inputs.publish
-        env:
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-        run: |
-          set -euo pipefail
-          ./bin/ryoku-r2-config
-          dest="${R2_BUCKET:-ryoku}"
-          iso="${{ steps.build.outputs.path }}"
-          name="${{ steps.build.outputs.name }}"
-          dist="$RUNNER_TEMP/ryoku-iso-dist"
-
-          rclone copy "$iso" "Ryoku:$dest/" -P
-          rclone copy "$dist/$name.sha256" "Ryoku:$dest/" -P
-          if [[ -f "$dist/$name.sig" ]]; then
-            rclone copy "$dist/$name.sig" "Ryoku:$dest/" -P
-            rclone copy keys/ryoku-release-key.pub.asc "Ryoku:$dest/" -P
-          fi
-          echo "::notice::Uploaded $name to R2 path Ryoku:$dest/"
-
+      # Ryoku-dev/ryoku's publish-nixos-iso.yml takes the newest offline artifact
+      # built on main, signs it and puts it on iso.ryoku.dev. No keys live here.
       - name: Upload ISO image
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

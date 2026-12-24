@@ -112,6 +112,25 @@ Runtime evidence matters for changes that CI cannot prove, especially:
 Record what was tested in the pull request. "Builds successfully" and "works on
 a running system" are different claims.
 
+## Publishing an offline ISO
+
+Anyone with write access to this repository can put a new offline ISO on
+iso.ryoku.dev:
+
+1. Get the change onto `main` and wait for its checks.
+2. Open Actions, choose **NixOS ISO**, then **Run workflow** with branch `main`
+   and variant `offline`. From a terminal:
+   `gh workflow run nix-iso.yml -R Ryoku-dev/Ryoku-on-NixOS --ref main -f variant=offline`
+3. Wait for a green run. It keeps the ISO as an artifact named
+   `ryoku-nixos-offline-<commit>`.
+
+Nothing else is needed. `publish-nixos-iso.yml` in Ryoku-dev/ryoku looks for a
+new offline ISO several times a day, signs it with the release key and uploads
+it. <https://iso.ryoku.dev/stable/latest-nixos.json> then names the new commit,
+and ryoku.dev offers that ISO. Runs from another branch are never published.
+A Ryoku-dev/ryoku maintainer can start the upload at once with
+`gh workflow run publish-nixos-iso.yml -R Ryoku-dev/ryoku`.
+
 ## Pull-request evidence
 
 A useful pull request should answer four questions without making the reviewer
