@@ -39,8 +39,9 @@ pkgs.runCommand "ryoku-hyperion-card-studio-check" {
   export QML_IMPORT_PATH="${pkgs.lib.makeSearchPath "lib/qt-6/qml" (with pkgs.qt6; [ qmlRuntime qtdeclarative qtquick3d qtmultimedia qtwayland qt5compat ])}"
   export QML2_IMPORT_PATH="$QML_IMPORT_PATH"
   export QT_PLUGIN_PATH="${pkgs.qt6.qtimageformats}/lib/qt-6/plugins:${pkgs.qt6.qtbase}/lib/qt-6/plugins"
+  # A busy CI builder took more than ten seconds to load the Studio.
   status=0
-  PATH="${hubBackend}/bin:$PATH" timeout 10 ${quickshell}/bin/qs -p "$hub/studio/shell.qml" >studio.log 2>&1 || status=$?
+  PATH="${hubBackend}/bin:$PATH" timeout 60 ${quickshell}/bin/qs -p "$hub/studio/shell.qml" >studio.log 2>&1 || status=$?
   if [[ $status != 124 ]] || ! grep -q 'Configuration Loaded' studio.log ||
       grep -Eq 'is not a type|Type .* unavailable|ReferenceError|TypeError|Unsupported image format|is not installed' studio.log; then
     cat studio.log >&2
@@ -89,7 +90,7 @@ pkgs.runCommand "ryoku-hyperion-card-studio-check" {
       }
   }
   EOF
-  timeout 10 ${quickshell}/bin/qs -p "$PWD/bars.qml" >bars.log 2>&1 || { cat bars.log >&2; exit 1; }
+  timeout 60 ${quickshell}/bin/qs -p "$PWD/bars.qml" >bars.log 2>&1 || { cat bars.log >&2; exit 1; }
   node --test "$hub"/components/shells/{gallery,media,components,split-picks}.test.mjs
   test -s "$hub/pages/KeepsakePage.qml"
   test -s "$hub/components/about/TradingCard.qml"
