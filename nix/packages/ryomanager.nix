@@ -1,7 +1,7 @@
 { pkgs }:
 
 let
-  version = "0.6.21";
+  version = "0.6.30";
 in
 pkgs.buildGoModule {
   pname = "ryomanager";
@@ -10,7 +10,7 @@ pkgs.buildGoModule {
     owner = "Ryoku-dev";
     repo = "ryomanager";
     tag = "v${version}";
-    hash = "sha256-p6WZx9C1jQG4ZufAeewCOOMc3jUMMNI2tNOeB7zIuGg=";
+    hash = "sha256-xE9Ip7mw+MURo9Sf47vUvr0H5GSuWq7DCKStQR4B5YM=";
   };
 
   vendorHash = "sha256-Jjb2/ob4HZ95UT2ohVlDsIIjfkZvK1xd5nmiDdfUzlg=";

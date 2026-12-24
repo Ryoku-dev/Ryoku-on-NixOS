@@ -14,7 +14,7 @@
 
 let
   inherit (pkgs) lib;
-  version = "2.13.39";
+  version = "2.13.54";
 
   # Arch depends/optdepends that are run as programs.
   runtimePath = lib.makeBinPath [
@@ -39,17 +39,17 @@ let
     pkgs.mpv
   ];
 in
-pkgs.buildGoModule {
+pkgs.buildGo127Module {
   pname = "ryotunes";
   inherit version;
   src = pkgs.fetchFromGitHub {
     owner = "Ryoku-dev";
     repo = "ryotunes";
     tag = "v${version}";
-    hash = "sha256-YWfhg263rNLeDlt49DVPcqDiYVGfsKdgNh891rLsGB0=";
+    hash = "sha256-SaqmCA8dfUsEV6yS3+YAwABkHtGTlCnOgYhQKVP5jSY=";
   };
 
-  vendorHash = "sha256-PcwCUV2GdWhLETTETR3nfm9dYyg82hDVjlrvv3s2zao=";
+  vendorHash = "sha256-rNMV+qRrZSgtsmFx2ycHoSq0K2FCuJ+A+RY112NV2nE=";
 
   subPackages = [
     "cmd/ryotunes"
