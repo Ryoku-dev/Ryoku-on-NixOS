@@ -247,7 +247,7 @@
             install -Dm644 "${lithicAppIcons}/${name}-${toString size}.png" "$destination"
           '') sizes;
         };
-      hyperionRyoManager = withLithicIcon (import ./nix/packages/ryomanager.nix { pkgs = hyperionPkgs; }) "ryomanager" "ryomanager" [ 32 64 128 256 512 ];
+      hyperionRyoManager = import ./nix/packages/ryomanager.nix { pkgs = hyperionPkgs; };
       hyperionWaifu2x = withLithicIcon hyperionRyoku.waifu2x "waifu2x-ncnn-vulkan" "waifu2x-ncnn-vulkan" [ ];
       hyperionQmkHid = withLithicIcon hyperionRyoku.qmkHid "qmk-hid" "qmk-hid" [ ];
 
@@ -260,7 +260,7 @@
           install -Dm644 "${lithicAppIcons}/ryostore.svg" "$out/share/icons/hicolor/scalable/apps/dev.ryoku.Ryomarket.svg"
         '';
       });
-      hyperionRyoportPackage = withLithicIcon (import ./nix/packages/ryoport.nix { pkgs = hyperionPkgs; }) "ryoport" "dev.ryoku.ryoport" [ ];
+      hyperionRyoportPackage = import ./nix/packages/ryoport.nix { pkgs = hyperionPkgs; };
 
       # Upstream's bundle (Hyperion nix/packages/default.nix) without those.
       # The Niri-only bundle also drops wmHyprland.
@@ -564,7 +564,7 @@ EOF
         ui = hyperionUi;
       };
 
-      hyperionRyotunes = withLithicIcon (import ./nix/packages/ryotunes.nix { inherit pkgs; }) "ryotunes" "ryotunes" [ 32 64 128 256 512 ];
+      hyperionRyotunes = import ./nix/packages/ryotunes.nix { inherit pkgs; };
 
       # The QML tree compositor-spawned surfaces see (upstream's binds set
       # QML_IMPORT_PATH to ~/.local/lib/qt6/qml, where Arch also has
@@ -1560,9 +1560,9 @@ EOF
           test -x ${hyperionRyoManager}/bin/ryomanager
           test -x ${hyperionWaifu2x}/bin/waifu2x-ncnn-vulkan
           test -x ${hyperionQmkHid}/bin/qmk_hid
-          cmp ${lithicAppIcons}/ryotunes.svg ${hyperionRyotunes}/share/icons/hicolor/scalable/apps/ryotunes.svg
-          cmp ${lithicAppIcons}/ryoport.svg ${hyperionRyoportPackage}/share/icons/hicolor/scalable/apps/dev.ryoku.ryoport.svg
-          cmp ${lithicAppIcons}/ryomanager.svg ${hyperionRyoManager}/share/icons/hicolor/scalable/apps/ryomanager.svg
+          cmp ${hyperionRyotunes.src}/assets/icons/ryotunes.svg ${hyperionRyotunes}/share/icons/hicolor/scalable/apps/ryotunes.svg
+          cmp ${hyperionRyoportPackage.src}/packaging/linux/dev.ryoku.ryoport.svg ${hyperionRyoportPackage}/share/icons/hicolor/scalable/apps/dev.ryoku.ryoport.svg
+          cmp ${hyperionRyoManager.src}/build/appicon.png ${hyperionRyoManager}/share/icons/hicolor/512x512/apps/ryomanager.png
           cmp ${lithicAppIcons}/waifu2x-ncnn-vulkan.svg ${hyperionWaifu2x}/share/icons/hicolor/scalable/apps/waifu2x-ncnn-vulkan.svg
           cmp ${lithicAppIcons}/qmk-hid.svg ${hyperionQmkHid}/share/icons/hicolor/scalable/apps/qmk-hid.svg
           cmp ${lithicAppIcons}/ryoku-settings.svg ${hyperionDesktopData}/share/icons/hicolor/scalable/apps/ryoku-settings.svg
