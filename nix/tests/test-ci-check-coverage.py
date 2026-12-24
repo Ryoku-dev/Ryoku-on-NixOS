@@ -102,6 +102,12 @@ class CiCoverageTests(unittest.TestCase):
                 self.assertIn(".#ryoku-iso", text)
                 self.assertIn("nixosConfigurations.ryoku-iso-stable.config.system.build.isoImage.drvPath", text)
 
+    def test_offline_iso_needs_no_keys(self):
+        # The desktop repository signs and uploads the artifact this run keeps.
+        text = (ROOT / ".github/workflows/nix-iso.yml").read_text()
+        self.assertNotIn("secrets.", text)
+        self.assertIn("name: ryoku-nixos-${{ inputs.variant || 'online' }}-${{ github.sha }}", text)
+
     def test_qml_changes_run_firstboot_checks(self):
         text = (ROOT / FIRSTBOOT_WORKFLOW).read_text()
         self.assertFalse(FIRSTBOOT - listed(text), FIRSTBOOT - listed(text))
