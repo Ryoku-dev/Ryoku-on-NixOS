@@ -5332,7 +5332,7 @@ diff --git a/ryoku/hub/quickshell/pages/Sounds.qml b/ryoku/hub/quickshell/pages/
                  if (!/^[A-Za-z0-9@._+-]+$/.test(pkg) || (launch && !/^[A-Za-z0-9._+-]+$/.test(launch)))
                      return;
 +                if (pkg === "ryoku-keysounds-niri") {
-+                    Changes.run(["systemctl", "--user", "enable", "--now", "ryoku-keysounds.service"], function(ok, out, err) {
++                    Changes.run(["ryoku-keysounds-enable", "enable"], function(ok, out, err) {
 +                        if (!ok)
 +                            Changes.run(["notify-send", "Ryoku Key Sounds", err.trim() || "Could not start the sound engine"]);
 +                        inst.check();

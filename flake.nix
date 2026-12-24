@@ -1541,7 +1541,10 @@ EOF
           assert check (withApps [ ]) [ ];
           assert check (withApps apps) apps;
           assert check (withApps [ "ryoni" "ryoport" ]) [ "ryoni" "ryoport" ];
-          pkgs.runCommand "ryoku-declarative-apps-check" { } "touch $out";
+          pkgs.runCommand "ryoku-declarative-apps-check" { } ''
+            bash ${./nix/tests/test-keysounds-enable.sh} ${./nix/scripts/ryoku-keysounds-enable}
+            touch "$out"
+          '';
 
         ryoku-hyperion-shipped-apps = pkgs.runCommand "ryoku-hyperion-shipped-apps-check"
           { nativeBuildInputs = with pkgs; [ bash coreutils gnugrep jq ]; } ''

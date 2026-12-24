@@ -99,6 +99,8 @@ let
   ryokuCursorMaterial = ryokuPkgs.ryoku-cursor-material;
   ryokuMapleMonoNF = ryokuPkgs.ryoku-maple-mono-nf;
   materializer = ryokuPkgs.ryoku-materialize;
+  keysoundsEnable = pkgs.writeShellScriptBin "ryoku-keysounds-enable"
+    (builtins.readFile ../scripts/ryoku-keysounds-enable);
 
   # Session-boundary callers use this wrapper: a failed materialization is
   # logged and recorded, but never blocks the compositor or session services.
@@ -1863,7 +1865,7 @@ in
       ++ desktopApps
       ++ lib.optional cfg.oniHelper.enable oniHelper
       ++ lib.optional cfg.shima.enable self.packages.${system}.ryoku-shima
-      ++ lib.optional cfg.hyperionPackages.enable self.packages.${system}.ryoku-v2;
+      ++ lib.optionals cfg.hyperionPackages.enable [ self.packages.${system}.ryoku-v2 keysoundsEnable ];
 
 
     # A fresh installer can choose the initial compositor while all three
@@ -2348,8 +2350,9 @@ in
         ExecStart = materializeLive;
         # Run the new generation's migration even when an older updater
         # requested this refresh. An optional helper must not block login.
-        ExecStartPost = lib.mkIf cfg.oniHelper.enable
-          "-${pkgs.bash}/bin/bash ${../scripts/ryoku-oni-upgrade}";
+        ExecStartPost = lib.optional cfg.hyperionPackages.enable
+          "-${keysoundsEnable}/bin/ryoku-keysounds-enable migrate"
+          ++ lib.optional cfg.oniHelper.enable "-${pkgs.bash}/bin/bash ${../scripts/ryoku-oni-upgrade}";
       };
     };
 
