@@ -12,6 +12,20 @@ edit = api['edit']
 
 
 class Apps(TestCase):
+    def test_save_git_trust_is_scoped_to_caller_owned_repo(self):
+        import os
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / '.git').mkdir()
+            previous = os.environ.get('XDG_CONFIG_HOME')
+            with api['save_git_config'](root, str(root.stat().st_uid + 1)):
+                self.assertEqual(os.environ.get('XDG_CONFIG_HOME'), previous)
+            with api['save_git_config'](root, str(root.stat().st_uid)):
+                config = Path(os.environ['XDG_CONFIG_HOME']) / 'git/config'
+                self.assertEqual(config.read_text(), f'[safe]\n\tdirectory = "{root}"\n')
+            self.assertFalse(config.exists())
+            self.assertEqual(os.environ.get('XDG_CONFIG_HOME'), previous)
+
     @patch('subprocess.run')
     def test_profile_cleanup(self, run):
         api['remove_profile_apps']('1001')

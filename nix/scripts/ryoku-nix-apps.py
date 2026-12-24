@@ -1,5 +1,7 @@
 """Apply one batch of Hub choices to the active NixOS modules."""
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
+import os
+from tempfile import TemporaryDirectory
 import fcntl
 import hashlib
 import json
@@ -168,11 +170,42 @@ def remove_profile_apps(uid=None):
     subprocess.run(command, check=True)
 
 
+@contextmanager
+def save_git_config(root, uid):
+    # The system service runs as root, unlike status. libgit2 reads the XDG
+    # config for both nix eval and nixos-rebuild. Never persist this exception.
+    git = root / '.git'
+    if (not uid.isdecimal() or not int(uid) or not git.is_dir() or git.is_symlink()
+            or root.stat().st_uid != int(uid) or git.stat().st_uid != int(uid)):
+        yield
+        return
+    with TemporaryDirectory() as tmp:
+        config = Path(tmp) / 'git/config'
+        config.parent.mkdir()
+        config.write_text(f'[safe]\n\tdirectory = {json.dumps(str(root), ensure_ascii=False)}\n')
+        previous = os.environ.get('XDG_CONFIG_HOME')
+        os.environ['XDG_CONFIG_HOME'] = tmp
+        try:
+            yield
+        finally:
+            if previous is None:
+                del os.environ['XDG_CONFIG_HOME']
+            else:
+                os.environ['XDG_CONFIG_HOME'] = previous
+
+
 def main():
     if sys.argv[1:] == ['cleanup']:
         remove_profile_apps()
         return
     root = Path('/etc/nixos').resolve()
+    if len(sys.argv) == 4 and sys.argv[1] == 'save':
+        with save_git_config(root, sys.argv[3]):
+            return manage(root)
+    return manage(root)
+
+
+def manage(root):
     args, switch = nix['host_options'](root, 'programs.ryoku')
     def read():
         return nix['evaluate'](*args, '--apply', OPTIONS)
