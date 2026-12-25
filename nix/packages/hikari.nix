@@ -31,7 +31,9 @@ pkgs.buildGo127Module {
       --replace-fail /usr/bin/hikarid "$out/bin/hikarid"
     substituteInPlace "$out/bin/hikari-app" "$out/bin/hikari-update" \
       --replace-fail '#!/usr/bin/env bash' '#!${pkgs.runtimeShell}'
-    wrapQtApp "$out/bin/hikari-ui"
+    # wrapQtApp/makeCWrapper exports NIXPKGS_QT6_QML_IMPORT_PATH, but Qt6 reads QML2_IMPORT_PATH.
+    wrapQtApp "$out/bin/hikari-ui" \
+      --prefix QML2_IMPORT_PATH : "${pkgs.qt6.qtdeclarative}/lib/qt-6/qml"
     wrapProgram "$out/bin/hikarid" --prefix PATH : ${lib.makeBinPath [ pkgs.python3 ]}
     wrapProgram "$out/bin/hikari-app" --prefix PATH : ${lib.makeBinPath [ pkgs.coreutils pkgs.systemd pkgs.procps pkgs.util-linux ]}
   '';
