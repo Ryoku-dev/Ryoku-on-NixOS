@@ -1544,6 +1544,8 @@ EOF
                 installed = map toString config.environment.systemPackages;
                 delivery = config.systemd.user.services.ryoku-hyperion-apps.serviceConfig.ExecStart;
                 tunes = builtins.elem "ryotunes" expected;
+                ryoni = self.packages.${system}.ryoni;
+                runtime = user.services.ryoni-runtime or null;
                 oni = self.packages.${system}.oni-helper;
                 user = config.systemd.user;
               in
@@ -1551,6 +1553,11 @@ EOF
                 (builtins.elem (toString self.packages.${system}.${name}) installed == builtins.elem name expected)
                 && !(pkgs.lib.hasInfix name delivery)
               ) apps && pkgs.lib.hasInfix "waifu2x-ncnn-vulkan" delivery
+              && (builtins.elem ryoni config.systemd.packages == builtins.elem "ryoni" expected)
+              && (if builtins.elem "ryoni" expected then
+                runtime.overrideStrategy == "asDropin" && runtime.wantedBy == [ ]
+                && runtime.serviceConfig.ExecStart == [ "" "${ryoni}/bin/ryoku-ryoni-engine serve" ]
+              else runtime == null)
               && builtins.elem (toString oni) installed
               && builtins.elem "ryoku-session.target" user.services.oni-helper.wantedBy
               && user.services.oni-helper.serviceConfig.ExecStart == [ "" "${oni}/bin/oni-helper serve" ]

@@ -37,6 +37,7 @@ stdenv.mkDerivation (finalAttrs: {
     substituteInPlace "$root/units/ryoni-runtime.service" \
       --replace-fail '/usr/bin/env ryoku-ryoni-engine' "$out/bin/ryoku-ryoni-engine" \
       --replace-fail '%h/.local/bin:/usr/local/bin:/usr/bin' '%h/.local/bin:%h/.nix-profile/bin:/etc/profiles/per-user/%u/bin:/run/current-system/sw/bin'
+    install -Dm644 "$root/units/ryoni-runtime.service" "$out/lib/systemd/user/ryoni-runtime.service"
     ln -s "$root"/bin/ryoku-ryoni{,-engine} "$out/bin/"
     ln -s ryoku-ryoni "$out/bin/ryoni"
     install -Dm644 ryoku-ryoni.desktop "$out/share/applications/ryoku-ryoni.desktop"
@@ -64,7 +65,7 @@ stdenv.mkDerivation (finalAttrs: {
   doInstallCheck = true;
   installCheckPhase = ''
     test -x "$out/bin/ryoku-ryoni-engine"
-    grep -Fx "ExecStart=$out/bin/ryoku-ryoni-engine serve" "$out/lib/ryoni/units/ryoni-runtime.service"
+    grep -Fx "ExecStart=$out/bin/ryoku-ryoni-engine serve" "$out/lib/systemd/user/ryoni-runtime.service"
     HOME="$TMPDIR" "$out/lib/ryoni/oni-helper/bin/oni-helper" --help
     HOME="$TMPDIR" "$out/lib/ryoni/runtime/omp" --version
     ELECTRON_RUN_AS_NODE=1 "$out/lib/ryoni/electron/electron" -p process.versions.electron

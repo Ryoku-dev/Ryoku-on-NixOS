@@ -1675,10 +1675,19 @@ in
     systemd.packages = lib.mkAfter (
       [ pkgs.iwd ]
       ++ lib.optional withUmbriel legacyRyokuPkgs.umbriel
+      ++ lib.optional cfg.apps.ryoni.enable self.packages.${system}.ryoni
       ++ lib.optional cfg.apps.ryotunes.enable self.packages.${system}.ryotunes
       ++ lib.optional cfg.apps.hikari.enable self.packages.${system}.hikari
       ++ lib.optional cfg.oniHelper.enable oniHelper
     );
+
+    # Keep sign-in opt-in. Older per-user links shadow the packaged unit,
+    # but still pick up this drop-in pointing at the current engine.
+    systemd.user.services.ryoni-runtime = lib.mkIf cfg.apps.ryoni.enable {
+      overrideStrategy = "asDropin";
+      enableDefaultPath = false;
+      serviceConfig.ExecStart = [ "" "${self.packages.${system}.ryoni}/bin/ryoku-ryoni-engine serve" ];
+    };
 
     # Use the packaged units, including the daemon's store-pinned ExecStart.
     systemd.user.sockets.ryotunesd = lib.mkIf cfg.apps.ryotunes.enable {
