@@ -35,7 +35,7 @@ stdenv.mkDerivation (finalAttrs: {
         'const systemHelper = "/run/current-system/sw/bin/oni-helper";
     const installed = existsSync(systemHelper) ? systemHelper : join(homedir(), ".local/bin/oni-helper");'
     substituteInPlace "$root/units/ryoni-runtime.service" \
-      --replace-fail '/usr/bin/env ryoku-ryoni-engine' 'ryoku-ryoni-engine' \
+      --replace-fail '/usr/bin/env ryoku-ryoni-engine' "$out/bin/ryoku-ryoni-engine" \
       --replace-fail '%h/.local/bin:/usr/local/bin:/usr/bin' '%h/.local/bin:%h/.nix-profile/bin:/etc/profiles/per-user/%u/bin:/run/current-system/sw/bin'
     ln -s "$root"/bin/ryoku-ryoni{,-engine} "$out/bin/"
     ln -s ryoku-ryoni "$out/bin/ryoni"
@@ -63,6 +63,8 @@ stdenv.mkDerivation (finalAttrs: {
   '';
   doInstallCheck = true;
   installCheckPhase = ''
+    test -x "$out/bin/ryoku-ryoni-engine"
+    grep -Fx "ExecStart=$out/bin/ryoku-ryoni-engine serve" "$out/lib/ryoni/units/ryoni-runtime.service"
     HOME="$TMPDIR" "$out/lib/ryoni/oni-helper/bin/oni-helper" --help
     HOME="$TMPDIR" "$out/lib/ryoni/runtime/omp" --version
     ELECTRON_RUN_AS_NODE=1 "$out/lib/ryoni/electron/electron" -p process.versions.electron
