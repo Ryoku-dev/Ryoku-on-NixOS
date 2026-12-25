@@ -781,7 +781,8 @@ EOF
     exec ${config.security.wrapperDir}/pkexec ${timezoneSave} "$1"
   '';
 
-  appsPython = pkgs.python3.withPackages (ps: [ ps.tree-sitter ps.tree-sitter-grammars.tree-sitter-nix ]);
+  # Use the same parser stack as the Hub checks, independent of host nixpkgs.
+  appsPython = ryokuNixpkgs.python3.withPackages (ps: [ ps.tree-sitter ps.tree-sitter-grammars.tree-sitter-nix ]);
   appsHelper = pkgs.writeShellScript "ryoku-manage-apps" ''
     export PATH=/run/current-system/sw/bin
     exec ${appsPython}/bin/python3 -I ${../scripts}/ryoku-nix-apps.py "$@"
