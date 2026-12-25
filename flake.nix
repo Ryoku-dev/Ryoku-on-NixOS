@@ -1463,6 +1463,23 @@ EOF
             touch "$out"
           '';
 
+        # The outer shell can load even when the asynchronous file view fails.
+        ryofiles-window = let app = self.packages.${system}.ryofiles; in
+          pkgs.runCommand "ryofiles-window-check" { } ''
+            export HOME="$TMPDIR/home" XDG_RUNTIME_DIR="$TMPDIR/runtime"
+            export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
+            mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR"
+            cp -r --no-preserve=mode ${app}/share/ryofiles/quickshell ui
+            ln -s ${app}/share/ryofiles/backend backend
+            substituteInPlace ui/shell.qml --replace-fail 'stage.main = item;' \
+              'stage.main = item; console.log("Ryofiles view ready"); Qt.quit();'
+            timeout 60 ${app.qsWrapper}/bin/ryofiles-qs -p "$PWD/ui" >window.log 2>&1 || {
+              cat window.log >&2; exit 1;
+            }
+            grep -F 'Ryofiles view ready' window.log || { cat window.log >&2; exit 1; }
+            touch "$out"
+          '';
+
         # Nix update helper serialization
         ryoku-nix-apps = pkgs.runCommand "ryoku-nix-apps-check" {
           nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.tree-sitter ps.tree-sitter-grammars.tree-sitter-nix ])) ];
