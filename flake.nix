@@ -797,8 +797,10 @@ EOF
         ryomarket-hyperion = hyperionRyoMarket;
         ryostore-unified = hyperionRyoMarket;
         ryotunes = hyperionRyotunes;
-        hikari = hikari.packages.${system}.hikari;
-        ryofiles = hyperionPkgs.callPackage (ryofilesSrc + "/nix/package.nix") {
+        hikari = import ./nix/packages/hikari.nix { inherit pkgs hikari; };
+        ryofiles = import ./nix/packages/ryofiles.nix {
+          pkgs = hyperionPkgs;
+          inherit ryofilesSrc;
           ryokuQmlRuntime = hyperionQmlRuntime;
           quickshell = hyperionQuickshell;
         };
@@ -1155,6 +1157,8 @@ EOF
           assert !generic.config.programs.ryoku.apps.ryoni.enable;
           assert !generic.config.programs.ryoku.apps.ryotunes.enable;
           assert !generic.config.programs.ryoku.apps.ryoport.enable;
+          assert !generic.config.programs.ryoku.apps.ryofiles.enable;
+          assert !generic.config.programs.ryoku.apps.hikari.enable;
           assert builtins.elem "/share/ryoku/vault" generic.config.environment.pathsToLink;
           assert generic.config.environment.sessionVariables.RYOKU_VAULT_SHARE == "/run/current-system/sw/share/ryoku/vault";
           assert generic.config.nix.package == nixpkgs.legacyPackages.${system}.nixVersions.latest;
@@ -1517,7 +1521,7 @@ EOF
         ryoku-declarative-apps =
           let
             host = mkIsoConfigSystem { };
-            apps = [ "ryomanager" "ryoni" "ryotunes" "ryoport" ];
+            apps = [ "ryomanager" "ryoni" "ryotunes" "ryoport" "ryofiles" "hikari" ];
             check = config: expected:
               let
                 installed = map toString config.environment.systemPackages;
@@ -1535,6 +1539,7 @@ EOF
               && user.services.oni-helper.serviceConfig.ExecStart == [ "" "${oni}/bin/oni-helper serve" ]
               && builtins.elem "ryoku-session.target" user.services.oni-helper-shortcuts.wantedBy
               && user.units ? "ryoku-keysounds.service"
+              && (builtins.elem self.packages.${system}.hikari config.systemd.packages == builtins.elem "hikari" expected)
               && (builtins.elem "sockets.target" (user.sockets.ryotunesd.wantedBy or [ ]) == tunes)
               && (builtins.elem "graphical-session.target" (user.services.ryotunesd.wantedBy or [ ]) == tunes);
             withApps = enabled: (host.extendModules {
@@ -1553,6 +1558,8 @@ EOF
           assert check host.config [ ];
           assert check (withApps [ ]) [ ];
           assert check (withApps apps) apps;
+          assert check (withApps [ "ryofiles" ]) [ "ryofiles" ];
+          assert check (withApps [ "hikari" ]) [ "hikari" ];
           assert check (withApps [ "ryoni" "ryoport" ]) [ "ryoni" "ryoport" ];
           pkgs.runCommand "ryoku-declarative-apps-check" { } ''
             bash ${./nix/tests/test-keysounds-enable.sh} ${./nix/scripts/ryoku-keysounds-enable}

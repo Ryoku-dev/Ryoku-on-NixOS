@@ -10,7 +10,9 @@ let
     lib.optional cfg.apps.ryomanager.enable ryomanager
     ++ lib.optional cfg.apps.ryoni.enable ryoni
     ++ lib.optional cfg.apps.ryotunes.enable ryotunes
-    ++ lib.optional cfg.apps.ryoport.enable ryoport;
+    ++ lib.optional cfg.apps.ryoport.enable ryoport
+    ++ lib.optional cfg.apps.ryofiles.enable ryofiles
+    ++ lib.optional cfg.apps.hikari.enable hikari;
 
   withUmbriel = cfg.hyperionPackages.enable && !niriOnly;
 
@@ -1182,6 +1184,8 @@ in
       ryoni.enable = lib.mkEnableOption "Ryoni system-wide";
       ryotunes.enable = lib.mkEnableOption "Ryotunes system-wide";
       ryoport.enable = lib.mkEnableOption "Ryoport system-wide";
+      ryofiles.enable = lib.mkEnableOption "RyoFiles system-wide";
+      hikari.enable = lib.mkEnableOption "Hikari system-wide";
     };
 
     softwareRendering = lib.mkEnableOption "software rendering for Ryoku's Qt surfaces when EGL is unavailable";
@@ -1654,6 +1658,7 @@ in
       [ pkgs.iwd ]
       ++ lib.optional withUmbriel legacyRyokuPkgs.umbriel
       ++ lib.optional cfg.apps.ryotunes.enable self.packages.${system}.ryotunes
+      ++ lib.optional cfg.apps.hikari.enable self.packages.${system}.hikari
       ++ lib.optional cfg.oniHelper.enable oniHelper
     );
 

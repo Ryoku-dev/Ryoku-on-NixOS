@@ -14,7 +14,8 @@ import tree_sitter
 import tree_sitter_nix
 
 nix = runpy.run_path(str(Path(__file__).with_name('ryoku-nix-timezone.py')))
-APPS = ('ryomanager', 'ryoni', 'ryotunes', 'ryoport')
+LEGACY_PROFILE_APPS = ('ryomanager', 'ryoni', 'ryotunes', 'ryoport')
+APPS = LEGACY_PROFILE_APPS + ('ryofiles', 'hikari')
 
 
 def validate(changes):
@@ -152,14 +153,14 @@ PROFILE = ['nix', '--extra-experimental-features', 'nix-command flakes', 'profil
 def has_profile_apps():
     try:
         profile = json.loads(subprocess.check_output([*PROFILE, 'list', '--json']))
-        return any(app in profile.get('elements', {}) for app in APPS)
+        return any(app in profile.get('elements', {}) for app in LEGACY_PROFILE_APPS)
     except (OSError, ValueError, subprocess.CalledProcessError):
         # An unreadable profile must not block editing NixOS settings.
         return False
 
 
 def remove_profile_apps(uid=None):
-    command = [*PROFILE, 'remove', *APPS]
+    command = [*PROFILE, 'remove', *LEGACY_PROFILE_APPS]
     if uid is not None:
         # pkexec supplies the invoking UID. Never run profile operations as
         # root on a user-controlled profile, or use the root service's HOME.

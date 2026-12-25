@@ -40,7 +40,7 @@ Sandboxed browser packages may restrict access to the native host.
 
 ## Optional applications
 
-All four system-wide apps are opt-in, including on fresh ISO installs:
+All system-wide apps are opt-in, including on fresh ISO installs:
 
 ```nix
 programs.ryoku = {
@@ -50,6 +50,8 @@ programs.ryoku = {
     ryoni.enable = false;
     ryotunes.enable = false;
     ryoport.enable = false;
+    ryofiles.enable = false;
+    hikari.enable = false;
   };
 };
 ```

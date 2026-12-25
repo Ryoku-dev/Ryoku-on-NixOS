@@ -39,7 +39,7 @@ class Apps(TestCase):
 
     @patch('subprocess.check_output')
     def test_profile_entries(self, output):
-        output.return_value = b'{"elements":{"ryoni-extra":{},"other":{}}}'
+        output.return_value = b'{"elements":{"ryoni-extra":{},"ryofiles":{},"hikari":{}}}'
         self.assertFalse(api['has_profile_apps']())
         output.return_value = b'{"elements":{"ryoni":{}}}'
         self.assertTrue(api['has_profile_apps']())
@@ -64,6 +64,12 @@ class Apps(TestCase):
         text = b'{...}: let x = false; in { programs.ryoku.apps.ryoni.enable = true; }'
         self.assertEqual(edit(text, {'ryoni': False}), text.replace(b'true', b'false'))
         self.assertIn(b'programs.ryoku.apps.ryoport.enable = true;', edit(b'{}', {'ryoport': True}))
+
+    def test_new_apps_on_existing_install(self):
+        text = b'{ programs.ryoku.apps.ryoni.enable = true; }'
+        result = edit(text, {'ryofiles': True, 'hikari': False})
+        for setting in (b'ryoni.enable = true;', b'ryofiles.enable = true;', b'hikari.enable = false;'):
+            self.assertIn(b'programs.ryoku.apps.' + setting, result)
 
     def test_refuse(self):
         for text in [b'{ programs.ryoku.apps.ryoni.enable = flag; }', b'{', b'lib.mkMerge []']:

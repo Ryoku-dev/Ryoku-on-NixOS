@@ -17,6 +17,8 @@
       ryoni.enable = false;
       ryotunes.enable = false;
       ryoport.enable = false;
+      ryofiles.enable = false;
+      hikari.enable = false;
     };
   };
 }
