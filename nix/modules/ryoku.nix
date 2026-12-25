@@ -1346,6 +1346,23 @@ in
     # unprivileged and forces an authentication prompt for every recording.
     programs.gpu-screen-recorder.enable = true;
 
+    # Sphinx resolves CPython's search scorer from the build root, not Doc/.
+    # Resolve it while conf.py is evaluated, without changing the interpreter.
+    nixpkgs.overlays = [
+      (_: prev: {
+        python3 = prev.python3 // lib.optionalAttrs
+          (prev.python3.version == "3.14.11" && prev.python3.pkgs.sphinx.version == "9.2.0") {
+            doc = prev.python3.doc.overrideAttrs (old: {
+              postPatch = (old.postPatch or "") + ''
+                substituteInPlace Doc/conf.py \
+                  --replace-fail 'html_search_scorer = "tools/static/search_scorer.js"' \
+                    'html_search_scorer = os.path.abspath("tools/static/search_scorer.js")'
+              '';
+            });
+          };
+      })
+    ];
+
     # apple-cursor is part of Ryoku's cursor catalogue and is unfree in nixpkgs.
     nixpkgs.config.allowUnfreePredicate = lib.mkDefault (
       pkg: lib.getName pkg == "apple_cursor"
