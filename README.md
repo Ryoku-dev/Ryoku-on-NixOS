@@ -123,26 +123,13 @@ Hyperion brings a redesigned shell, Hub, applications and personalisation tools 
 Lithic is the new visual language for Hyperion. Every single Ryoku application was rebuilt from the ground up around the Lithic design language this meand there is more cohesion between applications, cli tools and its ecosystem.
 The Hub is where desktop settings, system information, personalisation, card system and the window behaviour are kept.
 
-### Card Studio and progression
+### Card Studio
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="docs/readme/assets/showcase/card-studio.webp" alt="Card Studio with a customized collectible profile card" width="400" />
-      <br /><b>Card Studio</b><br />
-      <sub>Build a personal card with artwork, frames, decorations and identity.</sub>
-    </td>
-    <td width="50%" valign="top">
-      <a href="docs/readme/assets/showcase/profile-custom.png"><img src="docs/readme/assets/showcase/profile-custom.png" alt="Hyperion profile and collectible card" width="400" /></a>
-      <br /><b>Your profile</b><br />
-      <sub>A personal space for your card, progression and collected rewards.</sub>
-    </td>
-  </tr>
-</table>
+<img src="docs/readme/assets/showcase/card-studio.webp" alt="Card Studio with a customized collectible profile card" width="100%" />
 
-Hyperion brings collectible achievements, badges and "points" which can be spent on cosmetic items in the "points shop" (all items are purely cosmetic and just change the appearance of your Ryoku profile). Card Studio gives that progression a visual identity, letting you create and customize a card that can be shared with others and traded like pokemon cards.
+Build a personal card with artwork, frames, decorations and identity. Cards can be shared with others and traded like pokemon cards.
 
-These are all just features, not a requirement for using Ryoku.
+This is just a feature, not a requirement for using Ryoku.
 
 ### The unified Ryostore
 
