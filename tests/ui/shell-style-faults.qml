@@ -297,6 +297,8 @@ ShellRoot {
                 { ssid: "Cafe", bssid: "c", strength: 30, band: "2.4", security: "" }] });
         PowerProfiles.apply({ active_profile: "balanced", profiles: ["power-saver", "balanced", "performance"] });
         Devices.backlightPct = 70;
+        Devices.displaysProbed = true;
+        Devices.ddcMonitors = [{ bus: "1", label: "HDMI-A-1" }, { bus: "2", label: "DP-1" }, { bus: "3", label: "DP-2" }];
         const now = Date.now() / 1000;
         Clipboard.entries = [
             { id: "1", kind: "text", mime: "text/plain", preview: "A short note to keep", size: 20, time: now - 60, starred: true },
@@ -312,6 +314,8 @@ ShellRoot {
     }
 
     Component.onCompleted: {
+        // the running shell hands the Lithic library the reader's language (ShellBody)
+        Lithic.translator = s => I18n.tr(s);
         Lithic.reduceMotion = true;
         begin.start();
     }
@@ -374,6 +378,8 @@ ShellRoot {
                 [window.page].concat(over && over.visible ? [over] : []).forEach(root => {
                     const report = Faults.faults(root);
                     words += report.texts;
+                    if (Quickshell.env("STYLE_LANG") === "pseudo")
+                        Faults.untranslated(root).forEach(left => console.log("STYLE-UNTRANSLATED | " + entry.name + " | " + left));
                     report.faults.forEach(each => fault([each.kind, each.words, each.at.join(","), each.where]));
                 });
                 texts += words;

@@ -163,6 +163,25 @@ func TestVoiceRouting(t *testing.T) {
 	}
 }
 
+func TestDialogOrigin(t *testing.T) {
+	dialog, frame := a11yNode{path: "/dialog"}, a11yNode{path: "/frame"}
+	screen := func(node a11yNode) []int {
+		if node.path == dialog.path {
+			return []int{510, 307, 460, 246}
+		}
+		return []int{100, 30, 1280, 800}
+	}
+	if x, y := dialogOrigin([]int{0, 0, 460, 246}, screen, dialog, frame); x != 410 || y != 277 {
+		t.Errorf("a dialog measured from itself starts at %d,%d", x, y)
+	}
+	if x, y := dialogOrigin([]int{410, 277, 460, 246}, screen, dialog, frame); x != 0 || y != 0 {
+		t.Errorf("one measured from the window moved by %d,%d", x, y)
+	}
+	if x, y := dialogOrigin([]int{0, 0, 460, 246}, func(a11yNode) []int { return nil }, dialog, frame); x != 0 || y != 0 {
+		t.Errorf("one that does not say moved by %d,%d", x, y)
+	}
+}
+
 func TestParseCombo(t *testing.T) {
 	cases := map[string][2]string{
 		"ctrl+s":       {"ctrl", "s"},
@@ -183,7 +202,7 @@ func TestParseCombo(t *testing.T) {
 			t.Errorf("parseCombo(%q) = %v %q, want %v", combo, mods, key, want)
 		}
 	}
-	for _, refused := range []string{"super+l", "ctrl+alt+delete", "ctrl+alt+f2", "ctrl+", "shift", "0xff0d", "U000d", "KP_Space", "ctrl+0xff0d"} {
+	for _, refused := range []string{"super+l", "ctrl+alt+delete", "ctrl+alt+f2", "ctrl+", "shift", "0xff0d", "U000d", "KP_Space", "ctrl+0xff0d", "enter\u0085", "\u0085enter", "ctrl+\u0085enter", "enter\u200b", "enter\n"} {
 		if _, _, err := parseCombo(refused); err == nil {
 			t.Errorf("parseCombo(%q) should be refused", refused)
 		}

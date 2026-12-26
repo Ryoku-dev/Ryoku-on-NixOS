@@ -1,26 +1,16 @@
 import QtQuick
-import QtQuick.Window
-import Lithic
 import Ryoku.Ui.Singletons
 import "../Singletons"
 import "../components"
 import "../schema/oni-helper.js" as Schema
-import "oni-helper-guidance.js" as Guidance
 
+// Oni Helper's settings live in Ryoni; this page is the door to them.
 Item {
     id: root
 
     required property var hub
-    property var prefs: null
-    property var states: ({})
-    property string modelWhy: ""
-    property var browsers: []
-    property string selectedId: ""
-    property string job: ""
-    property string notice: ""
-    property string failure: ""
-    property bool missing: false
     property bool loaded: false
+<<<<<<< port (main)
     property string pendingRow: ""
     // The voice the helper reads answers with (helper.tts.voice, from its own
     // status). A cloud voice takes the text to its service, so the row names it.
@@ -41,21 +31,20 @@ Item {
     // A state the helper could not read is not a clean one: the row keeps its action
     // and says what may remain instead of "Oni reads nothing more".
     readonly property bool unread: !!browser && browser.unknown === true
+=======
+    property bool ready: false
+>>>>>>> upstream Ryoku 2.1.1 (5d7e009)
 
     function focusRow(id) {
-        if (!root.loaded || !page.layout.length)
-            root.pendingRow = id;
-        else
-            page.focusRow(id);
+        page.focusRow(id);
     }
 
-    function selectBrowser(index) {
-        if (root.busy || !root.browsers[index])
-            return;
-        root.selectedId = root.browsers[index].id;
-        root.failure = root.notice = "";
-    }
+    Component.onCompleted: Changes.run(["sh", "-c", "command -v ryoku-ryoni"], function(ok) {
+        root.ready = ok;
+        root.loaded = true;
+    }, { timeout: 3000 })
 
+<<<<<<< port (main)
     function parse(text) {
         try { return JSON.parse(text); } catch (_) { return null; }
     }
@@ -249,6 +238,12 @@ Item {
         interval: 600
         onTriggered: root.readState()
     }
+=======
+    readonly property var schema: ({
+        title: Schema.title, lead: Schema.lead, sections: Schema.sections, related: Schema.related,
+        rows: !root.loaded ? [] : root.ready ? Schema.rows : Schema.rows.map(r => Object.assign({}, r, Schema.missing))
+    })
+>>>>>>> upstream Ryoku 2.1.1 (5d7e009)
 
     SettingsPage {
         id: page
@@ -256,123 +251,6 @@ Item {
         hub: root.hub
         pageId: "oni-helper"
         schema: root.schema
-        stateLine: !root.loaded ? I18n.tr("Checking Oni Helper…")
-            : root.missing ? I18n.tr("Oni Helper needs to be installed or updated.")
-            : root.prefs ? (root.prefs.enabled ? I18n.tr("On") : I18n.tr("Off")) : ""
-        controls: ({
-            "oni-start": startButton, "oni-enabled": masterSwitch, "oni-selections": browserSwitch,
-            "oni-browser": browserPicker, "oni-install": installButton, "oni-path": copyButton, "oni-open": openButton
-        })
-        footers: root.failure || root.notice ? (root.prefs ? { extension: result } : { helper: result }) : ({})
-        onLayoutChanged: {
-            if (root.pendingRow && page.layout.length) {
-                page.focusRow(root.pendingRow);
-                root.pendingRow = "";
-            }
-        }
-    }
-
-    Component {
-        id: result
-        Label {
-            text: root.failure || root.notice
-            ink: root.failure ? Lithic.jasper : Lithic.fg2
-            typeRole: "body"
-            wrapMode: Text.Wrap
-            elide: Text.ElideNone
-        }
-    }
-
-    // A row nobody could read. This asks Ryoku what the browser holds with the
-    // person's own command, no password, and re-reads the list so the row gets the
-    // control its real state has.
-    function checkAgain() {
-        var b = root.browser;
-        if (!b || root.busy)
-            return;
-        root.notice = root.failure = "";
-        root.job = "check";
-        Changes.run(["ryoku", "browser", "status", b.id], function (ok, out) {
-            var data = ok ? root.parse(out) : null;
-            root.job = "";
-            root.notice = Guidance.checkedNote(b, data, text => I18n.tr(text));
-            root.refresh();
-        }, { timeout: 15000 });
-    }
-
-    component HelperSwitch: Toggle {
-        id: control
-        property bool selections: false
-        readonly property bool saved: !!root.prefs && (selections ? root.prefs.browser : root.prefs.enabled)
-        enabled: !root.busy && !!root.prefs && (!selections || root.prefs.enabled)
-        Accessible.name: selections ? I18n.tr("Show on browser selections") : I18n.tr("Enable Oni Helper")
-        Binding { target: control; property: "checked"; value: control.saved; when: !root.busy }
-        function activate() { root.changeSwitch(selections, !saved); }
-        onToggled: root.changeSwitch(selections, checked)
-    }
-    Component { id: masterSwitch; HelperSwitch {} }
-    Component { id: browserSwitch; HelperSwitch { selections: true } }
-
-    Component {
-        id: browserPicker
-        // RowControl binds a custom control's value. Picker exposes a read-only label.
-        Item {
-            implicitWidth: picker.implicitWidth
-            implicitHeight: picker.implicitHeight
-            Picker {
-                id: picker
-                overlayParent: root.hub.overlayItem
-                Accessible.name: I18n.tr("Browser")
-                enabled: !root.busy
-                options: root.browsers.map(b => b.name)
-                Binding { target: picker; property: "currentIndex"; value: root.browsers.indexOf(root.browser) }
-                onActivated: index => root.selectBrowser(index)
-            }
-        }
-    }
-
-    component Action: Plaque {
-        enabled: !root.busy
-        kind: "quiet"
-        small: true
-        function activate() { if (enabled) clicked(); }
-    }
-
-    Component {
-        id: startButton
-        Action {
-            text: I18n.tr("Start")
-            kind: "gold"
-            onClicked: root.run("start", ["systemctl", "--user", "enable", "--now", "oni-helper.service"])
-        }
-    }
-    Component {
-        id: installButton
-        Action {
-            readonly property bool quiet: root.control === "disconnect"
-            enabled: !root.busy && !!root.browser && !root.sandboxed
-                && (root.control === "check" || quiet || root.browser.available)
-            text: I18n.tr(Guidance.controlWords[root.control])
-            kind: quiet ? "quiet" : "gold"
-            glyph: quiet || root.control === "check" ? "" : "add"
-            onClicked: root.control === "check" ? root.checkAgain() : root.install()
-        }
-    }
-    Component {
-        id: copyButton
-        Action {
-            glyph: "content_copy"
-            text: I18n.tr("Copy path")
-            onClicked: root.run("copy", ["wl-copy", "--", root.browser.path])
-        }
-    }
-    Component {
-        id: openButton
-        Action {
-            glyph: "open_in_new"
-            text: I18n.tr("Open")
-            enabled: !root.busy && !!root.browser && root.browser.available
-            onClicked: root.run("open", ["oni-helper", "browser", "open", root.browser.id])
-        }
+        stateLine: root.loaded ? "" : I18n.tr("Checking Oni Helper…")
     }
 }

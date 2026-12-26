@@ -8,6 +8,9 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
+	"os"
+	"strconv"
+	"strings"
 )
 
 // A 52 × 52 field contains two interleaved Reed–Solomon blocks. The
@@ -102,7 +105,26 @@ func matrixStyle(scene studioScene) studioSticker {
 	if s.Color == "" && scene.Preset == "dragon" {
 		s.Color = "#83dbff"
 	}
+	// `studio render --code` moves the code on this one picture. The signed scene keeps the
+	// sticker's own place, where the card plays.
+	if x, y, ok := cardCodePlace(os.Getenv(cardCodeEnv)); ok {
+		s.X, s.Y, s.Back, s.Hidden = x, y, false, false
+	}
 	return s
+}
+
+const cardCodeEnv = "RYOKU_CARD_CODE"
+
+// cardPlain is `studio render --code none`: the picture alone, with no code and nothing signed, so
+// it is no card to a binder.
+func cardPlain() bool { return os.Getenv(cardCodeEnv) == "none" }
+
+// cardCodePlace reads "X,Y", each from 0 to 1.
+func cardCodePlace(s string) (x, y float64, ok bool) {
+	a, b, _ := strings.Cut(s, ",")
+	x, errX := strconv.ParseFloat(a, 64)
+	y, errY := strconv.ParseFloat(b, 64)
+	return x, y, errX == nil && errY == nil && x >= 0 && x <= 1 && y >= 0 && y <= 1
 }
 
 func paintMatrix(img *image.NRGBA, payload []byte, sticker studioSticker) error {

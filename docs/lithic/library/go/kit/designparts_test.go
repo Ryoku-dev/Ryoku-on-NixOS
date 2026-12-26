@@ -8,6 +8,7 @@ import (
 
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/paint"
 
 	"github.com/ryoku-dev/ryoku/docs/lithic/library/go/design"
 	"github.com/ryoku-dev/ryoku/docs/lithic/library/go/palette"
@@ -27,17 +28,11 @@ func encoded(paint func(layout.Context)) []byte {
 	return opBytes(&ops)
 }
 
-// A plain slab is the design's card: Lithic's is the paper drawn by its vein
-// hairline alone, exactly as before; a round design lays its card tone, with
-// an outline only where the design draws one.
+// A plain slab is the design's card: its card tone, its corner fitted to
+// the slab, and an outline where the design draws one.
 func TestSlabSurfaceIsTheDesignsCard(t *testing.T) {
 	bounds := image.Rect(0, 0, 320, 120)
-	lithic := designTheme(design.Lithic)
-	want := encoded(func(gtx layout.Context) { StrokeCut(gtx.Ops, bounds, 7, 1, lithic.R.Vein) })
-	if got := encoded(func(gtx layout.Context) { SlabSurface(gtx, lithic, bounds, 7, lithic.R.Slab) }); !bytes.Equal(got, want) {
-		t.Error("a plain Lithic slab is not its vein hairline alone")
-	}
-	for _, style := range roundDesigns {
+	for _, style := range append([]design.Style{design.Lithic}, roundDesigns...) {
 		th := designTheme(style)
 		planes := th.Planes()
 		want := encoded(func(gtx layout.Context) {
@@ -50,7 +45,7 @@ func TestSlabSurfaceIsTheDesignsCard(t *testing.T) {
 		if !bytes.Equal(got, want) {
 			t.Errorf("%v: a plain slab is not the card plane and its stroke", style)
 		}
-		if planes.Card == th.R.Slab {
+		if style != design.Lithic && planes.Card == th.R.Slab {
 			t.Errorf("%v: the card is the paper, so a slab would not show", style)
 		}
 		outline := encoded(func(gtx layout.Context) { SlabOutline(gtx, th, bounds, 7) })
@@ -65,9 +60,8 @@ func TestSlabSurfaceIsTheDesignsCard(t *testing.T) {
 	}
 }
 
-// The work pane keeps Lithic's recipe; the page pane cuts its foot by the mid
-// cut; a round style lays its own planes in its own corner, square at the foot
-// of a pane that runs to the window's.
+// Each style lays its own planes in its own corner with its own line, square at
+// the foot of a pane that runs to the window's.
 func TestPaneTakesTheDesignsPlanes(t *testing.T) {
 	size := image.Pt(400, 300)
 	bounds := image.Rectangle{Max: size}
@@ -75,39 +69,12 @@ func TestPaneTakesTheDesignsPlanes(t *testing.T) {
 	lay := func(th *theme.Theme, kind PaneKind) []byte {
 		return encoded(func(gtx layout.Context) { Pane{Kind: kind}.Layout(gtx, th, body) })
 	}
-	recipe := func(th *theme.Theme, page bool, fill, line color.NRGBA) []byte {
-		return encoded(func(gtx layout.Context) {
-			top, foot := gtx.Dp(th.Cut.Large), 0
-			if page {
-				foot = gtx.Dp(th.Cut.Mid)
-			}
-			// the pane records its body, paints, then replays the body
-			call := op.Record(gtx.Ops).Stop()
-			FillCorners(gtx, th, bounds, top, top, foot, foot, fill)
-			StrokeCorners(gtx, th, bounds, top, top, foot, foot, 1, line)
-			call.Add(gtx.Ops)
-		})
-	}
-	lithic := designTheme(design.Lithic)
-	for _, c := range []struct {
-		name string
-		kind PaneKind
-		page bool
-		fill color.NRGBA
-	}{
-		{"list", PaneList, false, lithic.R.Stone1},
-		{"work", PaneWork, false, lithic.R.Stone2},
-		{"page", PanePage, true, lithic.R.Stone2},
-	} {
-		if !bytes.Equal(lay(lithic, c.kind), recipe(lithic, c.page, c.fill, lithic.R.Vein)) {
-			t.Errorf("lithic %s pane: not cut large at the top and mid at a page's foot with a vein hairline", c.name)
-		}
-	}
-	for _, style := range roundDesigns {
+	for _, style := range append([]design.Style{design.Lithic}, roundDesigns...) {
 		th := designTheme(style)
 		named := &th.Spec().Paint
 		for kind, plane := range map[PaneKind]string{PaneList: named.ListPane, PaneWork: named.Pane, PanePage: named.Pane} {
 			want := encoded(func(gtx layout.Context) {
+				gtx = within(gtx, th, th.R.Paint(plane), false)
 				top := partCorner(gtx, th, th.Spec().Corner.Pane, bounds)
 				c := corners{top, top, 0, 0}
 				if kind == PanePage {
@@ -122,6 +89,24 @@ func TestPaneTakesTheDesignsPlanes(t *testing.T) {
 				t.Errorf("%v pane %d: not the style's plane, stroke and corner", style, kind)
 			}
 		}
+	}
+}
+
+// The rail lies on the side's own plane in every style, never on a pane's: the
+// step from it to the work pane is what reads as a layout.
+func TestRailLiesOnTheSide(t *testing.T) {
+	for _, style := range append([]design.Style{design.Lithic}, roundDesigns...) {
+		th := designTheme(style)
+		side := th.R.Paint(th.Spec().Paint.Side)
+		got := encoded(func(gtx layout.Context) { fillSide(gtx, th) })
+		want := encoded(func(gtx layout.Context) { paint.Fill(gtx.Ops, side) })
+		if !bytes.Equal(got, want) {
+			t.Errorf("%v rail: not on the side's plane", style)
+		}
+	}
+	lithic := designTheme(design.Lithic)
+	if lithic.R.Paint(lithic.Spec().Paint.Side) == lithic.R.Paint(lithic.Spec().Paint.Pane) {
+		t.Error("lithic: the side and the page are one tone")
 	}
 }
 
@@ -215,7 +200,7 @@ func TestSelectionInks(t *testing.T) {
 	for _, dark := range []bool{true, false} {
 		th := theme.New(palette.Signature(dark), theme.WithShaper(partsTh().Shaper))
 		wash, ink, quiet := selectionInks(shapeContext(new(op.Ops), 1), th)
-		if wash != th.R.Select() || wash == th.R.Sel || wash.A == 255 {
+		if wash.A == 0 || wash == th.R.Sel || wash.A == 255 {
 			t.Errorf("dark=%v: the wash %v is not the faint selection wash", dark, wash)
 		}
 		if ink != th.R.Fg || quiet != th.R.Fg3 {

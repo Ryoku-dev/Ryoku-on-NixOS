@@ -28,6 +28,7 @@ type RailDestination struct {
 type railItemState struct {
 	Click
 	hover, focus, notch anim.Tween
+	feel                ride
 }
 
 // Rail owns Home, the destinations, and the sole gold New plaque.
@@ -373,7 +374,8 @@ func (r *Rail) layoutDestination(gtx layout.Context, th *theme.Theme, state *rai
 			iconWidget := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints = layout.Exact(image.Pt(iconSize, iconSize))
 				if destination.Icon != nil {
-					IconIn(th, destination.Icon).Layout(gtx, ink)
+					factor := iconFactor(gtx, th, &state.feel, hovered, state.Pressed() || r.Preview == StatePressed)
+					sized(gtx, gtx.Constraints.Max, factor, func() { IconIn(th, destination.Icon).Layout(gtx, ink) })
 				}
 				if spec.Look.Layer {
 					badgeMark(gtx, th, image.Rectangle{Max: gtx.Constraints.Max}, iconSize, th.R.Amber, notch)
@@ -404,10 +406,6 @@ func (r *Rail) layoutDestination(gtx layout.Context, th *theme.Theme, state *rai
 
 // fillSide paints the rail's plane and lays the rest out on it.
 func fillSide(gtx layout.Context, th *theme.Theme) layout.Context {
-	if !th.Spec().Look.Layer {
-		paint.Fill(gtx.Ops, th.R.Stone1)
-		return gtx
-	}
 	side := th.R.Paint(th.Spec().Paint.Side)
 	paint.Fill(gtx.Ops, side)
 	return within(gtx, th, side, false)
@@ -438,7 +436,7 @@ func (r *Rail) drawHover(gtx layout.Context, th *theme.Theme, state *railItemSta
 	corner := railCorners(gtx, th, plane)
 	if !th.Spec().Look.Layer {
 		if hover > 0 {
-			fillPart(gtx, th, plane, corner, palette.Mix(th.R.Stone1, th.R.Stone3, hover))
+			fillPart(gtx, th, plane, corner, palette.Mix(th.R.Paint(th.Spec().Paint.Side), th.R.Stone3, hover))
 		}
 		return
 	}

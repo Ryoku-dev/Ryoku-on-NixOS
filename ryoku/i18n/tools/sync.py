@@ -22,8 +22,16 @@ A developer only ever writes English, wrapped at the point it is displayed:
            --strict         exit non-zero if any missing string got no
                             translation (so CI surfaces the gap instead of
                             silently shipping English).
-  check    report translations that are much longer than their English source
-           (the cause of overflowing/overlapping UI). --strict to fail on them.
+  check    fail on a translation that lost a placeholder, markup, a `command` or a
+           key name (--broken checks only that, --fix puts them back to English),
+           and report those much longer than their English source, the cause of
+           overflowing UI (--strict to fail on them).
+  pseudo   print a stand-in catalog of long accented words for layout tests
+  todo     write the desktop's missing strings as batch files with where each is
+           shown, for a translator agent; --review writes the translated ones
+  apps     record the strings of the other Ryoku apps' checkouts
+  export   write one app's translations out, for an app that carries them
+  merge    put the agents' answers into a catalog, refusing what would break
   overrides
            write every human override into its catalog now, offline: nothing
            is translated, so a fix ships without waiting for the next sync.
@@ -79,6 +87,9 @@ if not os.path.isfile(os.path.join(I18N, "langs.json")):
     # catalog flat in the directory every runtime reads (ryoku/i18n/i18n.go)
     I18N = TRANS = os.environ.get("RYOKU_I18N_DIR") or "/usr/share/ryoku/i18n"
 OVERRIDES = os.path.join(TRANS, "overrides")
+# the other Ryoku apps translate through the same catalog: one key list each,
+# written by `apps <checkout>`, so a refresh here keeps their strings
+APPS = os.path.join(I18N, "apps")
 LANGS_FILE = os.path.join(I18N, "langs.json")
 
 
@@ -133,6 +144,8 @@ JS_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", 
               "\n": "", "\r": "", "\r\n": ""}
 # Go: i18n.T("..."), i18n.Tf("...", a, b) and the bare T/Tf a program dot-imports.
 GO_CALL = re.compile(r'\b(?:i18n\.)?Tf?\(\s*"((?:\\.|[^"\\])*)"')
+# "a\n" +<newline> "b" is one string to the program
+GO_JOIN = re.compile(r'"[ \t]*\+[ \t]*\n\s*"')
 # shell: the installer's own helpers. log/die take the message as their first
 # argument and run it through tf (installation/backend/lib/common.sh), so their
 # format string is the catalog key exactly as t/tf's is; `step` is a protocol
@@ -141,7 +154,10 @@ SH_CALL = re.compile(
     r"""(?:^|[|(&;`$]|\s)(?:tf?|log|die)\s+(["'])((?:\\.|(?!\1).)*)\1""", re.M)
 # the Hub's registry and page schemas: the fields its frame shows through
 # I18n.tr, the summaries' ctx.tr templates and the values of their `still` map
-HUB_FIELD = re.compile(r'\b(?:title|lead|label|detail|missing|actionText|changeLabel)\s*:\s*"((?:\\.|[^"\\])*)"')
+HUB_FIELD = re.compile(r'\b(?:title|lead|label|detail|missing|actionText|changeLabel)"?\s*:\s*"((?:\\.|[^"\\])*)"')
+# the Sounds schema passes its words by position: cue(event, section, label, changeLabel, detail)
+HUB_CUE = re.compile(r'\bcue\(\s*"[\w-]+",\s*"\w+",' +
+                     r'\s*"((?:\\.|[^"\\])*)",\s*"((?:\\.|[^"\\])*)",\s*"((?:\\.|[^"\\])*)"')
 # a placeholder is copy or a sample value (a device path, an address) that stays as written
 HUB_PLACEHOLDER = re.compile(r'\bplaceholder\s*:\s*"((?:\\.|[^"\\])*)"')
 HUB_VAR = re.compile(r'^var (?:title|lead)\s*=\s*"((?:\\.|[^"\\])*)"', re.M)
@@ -161,6 +177,51 @@ MAP_VALUE = re.compile(r'"[^"\n]*":\s*"((?:\\.|[^"\\])*)"')
 WM_PLUGIN_FILES = ("config_plugins_tier.go",)
 PLUGIN_DESC = re.compile(r'\bDesc:\s*"((?:\\.|[^"\\])*)"')
 
+# a field worded by a condition: label: wide ? "Beside" : "Under" (the first may be a name)
+HUB_EITHER = re.compile(r'\b(?:title|label|detail|unavailable|actionText)\s*:\s*[\w.()!\[\] ]+?\s*\?\s*'
+                        r'("(?:\\.|[^"\\])*"|[\w.\[\]]+)\s*:\s*"((?:\\.|[^"\\])*)"')
+HUB_UNAVAILABLE = re.compile(r'\bunavailable\s*:\s*"((?:\\.|[^"\\])*)"')
+# the animation groups, styles and curve feels are names in a script the page words
+ANIM_JS = os.path.join(HUB_ROOT, "components", "animations", "anim.js")
+ANIM_BLOCK = re.compile(r'^var (?:groupNames|styleNames|feels) = [\[{](.*?)^[\]}];', re.M | re.S)
+ANIM_NAME = re.compile(r'(?::|\bname:)\s*"((?:\\.|[^"\\])*)"')
+# what each compositor says it cannot do, and Hyprdrive's shortcuts: whole sentences in Go
+WM_NOTES = [re.compile(p) for p in (
+    r'\b(?:Reason|Detail|Label|Hint|Description):\s*"((?:\\.|[^"\\])*)"(?![ \t]*\+)',
+    r'\b(?:reason|Unhonored|info\.Detail)\s*=\s*"((?:\\.|[^"\\])*)"(?![ \t]*\+)',
+    r'\binfo\.Status, info\.Detail = "\w+", "((?:\\.|[^"\\])*)"(?![ \t]*\+)',
+    r'\breturn (?:"", )?"((?:Niri|Umbriel|Hyprland|Works|Not) (?:\\.|[^"\\])*)"',
+)]
+# umbriel's bind table: {"label", "hint"} rows and its reasons by id
+WM_PAIRS = re.compile(r'"[\w.-]+":\s*\{"((?:\\.|[^"\\])*)",\s*"((?:\\.|[^"\\])*)"\}')
+WM_REASONS = re.compile(r'unboundReasons = map\[string\]string\{(.*?)\n\}', re.S)
+
+
+def _scan_shell_data(keys, repo):
+    """The words in the shell's JSON: subshell settings pages and the component kinds."""
+    shell = os.path.join(repo, "ryoku", "shell", "quickshell", "shell")
+    paths = [os.path.join(shell, "components.json")]
+    subshells = os.path.join(shell, "subshells")
+    for name in sorted(os.listdir(subshells)) if os.path.isdir(subshells) else []:
+        settings = os.path.join(subshells, name, "data", "settings")
+        if os.path.isdir(settings):
+            paths += [os.path.join(settings, f) for f in sorted(os.listdir(settings)) if f.endswith(".json")]
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in ("title", "label", "detail", "lead") and isinstance(value, str):
+                    if _copy(value):
+                        keys.add(value)
+                else:
+                    walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    for path in paths:
+        if os.path.isfile(path):
+            walk(load_json(path))
 
 
 def _unescape(lit):
@@ -186,6 +247,8 @@ def _noise(s):
 def _brand(s):
     return any(ord(c) >= 0x3000 for c in s)          # CJK / kana / kanji
 
+# rows a page builds itself, in the same words the schemas use
+PAGE_FIELD = re.compile(r'\b(?:title|detail|actionText|changeLabel)\s*:\s*"((?:\\.|[^"\\])*)"')
 PAGE_OPTS = re.compile(r'\boptions\s*:\s*\[([^\]]*)\]', re.S)   # inline page option arrays
 STR_LIT = re.compile(r'"((?:\\.|[^"\\])*)"')
 # data-model display fields, key quoted ("label":) or not (label:).
@@ -326,6 +389,10 @@ def _scan_hub_data(keys, hub_root):
                 continue
             text = open(os.path.join(data_dir, f), encoding="utf-8", errors="ignore").read()
             bodies = HUB_FIELD.findall(text) + HUB_VAR.findall(text) + HUB_TR.findall(text)
+            bodies += HUB_HELPER_TR.findall(text) + HUB_UNAVAILABLE.findall(text)
+            for first, second in HUB_EITHER.findall(text):
+                bodies += [first[1:-1], second] if first.startswith('"') else [second]
+            bodies += [b for words in HUB_CUE.findall(text) for b in words]
             bodies += [b for b in HUB_PLACEHOLDER.findall(text) if _copy(_unescape(b).strip())]
             for block in HUB_STILL.findall(text):
                 bodies += MAP_VALUE.findall(block)
@@ -406,6 +473,79 @@ def _catalogue_qml_roots(store_root=None):
     return roots
 
 
+# the phone app's tr("...") and trf("...", ...)
+KT_CALL = re.compile(r'\btrf?\(\s*"((?:[^"\\\n]|\\.)*)"')
+
+
+# "Play\u0004game": an app's own sense of a word, listed in its i18n/senses.go
+APP_SENSE = re.compile(r'"([^"\\\n]+\\u0004[a-z]+)"')
+
+
+def app_keys(checkout):
+    """The strings one app repo shows. Store items under content/ are not its own."""
+    keys = set()
+    for root, dirs, files in os.walk(checkout):
+        dirs[:] = sorted(d for d in dirs if d not in
+                         ("vendor", "third_party", "testdata", "node_modules", "content", "tests", "build", ".git"))
+        for f in files:
+            go = f.endswith(".go") and not f.endswith("_test.go")
+            kt = f.endswith(".kt")
+            if not (go or kt or f.endswith(".qml")) or os.path.islink(os.path.join(root, f)):
+                continue
+            with open(os.path.join(root, f), encoding="utf-8", errors="ignore") as fh:
+                text = fh.read()
+            if kt:
+                # Kotlin writes a literal dollar as \$, which JSON does not know
+                bodies = [b.replace("\\$", "$") for b in KT_CALL.findall(text)]
+            elif go:
+                bodies = GO_CALL.findall(GO_JOIN.sub("", text))
+            else:
+                bodies = [b for _, b in TR_CALL.findall(text)]
+            keys.update(s for s in (_unescape(b).strip() for b in bodies) if s and (not go or _copy(s)))
+            if go:
+                keys.update(_unescape(b) for b in APP_SENSE.findall(text))
+    return keys
+
+
+def cmd_apps(argv):
+    """apps <checkout>...: record each app's strings in apps/<folder name>.json,
+    then extract so en.json holds them."""
+    for checkout in argv:
+        name = os.path.basename(os.path.abspath(checkout))
+        keys = sorted(app_keys(checkout))
+        if not keys:
+            print(f"apps: {name} has no strings", file=sys.stderr)
+            return 1
+        os.makedirs(APPS, exist_ok=True)
+        with open(os.path.join(APPS, f"{name}.json"), "w", encoding="utf-8") as fh:
+            json.dump(keys, fh, ensure_ascii=False, indent=2)
+            fh.write("\n")
+        print(f"apps: {name}: {len(keys)} strings")
+    path = os.path.join(TRANS, "en.json")
+    en = load_json(path)
+    for f in os.listdir(APPS):
+        en.update({k: k for k in load_json(os.path.join(APPS, f))})
+    write_json(path, en)
+    return 0
+
+
+def cmd_export(argv):
+    """export <app> <dir> [<lang>...]: that app's translations as <lang>.json
+    files, for an app that carries them itself (the phone app's assets)."""
+    name, out_dir, *langs = argv
+    keys = load_json(os.path.join(APPS, f"{name}.json"))
+    os.makedirs(out_dir, exist_ok=True)
+    for f in sorted(os.listdir(TRANS)):
+        if not f.endswith(".json") or f == "en.json" or (langs and f[:-5] not in langs):
+            continue
+        catalog = load_json(os.path.join(TRANS, f))
+        catalog.update(load_json(os.path.join(OVERRIDES, f)))
+        own = {k: catalog[k] for k in keys if catalog.get(k, k) != k}
+        write_json(os.path.join(out_dir, f), own)
+        print(f"export {f[:-5]}: {len(own)} of {len(keys)}")
+    return 0
+
+
 def extract_keys(store_root=None):
     keys = set()
     _scan_qml(keys, QML_ROOT)
@@ -417,6 +557,9 @@ def extract_keys(store_root=None):
     _scan_command_catalogue(keys, KIT_COMMANDS_ROOT)
     _scan_launcher_actions(keys, LAUNCHER_ACTIONS)
     _scan_app(keys, APP_ROOT)
+    if os.path.isdir(APPS):
+        for f in os.listdir(APPS):
+            keys.update(load_json(os.path.join(APPS, f)))
     pages = os.path.join(HUB_ROOT, "pages")
     if os.path.isdir(pages):
         for f in os.listdir(pages):
@@ -425,9 +568,15 @@ def extract_keys(store_root=None):
             text = open(os.path.join(pages, f), encoding="utf-8", errors="ignore").read()
             # data-model display labels ({key, label} arrays, FnCard names, ...);
             # the controls / render sites translate them, brand kana excluded.
-            for body in MODEL_LABEL.findall(text):
+            for body in MODEL_LABEL.findall(text) + PAGE_FIELD.findall(text):
                 s = _unescape(body).strip()
                 if s and not _noise(s) and not _brand(s):
+                    keys.add(s)
+            either = [b for pair in HUB_EITHER.findall(text)
+                      for b in ([pair[0][1:-1], pair[1]] if pair[0].startswith('"') else [pair[1]])]
+            for body in either + HUB_UNAVAILABLE.findall(text):
+                s = _unescape(body).strip()
+                if _copy(s) and not _noise(s) and not _brand(s):
                     keys.add(s)
             # inline option arrays in a page (options: ["FOLLOW","LIGHT",...]);
             # a control translates the display, the value stays the source string.
@@ -447,7 +596,7 @@ def extract_keys(store_root=None):
                 if not f.endswith(".go") or f.endswith("_test.go"):
                     continue
                 text = open(os.path.join(root, f), encoding="utf-8", errors="ignore").read()
-                for body in GO_CALL.findall(text):
+                for body in GO_CALL.findall(GO_JOIN.sub("", text)):
                     s = _unescape(body).strip()
                     if _copy(s):
                         keys.add(s)
@@ -467,7 +616,27 @@ def extract_keys(store_root=None):
                 s = _unescape(body).strip()
                 if _copy(s):
                     keys.add(s)
+    for root, dirs, files in os.walk(WM_ROOT):
+        dirs[:] = [d for d in dirs if d not in ("vendor", "testdata", ".git")]
+        for f in files:
+            if not f.endswith(".go") or f.endswith("_test.go"):
+                continue
+            text = open(os.path.join(root, f), encoding="utf-8", errors="ignore").read()
+            bodies = [b for pattern in WM_NOTES for b in pattern.findall(text)]
+            bodies += [b for pair in WM_PAIRS.findall(text) for b in pair]
+            for block in WM_REASONS.findall(text):
+                bodies += MAP_VALUE.findall(block)
+            for body in bodies:
+                s = _unescape(body).strip()
+                # a sentence or a name; a lone lower-case word is a value, not copy
+                if _copy(s) and (" " in s or s[:1].isupper()):
+                    keys.add(s)
     _scan_provider_rows(keys, WM_ROOT)
+    _scan_shell_data(keys, REPO)
+    if os.path.isfile(ANIM_JS):
+        with open(ANIM_JS, encoding="utf-8") as fh:
+            for block in ANIM_BLOCK.findall(fh.read()):
+                keys.update(k for k in (_unescape(b) for b in ANIM_NAME.findall(block)) if _copy(k))
     for root_dir in SH_ROOTS:
         for root, dirs, files in os.walk(root_dir):
             dirs[:] = [d for d in dirs if d not in ("vendor", "testdata", ".git")]
@@ -533,6 +702,88 @@ PLACEHOLDER = re.compile(r"%(?:%|\d|\[\d+\][a-zA-Z]|[-+#0-9.]*[a-zA-Z])")
 def _ph(s):
     """The placeholder multiset of a string, order-independent."""
     return sorted(PLACEHOLDER.findall(s))
+
+
+# What a translation must carry over as written: text a program fills in or reads
+# ({name}, markup, a `command`) and, in a shortcut, the names engraved on the keys.
+KEPT = (("a {name} placeholder", re.compile(r"\{[A-Za-z0-9_.]*\}")),
+        ("markup", re.compile(r"</?(?:a|b|i|u|s|br|em|strong|font|span|img|p|tt|sub|sup)\b[^<>]*>")),
+        ("a `command`", re.compile(r"`[^`]*`")),
+        # the program reads y and n, whatever the language calls yes
+        ("the y/n keys", re.compile(r"(?<![A-Za-z])[yY]/[nN](?![A-Za-z])")),
+        # typed as written even without backticks: a command line, a search filter
+        ("a typed command", re.compile(r"\bsudo (?:ryoku|pacman|systemctl|mkinitcpio|dnf|grub2?-[\w-]+|limine-[\w-]+|xbps-[\w-]+)(?: [a-z][\w-]*)?")),
+        ("a search filter", re.compile(r"(?<![\w-])(?:type|kind|ext):[a-z0-9]+")))
+COMBO = re.compile(r"\b(?:Super|Ctrl|Alt|Shift)(?:\s?\+\s?\w+)+")
+MODIFIER = re.compile(r"(?<![A-Za-z])(?:Super|Ctrl|Alt|Shift)(?![A-Za-z])")
+# a Qt date format ("ddd, d MMM"): its letters are orders, not words. Quoted
+# text ('de') and other scripts are free.
+DATE_FORMAT = re.compile(r"(?=.*(?:ddd|MMM|yyyy))[dMyHhms:,./ \-]+")
+
+
+# Chinese characters inside Russian or Hindi words: a machine lost its language
+HAN = re.compile(r"[\u4e00-\u9fff]")
+CYRILLIC_OR_DEVANAGARI = re.compile(r"[\u0400-\u04ff\u0900-\u097f]")
+
+# a file or folder the reader goes looking for, spelled the way the disk has it
+FILE_PATH = re.compile(r"(?<![\w>.:/])(?:~/[\w.-]+(?:/[\w.-]+)*"
+                       r"|/(?:etc|usr|boot|EFI|var|home|opt|run|sys|proc|dev|tmp|mnt)(?:/[\w.-]+)*)")
+
+# an icon or program name (check_box_outline_blank, wpa_supplicant): no words
+IDENTIFIER = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)+")
+
+def _printf(s):
+    """printf verbs in the order they take arguments. QML's %1 names its
+    argument, so it may move."""
+    return [p for p in PLACEHOLDER.findall(s) if p != "%%" and not re.match(r"%[1-9\[]", p)]
+
+
+def broken(src, tr, human=False):
+    """Why this translation may not ship, or "" when it may. The one rule every
+    path obeys: a fresh machine translation, a kept one and a human override.
+    A person may name the keys as their keyboard engraves them (Mayús, Supr)."""
+    if _ph(src) != _ph(tr):
+        return "a % placeholder"
+    if _printf(tr) != _printf(src):
+        return "the order of % arguments"
+    for what, pattern in KEPT:
+        if sorted(pattern.findall(src)) != sorted(pattern.findall(tr)):
+            return what
+    if IDENTIFIER.fullmatch(src) and tr != src:
+        return "a name the program reads"
+    if any(path.rstrip(".-") not in tr for path in FILE_PATH.findall(src)):
+        return "a file path"
+    keys = set() if human else {k for combo in COMBO.findall(src) for k in MODIFIER.findall(combo)}
+    if keys - set(MODIFIER.findall(tr)):
+        return "a key name"
+    if DATE_FORMAT.fullmatch(src) and re.search(r"[a-zA-Z]", re.sub(r"'[^']*'|[dMyHhmsAPapt]", "", tr)):
+        return "a date format letter"
+    if re.search(r"(?i:type) ERASE", src) and "ERASE" not in tr:
+        return "the word to type, ERASE"
+    if HAN.search(tr) and not HAN.search(src) and CYRILLIC_OR_DEVANAGARI.search(tr):
+        return "one script (stray Chinese characters)"
+    return ""
+
+
+# accents keep a pseudo string readable and show which fonts lack a mark
+ACCENTED = str.maketrans("aceinorsuyzACEINORSUYZ", "áçéíñóŕśúýźÁÇÉÍÑÓŔŚÚÝŹ")
+PROTECTED = re.compile("|".join([PLACEHOLDER.pattern] + [p.pattern for _, p in KEPT]
+                                + [r"\b(?:Super|Ctrl|Alt|Shift)\b"]))
+
+
+def pseudo(s):
+    """A stand-in translation for layout tests: accented, about 35% longer and
+    bracketed, so a cut, an overlap or a string nobody translates shows at once."""
+    if DATE_FORMAT.fullmatch(s):
+        return s
+    parts, last = [], 0
+    for m in PROTECTED.finditer(s):
+        parts += [s[last:m.start()].translate(ACCENTED), m.group(0)]
+        last = m.end()
+    parts.append(s[last:].translate(ACCENTED))
+    pad = max(1, round(len(s) * 0.35))
+    filler = ("lorem " * (pad // 6 + 1))[:pad].strip()
+    return f"\u27e6{''.join(parts)} {filler}\u27e7"
 
 
 def shield(s):
@@ -911,12 +1162,11 @@ def llm_translate(cfg, lang, keys, batch=40):
             return
         try:
             got = _extract_json(llm_call(cfg, build_prompt(name, chunk)))
-            # a translation that lost, gained or translated a placeholder would
-            # print a literal "%s" (or drop an argument) at runtime, so it is
-            # dropped here and the English source is shipped instead.
+            # a translation that lost a placeholder or renamed a command would
+            # break at runtime, so it is dropped and the English ships instead.
             good = {k: _sanitize(v) for k, v in got.items()
                     if k in chunk and isinstance(v, str) and v
-                    and _ph(v) == _ph(k)}
+                    and not broken(k, v)}
             with lock:
                 out.update(good)
         except LLMUnavailable:
@@ -999,8 +1249,11 @@ def cmd_sync(argv):
 
             # a string needs translating unless a human override covers it, or (when
             # not forcing) it is already translated (present and not equal to English).
+            def kept(k):
+                return k in existing and existing[k] != k and not broken(k, existing[k])
+
             def done(k):
-                return k in overrides or (not force and k in existing and existing[k] != k)
+                return k in overrides or (not force and kept(k))
             missing = [k for k in en if not done(k)]
 
             translated = {}
@@ -1009,16 +1262,13 @@ def cmd_sync(argv):
                     translated = llm_translate(cfg, lang, missing)
                 else:
                     got = google_translate_all(missing, tl)
-                    # a translation that lost, gained or translated a placeholder
-                    # would print a literal "%s" at runtime, so it is dropped and
-                    # the English source ships for that string instead.
-                    translated = {k: v for k, v in got.items() if _ph(v) == _ph(k)}
+                    translated = {k: v for k, v in got.items() if not broken(k, v)}
 
             out, failed = {}, []
             for k in en:
                 if k in overrides:
                     out[k] = overrides[k]
-                elif not force and k in existing and existing[k] != k:
+                elif not force and kept(k):
                     out[k] = existing[k]                  # keep prior translation
                 elif k in translated:
                     out[k] = translated[k]
@@ -1049,10 +1299,39 @@ def cmd_sync(argv):
     return 0
 
 
+def check_broken(fix=False):
+    """Every shipped and hand-written translation against `broken`. `fix` puts a
+    generated string back to English; an override is a person's and only reported."""
+    bad = []
+    for lang in TARGETS:
+        overrides = load_json(os.path.join(OVERRIDES, f"{lang}.json"))
+        for path, fixable in ((os.path.join(OVERRIDES, f"{lang}.json"), False),
+                              (os.path.join(TRANS, f"{lang}.json"), fix)):
+            catalog = load_json(path)
+            wrong = {k: why for k, v in catalog.items() if (why := broken(k, v, k in overrides))}
+            if fixable:
+                if wrong:
+                    write_json(path, {**catalog, **{k: k for k in wrong}})
+                continue
+            bad += [(os.path.relpath(path, TRANS), why, k, catalog[k]) for k, why in wrong.items()]
+    return bad
+
+
 def cmd_check(argv):
-    """Flag translations far longer than their English source: the cause of
-    overflowing/overlapping UI. Advisory by default; --strict fails."""
+    """Fail on a translation that lost a placeholder, markup, command or key name.
+    Also flag those far longer than their English source, the cause of
+    overflowing UI: advice by default, a failure with --strict. --fix puts broken
+    generated strings back to English."""
     strict = "--strict" in argv
+    if "--fix" in argv:
+        check_broken(fix=True)
+    broke = check_broken()
+    for path, why, src, tr in broke:
+        print(f"  {path}: lost {why}: {src!r} -> {tr!r}", file=sys.stderr)
+    if broke:
+        print(f"check: {len(broke)} broken translation(s)", file=sys.stderr)
+    if "--broken" in argv:
+        return 1 if broke else 0
     factor, min_src = 1.5, 12
     for a in argv:
         if a.startswith("--factor="):
@@ -1075,7 +1354,7 @@ def cmd_check(argv):
         print(f"  {lang} {ratio:.2f}x  {src!r} -> {tr!r}")
     print(f"check: {len(offenders)} translation(s) exceed {factor:.2f}x the "
           f"English length (source >= {min_src} chars)")
-    return 1 if strict and offenders else 0
+    return 1 if broke or (strict and offenders) else 0
 
 
 def cmd_overrides(argv):
@@ -1125,6 +1404,120 @@ def cmd_llm(langs):
         with open(os.path.join(GEN_DIR, f"{lang}.json"), "w", encoding="utf-8") as fh:
             json.dump(dict(sorted(out.items())), fh, ensure_ascii=False, indent=2)
         print(f"llm {lang}: wrote {len(out)} strings -> {GEN_DIR}/{lang}.json")
+    return 0
+
+
+# ── todo / merge: translating by agent, batch files out and answers back in ──
+# Where a string is shown decides how soon it is translated and tells the
+# translator what kind of thing it is. First match wins; a lower rank goes first.
+AREAS = (
+    (4, ("ryoku/shell/quickshell/shell/modules/kit/sections/commands/",)),
+    (1, ("ryoku/hub/quickshell/studio/", "apps/card-studio/", "installation/",
+         "ryoku-shell-installer/")),
+    (0, ("ryoku/shell/quickshell/", "ryoku/hub/quickshell/", "ryoku/ui/",
+         "ryoku/lockscreen/", "ryoku/wm/", "docs/lithic/library/")),
+    (3, ("ryoku/cli/",)),
+    (2, ("ryoku/",)),
+)
+LITERAL = re.compile(r'"((?:\\.|[^"\\\n])*)"|' + r"'((?:\\.|[^'\\\n])*)'")
+
+
+DESKTOP_TOPS = ("ryoku", "installation", "ryoku-shell-installer", "apps/card-studio/src",
+                "apps/card-studio/electron", "docs/lithic/library/qml/Lithic")
+
+
+def locate(keys, repo=REPO, tops=DESKTOP_TOPS):
+    """{key: (rank, "path: the code before it")} for every key a source holds."""
+    found = {}
+    for top in tops:
+        for root, dirs, files in os.walk(os.path.join(repo, top)):
+            dirs[:] = sorted(d for d in dirs if d not in
+                             ("vendor", "testdata", "node_modules", ".git", "i18n", "assets", "tests"))
+            for f in sorted(files):
+                path = os.path.join(root, f)
+                if f.endswith(("_test.go", ".md")) or os.path.islink(path):
+                    continue
+                rel = os.path.relpath(path, repo)
+                rank = next((r for r, pre in AREAS if rel.startswith(pre)), 2)
+                try:
+                    with open(path, encoding="utf-8") as fh:
+                        lines = fh.read(3_000_000).splitlines()
+                except (OSError, UnicodeDecodeError):
+                    continue
+                for line in lines:
+                    for m in LITERAL.finditer(line):
+                        key = _unescape(m.group(1) or m.group(2) or "").strip()
+                        if key in keys and (key not in found or rank < found[key][0]):
+                            found[key] = (rank, f"{rel}: {line[:m.start()].strip()[-40:]}")
+    return found
+
+
+def cmd_todo(argv):
+    """todo <lang> <dir> [--review] [--size=N] [--app=<checkout>]: batch files of the desktop's own
+    strings (Store items left out), most seen first. Without --review the ones
+    the language is missing; with it the ones it has, to be read in context."""
+    review = "--review" in argv
+    size = next((int(a.split("=", 1)[1]) for a in argv if a.startswith("--size=")), 400)
+    app = next((a.split("=", 1)[1] for a in argv if a.startswith("--app=")), "")
+    lang, out_dir = [a for a in argv if not a.startswith("--")]
+    keys = app_keys(app) if app else extract_keys()
+    have = load_json(os.path.join(TRANS, f"{lang}.json"))
+    overrides = load_json(os.path.join(OVERRIDES, f"{lang}.json"))
+    done = {k for k, v in have.items() if v != k and not broken(k, v)}
+    want = [k for k in keys if k not in overrides and ((k in done) if review else (k not in done))]
+    places = locate(set(want), app, (".",)) if app else locate(set(want))
+    want.sort(key=lambda k: (places.get(k, (2, ""))[0], places.get(k, (2, ""))[1], k))
+    os.makedirs(out_dir, exist_ok=True)
+    kind = "review" if review else "todo"
+    write_json(os.path.join(out_dir, f"{kind}-ids.json"), {f"{i:05d}": k for i, k in enumerate(want)})
+    for n, start in enumerate(range(0, len(want), size)):
+        rows = []
+        for i, k in enumerate(want[start:start + size], start):
+            row = [f"{i:05d}", k] + ([have[k]] if review else []) + [places.get(k, (2, ""))[1]]
+            rows.append(json.dumps(row, ensure_ascii=False))
+        with open(os.path.join(out_dir, f"{kind}-{n:03d}.json"), "w", encoding="utf-8") as fh:
+            fh.write("[\n" + ",\n".join(rows) + "\n]\n")
+    ranks = [places.get(k, (2, ""))[0] for k in want]
+    print(f"{kind} {lang}: {len(want)} strings in {-(-len(want) // size)} batches, "
+          + ", ".join(f"rank {r}: {ranks.count(r)}" for r in sorted(set(ranks))))
+    return 0
+
+
+def cmd_merge(argv):
+    """merge <lang> <dir>: put the answers (done-*.json or fix-*.json, {id:
+    translation}) into the catalog. An answer that would break something is
+    refused and listed; a person's override is never touched."""
+    lang, out_dir = argv
+    path = os.path.join(TRANS, f"{lang}.json")
+    catalog = load_json(path)
+    overrides = load_json(os.path.join(OVERRIDES, f"{lang}.json"))
+    en_path = os.path.join(TRANS, "en.json")
+    en = load_json(en_path)
+    merged, refused = 0, []
+    for kind, ids_file in (("done", "todo-ids.json"), ("fix", "review-ids.json")):
+        ids = load_json(os.path.join(out_dir, ids_file))
+        for name in sorted(os.listdir(out_dir)):
+            if not (name.startswith(kind + "-") and name.endswith(".json")):
+                continue
+            with open(os.path.join(out_dir, name), encoding="utf-8") as fh:
+                answers = json.load(fh)  # a file that is not JSON must stop the merge
+            for i, tr in answers.items():
+                k = ids.get(i)
+                if k is None or k in overrides or not isinstance(tr, str) or not tr.strip():
+                    continue
+                tr = _sanitize(tr)
+                why = broken(k, tr)
+                if why:
+                    refused.append((i, why, k, tr))
+                    continue
+                catalog[k] = tr
+                en[k] = k
+                merged += 1
+    write_json(path, catalog)
+    write_json(en_path, en)
+    for i, why, k, tr in refused:
+        print(f"  refused {i}, lost {why}: {k!r} -> {tr!r}")
+    print(f"merge {lang}: {merged} merged, {len(refused)} refused")
     return 0
 
 
@@ -1249,7 +1642,7 @@ def main():
     except ValueError as exc:
         print(f"sync.py: {exc}", file=sys.stderr)
         return 2
-    cmds = ("extract", "sync", "check", "overrides", "llm", "ensure", "cost", "langs")
+    cmds = ("extract", "sync", "check", "overrides", "llm", "ensure", "cost", "langs", "pseudo", "todo", "merge", "apps", "export")
     if not args or args[0] not in cmds:
         print(__doc__)
         return 2
@@ -1264,6 +1657,17 @@ def main():
             print(f"extract: {exc}", file=sys.stderr)
             return 2
         return 0
+    if args[0] == "pseudo":
+        json.dump({k: pseudo(k) for k in extract_keys(store_root)}, sys.stdout, ensure_ascii=False)
+        return 0
+    if args[0] == "apps":
+        return cmd_apps(args[1:])
+    if args[0] == "export":
+        return cmd_export(args[1:])
+    if args[0] == "todo":
+        return cmd_todo(args[1:])
+    if args[0] == "merge":
+        return cmd_merge(args[1:])
     if args[0] == "check":
         return cmd_check(args[1:])
     if args[0] == "overrides":

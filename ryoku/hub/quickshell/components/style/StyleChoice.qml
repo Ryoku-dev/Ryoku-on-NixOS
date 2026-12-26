@@ -28,9 +28,9 @@ T.AbstractButton {
 
     background: CutRect {
         cut: Tone.cardCut
-        fill: root.chosen ? Tone.select : root._lit ? Tone.hover : "transparent"
+        fill: root.chosen ? Tone.picked : root._lit ? Lithic.hoverPlane(Tone.card) : Tone.card
         strokeWidth: root.chosen ? 2 : 1
-        strokeColor: root.chosen ? Tone.accent : root.visualFocus ? Lithic.fg2 : Tone.line
+        strokeColor: root.chosen ? Tone.accent : root.visualFocus ? Lithic.fg2 : Tone.cardStroke
         Behavior on fill { ColorAnimation { duration: Tone.quick } }
     }
 
@@ -99,7 +99,7 @@ T.AbstractButton {
                     text: root.text
                     typeRole: "label"
                     font.weight: Font.DemiBold
-                    ink: root.chosen ? Tone.selectInk : Lithic.fg
+                    ink: root.chosen ? Tone.pickedInk : Lithic.fg
                 }
                 Glyph {
                     visible: root.chosen
@@ -117,7 +117,6 @@ T.AbstractButton {
                 inkRole: "fg2"
                 wrapMode: Text.Wrap
                 elide: Text.ElideNone
-                maximumLineCount: 3
             }
         }
     }

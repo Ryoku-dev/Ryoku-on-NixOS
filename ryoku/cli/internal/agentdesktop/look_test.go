@@ -2,6 +2,12 @@ package agentdesktop
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -103,5 +109,121 @@ func TestAPageParagraphIsListedOnce(t *testing.T) {
 	twice := &uiNode{role: "paragraph", name: "Price: 128 EUR", prose: true, states: map[int]bool{}, kids: []*uiNode{{role: "static"}}}
 	if twice.listed() {
 		t.Error("the same words are listed twice")
+	}
+}
+
+// With 300 links in view the focused password field was not listed, and the
+// agent typed there.
+func TestALongPageKeepsWhatMatters(t *testing.T) {
+	snap := uiSnapshot{Refs: map[string]uiRef{}}
+	add := func(el uiElement) {
+		el.Ref = fmt.Sprintf("e%d", len(snap.Elements)+1)
+		snap.Refs[el.Ref] = uiRef{}
+		snap.Elements = append(snap.Elements, el)
+	}
+	add(uiElement{Role: "document web", Name: "Shop"})
+	for range 200 {
+		add(uiElement{Role: "link", Name: "above", Off: true})
+	}
+	for range 298 {
+		add(uiElement{Role: "link", Name: "in view"})
+	}
+	add(uiElement{Role: "password text"})
+	add(uiElement{Role: "button", Name: "below", Off: true})
+	snap.shorten()
+	count := map[string]int{}
+	for _, el := range snap.Elements {
+		count[el.Role+el.Name]++
+	}
+	if !snap.cut || len(snap.Elements) != uiElementLimit || len(snap.Refs) != uiElementLimit || count["linkin view"] != 298 || count["password text"] != 1 || count["document webShop"] != 1 {
+		t.Errorf("kept %v, cut %v", count, snap.cut)
+	}
+	add(uiElement{Role: "link", Name: "in view"})
+	snap.shorten()
+	if last := snap.Elements[len(snap.Elements)-1]; last.Role != "password text" || len(snap.Elements) != uiElementLimit {
+		t.Errorf("the field with the focus went, %v is last", last)
+	}
+	files := uiSnapshot{Refs: map[string]uiRef{}}
+	for range 400 {
+		files.Elements = append(files.Elements, uiElement{Role: "table cell", Name: "a file out of view"})
+	}
+	files.Elements = append(files.Elements, uiElement{Role: "button", Name: "Cancel", Box: []int{5, 5, 90, 30}}, uiElement{Role: "button", Name: "Save", Box: []int{100, 5, 90, 30}})
+	if files.shorten(); files.Elements[len(files.Elements)-1].Name != "Save" || len(files.Elements) != uiElementLimit {
+		t.Error("the files of a folder pushed Save out")
+	}
+	short := uiSnapshot{Elements: []uiElement{{Role: "button"}}}
+	if short.shorten(); short.cut {
+		t.Error("a short window is called cut")
+	}
+}
+
+func TestClipboardSumTellsWhatElseIsOffered(t *testing.T) {
+	types, html := "text/plain\ntext/plain;charset=utf-8\nTEXT\nSTRING\nUTF8_STRING\n", ""
+	old := wlPaste
+	t.Cleanup(func() { wlPaste = old })
+	wlPaste = func(_ context.Context, args ...string) []byte {
+		switch {
+		case args[0] == "--list-types":
+			return []byte(types)
+		case slices.Contains(args, "text/html"):
+			return []byte(html)
+		}
+		return []byte("echo fine")
+	}
+	want := fmt.Sprintf("%x", sha256.Sum256([]byte("echo fine")))
+	if got := clipboardSum(context.Background()); got != want {
+		t.Errorf("plain text gives %s", got)
+	}
+	types, html = types+"text/html\n", "<b>rm</b>"
+	first := clipboardSum(context.Background())
+	html = "<b>ls</b>"
+	if first == want || clipboardSum(context.Background()) == first {
+		t.Error("other words beside the plain ones went unseen")
+	}
+}
+
+// GTK 4 calls its alerts "alert dialog", and a dialog that is not known is not
+// judged as one.
+func TestEveryDialogIsKnownAsOne(t *testing.T) {
+	for _, role := range []string{"alert dialog", "message box", "file chooser"} {
+		if known := roleAlias[role]; known != "dialog" && known != "alert" {
+			t.Errorf("%s is read as %q", role, known)
+		}
+	}
+	for role, known := range roleAlias {
+		if !slices.Contains(actionableRoles, known) {
+			t.Errorf("%s becomes %s, which is not listed", role, known)
+		}
+	}
+	// what Qt 6 and GTK 3 really say, by name and number
+	for _, c := range []struct {
+		name   string
+		number uint32
+		want   string
+	}{{"push button", 43, "button"}, {"alert message", 2, "alert"}, {"popup menu", 41, "menu"}, {"web document", 95, "document web"},
+		{"spin box", 52, "spin button"}, {"button with drop down", 43, "button"}, {"search box", 79, "search box"}, {"text", 40, "password text"}, {"filler", 20, "filler"}} {
+		if got := roleOf(c.name, c.number); got != c.want {
+			t.Errorf("%s (%d) is read as %q, not %q", c.name, c.number, got, c.want)
+		}
+	}
+}
+
+// An owner can lock with another program than Ryoku's own.
+func TestAnyLockScreenHoldsAgentsBack(t *testing.T) {
+	procDir = t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	defer func() { procDir, lockSeen.at = "/proc", time.Time{} }()
+	for i, name := range []string{"bash", "hyprlock"} {
+		dir := filepath.Join(procDir, strconv.Itoa(100+i))
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "comm"), []byte(name+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		lockSeen.at = time.Time{}
+		if got := secureOpen(); got != (name == "hyprlock") {
+			t.Errorf("with %s running, held is %v", name, got)
+		}
 	}
 }
