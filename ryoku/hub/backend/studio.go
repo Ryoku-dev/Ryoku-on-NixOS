@@ -64,11 +64,15 @@ var (
 )
 
 type studioProject struct {
-	Version int          `json:"version"`
-	Name    string       `json:"name"`
-	Loop    float64      `json:"loop"`
-	Card    studioCard   `json:"card"`
-	Planes  studioPlanes `json:"planes"`
+	Version int    `json:"version"`
+	Name    string `json:"name"`
+	// By names the maker of a design that came out of someone's card file. It stays on every copy
+	By string `json:"by,omitempty"`
+	// From is who passed someone else's design on, in the copy a card file carries and nowhere else
+	From   string       `json:"from,omitempty"`
+	Loop   float64      `json:"loop"`
+	Card   studioCard   `json:"card"`
+	Planes studioPlanes `json:"planes"`
 	// Face is a QML file of the project's own that draws the whole card on this machine instead
 	// of Ryoku's. It never leaves this machine: a design pack holds pictures only
 	Face string `json:"face,omitempty"`
@@ -268,6 +272,11 @@ func studioValidate(p *studioProject, dir string) error {
 	}
 	if err := designText(&p.Name, 1, 24); err != nil {
 		return fmt.Errorf("name: %w", err)
+	}
+	for _, who := range []*string{&p.By, &p.From} {
+		if err := designText(who, 0, 24); err != nil {
+			return fmt.Errorf("maker: %w", err)
+		}
 	}
 	if p.Loop < 1-1e-9 || p.Loop > 6+1e-9 {
 		return errors.New("the loop must last 1 to 6 seconds")

@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -31,42 +30,51 @@ func TestCandidateAliasesReportInstalledAlternative(t *testing.T) {
 	}
 }
 
-// The Hub once called Zen the default browser whenever it was installed, while
-// ryoku-app, which actually opens it, starts with Firefox.
-func TestBrowserDefaultFollowsRyokuApp(t *testing.T) {
-	for _, tc := range []struct {
-		installed []string
-		want      string
-	}{
-		{[]string{"firefox", "chromium", "zen-browser"}, "firefox"},
-		{[]string{"chromium", "zen-browser"}, "chromium"},
-		{[]string{"zen-browser"}, "zen-browser"},
-		{nil, "firefox"},
-	} {
-		binDir := t.TempDir()
-		for _, name := range tc.installed {
-			if err := os.WriteFile(filepath.Join(binDir, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
-				t.Fatal(err)
+func TestBrowserShortcutDefaultsToSystem(t *testing.T) {
+	for _, r := range appRoles() {
+		if r.Role == "browser" {
+			if r.Fallback != "" {
+				t.Errorf("default browser is set to a fixed command: %q", r.Fallback)
 			}
-		}
-		t.Setenv("PATH", binDir)
-		for _, r := range appRoles() {
-			if r.Role == "browser" && r.Fallback != tc.want {
-				t.Errorf("installed %v: default %q, want %q", tc.installed, r.Fallback, tc.want)
-			}
+			return
 		}
 	}
-	script, err := os.ReadFile("../../shell/scripts/ryoku-app")
-	if err != nil {
+	t.Fatal("browser role is missing")
+}
+
+// a browser picked in Settings becomes what links open in, once, and the
+// system browser choice leaves the handlers alone
+func TestSavingABrowserSetsTheLinkHandlers(t *testing.T) {
+	refusingProvider(t)
+	data := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", data)
+	t.Setenv("XDG_DATA_DIRS", data)
+	if err := os.MkdirAll(filepath.Join(data, "applications"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	var order []string
-	for _, line := range strings.Split(string(script), "\n") {
-		if i := strings.Index(line, "command -v "); i >= 0 && strings.Contains(line, "echo") {
-			order = append(order, strings.Fields(line[i+len("command -v "):])[0])
+	entry := "[Desktop Entry]\nExec=brave %U\nMimeType=text/html;x-scheme-handler/https;\n"
+	if err := os.WriteFile(filepath.Join(data, "applications", "brave-browser.desktop"), []byte(entry), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(t.TempDir(), "xdg-mime.log")
+	bin := t.TempDir()
+	script := "#!/bin/sh\necho \"$@\" >> " + log + "\n"
+	if err := os.WriteFile(filepath.Join(bin, "xdg-mime"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	for _, save := range []string{
+		`{"desktop":{"apps":{"browser":"brave"}}}`,
+		`{"desktop":{"apps":{"browser":"brave"},"gaps":4}}`,
+		`{"desktop":{"apps":{"browser":""}}}`,
+	} {
+		if err := saveDesktop(save); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if got := strings.Join(order, "|"); !strings.HasPrefix(got, browserOrder) {
-		t.Errorf("ryoku-app tries %q, the Hub assumes %q", got, browserOrder)
+	want := "default brave-browser.desktop x-scheme-handler/http x-scheme-handler/https text/html\n"
+	if got := readOrAbsent(log); got != want {
+		t.Errorf("xdg-mime calls = %q, want one: %q", got, want)
 	}
 }

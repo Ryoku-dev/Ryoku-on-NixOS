@@ -31,7 +31,8 @@ FocusScope {
     readonly property var place: root.placeOf(root.section)
     // the section each place was left on
     property var visited: ({})
-    readonly property string asked: Quickshell.env("RYOKU_STUDIO_START") || ""
+    // the Electron app's Binder is this window's Import
+    readonly property string asked: (Quickshell.env("RYOKU_STUDIO_START") || "").replace(/^binder/, "import")
     property string section: root.known(root.asked.split("/")[0]) ? root.asked.split("/")[0] : "create"
     // the card editor is built the first time one of its sections shows
     property bool editorWanted: false
@@ -49,7 +50,7 @@ FocusScope {
 
     // a section, or "section/project id"; an unknown one changes nothing
     function go(where) {
-        var parts = String(where || "").split("/");
+        var parts = String(where || "").replace(/^binder/, "import").split("/");
         if (!root.known(parts[0]))
             return;
         if (/^[0-9a-f]{12}$/.test(parts[1] || "")) {
@@ -223,6 +224,16 @@ FocusScope {
         width: parent.width - x
         height: parent.height
 
+        // Lithic lays a section without panes of its own on one page, a step above the rail
+        CutRect {
+            anchors.fill: parent
+            anchors.margins: LithicTokens.space.s2
+            anchors.leftMargin: 0
+            visible: Tone.engraved && root.section !== "design" && root.section !== "resources"
+            part: "pane"
+            fill: Tone.pane
+            lit: true
+        }
         StudioCreate {
             anchors.fill: parent
             anchors.margins: LithicTokens.space.s5

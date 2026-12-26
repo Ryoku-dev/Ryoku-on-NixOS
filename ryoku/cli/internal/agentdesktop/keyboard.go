@@ -7,8 +7,12 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
+
+	wm "ryoku-wm"
 )
 
 // Keys and text go to the focused window through wtype, the virtual keyboard
@@ -32,6 +36,10 @@ var modifierAliases = map[string]string{
 
 // parseCombo reads "ctrl+shift+t", "Ctrl+S" or OpenAI's ["CTRL","A"] joined by +.
 func parseCombo(combo string) ([]string, string, error) {
+	// trimmed away here, it hid the key from whoever judged it before
+	if strings.ContainsFunc(combo, func(r rune) bool { return r != ' ' && !unicode.IsPrint(r) }) {
+		return nil, "", errors.New("name the key in plain letters")
+	}
 	parts := strings.Split(strings.TrimSpace(combo), "+")
 	if combo == "+" || strings.HasSuffix(combo, "++") {
 		parts = append(parts[:len(parts)-2], "plus")
@@ -90,6 +98,10 @@ func pressKey(ctx context.Context, combo string, repeat int) error {
 	if err != nil {
 		return err
 	}
+	if slices.Contains(mods, "shift") && len(key) == 1 && key[0] >= 'a' && key[0] <= 'z' {
+		clearKeymap(ctx)
+		return pressShifted(ctx, mods, key, repeat)
+	}
 	return runWtype(ctx, chordArgs(mods, key, repeat), "")
 }
 
@@ -118,13 +130,63 @@ func typeText(ctx context.Context, text string) error {
 	if text == "" || len(text) > 20000 || !utf8.ValidString(text) {
 		return errors.New("type needs 1 to 20000 bytes of UTF-8 text")
 	}
+	// wtype makes keys of these: Backspace and Delete take away what was shown
+	if strings.ContainsFunc(text, func(r rune) bool { return unicode.IsControl(r) && !strings.ContainsRune("\t"+lineBreaks, r) }) {
+		return errors.New("type takes no control characters but tabs and line breaks. Press keys with key")
+	}
+	// a few characters are in before anything could stop them
+	if utf8.RuneCountInString(text) < 20 {
+		return runWtype(ctx, typeArgs, text)
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stopWhenFrontChanges(ctx, cancel, wm.Open().WatchKinds)
 	return runWtype(ctx, typeArgs, text)
+}
+
+var errFrontChanged = errors.New("another window came to the front, and the rest would have gone there")
+
+// stopWhenFrontChanges cancels once another window than the one now in front has
+// the keyboard: a dialog that opened took the rest of a letter, and a space in
+// it pressed its button. It returns when it knows which window is in front.
+func stopWhenFrontChanges(ctx context.Context, cancel context.CancelCauseFunc, watch func(context.Context, []wm.FrameKind, func(wm.Frame)) error) {
+	known := make(chan struct{})
+	know := sync.OnceFunc(func() { close(known) })
+	go func() {
+		seen, first := false, ""
+		_ = watch(ctx, []wm.FrameKind{wm.FrameWindows}, func(frame wm.Frame) {
+			if frame.Kind != wm.FrameWindows {
+				return
+			}
+			front := ""
+			if at := slices.IndexFunc(frame.Windows, func(w wm.Window) bool { return w.FocusOrder == 0 }); at >= 0 {
+				front = frame.Windows[at].ID
+			}
+			if !seen {
+				seen, first = true, front
+				know()
+			} else if front != "" && front != first {
+				cancel(errFrontChanged)
+			}
+		})
+		// a desktop that cannot be asked still types
+		know()
+	}()
+	select {
+	case <-known:
+	case <-time.After(500 * time.Millisecond):
+	}
 }
 
 // keymapSettleMs is how long wtype waits between uploading its keymap and the
 // first key. A compositor can drop keys that arrive before it has taken the
 // new virtual keyboard's keymap (Umbriel 1.1.0 lost about half of them).
 const keymapSettleMs = "30"
+
+// lastKey is let go without a press, only so wtype's keymap ends with it. GTK 3
+// never looks at the last key of a keymap, and for one chord that was the only
+// one: ctrl+s did nothing in Thunar, Mousepad and every other GTK 3 app.
+var lastKey = []string{"-p", "F35"}
 
 // typeArgs types stdin with a short gap between keys.
 var typeArgs = []string{"-s", keymapSettleMs, "-d", "2", "-"}
@@ -145,7 +207,8 @@ func runWtype(ctx context.Context, args []string, stdin string) error {
 			time.Sleep(40 * time.Millisecond)
 		}
 	}()
-	cmd := exec.CommandContext(ctx, "wtype", args...)
+	clearKeymap(ctx)
+	cmd := exec.CommandContext(ctx, "wtype", slices.Concat(args, lastKey)...)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
@@ -156,6 +219,14 @@ func runWtype(ctx context.Context, args []string, stdin string) error {
 		return fmt.Errorf("the keyboard could not type: %s", strings.TrimSpace(string(out)+" "+err.Error()))
 	}
 	return nil
+}
+
+// clearKeymap comes before every keyboard. niri tells apps of a keymap only when
+// it differs from the last one it sent, and an app opened since has another:
+// "Ada" twice came out as "12", Enter as Escape. A keyboard without keys in
+// between makes every keymap a new one.
+func clearKeymap(ctx context.Context) {
+	_ = exec.CommandContext(ctx, "wtype", "-M", "shift", "-m", "shift").Run()
 }
 
 func holdModifiers(names []string) (func(), error) {

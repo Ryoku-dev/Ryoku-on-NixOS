@@ -111,6 +111,7 @@ Item {
                     renderType: Text.NativeRendering
                 }
                 Text {
+                    id: where
                     text: root.detail ? I18n.tr("Quick settings") + " / " + root.pageTitle : I18n.tr("Quick settings")
                     color: Lithic.fg2
                     font.family: QsLook.mono
@@ -120,7 +121,10 @@ Item {
                     renderType: Text.NativeRendering
                 }
                 Text {
+                    // gives way when a long language and the date need the line
                     visible: UiPreferences.showJapaneseGloss
+                        && where.x + where.implicitWidth + parent.spacing + implicitWidth + 8 * root.s
+                            <= parent.parent.width - (stamp.visible ? stamp.implicitWidth : 0)
                     text: root.pageGloss
                     color: Lithic.fg3
                     font.family: QsLook.sans
@@ -129,10 +133,12 @@ Item {
                 }
             }
             Text {
-                visible: root.identity
+                id: stamp
+                // the page's name comes first; the date is on the clock and the lock screen too
+                visible: root.identity && where.x + where.implicitWidth + implicitWidth + 8 * root.s <= parent.width
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                text: Qt.formatDateTime(clock.date, I18n.tr("ddd d MMM")) + " · " + TimeFormat.format(clock.date)
+                text: clock.date.toLocaleDateString(TimeFormat.locale, I18n.tr("ddd d MMM")) + " · " + TimeFormat.format(clock.date)
                 color: Lithic.fg2
                 font.family: QsLook.mono
                 font.pixelSize: Math.round(9 * root.s)
@@ -205,7 +211,7 @@ Item {
                     renderType: Text.NativeRendering
                 }
                 Text {
-                    text: [Qt.formatDateTime(clock.date, I18n.tr("ddd, d MMM")), root.upFor].filter(part => part.length > 0).join(" · ")
+                    text: [clock.date.toLocaleDateString(TimeFormat.locale, I18n.tr("ddd, d MMM")), root.upFor].filter(part => part.length > 0).join(" · ")
                     color: Lithic.fg2
                     font.family: QsLook.sans
                     font.pixelSize: Math.round(12 * root.s)

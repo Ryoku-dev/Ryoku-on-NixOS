@@ -40,6 +40,8 @@ type capture struct {
 	ImageHeight int     `json:"imageHeight"`
 	Scale       float64 `json:"scale"`
 	Note        string  `json:"note,omitempty"`
+	// where the window that was read is, in image pixels, when that is known
+	Window []int `json:"window,omitempty"`
 }
 
 func agentRuntime() (string, error) {
@@ -230,13 +232,24 @@ func inputBlocked() error {
 	if !computerUseEnabled() {
 		return errComputerOff
 	}
+	if err := inputStopped(); err != nil {
+		return err
+	}
+	if ownerBusy() {
+		return errOwnerBusy
+	}
+	return nil
+}
+
+// inputStopped holds for whatever reaches an app, by way of its keys or not.
+func inputStopped() error {
 	if path := stopPath(); path != "" {
 		if _, err := os.Stat(path); err == nil {
 			return errStopped
 		}
 	}
-	if ownerBusy() {
-		return errOwnerBusy
+	if secureOpen() {
+		return errSecure
 	}
 	return nil
 }
@@ -821,10 +834,18 @@ func zoomScreen(ctx context.Context, argv []string) (string, error) {
 
 func runKey(ctx context.Context, argv []string) (string, error) {
 	showAtCursor("key", argv[0])
+	if !leavesPrompt(argv[0]) {
+		if err := refuseSecret(ctx); err != nil {
+			return "", err
+		}
+	}
 	return "pressed " + argv[0], pressKey(ctx, argv[0], 1)
 }
 
 func runType(ctx context.Context, argv []string) (string, error) {
+	if err := refuseSecret(ctx); err != nil {
+		return "", err
+	}
 	showAtCursor("type", clip(argv[0], 30))
 	return "typed", typeText(ctx, argv[0])
 }

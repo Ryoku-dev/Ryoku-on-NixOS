@@ -40,6 +40,7 @@ PanelWindow {
 
     screen: modelData
     visible: root.action !== ""
+    AgentHold { name: "question-" + (root.modelData ? root.modelData.name : ""); held: root.visible }
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Top

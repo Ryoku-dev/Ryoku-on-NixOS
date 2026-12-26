@@ -1,5 +1,7 @@
 #include "systemmonitor.hpp"
 
+#include "drmusage.hpp"
+
 #include <QByteArray>
 #include <QByteArrayView>
 #include <QDir>
@@ -529,6 +531,31 @@ bool readTemperature(const TemperatureSensor& sensor, double& celsius) {
     return std::isfinite(celsius) && celsius >= -273.15 && celsius < 1000.0;
 }
 
+// Mean power between two reads of a card's energy counter, for drivers that
+// count microjoules and offer no power reading (i915, xe).
+class EnergyMeter {
+public:
+    double sampleWatts(const QString& path, qint64 nowMs) {
+        quint64 microjoules = 0;
+        if (!readUnsignedFile(path, microjoules)) {
+            reset();
+            return 0.0;
+        }
+        double watts = 0.0;
+        if (m_stampMs >= 0 && nowMs > m_stampMs && microjoules >= m_microjoules)
+            watts = static_cast<double>(microjoules - m_microjoules) / static_cast<double>(nowMs - m_stampMs) / 1000.0;
+        m_microjoules = microjoules;
+        m_stampMs = nowMs;
+        return watts;
+    }
+
+    void reset() { m_stampMs = -1; }
+
+private:
+    quint64 m_microjoules = 0;
+    qint64 m_stampMs = -1;
+};
+
 bool isCardName(const QString& name) {
     if (!name.startsWith(QStringLiteral("card")) || name.size() == 4)
         return false;
@@ -549,6 +576,7 @@ struct GpuCandidate {
     QString devicePath;
     QString pciAddress;
     QString utilizationPath;
+    QString idleResidencyPath;
     QString runtimeStatusPath;
     quint64 vram = 0;
     int kind = 0;
@@ -631,6 +659,16 @@ QVector<GpuCandidate> discoverSysfsGpus() {
             if (QFileInfo::exists(path)) {
                 candidate.utilizationPath = path;
                 break;
+            }
+        }
+        // i915 has no busy file, only the milliseconds the GPU has slept (RC6).
+        if (candidate.utilizationPath.isEmpty() && candidate.driver == QStringLiteral("i915")) {
+            for (const char* name : {"/gt/gt0/rc6_residency_ms", "/power/rc6_residency_ms"}) {
+                const QString path = entry.absoluteFilePath() + QLatin1String(name);
+                if (QFileInfo::exists(path)) {
+                    candidate.idleResidencyPath = path;
+                    break;
+                }
             }
         }
         candidate.name = readTextFile(devicePath + QStringLiteral("/product_name"));
@@ -855,10 +893,11 @@ public:
         m_name = candidate.name;
         m_memoryUsedPath = candidate.devicePath + QStringLiteral("/mem_info_vram_used");
         m_memoryTotalPath = candidate.devicePath + QStringLiteral("/mem_info_vram_total");
+        if (candidate.driver == QStringLiteral("i915") || candidate.driver == QStringLiteral("xe"))
+            m_clients = DrmUsage(candidate.pciAddress);
         if (!runtimeSuspended(candidate.runtimeStatusPath)) {
             m_temperature = discoverGpuTemperature(candidate.devicePath);
-            m_powerPath = discoverHwmonMetric(
-                candidate.devicePath, {QStringLiteral("power1_average"), QStringLiteral("power1_input")});
+            discoverPower();
         }
     }
 
@@ -871,6 +910,8 @@ public:
         reading.kind = m_candidate.kind;
 
         if (runtimeSuspended(m_candidate.runtimeStatusPath)) {
+            m_clients.reset();
+            m_energy.reset();
             reading.suspended = true;
             reading.available = true;
             reading.percent = 0.0;
@@ -896,10 +937,8 @@ public:
 
         if (m_temperature.inputPath.isEmpty())
             m_temperature = discoverGpuTemperature(m_candidate.devicePath);
-        if (includePower && m_powerPath.isEmpty()) {
-            m_powerPath = discoverHwmonMetric(
-                m_candidate.devicePath, {QStringLiteral("power1_average"), QStringLiteral("power1_input")});
-        }
+        if (includePower && m_powerPath.isEmpty() && m_energyPath.isEmpty())
+            discoverPower();
         if (!m_candidate.utilizationPath.isEmpty()) {
             bool ok = false;
             const double value = readSmallFile(m_candidate.utilizationPath).trimmed().toDouble(&ok);
@@ -907,6 +946,27 @@ public:
                 reading.percent = std::clamp(value, 0.0, 100.0);
                 reading.available = true;
             }
+        }
+        // Busy is the time between two samples the GPU did not sleep. A counter
+        // still at zero belongs to a GPU that never sleeps and says nothing.
+        quint64 idleMs = 0;
+        if (!m_candidate.idleResidencyPath.isEmpty() && readUnsignedFile(m_candidate.idleResidencyPath, idleMs)
+            && idleMs > 0) {
+            if (m_idleStampMs > 0 && nowMs > m_idleStampMs && idleMs >= m_idleMs) {
+                const double slept = static_cast<double>(idleMs - m_idleMs) / static_cast<double>(nowMs - m_idleStampMs);
+                reading.percent = std::clamp(100.0 * (1.0 - slept), 0.0, 100.0);
+                reading.available = true;
+            }
+            m_idleMs = idleMs;
+            m_idleStampMs = nowMs;
+        }
+        // Better than sleep where it can be read: an Arc driving a desktop hardly
+        // ever sleeps, which would read as a constant 100%. Whole percents, like
+        // every other driver: the views print them as is.
+        double clientPercent = 0.0;
+        if (m_clients.sample(nowMs, clientPercent)) {
+            reading.percent = std::round(clientPercent);
+            reading.available = true;
         }
         reading.temperatureAvailable = readTemperature(m_temperature, reading.temperature);
         quint64 used = 0;
@@ -920,6 +980,8 @@ public:
             quint64 microwatts = 0;
             if (readUnsignedFile(m_powerPath, microwatts))
                 reading.powerWatts = static_cast<double>(microwatts) / 1000000.0;
+        } else if (includePower && !m_energyPath.isEmpty()) {
+            reading.powerWatts = m_energy.sampleWatts(m_energyPath, nowMs);
         }
         return reading;
     }
@@ -927,13 +989,27 @@ public:
     const QString& name() const { return m_name; }
 
 private:
+    void discoverPower() {
+        m_powerPath = discoverHwmonMetric(
+            m_candidate.devicePath, {QStringLiteral("power1_average"), QStringLiteral("power1_input")});
+        // The first counter is the whole card; some xe cards only have the package.
+        if (m_powerPath.isEmpty())
+            m_energyPath = discoverHwmonMetric(
+                m_candidate.devicePath, {QStringLiteral("energy1_input"), QStringLiteral("energy2_input")});
+    }
+
     GpuCandidate m_candidate;
     QString m_shortLabel;
     QString m_name;
     QString m_memoryUsedPath;
     QString m_memoryTotalPath;
     QString m_powerPath;
+    QString m_energyPath;
+    EnergyMeter m_energy;
+    DrmUsage m_clients;
     TemperatureSensor m_temperature;
+    quint64 m_idleMs = 0;
+    qint64 m_idleStampMs = 0;
     NvidiaProbe m_probe;
 };
 
@@ -1279,6 +1355,14 @@ SystemMonitor::~SystemMonitor() {
     stopWorker();
 }
 
+// The worker checks its state under this mutex and then sleeps. Without taking it
+// here, a change between the two is missed and the monitor reads nothing at all
+// until the next one.
+void SystemMonitor::wakeWorker() {
+    { std::lock_guard lock(m_workerMutex); }
+    m_workerWake.notify_all();
+}
+
 void SystemMonitor::setActive(bool active) {
     if (m_active == active)
         return;
@@ -1289,7 +1373,7 @@ void SystemMonitor::setActive(bool active) {
     clearValues();
     emit samplesChanged();
     emit activeChanged();
-    m_workerWake.notify_all();
+    wakeWorker();
 }
 
 void SystemMonitor::setSamplePeriodMs(int periodMs) {
@@ -1302,7 +1386,7 @@ void SystemMonitor::setSamplePeriodMs(int periodMs) {
     clearValues();
     emit samplesChanged();
     emit samplePeriodMsChanged();
-    m_workerWake.notify_all();
+    wakeWorker();
 }
 
 void SystemMonitor::setHistoryLimit(int limit) {
@@ -1337,7 +1421,7 @@ void SystemMonitor::setIncludeVirtualNetwork(bool include) {
     clearValues();
     emit samplesChanged();
     emit includeVirtualNetworkChanged();
-    m_workerWake.notify_all();
+    wakeWorker();
 }
 
 // Read by the worker on its next sample, so no restart and no cleared history.
@@ -1355,7 +1439,7 @@ void SystemMonitor::setGpu(bool enabled) {
     clearValues();
     emit samplesChanged();
     emit gpuChanged();
-    m_workerWake.notify_all();
+    wakeWorker();
 }
 
 
@@ -1605,7 +1689,7 @@ void SystemMonitor::stopWorker() {
     if (!m_worker.joinable())
         return;
     m_worker.request_stop();
-    m_workerWake.notify_all();
+    wakeWorker();
     m_worker.join();
     m_worker = std::jthread{};
 }

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -34,6 +35,7 @@ Designs
   ryoku-hub studio create [--name N] [--template T | --from-worn]
   ryoku-hub studio export-project <id> <file.ryokuproject>     save editable layers and art, without QML
   ryoku-hub studio import-project <file.ryokuproject>          open a new editable copy
+  ryoku-hub studio import-card <card id>         start a design from a card file in your binder
   ryoku-hub studio load <id> [--with-base]
   ryoku-hub studio duplicate|delete <id>
   ryoku-hub studio rename <id> <name>
@@ -64,7 +66,7 @@ Settings and layers
 
 Look and use
   ryoku-hub studio check <id>                    can it become a design pack, and what to change
-  ryoku-hub studio render <id> <file.png|file.gif|file.webp|file.ryokucard> [--at SECONDS] [--front] [--plane NAME|sticker] [--base md5] [--copy]
+  ryoku-hub studio render <id> <file.png|file.gif|file.webp|file.ryokucard> [--at SECONDS] [--front] [--code X,Y|none] [--plane NAME|sticker] [--base md5] [--copy]
   ryoku-hub studio render <id> <file.webp> [--plane NAME] [--base md5]   one loop of the face (or one plane) as a lossy animated WebP
   ryoku-hub studio wear <id>                     this machine's card draws the design, live
   ryoku-hub studio unwear
@@ -90,6 +92,11 @@ func studioCLI(args []string, stdin io.Reader) (any, error) {
 			return usage("import-project <file.ryokuproject>")
 		}
 		return studioImportProject(rest[0])
+	case "import-card":
+		if len(rest) != 1 {
+			return usage("import-card <card id>")
+		}
+		return studioImportCard(rest[0])
 	case "cloud":
 		patch := len(rest) == 3 && rest[2] == "--patch"
 		if len(rest) != 2 && !patch {
@@ -194,7 +201,7 @@ func studioCLI(args []string, stdin io.Reader) (any, error) {
 		}
 		return studioCheck(rest[0])
 	case "render":
-		const renderUsage = "render <id> <file.png|file.gif|file.webp|file.ryokucard> [--at SECONDS] [--front] [--plane NAME] [--base md5] [--copy]"
+		const renderUsage = "render <id> <file.png|file.gif|file.webp|file.ryokucard> [--at SECONDS] [--front] [--code X,Y|none] [--plane NAME] [--base md5] [--copy]"
 		if len(rest) < 2 {
 			return usage(renderUsage)
 		}
@@ -208,6 +215,13 @@ func studioCLI(args []string, stdin io.Reader) (any, error) {
 			var err error
 			base, err = studioBase(value)
 			return err
+		})
+		fs.Func("code", "", func(value string) error {
+			if _, _, ok := cardCodePlace(value); !ok && value != "none" {
+				return errors.New("--code takes X,Y, each from 0 to 1, or none")
+			}
+			// read where the code is painted, in the renderer's own call back to this program
+			return os.Setenv(cardCodeEnv, value)
 		})
 		if err := fs.Parse(rest[2:]); err != nil || fs.NArg() != 0 {
 			return usage(renderUsage)

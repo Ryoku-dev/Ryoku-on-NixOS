@@ -1,5 +1,5 @@
 .l-tablet {
-  --l-row-fill: var(--lithic-stone2);
+  --l-row-fill: var(--lithic-slab);
   --l-notch-color: var(--l-tone-color, var(--lithic-vein));
   --l-tablet-cut: var(--lithic-corner-row);
   position: relative;
@@ -25,16 +25,8 @@
   inset: 0;
   z-index: -1;
   background: var(--l-row-fill);
-  clip-path: var(--l-cut-on) polygon(
-    var(--l-tablet-cut) 0,
-    calc(100% - var(--l-tablet-cut)) 0,
-    100% var(--l-tablet-cut),
-    100% calc(100% - var(--l-tablet-cut)),
-    calc(100% - var(--l-tablet-cut)) 100%,
-    var(--l-tablet-cut) 100%,
-    0 calc(100% - var(--l-tablet-cut)),
-    0 var(--l-tablet-cut)
-  );
+  --l-path: var(--l-tablet-cut);
+  clip-path: var(--l-cut-on) polygon(var(--l-cut-path));
   pointer-events: none;
   transition: background-color var(--lithic-motion-hover-out) var(--lithic-motion-curve);
 }
@@ -56,8 +48,13 @@
 }
 
 .l-tablet[aria-selected="true"] {
-  --l-row-fill: var(--lithic-sel);
-  color: var(--lithic-on-sel);
+  --l-row-fill: var(--lithic-paint-row-on);
+  color: var(--lithic-paint-row-on-ink);
+}
+
+/* Lithic's chosen tone is a wash, so in a list the mark behind the row carries it alone */
+.l-row-list .l-tablet[aria-selected="true"] {
+  --l-row-fill: var(--l-row-on-listed, var(--lithic-paint-row-on));
 }
 
 /* the chosen row chisels to sel while the list's mark glides behind the rows */
@@ -70,7 +67,7 @@
 }
 
 .l-tablet[aria-selected="true"]:is(:active, [data-l-state="pressed"]) {
-  --l-row-fill: color-mix(in srgb, var(--lithic-on-sel) calc(var(--lithic-alpha-press-row) * 100%), var(--lithic-sel));
+  --l-row-fill: color-mix(in srgb, var(--lithic-paint-row-on-ink) calc(var(--lithic-alpha-press-row) * 100%), var(--lithic-paint-row-on));
 }
 
 .l-tablet:is(:active, [data-l-state="pressed"])::after {
@@ -125,7 +122,7 @@
 
 .l-tablet[aria-selected="true"] .l-tablet__facts,
 .l-tablet[aria-selected="true"] .l-tablet__proof {
-  color: var(--lithic-on-sel2);
+  color: var(--lithic-fg2);
 }
 
 .l-tablet__trailing {
@@ -150,7 +147,7 @@
 
 /* The notch keeps the mineral; on bone the word takes the selection's ink */
 .l-tablet[aria-selected="true"] .l-tablet__claim {
-  color: var(--lithic-on-sel);
+  color: var(--lithic-paint-row-on-ink);
 }
 
 .l-tablet__proof {
@@ -205,34 +202,15 @@
 /* the focused list rings its selected row inside the row's own cut, above the row's plane */
 .l-row-list:is(:focus-visible, [data-l-state="focus"]) .l-tablet[aria-selected="true"]::before {
   --l-ring-width: var(--lithic-size-focus-ring-width);
-  --l-ring-inner: max(0px, calc(var(--l-tablet-cut) - var(--l-ring-width) * 0.585786));
   content: "";
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   background: var(--lithic-fg2);
-  clip-path: var(--l-cut-on) polygon(evenodd,
-    var(--l-tablet-cut) 0,
-    calc(100% - var(--l-tablet-cut)) 0,
-    100% var(--l-tablet-cut),
-    100% calc(100% - var(--l-tablet-cut)),
-    calc(100% - var(--l-tablet-cut)) 100%,
-    var(--l-tablet-cut) 100%,
-    0 calc(100% - var(--l-tablet-cut)),
-    0 var(--l-tablet-cut),
-    var(--l-tablet-cut) 0,
-    calc(var(--l-ring-width) + var(--l-ring-inner)) var(--l-ring-width),
-    var(--l-ring-width) calc(var(--l-ring-width) + var(--l-ring-inner)),
-    var(--l-ring-width) calc(100% - var(--l-ring-width) - var(--l-ring-inner)),
-    calc(var(--l-ring-width) + var(--l-ring-inner)) calc(100% - var(--l-ring-width)),
-    calc(100% - var(--l-ring-width) - var(--l-ring-inner)) calc(100% - var(--l-ring-width)),
-    calc(100% - var(--l-ring-width)) calc(100% - var(--l-ring-width) - var(--l-ring-inner)),
-    calc(100% - var(--l-ring-width)) calc(var(--l-ring-width) + var(--l-ring-inner)),
-    calc(100% - var(--l-ring-width) - var(--l-ring-inner)) var(--l-ring-width),
-    calc(var(--l-ring-width) + var(--l-ring-inner)) var(--l-ring-width),
-    var(--l-tablet-cut) 0
-  );
+  --l-path: var(--l-tablet-cut);
+  --l-path-in: var(--l-ring-width);
+  clip-path: var(--l-cut-on) polygon(evenodd, var(--l-cut-path), var(--l-cut-inside));
 }
 
 .l-row-list__items {
@@ -252,7 +230,7 @@
 
 /* lists.js glides it as a liquid mark and writes its box; at rest it is the cut plane */
 .l-row-list__slab {
-  --l-cut: var(--lithic-cut-small);
+  --l-cut: var(--lithic-corner-row);
   position: absolute;
   z-index: 0;
   inset: 0 0 auto;
@@ -396,7 +374,7 @@
   gap: var(--lithic-size-skeleton-bar-gap);
   min-block-size: var(--lithic-size-tablet-height);
   padding-inline: var(--lithic-size-skeleton-inset);
-  background: var(--lithic-stone2);
+  background: var(--lithic-slab);
 }
 
 .l-skeleton__bar {
@@ -465,7 +443,7 @@
   gap: var(--lithic-space-s2);
 }
 
-/* a pane lies on the ground's own tone: its vein hairline draws its cut */
+/* a pane is told from the ground by its tone, not by a line */
 .l-pane {
   --l-cut-tl: var(--lithic-corner-pane);
   --l-cut-tr: var(--lithic-corner-pane);
@@ -562,7 +540,7 @@
    alone sets the group off, in both modes */
 .l-slab,
 .l-aside {
-  --l-fill: transparent;
+  --l-fill: var(--lithic-paint-card);
   --l-cut: var(--lithic-corner-card);
   --l-stroke: var(--lithic-paint-card-stroke);
   --l-stroke-width: var(--lithic-size-hairline);
@@ -934,16 +912,8 @@
   inset: calc(-1 * var(--lithic-space-s1)) calc(-1 * var(--lithic-space-s2));
   z-index: -1;
   background: var(--l-row-plane);
-  clip-path: var(--l-cut-on) polygon(
-    var(--lithic-corner-row) 0,
-    calc(100% - var(--lithic-corner-row)) 0,
-    100% var(--lithic-corner-row),
-    100% calc(100% - var(--lithic-corner-row)),
-    calc(100% - var(--lithic-corner-row)) 100%,
-    var(--lithic-corner-row) 100%,
-    0 calc(100% - var(--lithic-corner-row)),
-    0 var(--lithic-corner-row)
-  );
+  --l-path: var(--lithic-corner-row);
+  clip-path: var(--l-cut-on) polygon(var(--l-cut-path));
   pointer-events: none;
   transition: background-color var(--lithic-motion-hover-out) var(--lithic-motion-curve);
 }
@@ -1091,24 +1061,9 @@
   z-index: 1;
   opacity: 0;
   background: var(--lithic-paint-focus);
-  clip-path: var(--l-cut-on) polygon(evenodd,
-    calc(var(--l-ring-cut) + var(--l-ring-out)) 0,
-    calc(100% - var(--l-ring-cut) - var(--l-ring-out)) 0,
-    100% calc(var(--l-ring-cut) + var(--l-ring-out)),
-    100% calc(100% - var(--l-ring-cut) - var(--l-ring-out)),
-    calc(100% - var(--l-ring-cut) - var(--l-ring-out)) 100%,
-    calc(var(--l-ring-cut) + var(--l-ring-out)) 100%,
-    0 calc(100% - var(--l-ring-cut) - var(--l-ring-out)),
-    0 calc(var(--l-ring-cut) + var(--l-ring-out)),
-    calc(var(--l-ring-w) + var(--l-ring-cut) + var(--lithic-size-focus-ring-gap)) var(--l-ring-w),
-    var(--l-ring-w) calc(var(--l-ring-w) + var(--l-ring-cut) + var(--lithic-size-focus-ring-gap)),
-    var(--l-ring-w) calc(100% - var(--l-ring-w) - var(--l-ring-cut) - var(--lithic-size-focus-ring-gap)),
-    calc(var(--l-ring-w) + var(--l-ring-cut) + var(--lithic-size-focus-ring-gap)) calc(100% - var(--l-ring-w)),
-    calc(100% - var(--l-ring-w) - var(--l-ring-cut) - var(--lithic-size-focus-ring-gap)) calc(100% - var(--l-ring-w)),
-    calc(100% - var(--l-ring-w)) calc(100% - var(--l-ring-w) - var(--l-ring-cut) - var(--lithic-size-focus-ring-gap)),
-    calc(100% - var(--l-ring-w)) calc(var(--l-ring-w) + var(--l-ring-cut) + var(--lithic-size-focus-ring-gap)),
-    calc(100% - var(--l-ring-w) - var(--l-ring-cut) - var(--lithic-size-focus-ring-gap)) var(--l-ring-w)
-  );
+  --l-path: var(--l-ring-cut);
+  --l-path-in: var(--l-ring-w);
+  clip-path: var(--l-cut-on) polygon(evenodd, var(--l-cut-path), var(--l-cut-inside));
   pointer-events: none;
   transition: opacity var(--lithic-motion-focus-out) var(--lithic-motion-curve);
 }
@@ -1154,7 +1109,7 @@
 
 .l-design-tile {
   --l-fill: var(--lithic-slab);
-  --l-stroke: var(--lithic-vein);
+  --l-stroke: var(--lithic-paint-card-stroke);
   --l-stroke-width: var(--lithic-size-hairline);
   --l-cut: var(--lithic-corner-tile);
   --l-preview-cut: round(nearest, calc(var(--lithic-corner-tile) - var(--lithic-space-s1) * 0.585786), 1px);
@@ -1188,10 +1143,18 @@
   transition-duration: var(--lithic-motion-press);
 }
 
+.l-design-tile__preview > img {
+  transition: transform var(--lithic-motion-picture-zoom) var(--lithic-motion-curve-move);
+}
+
+.l-design-tile:is(:hover, [data-l-state="hover"]):not([aria-selected="true"], [aria-disabled="true"]) .l-design-tile__preview > img {
+  transform: scale(var(--lithic-size-picture-zoom-ratio));
+}
+
 .l-design-tile[aria-selected="true"] {
-  --l-fill: var(--lithic-sel);
+  --l-fill: var(--lithic-paint-row-on);
   --l-stroke: transparent;
-  color: var(--lithic-on-sel);
+  color: var(--lithic-paint-row-on-ink);
 }
 
 .l-design-tile__preview {
@@ -1200,14 +1163,10 @@
   aspect-ratio: var(--lithic-size-design-preview-ratio);
   overflow: hidden;
   background-color: var(--lithic-field);
-  clip-path: var(--l-cut-on) polygon(
-    var(--l-preview-cut) 0,
-    calc(100% - var(--l-preview-cut)) 0,
-    100% var(--l-preview-cut),
-    100% 100%,
-    0 100%,
-    0 var(--l-preview-cut)
-  );
+  --l-path: var(--l-preview-cut);
+  --l-path-br: 0px;
+  --l-path-bl: 0px;
+  clip-path: var(--l-cut-on) polygon(var(--l-cut-path));
 }
 
 .l-design-tile__preview:not(:has(img)) {
@@ -1241,16 +1200,12 @@
 }
 
 .l-design-tile[aria-current="true"] .l-design-tile__text {
-  background: var(--lithic-sel);
-  color: var(--lithic-on-sel);
-  clip-path: var(--l-cut-on) polygon(
-    0 0,
-    100% 0,
-    100% calc(100% - var(--lithic-corner-tile)),
-    calc(100% - var(--lithic-corner-tile)) 100%,
-    var(--lithic-corner-tile) 100%,
-    0 calc(100% - var(--lithic-corner-tile))
-  );
+  background: var(--lithic-paint-row-on);
+  color: var(--lithic-paint-row-on-ink);
+  --l-path: var(--lithic-corner-tile);
+  --l-path-tl: 0px;
+  --l-path-tr: 0px;
+  clip-path: var(--l-cut-on) polygon(var(--l-cut-path));
 }
 
 .l-design-tile__title {
@@ -1292,7 +1247,7 @@
 }
 
 :is(.l-design-tile[aria-selected="true"], .l-design-tile[aria-current="true"] .l-design-tile__text) :is(.l-design-tile__status, .l-design-tile__resource:not([data-l-resource="heavy"])) {
-  color: var(--lithic-on-sel2);
+  color: var(--lithic-fg2);
 }
 
 .l-design-tile__action {
@@ -1314,12 +1269,12 @@
   transition-duration: var(--lithic-motion-focus-in);
 }
 
-/* gold ink reads poorly on bone, so a non-gold action takes the on kind there */
+/* a non-gold action on a chosen tile; Lithic makes it a raised neutral (designs.css) */
 :is(.l-design-tile[aria-selected="true"], .l-design-tile[aria-current="true"]) .l-design-tile__action:not(.l-gold) {
-  --l-fill: var(--lithic-sel);
+  --l-fill: var(--l-tile-action, var(--lithic-sel));
   --l-active-fill: var(--l-fill);
   --l-stroke: transparent;
-  --l-ink: var(--lithic-on-sel);
+  --l-ink: var(--l-tile-action-ink, var(--lithic-on-sel));
 }
 
 :is(.l-design-tile[aria-selected="true"], .l-design-tile[aria-current="true"]) .l-design-tile__action:not(.l-gold):is(:hover, [data-l-state="hover"]):not(:disabled):not([aria-disabled="true"]) {
@@ -1386,16 +1341,8 @@
   inset: calc(-1 * var(--lithic-space-s1)) calc(-1 * var(--lithic-space-s2));
   z-index: -1;
   background: var(--l-row-plane);
-  clip-path: var(--l-cut-on) polygon(
-    var(--lithic-cut-small) 0,
-    calc(100% - var(--lithic-cut-small)) 0,
-    100% var(--lithic-cut-small),
-    100% calc(100% - var(--lithic-cut-small)),
-    calc(100% - var(--lithic-cut-small)) 100%,
-    var(--lithic-cut-small) 100%,
-    0 calc(100% - var(--lithic-cut-small)),
-    0 var(--lithic-cut-small)
-  );
+  --l-path: var(--lithic-corner-row);
+  clip-path: var(--l-cut-on) polygon(var(--l-cut-path));
   pointer-events: none;
 }
 
@@ -1459,7 +1406,7 @@
 
 .l-list-editor__editor {
   --l-fill: var(--lithic-field);
-  --l-cut: var(--lithic-cut-small);
+  --l-cut: var(--lithic-corner-card);
   flex: 0 0 calc(100% + 2 * var(--lithic-space-s2));
   display: grid;
   margin: var(--lithic-space-s2) calc(-1 * var(--lithic-space-s2)) 0;

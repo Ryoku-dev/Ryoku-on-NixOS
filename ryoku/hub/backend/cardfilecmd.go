@@ -141,6 +141,19 @@ func cardfileAccept(path, qr, hash string, allowOlder bool, out io.Writer) error
 			return e
 		}
 	}
+	if e = studioDiscard(filepath.Join(card, cardDesignDir)); e != nil {
+		return e
+	}
+	// A design that cannot be rebuilt leaves a card that still plays from its baked planes.
+	if r.Design {
+		if d, e := cardfileDesign(r.zip, r.Manifest); e == nil {
+			e = cardfileKeepDesign(card, d)
+			if r.Design = e == nil; e != nil {
+				reply["designError"] = e.Error()
+			}
+		}
+	}
+	reply["design"] = r.Design
 	if e = cardfileWriteMeta(card, r); e != nil {
 		return e
 	}
@@ -247,7 +260,10 @@ func cardfileMakeNamed(folder, name, outPath string, out io.Writer) error {
 		return e
 	}
 	r := cardfileInspect(sealed, qr)
-	reply := map[string]any{"ok": r.OK, "path": "", "qr": "", "checks": r.Checks}
+	if !r.Design {
+		r.By = studioMaker() // code travels without a design to sign, so the file's name and the key's picture say who sent it
+	}
+	reply := map[string]any{"ok": r.OK, "path": "", "qr": "", "checks": r.Checks, "program": r.Program, "design": r.Design, "by": r.By, "from": r.From}
 	if !r.OK {
 		reply["error"] = "the card did not pass its checks and was not written"
 		cardfilePrint(out, reply)

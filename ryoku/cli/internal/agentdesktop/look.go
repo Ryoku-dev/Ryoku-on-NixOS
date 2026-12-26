@@ -37,13 +37,23 @@ type deskLook struct {
 	Window   string       `json:"window,omitempty"`
 	Controls []uiElement  `json:"controls"`
 	Note     string       `json:"note,omitempty"`
-	Output   string       `json:"output"`
+	// not every control of the window is listed
+	Cut    bool   `json:"cut,omitempty"`
+	Output string `json:"output"`
 	// the pixels every box and pointer coordinate is in
 	Width  int `json:"width"`
 	Height int `json:"height"`
+	// where the window is in the picture, when the compositor says
+	Box []int `json:"box,omitempty"`
 	// the owner is using the mouse or keyboard right now
 	OwnerBusy bool `json:"ownerBusy,omitempty"`
-	shot      capture
+	// what typed text would reach in this window's terminals: open, secret or unknown
+	Typing string `json:"typing,omitempty"`
+	// a password card, a panel of the desktop or the lock screen takes no agent's input
+	Held bool `json:"held"`
+	// tells one clipboard from another; only when asked for
+	Clip string `json:"clip,omitempty"`
+	shot capture
 }
 
 func lookAtDesktop(ctx context.Context, client *wm.Client, windowID string, picture, settle bool) (deskLook, error) {
@@ -83,6 +93,15 @@ func lookAtDesktop(ctx context.Context, client *wm.Client, windowID string, pict
 	if target != nil {
 		out.Window = target.ID
 		place(ctx, target, state)
+		out.Typing = typingInto(target.Pid)
+		if target.Placed {
+			scaled := func(v int) int { return int(math.Round(float64(v) * shot.Scale)) }
+			shot.Window = []int{scaled(target.X - shot.X), scaled(target.Y - shot.Y), scaled(target.Width), scaled(target.Height)}
+			out.Box = shot.Window
+			if err := saveCapture(shot); err != nil {
+				return deskLook{}, err
+			}
+		}
 		snap, err := readWindow(ctx, *target)
 		if err != nil {
 			snap.Note = err.Error()
@@ -90,8 +109,9 @@ func lookAtDesktop(ctx context.Context, client *wm.Client, windowID string, pict
 		if len(snap.Elements) > 0 && !onlyFrame(snap.Elements, out.Windows, target.ID) {
 			out.Controls = snap.Elements
 		}
-		out.Note = snap.Note
+		out.Note, out.Cut = snap.Note, snap.cut
 	}
+	out.Held = secureOpen()
 	if picture || target != nil && len(out.Controls) == 0 {
 		if err := shoot(ctx, shot); err != nil {
 			return deskLook{}, err
@@ -167,6 +187,9 @@ func lookTool(ctx context.Context, args map[string]any) ([]map[string]any, error
 	if err != nil {
 		return nil, err
 	}
+	if clip, _ := args["clipboard"].(bool); clip {
+		seen.Clip = clipboardSum(ctx)
+	}
 	body, err := json.Marshal(seen)
 	if err != nil {
 		return nil, err
@@ -197,15 +220,62 @@ func wordsOnShot(ctx context.Context) ([]uiElement, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	tsv, err := exec.CommandContext(ctx, "tesseract", shot.Path, "stdout", "--psm", "11", "tsv").Output()
+	lines, err := sureLines(ctx, shot.Path)
 	if err != nil {
 		return nil, err
 	}
 	words := []uiElement{}
-	for _, line := range screenLines(tsv) {
-		words = append(words, uiElement{Role: "screen text", Name: line.text, Box: line.box})
+	for _, line := range lines {
+		words = append(words, uiElement{Role: "screen text", Name: line.text, Box: line.box, Outside: outside(line.box, shot.Window)})
 	}
 	return words, nil
+}
+
+// sureLines reads a picture twice, at twice its size: plainly, and with a
+// threshold for each spot, which finds the grey "Password" in a dark field and
+// a lone prompt in a black terminal.
+func sureLines(ctx context.Context, path string) ([]screenLine, error) {
+	big := path + ".2x.pgm"
+	if err := doubled(path, big); err != nil {
+		return nil, err
+	}
+	defer os.Remove(big)
+	read := func(method string) ([]screenLine, error) {
+		tsv, err := exec.CommandContext(ctx, "tesseract", big, "stdout", "--psm", "11", "-c", "thresholding_method="+method, "tsv").Output()
+		return screenLines(tsv), err
+	}
+	var spots []screenLine
+	done := make(chan struct{})
+	go func() { defer close(done); spots, _ = read("2") }()
+	lines, err := read("0")
+	<-done
+	if err != nil {
+		return nil, err
+	}
+	plain := lines
+	for _, line := range spots {
+		if !slices.ContainsFunc(plain, func(had screenLine) bool { return overlap(had.box, line.box) }) {
+			lines = append(lines, line)
+		}
+	}
+	for i, line := range lines {
+		b := line.box
+		lines[i].box = []int{b[0] / 2, b[1] / 2, (b[2] + 1) / 2, (b[3] + 1) / 2}
+	}
+	return lines, nil
+}
+
+func overlap(a, b []int) bool {
+	return a[0] < b[0]+b[2] && b[0] < a[0]+a[2] && a[1] < b[1]+b[3] && b[1] < a[1]+a[3]
+}
+
+// outside says a word's middle is not in the window. With no window known every word counts.
+func outside(word, window []int) bool {
+	if window == nil {
+		return false
+	}
+	x, y := word[0]+word[2]/2, word[1]+word[3]/2
+	return x < window[0] || y < window[1] || x >= window[0]+window[2] || y >= window[1]+window[3]
 }
 
 // frameFor is the mapping between an output and a picture of it whose long

@@ -116,7 +116,8 @@ Item {
         var text = Number.isInteger(n) ? String(n) : n.toFixed(digits).replace(/0+$/, "").replace(/\.$/, "");
         if (!root.row.unit)
             return text;
-        return root.row.unit === "%" ? text + "%" : text + " " + root.row.unit;
+        return root.row.unit === "%" ? text + "%"
+            : text + " " + (root.row.unit === "chars" ? I18n.tr("chars") : root.row.unit);
     }
 
     Loader {
@@ -206,7 +207,10 @@ Item {
         id: segmentedControl
         Segmented {
             id: seg
-            width: Math.min(implicitWidth, Math.max(root.maxWidth, root.room * 0.55))
+            // words that do not fit beside the row's text take a line of their own
+            readonly property real cap: Math.max(root.maxWidth, root.room * 0.55)
+            readonly property bool wide: implicitWidth > cap
+            width: Math.min(implicitWidth, cap)
             model: root.optionLabels()
             accessibleName: I18n.tr(root.row.label)
             onActivated: index => root.commit(root.row.options[index].value)
