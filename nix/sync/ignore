@@ -8,5 +8,9 @@
 !ryoku/hub/backend/assets/
 !ryoku/cli/internal/agentdesktop/guide.md
 !ryoku/hub/backend/studioguide/
+# An upstream unit test checks the Settings pages these name against the shipped registry.
+!docs/i18n.md
+!docs/plugins.md
+!ryoku/hyprland/plugins/keysounds/README.md
 # First-party apps live upstream under apps/; the port builds them from their own repos.
 apps/

@@ -7,8 +7,8 @@ on:
 permissions:
   contents: read
 
-# Bot pushes made with GITHUB_TOKEN do not trigger pull_request workflows. The
-# sync workflow checks clean bot commits; this workflow covers maintainer pushes.
+# GitHub holds pull_request runs on bot commits for approval. The sync workflow
+# checks clean bot commits itself; this workflow covers maintainer pushes.
 jobs:
   sync-test:
     name: Test upstream sync in local repositories

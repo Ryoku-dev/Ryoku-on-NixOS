@@ -50,6 +50,8 @@ FIRSTBOOT = {
     "ryoku-firstboot-qml-imports",
 }
 FIRSTBOOT_WORKFLOW = ".github/workflows/nix-firstboot.yml"
+# Source tests that a bot sync must pass, because they run on main after a merge.
+SOURCE_WORKFLOWS = {"shellcheck", "shell-unit-tests", "go-unit-tests", "shell-ipc-parity", "qmllint", "delivery-check"}
 WORKFLOWS = [".github/workflows/nix-cache.yml", ".github/workflows/nix-iso.yml"]
 
 
@@ -80,7 +82,7 @@ class CiCoverageTests(unittest.TestCase):
 
     def test_idle_schedule_skips_checkout_and_nix(self):
         publish = (ROOT / ".github/workflows/sync-ryoku.yml").read_text().split("\n  checks:\n", 1)[0]
-        self.assertIn("if: github.event_name == 'schedule'", publish)
+        self.assertIn("if: github.event_name != 'workflow_dispatch'", publish)
         self.assertIn("statuses: read", publish)
         for step in ("Checkout", "Install Nix for the desktop lock", "Sync Ryoku"):
             body = publish.split(f"- name: {step}\n", 1)[1].split("- name:", 1)[0]
@@ -93,6 +95,22 @@ class CiCoverageTests(unittest.TestCase):
         self.assertIn("    if: needs.sync.outputs.check_head != ''", checks.split("    steps:", 1)[0])
         self.assertIn("ref: ${{ needs.sync.outputs.check_head }}", checks)
         self.assertIn("persist-credentials: false", checks)
+
+    def test_sync_status_covers_the_source_tests(self):
+        text = (ROOT / ".github/workflows/sync-ryoku.yml").read_text()
+        report = text.split("\n  report:\n", 1)[1]
+        needs = set(re.search(r"needs: \[(.+)\]", report).group(1).split(", "))
+        self.assertEqual(needs, {"sync", "checks", *SOURCE_WORKFLOWS})
+        for name in SOURCE_WORKFLOWS:
+            with self.subTest(name=name):
+                job = text.split(f"\n  {name}:\n", 1)[1].split("uses:", 1)
+                self.assertIn("if: needs.sync.outputs.check_head != ''", job[0])
+                self.assertTrue(job[1].startswith(f" ./.github/workflows/{name}.yml\n    with:\n"
+                                                  "      ref: ${{ needs.sync.outputs.check_head }}\n"))
+                called = (ROOT / f".github/workflows/{name}.yml").read_text()
+                self.assertIn("\n  workflow_call:\n", called)
+                # Without this the suite tests main and reports it as the sync.
+                self.assertEqual(called.count("uses: actions/checkout@"), called.count("ref: ${{ inputs.ref }}"))
 
     def test_card_studio_runner_setup(self):
         for path in WORKFLOWS + [".github/workflows/sync-ryoku.yml", ".github/workflows/sync-pr.yml"]:

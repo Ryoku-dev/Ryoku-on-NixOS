@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Shared source fallback for ryoku-sync. Pin-only updates bypass the merge.
+# ryoku-sync sources this file and assigns the globals it reads.
+# shellcheck disable=SC2154
 
 # The same parent directories are queried for many additions in a sync.
 declare -A path_cache=()
@@ -172,7 +174,7 @@ merge_catalog() {
   GIT_INDEX_FILE=$index git update-index --add --cacheinfo "100644,$blob,$path"
 }
 
-# Populate the temporary index and the conflict/ignored/stale report arrays.
+# Populate the temporary index and the conflict/ignored/stale/replaced report arrays.
 merge_shared_sources() {
   local merge_output merge_status merged_tree path
   local -a merge_records initial_conflicts omitted=() batch
@@ -235,11 +237,17 @@ merge_shared_sources() {
   for ((offset = 0; offset < ${#omitted[@]}; offset += 128)); do
     remove_index_paths "$index" "${omitted[@]:offset:128}"
   done
+  replaced_edits=()
   while IFS= read -r -d '' path; do
     is_fork_owned "$path" && continue
     is_ignored "$path" && continue
     if is_upstream_wins "$path" && path_exists "$merge_base" "$path" \
       && path_exists "$ours" "$path"; then
+      # Taking upstream's copy discards the port's edit, so the report names it.
+      if [[ -z ${STALE_COPY_SET["$path"]-} && $(git rev-parse "$ours:$path") != \
+        "$(git rev-parse -q --verify "$target:$path" || true)" ]]; then
+        replaced_edits+=("$path")
+      fi
       set_index_file "$index" "$target" "$path"
     fi
   done < <(git diff-tree --no-commit-id --name-only -r -z "$merge_base" "$ours")

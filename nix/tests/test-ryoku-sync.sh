@@ -210,6 +210,7 @@ mkdir -p "$upstream/${catalog%/*}" "$upstream/${oni%/*}"
 echo '{"a":"base","b":"base","drop":"gone"}' >"$upstream/$catalog"
 cp "$upstream/$catalog" "$upstream/$locale"
 echo original >"$upstream/$oni"
+printf '%s\n' 1 2 3 4 5 6 7 8 >"$upstream/carried.txt"
 commit_all "$upstream" 'feat: initial upstream history'
 git -C "$upstream" rm -q retired.txt
 printf 'current upstream copy\n' >"$upstream/stale-copy.txt"
@@ -230,6 +231,7 @@ printf '{"root":"root","nodes":{"root":{"inputs":{"ryokuHyperion":"ryokuHyperion
 printf 'fork workflow\n' >"$fork_seed/.github/workflow.yml"
 echo nixos >"$fork_seed/.githooks/pre-push"
 printf 'fork only\n' >"$fork_seed/fork.txt"
+sed -i '1s/.*/port one/' "$fork_seed/carried.txt"
 mkdir -p "$fork_seed/docs/readme/assets" "$fork_seed/tests"
 echo showcase > "$fork_seed/docs/readme/assets/hero.png"
 echo installer > "$fork_seed/nix/installer.sh"
@@ -269,6 +271,7 @@ printf '1.1.0\n' >"$upstream/VERSION"
 printf 'Upstream next\n' >"$upstream/CODENAME"
 printf 'new upstream changelog\n' >"$upstream/CHANGELOG.md"
 printf 'upstream changed\n' >"$upstream/shared.txt"
+sed -i '8s/.*/upstream eight/' "$upstream/carried.txt"
 printf 'upstream changed deleted file\n' >"$upstream/remove-me.txt"
 printf 'upstream nix changed\n' >"$upstream/nix/upstream.txt"
 printf 'upstream flake changed\n' >"$upstream/flake.nix"
@@ -348,6 +351,9 @@ assert_eq "$(git -C "$runner" rev-parse "$clean_sync:$catalog")" "$(git -C "$run
 body=$(<"$gh_state/unstable.body")
 [[ $body == *'Review first'*"$catalog"*"$locale"* ]] || fail 'missing port-specific review paths'
 [[ $body != *'`shared.txt`'* ]] || fail 'verbatim import in review list'
+[[ $body == *"1 files keep the port's edits unchanged"*'`carried.txt`'* ]] || fail 'unchanged port edit not set apart from the review list'
+assert_eq $'port one\n2\n3\n4\n5\n6\n7\nupstream eight' "$(git -C "$runner" show "$clean_sync:carried.txt")" 'both edits to one file'
+[[ $body != *'Port edits this sync replaces'* ]] || fail 'reported a port edit that was not replaced'
 [[ $(<"$root/summary") == *'#17'* ]] || fail 'missing workflow summary'
 git -C "$runner" show "$clean_sync:$catalog" | jq -e '. == {a:"port", b:"upstream", new:""}' >/dev/null || fail 'catalog merge lost edits'
 assert_file_at "$runner" "$clean_sync" shared.txt 'upstream changed'
@@ -422,6 +428,32 @@ done
 rm "$gh_state/statuses"
 assert_eq "$clean_sync" "$(git --git-dir="$fork_bare" rev-parse refs/heads/sync/unstable)" 'retry replaced bot branch'
 
+# A running check finishes before a newer target replaces it, unless a
+# maintainer asks. A finished or stuck check does not hold the sync back.
+printf 'mid-check\n' >"$upstream/mid-check.txt"
+commit_all "$upstream" 'feat: land during a check run'
+write_checked "$(git -C "$upstream" rev-parse HEAD)"
+fresh=$(jq -nc '[{context:"ryoku-sync/checks",state:"pending",created_at:(now|todate)}]')
+printf '%s\n' "$fresh" >"$gh_state/statuses"
+GITHUB_EVENT_NAME=schedule run_sync unstable --publish
+[[ $(<"$output") == *'still being checked'* ]] || fail 'missing deferral notice'
+if grep -q '^check_head=' "$root/outputs"; then fail 'deferred sync scheduled checks'; fi
+assert_eq "$clean_sync" "$(git --git-dir="$fork_bare" rev-parse refs/heads/sync/unstable)" 'interrupted a running check'
+GITHUB_EVENT_NAME=workflow_dispatch run_sync unstable --publish
+manual_sync=$(git --git-dir="$fork_bare" rev-parse refs/heads/sync/unstable)
+[[ $manual_sync != "$clean_sync" ]] || fail 'manual run did not replace the checked commit'
+for state in success stale; do
+  printf '%s\n' "$state" >>"$upstream/mid-check.txt"
+  commit_all "$upstream" "feat: after a $state check"
+  write_checked "$(git -C "$upstream" rev-parse HEAD)"
+  jq --arg state "$state" 'if $state == "stale" then .[0].created_at="2020-01-01T00:00:00Z" else .[0].state=$state end' \
+    <<<"$fresh" >"$gh_state/statuses"
+  GITHUB_EVENT_NAME=schedule run_sync unstable --publish
+  grep -q '^check_head=' "$root/outputs" || fail "a $state check blocked the next sync"
+done
+rm "$gh_state/statuses"
+clean_sync=$(git --git-dir="$fork_bare" rev-parse refs/heads/sync/unstable)
+
 # A real content conflict remains marked in the generated commit and is listed.
 git -C "$fork_seed" switch -q main
 printf 'fork conflict\n' >"$fork_seed/conflict.txt"
@@ -469,8 +501,10 @@ recovery_text=$(git -C "$runner" show "$conflict_sync:installation/recovery/keep
   || fail 'upstream-wins exception did not stay conflicted'
 [[ $(<"$output") == *'installation/recovery/keep.txt'* ]] \
   || fail 'upstream-wins exception path not listed'
-[[ $(<"$output") != *'installation/stale.txt'* ]] \
+[[ $(sed -n '/^Conflicts/,$p' "$output") != *'installation/stale.txt'* ]] \
   || fail 'upstream-wins path remained conflicted'
+[[ $(<"$gh_state/unstable.body") == *'Port edits this sync replaces'*'`installation/stale.txt`'* ]] \
+  || fail 'dropped port edit not reported'
 [[ $(<"$output") != *'component/CHANGELOG.md'* ]] \
   || fail 'ignored Markdown path remained conflicted'
 conflict_body=$(<"$gh_state/unstable.body")

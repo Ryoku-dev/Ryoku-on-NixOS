@@ -438,8 +438,9 @@ the conventions of the host platform.
 
 ## Syncing with Ryoku
 
-The NixOS port ships one rolling branch, `main`. Every 20 minutes, **Sync Ryoku**
-checks the latest successful Testing gate on upstream `unstable-dev`. The bot
+The NixOS port ships one rolling branch, `main`. Several times a day, and
+after each merged sync, **Sync Ryoku** checks the latest successful Testing gate
+on upstream `unstable-dev`. The bot
 opens or refreshes a single `sync/unstable` pull request against NixOS `main`.
 A maintainer reviews and merges it. The cache workflow then builds the system
 closure for users running `ryoku update`.
@@ -510,15 +511,16 @@ Merging a sync:
 
 - Start with the **What to do** line at the top of the pull request. It says
   whether the sync is ready for checks or needs a maintainer's decision.
-  **Review first** highlights changed shared files that still differ from
-  upstream, separate from the pin and port-owned packaging.
+  **Review first** lists only the files where the merge altered the port's own
+  edits. **Port edits this sync replaces** lists edits it drops.
 - Conflicts appear under **Needs a decision**, one file at a time, with the
   marked line ranges and recent changes from Ryoku and the port. The same
   ranges have red marks in **Files changed**.
 - For a conflict, check out `sync/unstable`, fix every marked range, commit and
   push. The bot then leaves that branch alone.
 - Merge only when no markers remain and the Nix checks are green. Clean bot
-  syncs report `ryoku-sync/checks`; maintainer pushes report
+  syncs report `ryoku-sync/checks`, which includes the source tests, so
+  workflows waiting for approval can be ignored. Maintainer pushes report
   **Sync PR: no conflict markers left** and **Sync PR: Nix checks**.
 
 For a normal update, use **Actions > Sync Ryoku > Run workflow**. For local

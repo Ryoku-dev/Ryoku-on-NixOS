@@ -1,8 +1,15 @@
 name: Sync Ryoku
 
 on:
+  # GitHub delays or drops scheduled runs under load, most of all on the hour.
   schedule:
-    - cron: '*/20 * * * *'
+    - cron: '7,27,47 * * * *'
+  # Merging a sync, or changing its rules, starts the next one at once.
+  push:
+    branches:
+      - main
+    paths:
+      - 'nix/sync/**'
   workflow_dispatch:
     inputs:
       target_branch:
@@ -30,9 +37,9 @@ jobs:
     outputs:
       check_head: ${{ steps.sync.outputs.check_head }}
     steps:
-      - name: Compare scheduled tip before fetching history
+      - name: Compare upstream tip before fetching history
         id: tip
-        if: github.event_name == 'schedule'
+        if: github.event_name != 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -64,6 +71,45 @@ jobs:
           TARGET_BRANCH: ${{ inputs.target_branch || 'main' }}
         run: nix/sync/ryoku-sync --publish --base-branch "$TARGET_BRANCH"
 
+  # GitHub holds pull_request runs on bot commits for approval, so run the same
+  # source tests here. Otherwise a sync can pass and then break them on main.
+  shellcheck:
+    needs: sync
+    if: needs.sync.outputs.check_head != ''
+    uses: ./.github/workflows/shellcheck.yml
+    with:
+      ref: ${{ needs.sync.outputs.check_head }}
+  shell-unit-tests:
+    needs: sync
+    if: needs.sync.outputs.check_head != ''
+    uses: ./.github/workflows/shell-unit-tests.yml
+    with:
+      ref: ${{ needs.sync.outputs.check_head }}
+  go-unit-tests:
+    needs: sync
+    if: needs.sync.outputs.check_head != ''
+    uses: ./.github/workflows/go-unit-tests.yml
+    with:
+      ref: ${{ needs.sync.outputs.check_head }}
+  shell-ipc-parity:
+    needs: sync
+    if: needs.sync.outputs.check_head != ''
+    uses: ./.github/workflows/shell-ipc-parity.yml
+    with:
+      ref: ${{ needs.sync.outputs.check_head }}
+  qmllint:
+    needs: sync
+    if: needs.sync.outputs.check_head != ''
+    uses: ./.github/workflows/qmllint.yml
+    with:
+      ref: ${{ needs.sync.outputs.check_head }}
+  delivery-check:
+    needs: sync
+    if: needs.sync.outputs.check_head != ''
+    uses: ./.github/workflows/delivery-check.yml
+    with:
+      ref: ${{ needs.sync.outputs.check_head }}
+
   checks:
     name: Check unstable sync
     needs: sync
@@ -87,7 +133,7 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent --method POST \
             -f state=pending -f context=ryoku-sync/checks \
-            -f description='Checking Hyperion and NixOS' -f target_url="$RUN_URL"
+            -f description='Checking Hyperion, NixOS and source tests' -f target_url="$RUN_URL"
 
       - name: Checkout sync commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -109,17 +155,29 @@ jobs:
       - name: Run NixOS checks
         run: nix/sync/run-checks
 
-      - name: Publish check status
-        if: always()
+  report:
+    name: Publish check status
+    needs: [sync, checks, shellcheck, shell-unit-tests, go-unit-tests, shell-ipc-parity, qmllint, delivery-check]
+    if: always() && needs.sync.outputs.check_head != ''
+    permissions:
+      statuses: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Combine results
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          JOB_STATUS: ${{ job.status }}
+          HEAD_SHA: ${{ needs.sync.outputs.check_head }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          case "$JOB_STATUS" in
-            success) state=success; description='Nix checks passed' ;;
-            cancelled) state=error; description='Checks interrupted' ;;
-            *) state=failure; description='Nix checks failed' ;;
-          esac
+          # An interrupted job is retried by a later sync run, a failed one is not.
+          named() { jq -r "[to_entries[] | select($1) | .key] | join(\", \")" <<<"$NEEDS"; }
+          failed=$(named '.value.result == "failure"')
+          stopped=$(named '.value.result != "success"')
+          if [[ -n $failed ]]; then state=failure; description="Failed: $failed"
+          elif [[ -n $stopped ]]; then state=error; description="Interrupted: $stopped"
+          else state=success; description='Nix checks and source tests passed'; fi
           gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent --method POST \
             -f state="$state" -f context=ryoku-sync/checks \
-            -f description="$description" -f target_url="$RUN_URL"
+            -f description="${description:0:140}" -f target_url="$RUN_URL"

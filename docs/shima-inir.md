@@ -10,7 +10,7 @@ or import upstream's NixOS/Home Manager services.
 
 This is a working feature integration, not a completed parity release. Install or
 update the optional runtime through RyoStore's Shima subshell listing
-(`ryostore install barstyles iris`), then select Shima in Hub. No manual feature
+(`ryostore install subshells iris`), then select Shima in Hub. No manual feature
 flag or independently enabled service is required. Declarative provisioning is
 also available with `programs.ryoku.shima.enable = true;`.
 

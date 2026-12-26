@@ -30,6 +30,12 @@ on:
         options:
           - changed
           - all
+  # Sync Ryoku calls this for bot commits, which get no pull_request runs.
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -43,6 +49,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.ref }}
           fetch-depth: 0
 
       # bounded + retried: a stalled apt mirror held this step for over an hour.

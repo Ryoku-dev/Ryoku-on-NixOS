@@ -7,6 +7,8 @@ system/extras/
 !system/extras/ryoku-cmd-present
 docs/
 tests/
+# Sources a void/ tree the port does not carry, so ShellCheck needs the port's notes.
+!tests/install-void-online.sh
 !tests/controllers.sh
 !tests/gpu-mux.sh
 !tests/gpu-pin-policy.sh

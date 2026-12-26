@@ -39,6 +39,12 @@ on:
         options:
           - changed
           - all
+  # Sync Ryoku calls this for bot commits, which get no pull_request runs.
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -52,6 +58,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.ref }}
           fetch-depth: 0
 
       # Bounded, retried, and not at the mercy of a mirror: this step sat on a
@@ -116,6 +123,9 @@ jobs:
 
           if [[ $scope == "all" ]]; then
             git ls-files -z | collect_from_git_stream
+          elif [[ -n "${{ inputs.ref }}" ]]; then
+            # A called run lints the one sync commit, whatever triggered the caller.
+            git diff --name-only --diff-filter=ACM -z HEAD~1 HEAD | collect_from_git_stream
           elif [[ $GITHUB_EVENT_NAME == "pull_request" ]]; then
             git diff --name-only --diff-filter=ACM -z \
               "${{ github.event.pull_request.base.sha }}" \

@@ -284,7 +284,7 @@ ten times, 800 ms apart, to ride out an update's plugin swap; if it still fails,
 `BarProducts.markBroken` records it and every monitor degrades to the Sumi rail
 instead of an empty frame, until the user picks a style again.
 
-Ryoku Settings > Displays can suppress the active bar on any output. Sumi releases
+Ryoku Settings > Devices > Displays can suppress the active bar on any output. Sumi releases
 its rail reserve there, normal folder styles are not instantiated there, and QS
 Bar filters that output from its shared multi-monitor bar model. The primary
 output still hosts QS Bar and any frame-family style (`BarProducts.isFrameFamily`,

@@ -331,6 +331,23 @@ skip_unchanged_pr() {
   fi
 }
 
+# Upstream can pass its gate several times during one of our check runs. Let a
+# running check finish instead of restarting it for every new target. A manual
+# run is an explicit request and replaces it.
+defer_to_running_checks() {
+  local running
+  [[ $mode == publish && -n $open_pr_number && ${GITHUB_EVENT_NAME:-} != workflow_dispatch ]] || return 0
+  running=$("$gh_command" api "repos/$repository/commits/$expected_old/statuses?per_page=100" | jq -r '
+    map(select(.context == "ryoku-sync/checks")) |
+    length > 0 and .[0].state == "pending" and (now - (.[0].created_at | fromdateiso8601)) <= 9000') \
+    || die "could not verify check status for $expected_old"
+  [[ $running == true ]] || return 0
+  printf 'PR #%s is still being checked. Ryoku %s follows on a later run.\n' "$open_pr_number" "$target"
+  emit_output created false
+  emit_output conflicts 0
+  exit 0
+}
+
 # shellcheck source=nix/sync/lib-source.sh
 source "$script_dir/lib-source.sh"
 
@@ -358,19 +375,26 @@ stage_desktop() {
 }
 
 # Compare final blobs and modes, not just the names that changed on each side.
-# An upstream deletion or verbatim import needs no port-specific reconciliation.
+# An upstream deletion or verbatim import needs no port-specific reconciliation,
+# and neither does a port edit that came through the merge line for line.
 collect_review_paths() {
-  local path
+  local path state
   local -A different=()
   git diff-tree --no-commit-id --no-renames --name-only -r -z "$target" "$sync_commit" >"$tmp_dir/different"
   while IFS= read -r -d '' path; do
     different["$path"]=1
   done <"$tmp_dir/different"
-  review_paths=()
+  : >"$tmp_dir/port-edited"
   for path in "${changed_paths[@]}"; do
     [[ ${different[$path]-} ]] || continue
-    is_fork_owned "$path" || review_paths+=("$path")
+    is_fork_owned "$path" || printf '%s\0' "$path" >>"$tmp_dir/port-edited"
   done
+  python3 "$script_dir/port-edits.py" "$merge_base" "$ours" "$target" "$sync_commit" \
+    <"$tmp_dir/port-edited" >"$tmp_dir/port-edit-states"
+  review_paths=() carried_paths=()
+  while IFS=$'\t' read -r -d '' state path; do
+    if [[ $state == carried ]]; then carried_paths+=("$path"); else review_paths+=("$path"); fi
+  done <"$tmp_dir/port-edit-states"
 }
 
 collect_notes() {
@@ -506,7 +530,7 @@ build_pr_body_variant() {
     pr_body="**What to do:** ${#conflicts[@]} files need a decision (listed below). Fix them on this branch, push, merge once the Sync PR checks are green."
     check_text="Blocked until the files under Needs a decision are fixed."
   else
-    pr_body='**What to do:** merge once the ryoku-sync/checks status is green.'
+    pr_body='**What to do:** merge once the ryoku-sync/checks status is green. It covers the Nix checks and the source tests, so workflows waiting for approval can be left alone.'
     check_text="See ryoku-sync/checks on this commit."
   fi
   pr_body+=$(printf '\n\nSyncs Ryoku `%s...%s`.\n\nUpstream: https://github.com/%s/compare/%s...%s\n' \
@@ -518,13 +542,33 @@ build_pr_body_variant() {
   fi
   if ((${#review_paths[@]} && ! ${#conflicts[@]})); then
     pr_body+=$'\n### Review first\n\n'
-    pr_body+="${#review_paths[@]} changed shared paths differ from upstream after merging. Check these alongside the pin and package changes."$'\n'
+    pr_body+="The merge changed the port's edits in these ${#review_paths[@]} files. Check them alongside the pin and package changes."$'\n'
     for path in "${review_paths[@]:0:30}"; do
       pr_body+="- \`$path\`"$'\n'
     done
     if ((${#review_paths[@]} > 30)); then
       pr_body+="… and $((${#review_paths[@]} - 30)) more in Files changed."$'\n'
     fi
+  fi
+  if ((${#replaced_edits[@]})); then
+    pr_body+=$'\n### Port edits this sync replaces\n\n'
+    pr_body+='These files follow upstream (`nix/sync/upstream-wins`), so the port'"'"'s edits to them are dropped. To keep one, add a `!path` rule there:'$'\n'
+    for path in "${replaced_edits[@]:0:30}"; do
+      pr_body+="- \`$path\`"$'\n'
+    done
+    if ((${#replaced_edits[@]} > 30)); then
+      pr_body+="… and $((${#replaced_edits[@]} - 30)) more in Files changed."$'\n'
+    fi
+  fi
+  if ((${#carried_paths[@]})); then
+    pr_body+=$'\n<details><summary>'"${#carried_paths[@]} files keep the port's edits unchanged</summary>"$'\n\n'
+    for path in "${carried_paths[@]:0:100}"; do
+      pr_body+="- \`$path\`"$'\n'
+    done
+    if ((${#carried_paths[@]} > 100)); then
+      pr_body+="… and $((${#carried_paths[@]} - 100)) more."$'\n'
+    fi
+    pr_body+=$'\n</details>\n'
   fi
   pr_body+=$'\nRun `nix/sync/ryoku-sync --preflight` on this branch to check the version and patches.\n'
   if ((${#conflicts[@]})); then
@@ -783,6 +827,7 @@ if ((protected)); then
   exit 0
 fi
 skip_unchanged_pr "$target"
+defer_to_running_checks
 
 git merge-base --is-ancestor "$merge_base" "$target" || die "upstream history diverged from $merge_base"
 lock_desktop
@@ -792,7 +837,7 @@ index="$tmp_dir/index"
 # Avoid both a repository merge and the history scan for stale local copies.
 if git diff --quiet "$merge_base" "$target" -- "${FORK_OWNED_PATHS[@]/#/:(exclude,literal)}"; then
   GIT_INDEX_FILE=$index git read-tree "$ours"
-  conflicts=() stale_copies=() ignored_paths=()
+  conflicts=() stale_copies=() ignored_paths=() replaced_edits=()
   strategy='Hyperion pin only'
 else
   strategy='Hyperion pin + shared source merge'
@@ -846,7 +891,11 @@ printf 'Target: %s\n' "$target"
 printf 'Tree: %s\n' "$final_tree"
 printf 'Commit: %s\n' "$sync_commit"
 printf 'Changed files: %d\n' "${#changed_paths[@]}"
-printf 'Changed shared paths differing from upstream: %d\n' "${#review_paths[@]}"
+printf 'Port edits carried over unchanged: %d\n' "${#carried_paths[@]}"
+printf 'Port edits to review: %d\n' "${#review_paths[@]}"
+for path in "${review_paths[@]}"; do printf '  %s\n' "$path"; done
+printf 'Port edits replaced by upstream: %d\n' "${#replaced_edits[@]}"
+for path in "${replaced_edits[@]}"; do printf '  %s\n' "$path"; done
 printf 'Stale copies refreshed: %d\n' "${#stale_copies[@]}"
 printf 'Removed by upstream: %d\n' "${#removed_paths[@]}"
 printf 'Upstream changes to port-owned files: %d\n' "${#owned_upstream_changes[@]}"
@@ -906,7 +955,7 @@ else
 fi
 gh_label_pr "$pr_number"
 if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
-  printf '### Sync PR #%s · %s\n\n%d changed files · %d shared paths differ from upstream · %d conflicts.\n' \
+  printf '### Sync PR #%s · %s\n\n%d changed files · %d port edits to review · %d conflicts.\n' \
     "$pr_number" "$strategy" "${#changed_paths[@]}" "${#review_paths[@]}" "${#conflicts[@]}" >>"$GITHUB_STEP_SUMMARY"
 fi
 if ((${#conflicts[@]} == 0)); then

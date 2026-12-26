@@ -51,11 +51,25 @@ replaced by `-` in the sync branch name. The scheduled run continues to target
 gate has passed. If only automated release bumps follow that commit, it takes
 the tip. See [local sync commands](nixos.md#syncing-with-ryoku).
 
-Scheduled runs compare the upstream tip with the marker on `main` before
-checking out history or installing Nix. This is a skip-only optimization: it
-never selects a new revision. Only clean, published heads enter the check queue.
-A poll with no work cannot cancel a build, and different targets have separate
-queues. The bot marks the exact commit pending and links to the Actions run.
+The schedule asks for a run every 20 minutes, but GitHub delays or drops many of
+them, so gaps of several hours are normal. Merging a sync, or changing anything
+in `nix/sync/`, also starts a run. Scheduled and merge-triggered runs compare
+the upstream tip with the marker on `main` before checking out history or
+installing Nix. This is a skip-only optimization: it never selects a new
+revision. Only clean, published heads enter the check queue. A poll with no work
+cannot cancel a build, and different targets have separate queues.
+
+Upstream often passes its gate several times during one of our check runs. An
+automatic run lets a running check finish and picks up the newer commit later.
+**Run workflow** replaces it immediately.
+
+GitHub holds `pull_request` workflows on bot commits for approval. There is no
+need to approve them. **Sync Ryoku** runs the Nix checks and calls ShellCheck,
+the shell unit tests, Go unit tests, IPC parity, QML lint and the delivery check
+on the exact sync commit. The one `ryoku-sync/checks` status covers them all and
+names the jobs that failed. To add a source test, give its workflow a
+`workflow_call` trigger with a `ref` input, call it from `sync-ryoku.yml`, list
+it in the `report` job and in `nix/tests/test-ci-check-coverage.py`.
 
 ### Diagnosing a blocked sync
 
@@ -84,10 +98,19 @@ queues. The bot marks the exact commit pending and links to the Actions run.
 A preview prints a local commit ID for inspection (`git show --stat <id>`).
 It does not create a branch. Add `--preflight` to test that candidate, or
 `--verbose` for the full proposed PR. The bot always prepares the report for
-publication. **Review first** compares final content and file modes against
-upstream. It lists up to 30 changed shared paths that still differ, excluding
-pin bookkeeping. Also check upstream edits to port-owned files and review
-runtime-sensitive changes even if imported verbatim.
+publication, and sorts the port's edits to changed shared files into three
+groups:
+
+- **Review first:** the merge altered the port's edit, or Git cannot show it as
+  text. Read these.
+- **Port edits this sync replaces:** the path is in `nix/sync/upstream-wins`, so
+  the edit is dropped. Add a `!path` rule there to keep it.
+- **Keep the port's edits unchanged:** the same lines are added and removed on
+  top of the new upstream file. Upstream may still have changed code around
+  them, which is what the tests are for.
+
+Also check upstream edits to port-owned files and review runtime-sensitive
+changes even if imported verbatim.
 
 The standalone Oni page, schema, guidance and their tests are port-owned as a
 unit. Upstream changes to those paths appear in the PR for review. For content
