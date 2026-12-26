@@ -1,7 +1,7 @@
 { pkgs }:
 
 let
-  version = "0.6.30";
+  version = "0.6.31";
 in
 pkgs.buildGoModule {
   pname = "ryomanager";
@@ -32,6 +32,8 @@ pkgs.buildGoModule {
   # Only the application needs moc and the embedded QML resources.
   overrideModAttrs = _: { preBuild = ""; };
   preBuild = ''
+    # updates.go embeds VERSION, which can lag behind the release tag.
+    echo '${version}' > VERSION
     make generate
   '';
 

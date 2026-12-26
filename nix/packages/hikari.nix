@@ -1,12 +1,36 @@
-{ pkgs, hikari }:
+{ pkgs }:
 
 let
   inherit (pkgs) lib;
+  version = "0.10.4";
+  src = pkgs.fetchFromGitHub {
+    owner = "Ryoku-dev";
+    repo = "hikari";
+    tag = "v${version}";
+    hash = "sha256-HvAfnwwq2f5ms1Cn8ut+4jD9r7SBtyvmAOM1hIHDSrA=";
+  };
+
+  # build.rs needs the Python rules next to the native crate.
+  filegraph = pkgs.rustPlatform.buildRustPackage rec {
+    pname = "amethyst-filegraph";
+    inherit src version;
+    cargoRoot = "internal/mods/backend/native/amethyst_filegraph";
+    buildAndTestSubdir = cargoRoot;
+    cargoHash = "sha256-PGyUuwwU44/0lHfHEipgi5TxGyXbdDPar/mDqHLFsgM=";
+    nativeBuildInputs = [ pkgs.python3 ];
+    installPhase = ''
+      install -Dm755 target/*/release/libamethyst_filegraph.so "$out/lib/amethyst_filegraph.abi3.so"
+    '';
+  };
+  modPython = pkgs.python3.withPackages (ps: with ps; [
+    py7zr pillow lz4 zstandard requests pyyaml keyring jeepney msgpack bsdiff4
+    cryptography secretstorage certifi xxhash
+  ]);
 in
 pkgs.buildGo127Module {
   pname = "hikari";
-  inherit (hikari.packages.${pkgs.stdenv.hostPlatform.system}.hikari) version;
-  src = hikari.outPath;
+  inherit src version;
+  passthru.cargoDeps = filegraph.cargoDeps;
   vendorHash = null;
   subPackages = [ "cmd/hikari" "cmd/hikarid" ];
 
@@ -34,8 +58,23 @@ pkgs.buildGo127Module {
     # wrapQtApp/makeCWrapper exports NIXPKGS_QT6_QML_IMPORT_PATH, but Qt6 reads QML2_IMPORT_PATH.
     wrapQtApp "$out/bin/hikari-ui" \
       --prefix QML2_IMPORT_PATH : "${pkgs.qt6.qtdeclarative}/lib/qt-6/qml"
-    wrapProgram "$out/bin/hikarid" --prefix PATH : ${lib.makeBinPath [ pkgs.python3 ]}
+    wrapProgram "$out/bin/hikarid" --prefix PATH : ${lib.makeBinPath [ modPython ]} \
+      --set-default HIKARI_FILEGRAPH "${filegraph}/lib/amethyst_filegraph.abi3.so"
     wrapProgram "$out/bin/hikari-app" --prefix PATH : ${lib.makeBinPath [ pkgs.coreutils pkgs.systemd pkgs.procps pkgs.util-linux ]}
+  '';
+
+  doInstallCheck = true;
+  installCheckPhase = ''
+    export HOME="$TMPDIR" HIKARI_BACKEND_SRC="$PWD/internal/mods/backend/src"
+    export HIKARI_BACKEND_EXT="${filegraph}/lib/amethyst_filegraph.abi3.so"
+    ${modPython}/bin/python3 -B - <<'PY'
+    import runpy
+    bridge = runpy.run_path('internal/mods/bridge/modbridge.py')
+    report = bridge['cmd_doctor']({})
+    assert report['available'], report
+    from Utils.filegraph.native import require_native
+    require_native()
+    PY
   '';
 
   meta = {

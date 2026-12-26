@@ -15,10 +15,6 @@
       url = "github:Ryoku-dev/ryoku/7561099c2c518c8796adaad7f321ff2bd993d270";
       flake = false;
     };
-    hikari = {
-      url = "github:Ryoku-dev/hikari/696c8f2737548fcfa5b767411cef912fdc73e54b";
-      inputs.nixpkgs.follows = "ryokuHyperion/nixpkgs";
-    };
     ryofilesSrc = {
       url = "github:Ryoku-dev/ryofiles/e62f68c98e2737f91f293fc6cfc5f0458d76155f";
       flake = false;
@@ -67,7 +63,7 @@
     };
   };
 
-  outputs = { self, umbriel, umbrielRyokuSrc, ryokuUpstream, ryokuHyperion, hikari, ryofilesSrc, ryomarket, ryostoreUnified, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
+  outputs = { self, umbriel, umbrielRyokuSrc, ryokuUpstream, ryokuHyperion, ryofilesSrc, ryomarket, ryostoreUnified, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
     let
       version =
         builtins.replaceStrings
@@ -797,7 +793,7 @@ EOF
         ryomarket-hyperion = hyperionRyoMarket;
         ryostore-unified = hyperionRyoMarket;
         ryotunes = hyperionRyotunes;
-        hikari = import ./nix/packages/hikari.nix { inherit pkgs hikari; };
+        hikari = import ./nix/packages/hikari.nix { inherit pkgs; };
         ryofiles = import ./nix/packages/ryofiles.nix {
           pkgs = hyperionPkgs;
           inherit ryofilesSrc;

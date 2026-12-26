@@ -17,28 +17,6 @@
         "type": "github"
       }
     },
-    "hikari": {
-      "inputs": {
-        "nixpkgs": [
-          "ryokuHyperion",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1798083921,
-        "narHash": "sha256-HvAfnwwq2f5ms1Cn8ut+4jD9r7SBtyvmAOM1hIHDSrA=",
-        "owner": "Ryoku-dev",
-        "repo": "hikari",
-        "rev": "696c8f2737548fcfa5b767411cef912fdc73e54b",
-        "type": "github"
-      },
-      "original": {
-        "owner": "Ryoku-dev",
-        "repo": "hikari",
-        "rev": "696c8f2737548fcfa5b767411cef912fdc73e54b",
-        "type": "github"
-      }
-    },
     "hyprglassSrc": {
       "flake": false,
       "locked": {
@@ -159,7 +137,6 @@
     "root": {
       "inputs": {
         "bibataMaterialSrc": "bibataMaterialSrc",
-        "hikari": "hikari",
         "hyprglassSrc": "hyprglassSrc",
         "imgbordersSrc": "imgbordersSrc",
         "inirSrc": "inirSrc",
