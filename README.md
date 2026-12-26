@@ -237,8 +237,8 @@ Ryoku extends beyond the shell with a collection of independent applications and
       A fleet dashboard for virtual machines, SSH servers and remote consoles, packaged as an optional Hyperion application.
     </td>
     <td valign="top">
-      <h3>Rashin</h3>
-      Ryoku's assistant and terminal facing intelligence tools (also entirely optional).
+      <h3>Ryoni</h3>
+      Ryoku's AI assistant and coding workspace, with project chats and persistent bots (also entirely optional).
     </td>
   </tr>
 </table>
