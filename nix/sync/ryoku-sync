@@ -15,6 +15,12 @@ FORK_OWNED_PATHS=(
   docs/hyperion-testers.md
   docs/maintenance.md
   VERSION # Exclude from the merge; set explicitly from the selected commit below.
+  # NixOS supports standalone Oni without Ryoni. Keep its page, helpers and tests together.
+  ryoku/hub/quickshell/pages/OniHelper.qml
+  ryoku/hub/quickshell/pages/oni-helper-guidance.js
+  ryoku/hub/quickshell/pages/oni-helper-guidance.test.mjs
+  ryoku/hub/quickshell/schema/oni-helper.js
+  tests/oni-helper-page.py
   CODENAME
   CHANGELOG.md
   website
@@ -34,7 +40,9 @@ done
 
 lane=unstable
 base_branch=main
-dry_run=0
+mode=
+verbose=0
+revision=
 upstream="https://github.com/Ryoku-dev/ryoku.git"
 fork_remote="origin"
 upstream_repo="${RYOKU_UPSTREAM_REPO:-Ryoku-dev/ryoku}"
@@ -49,7 +57,14 @@ Usage: nix/sync/ryoku-sync [options]
 Options:
   --lane LANE          Only unstable is supported
   --base-branch NAME   Branch in Ryoku-on-NixOS to sync into (default: main)
-  --dry-run            Compute and print the result without pushing or changing GitHub
+  --status             Show local VERSION and verify the three revision records (offline)
+  --preflight          Verify the pinned version and test package patches without building the desktop
+  --check              Run the same checks as a clean sync PR
+  --apply              Stage the sync on a clean local HEAD, without committing or pushing
+  --rev SHA            Replay a specific upstream commit with --apply or --dry-run
+  --dry-run            Preview the remote base without publishing (default)
+  --verbose            Include the full generated pull request description
+  --publish            Push the guarded sync branch and open or refresh its PR
   --upstream URL       Ryoku git URL or local repository path
   --fork-remote NAME   Remote for Ryoku-on-NixOS (default: origin)
   -h, --help           Show this help
@@ -73,8 +88,16 @@ while (($#)); do
       base_branch=$2
       shift 2
       ;;
-    --dry-run)
-      dry_run=1
+    --verbose) verbose=1; shift ;;
+    --rev)
+      (($# >= 2)) || die "--rev needs a full commit SHA"
+      [[ $2 =~ ^[0-9a-f]{40}$ ]] || die "invalid revision"
+      revision=$2
+      shift 2
+      ;;
+    --publish|--status|--preflight|--check|--apply|--dry-run)
+      [[ -z $mode ]] || die "choose one operation"
+      mode=${1#--}
       shift
       ;;
     --upstream)
@@ -97,12 +120,41 @@ while (($#)); do
   esac
 done
 
+mode=${mode:-dry-run}
 [[ $lane == unstable ]] || die "--lane must be unstable"
 git check-ref-format --branch "$base_branch" >/dev/null \
   || die "invalid --base-branch: $base_branch"
 [[ $body_cap =~ ^[0-9]+$ ]] && ((body_cap > 0)) \
   || die "RYOKU_SYNC_BODY_CAP must be a positive integer"
 git rev-parse --git-dir >/dev/null 2>&1 || die "run this from a Ryoku-on-NixOS checkout"
+
+cd "$(git rev-parse --show-toplevel)"
+if [[ -n $revision && $mode != apply && $mode != dry-run ]]; then
+  die "--rev requires --apply or --dry-run"
+fi
+pin='^([[:space:]]*ryokuHyperion\.url = "github:Ryoku-dev/ryoku/)[0-9a-f]{40}(";)$'
+verify_pin() {
+  local dir=$1 rev=$2
+  local url
+  url=$(grep -E "$pin" "$dir/flake.nix") || die "missing ryokuHyperion URL"
+  [[ $url != *$'\n'* && $url == *"/$rev\";" ]] || die "expected one ryokuHyperion URL pinned to $rev"
+  jq -e --arg rev "$rev" '
+    .nodes[.nodes[.root].inputs.ryokuHyperion] |
+    [.original, .locked] | all(.type == "github" and .owner == "Ryoku-dev" and .repo == "ryoku" and .rev == $rev)
+  ' "$dir/flake.lock" >/dev/null || die "desktop lock does not match Ryoku $rev"
+}
+if [[ $mode == status || $mode == preflight ]]; then
+  current=$(<nix/sync/ryoku-commit)
+  [[ $current =~ ^[0-9a-f]{40}$ ]] || die "invalid upstream marker"
+  verify_pin . "$current"
+  printf 'Ryoku %s | Hyperion %s | marker, URL and lock agree\n' "$(<VERSION)" "$current"
+  if [[ $mode == preflight ]]; then
+    exec nix build --no-update-lock-file --no-link -L .#checks.x86_64-linux.ryoku-sync-preflight
+  fi
+  exit 0
+elif [[ $mode == check ]]; then
+  exec "$script_dir/run-checks"
+fi
 
 upstream_ref="refs/ryoku-sync/upstream/unstable-dev"
 fork_base_ref="refs/remotes/$fork_remote/$base_branch"
@@ -133,12 +185,17 @@ fetch_optional_fork_branch() {
 }
 
 fetch_upstream_branch() {
-  local source_ref="refs/heads/unstable-dev"
-  if ! git ls-remote --exit-code "$upstream" "$source_ref" >/dev/null 2>&1; then
+  local source_ref="refs/heads/unstable-dev" remote
+  if ! remote=$(git ls-remote --exit-code "$upstream" "$source_ref" 2>/dev/null); then
     source_ref="refs/remotes/origin/unstable-dev"
+    remote=$(git ls-remote --exit-code "$upstream" "$source_ref") || die "upstream has no unstable-dev branch"
   fi
-  git ls-remote --exit-code "$upstream" "$source_ref" >/dev/null 2>&1 \
-    || die "upstream has no unstable-dev branch or origin/unstable-dev remote ref"
+  if [[ -z $revision && ${remote%%$'\t'*} == "$merge_base" ]]; then
+    printf 'Ryoku already at upstream tip %s\n' "$merge_base"
+    emit_output created false
+    emit_output conflicts 0
+    exit 0
+  fi
   git fetch --quiet --no-tags "$upstream" "+$source_ref:$upstream_ref"
 }
 
@@ -217,179 +274,26 @@ sync_branch_is_reusable() {
   [[ $marker == "$branch_head" ]]
 }
 
-path_exists() {
-  local tree=$1 path=$2
-  git cat-file -e "$tree:$path" 2>/dev/null
-}
-
-is_fork_owned() {
-  local path=$1 owned
-  for owned in "${FORK_OWNED_PATHS[@]}"; do
-    if [[ $path == "$owned" || $path == "$owned/"* ]]; then
-      return 0
-    fi
-  done
-  return 1
-}
-# Rules files read like .gitignore: "dir/" covers everything below it, a rule
-# without "/" matches the file name, any other rule the whole path. Rules are
-# shell globs, "!" re-includes, and the last matching rule wins.
-rules_from() {
-  local rule
-  while IFS= read -r rule || [[ -n $rule ]]; do
-    rule=${rule%$'\r'}
-    rule=${rule#"${rule%%[![:space:]]*}"}
-    rule=${rule%"${rule##*[![:space:]]}"}
-    [[ -n $rule && $rule != \#* ]] || continue
-    printf '%s\n' "$rule"
-  done <"$1"
-}
-
-path_matches() {
-  local path=$1 rule include result=1
-  shift
-  for rule in "$@"; do
-    include=1
-    if [[ $rule == '!'* ]]; then
-      include=0
-      rule=${rule#!}
-    fi
-    if [[ $rule == */ ]]; then
-      [[ $path == "${rule%/}" || $path == "${rule%/}/"* ]] || continue
-    elif [[ $rule != */* ]]; then
-      # shellcheck disable=SC2053 # rules are globs
-      [[ ${path##*/} == $rule ]] || continue
-    else
-      # shellcheck disable=SC2053 # rules are globs
-      [[ $path == $rule ]] || continue
-    fi
-    result=$((1 - include))
-  done
-  return "$result"
-}
-
-mapfile -t upstream_wins_rules < <(rules_from "$upstream_wins_file")
-mapfile -t ignore_rules < <(rules_from "$ignore_file")
-
-is_upstream_wins() {
-  path_matches "$1" "${upstream_wins_rules[@]}"
-}
-
-# Upstream changes to these never enter a sync: the port keeps its copy.
-is_ignored() {
-  path_matches "$1" "${ignore_rules[@]}"
-}
-declare -A STALE_COPY_SET=()
-stale_copies=()
-
-collect_stale_copies() {
-  local base=$1 ours_tree=$2 path blob object_type metadata history_path
-  local old_blob new_blob candidate offset
-  local -a changed_paths candidate_paths chunk
-  local -A candidate_blobs=() seen=()
-
-  mapfile -d '' -t changed_paths \
-    < <(git diff-tree --no-commit-id --name-only -r -z "$base" "$ours_tree")
-  for path in "${changed_paths[@]}"; do
-    is_fork_owned "$path" && continue
-    is_ignored "$path" && continue
-    path_exists "$ours_tree" "$path" || continue
-    # A file upstream had already dropped by the base is one the port chose to
-    # keep, even when its bytes match an old upstream version.
-    path_exists "$base" "$path" || continue
-    blob=$(git rev-parse "$ours_tree:$path")
-    object_type=$(git cat-file -t "$blob")
-    [[ $object_type == blob ]] || continue
-    candidate_paths+=("$path")
-    candidate_blobs["$path"]=$blob
-  done
-
-  for ((offset = 0; offset < ${#candidate_paths[@]}; offset += 128)); do
-    chunk=("${candidate_paths[@]:offset:128}")
-    while IFS= read -r -d '' metadata && IFS= read -r -d '' history_path; do
-      metadata=${metadata#:}
-      read -r _ _ old_blob new_blob _ <<<"$metadata"
-      candidate=${candidate_blobs["$history_path"]-}
-      [[ -n $candidate ]] || continue
-      if [[ $candidate == "$old_blob" || $candidate == "$new_blob" ]]; then
-        seen["$history_path"]=1
-      fi
-    done < <(git log --raw -z --no-abbrev --no-renames --format= \
-      "$base" -- "${chunk[@]}")
-  done
-
-  STALE_COPY_SET=()
-  stale_copies=()
-  for path in "${candidate_paths[@]}"; do
-    [[ -n ${seen["$path"]-} ]] || continue
-    STALE_COPY_SET["$path"]=1
-    stale_copies+=("$path")
-  done
-}
-
-
-
-under_removed_directory() {
-  local path=$1 base=$2 ours=$3 prefix="" component depth=0
-  local directory=${path%/*}
-  [[ $directory != "$path" ]] || return 1
-  IFS='/' read -r -a components <<<"$directory"
-  for component in "${components[@]}"; do
-    ((depth += 1))
-    ((depth <= 2)) || break
-    if [[ -z $prefix ]]; then
-      prefix=$component
-    else
-      prefix="$prefix/$component"
-    fi
-    if path_exists "$base" "$prefix" && ! path_exists "$ours" "$prefix"; then
-      return 0
-    fi
-  done
-  return 1
-}
-
-# True when the directory holding path existed at base and upstream dropped it.
-upstream_removed_directory() {
-  local path=$1 base=$2 upstream_tree=$3 directory=${1%/*}
-  [[ $directory != "$path" ]] || return 1
-  path_exists "$base" "$directory" && ! path_exists "$upstream_tree" "$directory"
-}
-
-remove_index_paths() {
-  local index=$1
-  shift
-  GIT_INDEX_FILE=$index git rm -r -q -f --cached --ignore-unmatch -- "$@"
-}
-
-restore_index_paths() {
-  local index=$1 source=$2
-  shift 2
-  git ls-tree -r -z "$source" -- "$@" \
-    | GIT_INDEX_FILE=$index git update-index -z --index-info
-}
-
-set_index_file() {
-  local index=$1 source=$2 path=$3
-  remove_index_paths "$index" "$path"
-  restore_index_paths "$index" "$source" "$path"
-}
+# shellcheck source=nix/sync/lib-source.sh
+source "$script_dir/lib-source.sh"
 
 # Lock the same revision as the source merge, using only the port's flake.
 # Never evaluate a conflicted checkout or touch the maintainer's worktree.
 lock_desktop() {
-  local dir="$tmp_dir/desktop" path blob
+  local dir="$tmp_dir/desktop"
   mkdir "$dir"
   git show "$ours:flake.nix" >"$dir/flake.nix"
   git show "$ours:flake.lock" >"$dir/flake.lock"
-  local pin='^([[:space:]]*ryokuHyperion\.url = "github:Ryoku-dev/ryoku/)[0-9a-f]{40}(";)$'
-  [[ $(grep -Ec "$pin" "$dir/flake.nix") == 1 ]] || die "expected one pinned ryokuHyperion URL"
+  verify_pin "$dir" "$merge_base"
+  cp "$dir/flake.lock" "$tmp_dir/base.lock"
   sed -Ei "s|$pin|\\1$target\\2|" "$dir/flake.nix"
   (cd "$dir" && nix flake lock) || die "could not lock Ryoku $target"
-  jq -e --arg rev "$target" '
-    .nodes[.nodes[.root].inputs.ryokuHyperion] |
-    .original.rev == $rev and .locked.rev == $rev
-  ' "$dir/flake.lock" >/dev/null || die "desktop lock does not match Ryoku $target"
+  verify_pin "$dir" "$target"
+  python3 "$script_dir/check-lock.py" "$tmp_dir/base.lock" "$dir/flake.lock"
+}
+
+stage_desktop() {
+  local dir="$tmp_dir/desktop" path blob
   for path in flake.nix flake.lock; do
     blob=$(git hash-object -w "$dir/$path")
     GIT_INDEX_FILE=$index git update-index --add --cacheinfo "100644,$blob,$path"
@@ -537,12 +441,15 @@ build_pr_body_variant() {
   pr_body+=$(printf '\n\nSyncs Ryoku `%s...%s`.\n\nUpstream: https://github.com/%s/compare/%s...%s\n' \
     "$previous" "$target" "$upstream_repo" "$previous" "$target")
   pr_body+=$'\n\nThe source and packaged Hyperion desktop are pinned to the same upstream commit. Review the NixOS patches and runtime checks before merging.\n'
+  pr_body+="\`$strategy\` · ${#changed_paths[@]} changed files · unrelated lock inputs unchanged."$'\n'
+  if ((catalog_merged)); then pr_body+=$'Merged the English catalog by key.\n'; fi
+  pr_body+=$'Run `nix/sync/ryoku-sync --preflight` on this branch to check the version and patches.\n'
   if ((${#conflicts[@]})); then
     pr_body+=$'\n### Needs a decision: '
     pr_body+="${#conflicts[@]} files"$'\n\n'
     pr_body+='Check out the branch, fix the marked lines, push. The bot stops touching the branch once you push; the "Sync PR" checks then run on your commit.'
-    pr_body+=$'\n\n    git fetch origin && git switch sync/'
-    pr_body+="$lane"$'\n'
+    pr_body+=$'\n\n    git fetch origin && git switch '
+    pr_body+="$(printf '%q' "$sync_branch")"$'\n'
     if ((excerpts_omitted)); then
       pr_body+=$'\nConflict excerpts omitted to keep this report under the body limit.\n'
     fi
@@ -750,14 +657,23 @@ emit_output() {
   printf '%s=%s\n' "$key" "$value" >>"$GITHUB_OUTPUT"
 }
 
-fetch_fork_branch "$base_branch"
-fetch_optional_fork_branch "$sync_branch" || true
-fetch_upstream_branch
-
-target=$(upstream_target_unstable)
-ours=$(git rev-parse "$fork_base_ref^{commit}")
-parent=$ours
+if [[ $mode == apply ]]; then
+  [[ $base_branch == main ]] || die "--apply uses local HEAD, not --base-branch"
+  [[ -z $(git status --porcelain) ]] || die "--apply needs a clean checkout"
+  ours=$(git rev-parse HEAD)
+else
+  fetch_fork_branch "$base_branch"
+  ours=$(git rev-parse "$fork_base_ref^{commit}")
+fi
 merge_base=$(read_sync_commit "$ours")
+fetch_upstream_branch
+if [[ -n $revision ]]; then
+  git merge-base --is-ancestor "$revision" "$upstream_ref" || die "revision not on unstable-dev"
+  target=$revision
+else
+  target=$(upstream_target_unstable)
+fi
+parent=$ours
 
 git cat-file -e "$merge_base^{commit}" 2>/dev/null || die "recorded upstream commit is unavailable: $merge_base"
 if git merge-base --is-ancestor "$target" "$merge_base"; then
@@ -768,7 +684,8 @@ if git merge-base --is-ancestor "$target" "$merge_base"; then
 fi
 
 open_pr_number=""
-if ((dry_run == 0)) && git show-ref --verify --quiet "$sync_ref"; then
+if [[ $mode == publish ]]; then fetch_optional_fork_branch "$sync_branch" || true; fi
+if [[ $mode == publish ]] && git show-ref --verify --quiet "$sync_ref"; then
   branch_recorded=$(read_sync_commit "$sync_ref" 2>/dev/null || true)
   if ! sync_branch_is_reusable; then
     if [[ $branch_recorded == "$target" ]]; then
@@ -793,89 +710,20 @@ if ((dry_run == 0)) && git show-ref --verify --quiet "$sync_ref"; then
   fi
 fi
 
-merge_output="$tmp_dir/merge-output"
-set +e
-git merge-tree --write-tree --merge-base="$merge_base" --name-only --no-messages -z \
-  "$ours" "$target" >"$merge_output"
-merge_status=$?
-set -e
-((merge_status <= 1)) || die "git merge-tree failed"
-mapfile -d '' -t merge_records <"$merge_output"
-((${#merge_records[@]} >= 1)) || die "git merge-tree produced no tree"
-merged_tree=${merge_records[0]}
-initial_conflicts=("${merge_records[@]:1}")
-collect_stale_copies "$merge_base" "$ours"
-
-
+git merge-base --is-ancestor "$merge_base" "$target" || die "upstream history diverged from $merge_base"
+lock_desktop
+catalog_merged=0
 index="$tmp_dir/index"
-rm -f "$index"
-GIT_INDEX_FILE=$index git read-tree "$merged_tree"
-remove_index_paths "$index" "${FORK_OWNED_PATHS[@]}"
-restore_index_paths "$index" "$ours" "${FORK_OWNED_PATHS[@]}"
-for path in "${stale_copies[@]}"; do
-  set_index_file "$index" "$target" "$path"
-done
-
-
-conflicts=()
-for path in "${initial_conflicts[@]}"; do
-  if is_fork_owned "$path" || is_ignored "$path"; then
-    continue
-  fi
-  if [[ -n ${STALE_COPY_SET["$path"]-} ]]; then
-    continue
-  fi
-  if ! path_exists "$ours" "$path" && path_exists "$merge_base" "$path"; then
-    remove_index_paths "$index" "$path"
-    continue
-  fi
-  if is_upstream_wins "$path"; then
-    set_index_file "$index" "$target" "$path"
-    continue
-  fi
-
-  if ! path_exists "$merge_base" "$path" && path_exists "$target" "$path" \
-    && under_removed_directory "$path" "$merge_base" "$ours"; then
-    remove_index_paths "$index" "$path"
-    continue
-  fi
-  conflicts+=("$path")
-done
-
-while IFS= read -r -d '' path; do
-  is_fork_owned "$path" && continue
-  if under_removed_directory "$path" "$merge_base" "$ours"; then
-    remove_index_paths "$index" "$path"
-  fi
-done < <(git diff-tree --no-commit-id --name-only --diff-filter=A -r -z "$merge_base" "$target")
-while IFS= read -r -d '' path; do
-  is_fork_owned "$path" && continue
-  is_ignored "$path" && continue
-  if is_upstream_wins "$path" && path_exists "$merge_base" "$path" \
-    && path_exists "$ours" "$path"; then
-    set_index_file "$index" "$target" "$path"
-  fi
-done < <(git diff-tree --no-commit-id --name-only -r -z "$merge_base" "$ours")
-# Paths in nix/sync/ignore keep the port's copy. Only a directory upstream
-# removed takes its ignored files with it, so a retired component leaves no
-# orphan docs behind.
-ignored_paths=()
-while IFS= read -r -d '' path; do
-  is_fork_owned "$path" && continue
-  is_ignored "$path" || continue
-  if ! path_exists "$target" "$path" \
-    && upstream_removed_directory "$path" "$merge_base" "$target"; then
-    remove_index_paths "$index" "$path"
-    continue
-  fi
-  ignored_paths+=("$path")
-  if path_exists "$ours" "$path"; then
-    set_index_file "$index" "$ours" "$path"
-  else
-    remove_index_paths "$index" "$path"
-  fi
-done < <(git diff-tree --no-commit-id --name-only -r -z "$merge_base" "$target")
-
+# When only port-owned paths changed upstream, the pin is the entire update.
+# Avoid both a repository merge and the history scan for stale local copies.
+if git diff --quiet "$merge_base" "$target" -- "${FORK_OWNED_PATHS[@]/#/:(exclude,literal)}"; then
+  GIT_INDEX_FILE=$index git read-tree "$ours"
+  conflicts=() stale_copies=() ignored_paths=()
+  strategy='Hyperion pin only'
+else
+  strategy='Hyperion pin + shared source merge'
+  merge_shared_sources
+fi
 
 version=$(git show "$target:VERSION")
 version=${version%%$'\n'*}
@@ -884,7 +732,7 @@ for path in "${conflicts[@]}"; do
   relabel_conflict_file "$index" "$path"
 done
 
-lock_desktop
+stage_desktop
 set_index_file "$index" "$target" VERSION
 sync_blob=$(printf '%s\n' "$target" | git hash-object -w --stdin)
 GIT_INDEX_FILE=$index git update-index --add --cacheinfo "100644,$sync_blob,nix/sync/ryoku-commit"
@@ -910,8 +758,13 @@ owned_upstream_changes=()
 while IFS= read -r -d '' path; do
   is_fork_owned "$path" && owned_upstream_changes+=("$path")
 done < <(git diff-tree --no-commit-id --name-only -r -z "$merge_base" "$target" -- "${FORK_OWNED_PATHS[@]}")
-collect_notes "$merge_base..$target"
-build_pr_body "$merge_base" "$target"
+if [[ $mode == publish || $verbose == 1 ]]; then
+  collect_notes "$merge_base..$target"
+  build_pr_body "$merge_base" "$target"
+fi
+
+printf 'Ryoku %s → %s | %s\n' "$(git show "$ours:VERSION")" "$version" "$strategy"
+if ((catalog_merged)); then printf 'Merged English catalog by key.\n'; fi
 
 printf 'Target: %s\n' "$target"
 printf 'Tree: %s\n' "$final_tree"
@@ -927,14 +780,25 @@ if ((${#conflicts[@]})); then
 else
   printf 'Conflicts: none\n'
 fi
-printf '\nPR body:\n%s\n' "$pr_body"
+if ((verbose)); then
+  printf '\nPR body:\n%s\n' "$pr_body"
+elif [[ $mode == dry-run ]]; then
+  printf 'Preview only. Inspect with git show %s or add --verbose for the PR report.\n' "${sync_commit:0:12}"
+fi
 
 emit_output created true
 emit_output head "$sync_commit"
 emit_output conflicts "${#conflicts[@]}"
 emit_output changed_files "${#changed_paths[@]}"
 
-if ((dry_run)); then
+if [[ $mode == apply ]]; then
+  ((${#conflicts[@]} == 0)) || die "conflicts detected; checkout left unchanged"
+  [[ $(git rev-parse HEAD) == "$ours" && -z $(git status --porcelain) ]] || die "checkout changed during sync"
+  git diff --binary --full-index --no-ext-diff --no-textconv "$ours" "$final_tree" >"$tmp_dir/update.diff"
+  git apply --index --whitespace=nowarn "$tmp_dir/update.diff"
+  printf 'Staged locally. Review git diff --cached and run nix/sync/ryoku-sync --check.\n'
+fi
+if [[ $mode != publish ]]; then
   exit 0
 fi
 

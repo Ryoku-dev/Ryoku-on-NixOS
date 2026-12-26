@@ -43,7 +43,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_BRANCH: ${{ inputs.target_branch || 'main' }}
-        run: nix/sync/ryoku-sync --base-branch "$TARGET_BRANCH"
+        run: nix/sync/ryoku-sync --publish --base-branch "$TARGET_BRANCH"
 
       - name: Save sync result
         if: always()

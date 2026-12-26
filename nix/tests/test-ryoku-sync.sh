@@ -73,6 +73,10 @@ set -eu
 rev=$(grep -oE '[0-9a-f]{40}' flake.nix)
 jq --arg rev "$rev" '.nodes.ryokuHyperion |=(.original.rev=$rev | .locked.rev=$rev)' flake.lock > new.lock
 mv new.lock flake.lock
+if [[ ${DRIFT:-0} == 1 ]]; then
+  jq '.nodes.root.inputs.extra="extra" | .nodes.extra.locked.rev="oops"' flake.lock > new.lock
+  mv new.lock flake.lock
+fi
 NIX
 chmod +x "$root/bin/nix"
 export PATH="$root/bin:$PATH"
@@ -178,6 +182,11 @@ printf 'base guide\n' >"$upstream/guide.md"
 printf 'base wiki\n' >"$upstream/ryoku/rashin/wiki/page.md"
 printf 'retiring docs\n' >"$upstream/retiring/README.md"
 printf 'retiring code\n' >"$upstream/retiring/code.txt"
+catalog=ryoku/i18n/catalog/en.json
+oni=ryoku/hub/quickshell/pages/OniHelper.qml
+mkdir -p "$upstream/${catalog%/*}" "$upstream/${oni%/*}"
+echo '{"a":"base","b":"base","drop":"gone"}' >"$upstream/$catalog"
+echo original >"$upstream/$oni"
 commit_all "$upstream" 'feat: initial upstream history'
 git -C "$upstream" rm -q retired.txt
 printf 'current upstream copy\n' >"$upstream/stale-copy.txt"
@@ -194,7 +203,7 @@ printf '2.0.0\n' >"$fork_seed/VERSION"
 printf 'Hyperion\n' >"$fork_seed/CODENAME"
 printf 'NixOS release notes\n' >"$fork_seed/CHANGELOG.md"
 printf 'fork flake\n    ryokuHyperion.url = "github:Ryoku-dev/ryoku/%s";\n' "$base" >"$fork_seed/flake.nix"
-printf '{"root":"root","nodes":{"root":{"inputs":{"ryokuHyperion":"ryokuHyperion"}},"ryokuHyperion":{"locked":{"rev":"%s"},"original":{"rev":"%s"}}}}\n' "$base" "$base" >"$fork_seed/flake.lock"
+printf '{"root":"root","nodes":{"root":{"inputs":{"ryokuHyperion":"ryokuHyperion"}},"ryokuHyperion":{"locked":{"owner":"Ryoku-dev","repo":"ryoku","type":"github","rev":"%s"},"original":{"owner":"Ryoku-dev","repo":"ryoku","type":"github","rev":"%s"}}}}\n' "$base" "$base" >"$fork_seed/flake.lock"
 printf 'fork workflow\n' >"$fork_seed/.github/workflow.yml"
 echo nixos >"$fork_seed/.githooks/pre-push"
 printf 'fork only\n' >"$fork_seed/fork.txt"
@@ -207,6 +216,8 @@ printf 'old upstream copy\n' >"$fork_seed/stale-copy.txt"
 printf 'fork custom copy\n' >"$fork_seed/custom-copy.txt"
 printf 'retired upstream provider\n' >"$fork_seed/retired.txt"
 rm "$fork_seed/remove-me.txt" "$fork_seed/gone/existing.txt"
+echo '{"a":"port","b":"base","drop":"gone"}' >"$fork_seed/$catalog"
+echo standalone >"$fork_seed/$oni"
 commit_all "$fork_seed" 'feat(nix): initial port'
 fork_base=$(git -C "$fork_seed" rev-parse HEAD)
 git init -q --bare "$fork_bare"
@@ -217,6 +228,17 @@ git clone -q "$fork_bare" "$runner"
 git -C "$runner" config user.name 'Test Maintainer'
 git -C "$runner" config user.email test@example.com
 git -C "$runner" config merge.conflictStyle diff3
+
+# No gate query or history download when the remote tip is already pinned.
+run_sync unstable --dry-run
+[[ $(<"$output") == *'already at upstream tip'* ]] || fail 'missed unchanged tip'
+# Packaging-only updates should not refresh unrelated stale source copies.
+printf '1.0.1\n' >"$upstream/VERSION"
+echo packaging >"$upstream/nix/upstream.txt"
+commit_all "$upstream" 'feat: upstream packaging only'
+run_sync unstable --dry-run --rev "$(git -C "$upstream" rev-parse HEAD)"
+[[ $(<"$output") == *'Changed files: 4'* ]] || fail 'expected a pin-only update'
+assert_file_at "$runner" "$(sed -n 's/^Commit: //p' "$output")" VERSION '1.0.1'
 
 # A clean target exercises owned paths, VERSION, deletes and upstream additions.
 printf '1.1.0\n' >"$upstream/VERSION"
@@ -241,15 +263,41 @@ mkdir -p "$upstream/docs/readme/assets"
 echo changed > "$upstream/docs/readme/assets/hero.png"
 echo changed > "$upstream/nix/installer.sh"
 echo changed > "$upstream/README.md"
+echo '{"a":"base","b":"upstream","new":""}' >"$upstream/$catalog"
+echo ryoni >"$upstream/$oni"
 commit_all "$upstream" 'feat: clean upstream changes'
 target_clean=$(git -C "$upstream" rev-parse HEAD)
 write_checked "$target_clean"
-if STALE_LOCK=1 run_sync unstable 2>"$root/lock-error"; then
+run_sync unstable --status
+grep -q "$base" "$output" || fail 'missing current pin'
+printf '%s\n' "$target_clean" >"$runner/nix/sync/ryoku-commit"
+if run_sync unstable --status 2>/dev/null; then fail 'accepted mismatched marker'; fi
+printf '%s\n' "$base" >"$runner/nix/sync/ryoku-commit"
+if DRIFT=1 run_sync unstable --dry-run 2>"$root/drift"; then
+  fail 'unexpected new input accepted'
+fi
+grep -q extra "$root/drift" || fail 'missing name of unrelated input'
+if run_sync unstable --publish --rev "$target_clean" 2>/dev/null; then
+  fail 'explicit revision must require local mode'
+fi
+run_sync unstable
+[[ $(<"$output") != *'PR body:'* ]] || fail 'default preview should be concise'
+[[ $(<"$output") == *'2.0.0 → 1.1.0'* ]] || fail 'missing version summary'
+if git --git-dir="$fork_bare" show-ref --verify --quiet refs/heads/sync/unstable; then
+  fail 'default invocation published a branch'
+fi
+run_sync unstable --apply --rev "$target_clean"
+assert_eq "$target_clean" "$(cat "$runner/nix/sync/ryoku-commit")" 'local revision'
+assert_eq "$fork_base" "$(git -C "$runner" rev-parse HEAD)" 'apply committed changes'
+assert_eq '1.1.0' "$(cat "$runner/VERSION")" 'local version'
+if run_sync unstable --apply 2>/dev/null; then fail 'accepted dirty checkout'; fi
+git -C "$runner" restore --staged --worktree --source=HEAD .
+if STALE_LOCK=1 run_sync unstable --publish 2>"$root/lock-error"; then
   fail 'a stale desktop lock must stop the sync'
 fi
 grep -q 'desktop lock does not match' "$root/lock-error" || fail 'unexpected lock failure'
 ! git --git-dir="$fork_bare" show-ref --verify --quiet refs/heads/sync/unstable || fail 'published a mismatched desktop'
-run_sync unstable
+run_sync unstable --publish
 
 git -C "$runner" fetch -q origin
 clean_sync=$(git -C "$runner" rev-parse origin/sync/unstable)
@@ -258,6 +306,8 @@ assert_eq "$fork_base" "$clean_parents" 'clean sync must have one fork parent'
 assert_file_at "$runner" "$clean_sync" docs/readme/assets/hero.png showcase
 assert_file_at "$runner" "$clean_sync" nix/installer.sh installer
 assert_file_at "$runner" "$clean_sync" README.md overview
+assert_file_at "$runner" "$clean_sync" "$oni" standalone
+git -C "$runner" show "$clean_sync:$catalog" | jq -e '. == {a:"port", b:"upstream", new:""}' >/dev/null || fail 'catalog merge lost edits'
 assert_file_at "$runner" "$clean_sync" shared.txt 'upstream changed'
 assert_file_at "$runner" "$clean_sync" nix/sync/ryoku-commit "$target_clean"
 assert_file_at "$runner" "$clean_sync" nix/upstream.txt 'fork nix'
@@ -305,7 +355,7 @@ assert_eq "" "$clean_marker_output" 'clean marker scan output'
 git -C "$runner" switch -q main
 
 # Re-running with nothing new leaves the branch and its checks alone.
-run_sync unstable
+run_sync unstable --publish
 assert_eq "$clean_sync" "$(git --git-dir="$fork_bare" rev-parse refs/heads/sync/unstable)" \
   'unchanged sync was force-pushed again'
 [[ $(<"$output") == *'already up to date'* ]] || fail 'idempotent run notice missing'
@@ -327,7 +377,13 @@ printf 'upstream component changelog\n' >"$upstream/component/CHANGELOG.md"
 commit_all "$upstream" 'feat: conflict upstream file'
 target_conflict=$(git -C "$upstream" rev-parse HEAD)
 write_checked "$target_conflict"
-run_sync unstable
+git -C "$runner" fetch -q origin
+git -C "$runner" switch -q --detach "$fork_conflict_base"
+if run_sync unstable --apply 2>"$root/conflicts"; then fail 'applied unresolved conflicts'; fi
+grep -q 'conflicts detected' "$root/conflicts" || fail 'missing conflict warning'
+assert_eq '' "$(git -C "$runner" status --porcelain)" 'conflict modified checkout'
+git -C "$runner" switch -q main
+run_sync unstable --publish
 git -C "$runner" fetch -q origin
 conflict_sync=$(git -C "$runner" rev-parse origin/sync/unstable)
 assert_eq "$fork_conflict_base" "$(git -C "$runner" show -s --format=%P "$conflict_sync")" \
@@ -390,7 +446,7 @@ assert_eq 1 "$marker_status" 'conflict marker scan status'
 git -C "$runner" switch -q main
 
 body_cap=1800
-RYOKU_SYNC_BODY_CAP=$body_cap run_sync unstable --dry-run
+RYOKU_SYNC_BODY_CAP=$body_cap run_sync unstable --dry-run --verbose
 capped_body=$(<"$output")
 capped_body=${capped_body#*PR body:$'\n'}
 ((${#capped_body} <= body_cap)) || fail 'pull request body exceeded configured cap'
@@ -398,7 +454,7 @@ capped_body=${capped_body#*PR body:$'\n'}
   || fail 'capped pull request body did not omit conflict excerpts'
 
 # Even the path lists can overflow GitHub's limit without any excerpts.
-RYOKU_SYNC_BODY_CAP=700 run_sync unstable --dry-run
+RYOKU_SYNC_BODY_CAP=700 run_sync unstable --dry-run --verbose
 compact=$(<"$output")
 compact=${compact#*PR body:$'\n'}
 ((${#compact} <= 700)) || fail 'compact sync report exceeded its limit'
@@ -442,7 +498,7 @@ printf 'later upstream\n' >"$upstream/later.txt"
 commit_all "$upstream" 'fix: later upstream change'
 later_target=$(git -C "$upstream" rev-parse HEAD)
 write_checked "$later_target"
-run_sync unstable
+run_sync unstable --publish
 merged_reuse=$(git --git-dir="$fork_bare" rev-parse refs/heads/sync/unstable)
 [[ $merged_reuse != "$conflict_sync" ]] || fail 'merged bot branch was not reused'
 [[ $(<"$gh_state/unstable.body") == *"<!-- ryoku-sync-head: $merged_reuse -->"* ]] \
@@ -459,12 +515,12 @@ protected_before=$(git --git-dir="$fork_bare" rev-parse refs/heads/sync/unstable
 printf 'latest upstream\n' >"$upstream/latest.txt"
 commit_all "$upstream" 'fix: latest upstream change'
 write_checked "$(git -C "$upstream" rev-parse HEAD)"
-run_sync unstable
+run_sync unstable --publish
 protected_after=$(git --git-dir="$fork_bare" rev-parse refs/heads/sync/unstable)
 assert_eq "$protected_before" "$protected_after" 'maintainer-owned sync branch was rewritten'
 [[ $(<"$output") == *'has a maintainer commit'* ]] || fail 'protected branch notice missing'
 [[ $(<"$gh_state/unstable.body") == *'Newer Ryoku waiting: '* ]] || fail 'waiting note missing from PR body'
-run_sync unstable
+run_sync unstable --publish
 [[ $(grep -c 'Newer Ryoku waiting: ' "$gh_state/unstable.body") == 1 ]] || fail 'waiting note repeated'
 [[ $(<"$gh_state/unstable.body") == *"<!-- ryoku-sync-head: "* ]] || fail 'waiting note dropped the head marker'
 
@@ -476,7 +532,7 @@ git -C "$upstream" commit -q -m 'fix: trailer change' \
   -m $'Note: Fixed: a visible thing\nSigned-off-by: Test Maintainer <test@example.com>'
 trailer_target=$(git -C "$upstream" rev-parse HEAD)
 write_checked "$trailer_target"
-run_sync unstable --dry-run || fail 'sync stopped on a commit whose last trailer is not Note:'
+run_sync unstable --dry-run --verbose || fail 'sync stopped on a commit whose last trailer is not Note:'
 [[ $(<"$output") == *"Target: $trailer_target"* ]] || fail 'trailer commit was not the target'
 [[ $(<"$output") == *'Fixed: a visible thing'* ]] || fail 'Note: trailer was not collected'
 
@@ -517,5 +573,10 @@ assert_absent_at "$runner" "$apps_sync" apps/plain/file.txt
 assert_file_at "$runner" "$apps_sync" ryoku/apps/plain/file.txt 'shipped config app'
 [[ -z $(git -C "$runner" ls-tree -r --name-only "$apps_sync" -- apps) ]] \
   || fail 'top-level apps/ reached the sync tree'
+
+echo '{"a":"rival","b":"base"}' >"$upstream/$catalog"
+commit_all "$upstream" 'feat: competing translation'
+run_sync unstable --dry-run --rev "$(git -C "$upstream" rev-parse HEAD)"
+grep -Fxq "  $catalog" "$output" || fail 'same-key catalog conflict hidden'
 
 printf 'ok: ryoku sync reporting, merge rules, lane targets and branch protection\n'

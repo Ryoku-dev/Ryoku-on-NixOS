@@ -19,7 +19,11 @@ pkgs.runCommand "ryoku-hyperion-runtime-integrity" {
     fi
   done
 
-  test -s ${desktopData}/share/ryoku/config/quickshell/hub/pages/oni-helper-guidance.js
+  # The standalone NixOS page must ship with its own schema and guidance API.
+  hub=${desktopData}/share/ryoku/config/quickshell/hub
+  cmp ${../../ryoku/hub/quickshell/pages/OniHelper.qml} "$hub/pages/OniHelper.qml"
+  cmp ${../../ryoku/hub/quickshell/pages/oni-helper-guidance.js} "$hub/pages/oni-helper-guidance.js"
+  cmp ${../../ryoku/hub/quickshell/schema/oni-helper.js} "$hub/schema/oni-helper.js"
   export HOME="$TMPDIR/home"
   export XDG_CONFIG_HOME="$HOME/.config"
   export XDG_CACHE_HOME="$HOME/.cache"

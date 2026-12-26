@@ -303,8 +303,6 @@
         '';
         postPatch = (old.postPatch or "") + ''
           cp ${./ryoku/cli/internal/sys/lithic.go} internal/sys/lithic.go
-          # The pinned CLI only wires the original ryoku skill.
-          cp ${./ryoku/cli/internal/vault/wire.go} internal/vault/wire.go
         '';
         installPhase = builtins.replaceStrings
           [ (toString hyperionRyoku.desktopData) ]
@@ -410,6 +408,19 @@ EOF
       hyperionDesktopData = hyperionRyoku.desktopData.overrideAttrs (old: {
         prePatch = (old.prePatch or "") + ''
           cp ${./ryoku/hub/quickshell/components/Home.qml} ryoku/hub/quickshell/components/Home.qml
+          # 2.1 completes missing-store writes itself. Keep its one-shot callback;
+          # older pins need the completion as well as the user-facing error.
+          changes=ryoku/hub/quickshell/Singletons/Changes.qml
+          error='root.setError(bind, "The settings store is not ready. Try reopening this page.", v, label, page);'
+          if grep -Fq 'var ended = function (ok)' "$changes"; then
+            substituteInPlace "$changes" --replace-fail \
+              $'if (!h) {\n                ended(false);' \
+              "if (!h) { $error ended(false);"
+          else
+            substituteInPlace "$changes" --replace-fail \
+              $'if (!h)\n                break;\n            h.write(bind.key,' \
+              "if (!h) { $error if (settled) settled(false); break; }"$'\n            h.write(bind.key,'
+          fi
         '';
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-desktop-nixos.patch
@@ -440,6 +451,7 @@ EOF
           done
           ${import ./nix/packages/ryoku-timezone-qml.nix "$hub/components/time-language/TimeZoneStore.qml"}
           cp -f ${./ryoku/hub/quickshell/pages/OniHelper.qml} "$hub/pages/OniHelper.qml"
+          cp -f ${./ryoku/hub/quickshell/pages/oni-helper-guidance.js} "$hub/pages/oni-helper-guidance.js"
           cp -f ${./ryoku/hub/quickshell/schema/oni-helper.js} "$hub/schema/oni-helper.js"
           cp -f ${./nix/hub/RyokuApps.qml} "$hub/pages/RyokuApps.qml"
           cp -f ${./nix/hub/ryoku-apps.js} "$hub/schema/ryoku-apps.js"
@@ -455,13 +467,13 @@ EOF
           cfg="$out/share/ryoku/config"
           cp -r ${umbrielRyokuSrc}/ryoku/umbriel "$cfg/umbriel"
           cp -r ${./ryoku/vault/skills}/. "$out/share/ryoku/vault/skills/"
-          install -Dm644 ${./ryoku/apps/xfce4/helpers.rc} "$cfg/xfce4/helpers.rc"
+          install -Dm644 ${ryokuHyperion}/ryoku/apps/xfce4/helpers.rc "$cfg/xfce4/helpers.rc"
           for collector in claude-usage codex-usage opencode-usage; do
             install -Dm755 "${./ryoku/rashin/usage}/$collector" "$out/bin/$collector"
             substituteInPlace "$out/bin/$collector" \
               --replace-fail '#!/usr/bin/env python3' '#!${hyperionPkgs.python3}/bin/python3'
           done
-          install -Dm644 ${./ryoku/apps/xfce4/helpers/ryoku-terminal.desktop} \
+          install -Dm644 ${ryokuHyperion}/ryoku/apps/xfce4/helpers/ryoku-terminal.desktop \
             "$out/share/xfce4/helpers/ryoku-terminal.desktop"
           mkdir -p "$cfg/starship/layouts"
           cp ryoku/apps/starship/layouts/*.toml "$cfg/starship/layouts/"
@@ -1248,6 +1260,28 @@ EOF
           fi
           touch "$out"
         '';
+
+        # Run only unpack + patch, using the real package inputs in build order.
+        # No compiler, Go dependency build or desktop closure is needed here.
+        ryoku-sync-preflight =
+          assert pkgs.lib.assertMsg (builtins.readFile ./VERSION == builtins.readFile (ryokuHyperion + "/VERSION"))
+            "VERSION must match the pinned Hyperion VERSION";
+          let
+            check = name: package: hyperionPkgs.stdenvNoCC.mkDerivation {
+              name = "ryoku-patch-check-${name}";
+              inherit (package) src patches;
+              prePatch = package.prePatch or "";
+              phases = [ "unpackPhase" "patchPhase" "installPhase" ];
+              installPhase = "touch $out";
+            };
+          in pkgs.linkFarm "ryoku-sync-preflight" (builtins.mapAttrs check {
+            cli = hyperionCli;
+            hub = hyperionHub;
+            desktopData = hyperionDesktopData;
+            shell = hyperionShell;
+            ryoget = hyperionRyoget;
+            ryostore = hyperionRyostore;
+          });
 
         ryoku-hyperion-bundle-provenance =
           assert pkgs.lib.assertMsg ((ryokuHyperion.rev or null) == pkgs.lib.removeSuffix "\n" (builtins.readFile ./nix/sync/ryoku-commit))

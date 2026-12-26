@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+nix/sync/ryoku-sync --preflight
+
 nix build --no-update-lock-file --no-link \
   .#checks.x86_64-linux.ryoku-cli \
   .#checks.x86_64-linux.ryoku-hub \
