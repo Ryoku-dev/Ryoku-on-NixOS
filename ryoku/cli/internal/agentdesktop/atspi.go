@@ -45,9 +45,12 @@ const (
 	stateFocused   = 12
 	// AtspiRole PASSWORD_TEXT, read as a number because GTK 4 reports its own
 	// role names; a password field's text is never read
-	rolePassword = 40
+	rolePassword  = 40
+	roleMenu      = 33
+	roleMenuPopup = 41
 	// AtspiCoordType WINDOW: on Wayland a toolkit only knows where things are
 	// inside its own window
+	coordScreen = 0
 	coordWindow = 1
 )
 
@@ -62,6 +65,39 @@ var actionableRoles = []string{
 	"screen text",
 }
 
+// Toolkits spell some roles in their own way, and libatspi hides it. An alert
+// of GTK 4 was not known as a dialog, so nothing told that it asks something.
+var roleAlias = map[string]string{
+	"alert dialog": "alert", "message box": "alert", "option pane": "dialog",
+	"file chooser": "dialog", "color chooser": "dialog", "font chooser": "dialog",
+	"menu item checkbox": "check menu item", "menu item radio": "radio menu item",
+	"radio": "radio button", "grid cell": "table cell", "option": "list item",
+	"push button": "button",
+}
+
+// The number is the same in every toolkit, so it says what an unknown name is:
+// Qt has a "popup menu", a "spin box" and an "alert message".
+var roleNumber = map[uint32]string{
+	2: "alert", 7: "check box", 8: "check menu item", 9: "dialog", 11: "combo box", 16: "dialog", 19: "dialog",
+	22: "dialog", 27: "image", 32: "list item", 33: "menu", 35: "menu item", 36: "dialog", 37: "page tab",
+	roleMenuPopup: "menu", 43: "button", 44: "radio button", 45: "radio menu item", 51: "slider", 52: "spin button",
+	54: "status bar", 56: "table cell", 60: "terminal", 61: "text", 62: "toggle button", 63: "tool bar", 79: "entry",
+	83: "heading", 88: "link", 91: "tree item", 95: "document web", 129: "button", 130: "switch",
+}
+
+func roleOf(name string, number uint32) string {
+	if number == rolePassword {
+		return "password text"
+	}
+	if known := roleAlias[name]; known != "" {
+		return known
+	}
+	if known := roleNumber[number]; known != "" && !slices.Contains(actionableRoles, name) {
+		return known
+	}
+	return name
+}
+
 type uiElement struct {
 	Ref    string   `json:"ref"`
 	Role   string   `json:"role"`
@@ -72,8 +108,10 @@ type uiElement struct {
 	// compositor says where the window is; GTK 4 boxes can be a few pixels off
 	Box []int `json:"box,omitempty"`
 	// scrolled out of view: its action still works, a click on it cannot
-	Off   bool `json:"off,omitempty"`
-	Depth int  `json:"-"`
+	Off bool `json:"off,omitempty"`
+	// a word of the picture that belongs to another window
+	Outside bool `json:"outside,omitempty"`
+	Depth   int  `json:"-"`
 }
 
 type uiRef struct {
@@ -93,6 +131,7 @@ type uiSnapshot struct {
 	Refs     map[string]uiRef `json:"-"`
 	Note     string           `json:"note,omitempty"`
 	windowID string
+	cut      bool // something of the window is not listed
 }
 
 func a11yBus() (*dbus.Conn, error) {
@@ -212,7 +251,12 @@ func (n a11yNode) text(ctx context.Context) string {
 	if count <= 0 || n.call(ctx, "org.a11y.atspi.Text", "GetText", &text, int32(0), min(count, 240)) != nil {
 		return ""
 	}
-	return cleanLabel(text)
+	const embedded = "\uFFFC" // stands for a child in the text
+	text = cleanLabel(strings.ReplaceAll(text, embedded, " "))
+	if count > 240 {
+		text += "…"
+	}
+	return text
 }
 
 func (n a11yNode) pid() uint32 {
@@ -266,7 +310,7 @@ func focusedFrame(ctx context.Context, conn *dbus.Conn, window wm.Window) (*a11y
 	}
 	frames := app.children(ctx)
 	for _, f := range frames {
-		if f.states(ctx)[stateActive] {
+		if f.states(ctx)[stateActive] && !f.holdsMenu(ctx) {
 			return app, f
 		}
 	}
@@ -279,6 +323,25 @@ func focusedFrame(ctx context.Context, conn *dbus.Conn, window wm.Window) (*a11y
 		return app, frames[0]
 	}
 	return app, a11yNode{}
+}
+
+// openMenus are the menus an app shows in a window of their own, as GTK 3 does.
+// Unlisted, Enter in one was taken for a key in the window behind it.
+func openMenus(ctx context.Context, app *a11yNode, frame a11yNode) []a11yNode {
+	var menus []a11yNode
+	for _, f := range app.children(ctx) {
+		if f != frame && f.states(ctx)[stateShowing] && f.holdsMenu(ctx) {
+			menus = append(menus, f)
+		}
+	}
+	return menus
+}
+
+func (n a11yNode) holdsMenu(ctx context.Context) bool {
+	return slices.ContainsFunc(n.children(ctx), func(kid a11yNode) bool {
+		var number uint32
+		return kid.call(ctx, atspiAccessible, "GetRole", &number) == nil && (number == roleMenu || number == roleMenuPopup)
+	})
 }
 
 // silent holds the apps that did not answer last time, asked briefly since.
@@ -354,11 +417,12 @@ func readWindow(ctx context.Context, window wm.Window) (uiSnapshot, error) {
 	shot, shotErr := lastCapture()
 	toShot := boxMapper(window, shot, shotErr == nil)
 	tree := &uiNode{node: frame}
-	visited := tree.read(ctx)
+	snap.cut = tree.read(ctx)
 	dx, dy := shadowInset(tree.box, window)
-	var walk func(n *uiNode, depth int)
-	walk = func(n *uiNode, depth int) {
-		if len(snap.Elements) >= uiElementLimit || (depth > 0 && !n.states[stateShowing]) {
+	placed := true // a menu's window does not say where it is
+	var walk func(n *uiNode, depth, ox, oy int)
+	walk = func(n *uiNode, depth, ox, oy int) {
+		if depth > 0 && !n.states[stateShowing] {
 			return
 		}
 		if n.listed() {
@@ -376,8 +440,11 @@ func readWindow(ctx context.Context, window wm.Window) (uiSnapshot, error) {
 			if n.prose {
 				el.Role = "label"
 			}
-			if n.box != nil {
-				n.box[0], n.box[1] = n.box[0]-dx, n.box[1]-dy
+			if depth > 0 && (n.role == "dialog" || n.role == "alert") {
+				ox, oy = dialogOrigin(n.box, func(node a11yNode) []int { box, _ := node.extents(ctx, coordScreen); return box }, n.node, frame)
+			}
+			if n.box != nil && placed {
+				n.box[0], n.box[1] = n.box[0]-dx+ox, n.box[1]-dy+oy
 				el.Box = toShot(n.box)
 				el.Off = el.Box == nil && window.Placed && shotErr == nil && window.Output == shot.Output
 				if window.Placed {
@@ -388,13 +455,20 @@ func readWindow(ctx context.Context, window wm.Window) (uiSnapshot, error) {
 			snap.Refs[el.Ref] = uiRef{Bus: n.node.bus, Path: n.node.path, Name: el.Name, Box: el.Box, Area: area}
 		}
 		for _, kid := range n.kids {
-			walk(kid, depth+1)
+			walk(kid, depth+1, ox, oy)
 		}
 	}
-	walk(tree, 0)
+	walk(tree, 0, 0, 0)
+	placed = false
+	for _, f := range openMenus(ctx, app, frame) {
+		menu := &uiNode{node: f}
+		snap.cut = menu.read(ctx) || snap.cut
+		walk(menu, 0, 0, 0)
+	}
 	snap.dropRepeats()
+	snap.shorten()
 	switch {
-	case visited >= uiNodeBudget || len(snap.Elements) >= uiElementLimit:
+	case snap.cut:
 		snap.Note = "The tree was cut short. Act on what is listed or use the screenshot."
 	case len(snap.Elements) == 0 && snap.App == "electron":
 		// Electron does not notice AT-SPI on Linux: an app lists its controls
@@ -435,9 +509,22 @@ func (n *uiNode) says(ctx context.Context) {
 	if n.name != "" || !slices.Contains(proseRoles, n.role) || n.states[stateEditable] {
 		return
 	}
-	const embedded = "\uFFFC" // stands for a child in the text
-	n.name = cleanLabel(strings.ReplaceAll(n.node.text(ctx), embedded, " "))
+	n.name = n.node.text(ctx)
 	n.prose = n.name != ""
+}
+
+// dialogOrigin is where a dialog drawn inside the window starts. Qt measures
+// what is in one from its corner, and every button in it was listed near the
+// corner of the window: the owner was shown the wrong place to press.
+func dialogOrigin(box []int, onScreen func(a11yNode) []int, dialog, frame a11yNode) (int, int) {
+	if len(box) != 4 || box[0] != 0 || box[1] != 0 {
+		return 0, 0
+	}
+	at, from := onScreen(dialog), onScreen(frame)
+	if len(at) != 4 || len(from) != 4 {
+		return 0, 0
+	}
+	return at[0] - from[0], at[1] - from[1]
 }
 
 // shadowInset is how far an app's own coordinates start outside the window.
@@ -462,9 +549,8 @@ func (n *uiNode) fill(ctx context.Context, top bool) {
 	}
 	var number uint32
 	_ = n.node.call(ctx, atspiAccessible, "GetRoleName", &n.role)
-	if n.node.call(ctx, atspiAccessible, "GetRole", &number) == nil && number == rolePassword {
-		n.role = "password text"
-	}
+	_ = n.node.call(ctx, atspiAccessible, "GetRole", &number)
+	n.role = roleOf(n.role, number)
 	n.name = n.node.name(ctx)
 	n.says(ctx)
 	if top {
@@ -482,12 +568,13 @@ func (n *uiNode) fill(ctx context.Context, top bool) {
 
 // read fills the tree one level at a time, many widgets at once: every
 // question is a round trip to the app, and one after another a long list took
-// a quarter of a second. It returns how many widgets it read.
-func (n *uiNode) read(ctx context.Context) int {
-	visited := 0
-	for level, depth := []*uiNode{n}, 0; len(level) > 0 && depth <= 40 && visited < uiNodeBudget && ctx.Err() == nil; depth++ {
-		level = level[:min(len(level), uiNodeBudget-visited)]
-		visited += len(level)
+// a quarter of a second. It says whether anything was left out.
+func (n *uiNode) read(ctx context.Context) bool {
+	visited, level, cut := 0, []*uiNode{n}, false
+	for depth := 0; len(level) > 0 && depth <= 40 && visited < uiNodeBudget && ctx.Err() == nil; depth++ {
+		room := min(len(level), uiNodeBudget-visited)
+		level, cut = level[:room], room < len(level)
+		visited += room
 		var wait sync.WaitGroup
 		slots := make(chan struct{}, 32)
 		for _, node := range level {
@@ -505,7 +592,38 @@ func (n *uiNode) read(ctx context.Context) int {
 		}
 		level = next
 	}
-	return visited
+	return cut || len(level) > 0 || ctx.Err() != nil
+}
+
+// shorten keeps a long page to uiElementLimit lines. What is in view and what
+// has the focus stay: a password field under 300 links was not listed, and
+// what was typed there was taken for plain text.
+func (s *uiSnapshot) shorten() {
+	over := len(s.Elements) - uiElementLimit
+	if over <= 0 {
+		return
+	}
+	s.cut = true
+	keep := func(el uiElement) bool {
+		return slices.Contains(el.States, "focused") || el.Role == "document web" || el.Role == "dialog" || el.Role == "alert" || el.Role == "password text"
+	}
+	// GTK 3 lists every file of a folder and gives no place for those out of
+	// view: they pushed Save and Cancel off the end
+	for _, drop := range []func(uiElement) bool{
+		func(el uiElement) bool { return el.Off },
+		func(el uiElement) bool {
+			return el.Box == nil && slices.Contains([]string{"list item", "table cell", "tree item"}, el.Role)
+		},
+		func(uiElement) bool { return true },
+	} {
+		for i := len(s.Elements) - 1; i >= 0 && over > 0; i-- {
+			if el := s.Elements[i]; drop(el) && !keep(el) {
+				delete(s.Refs, el.Ref)
+				s.Elements = slices.Delete(s.Elements, i, i+1)
+				over--
+			}
+		}
+	}
 }
 
 // dropRepeats leaves out what costs a line of every reading and says nothing:
@@ -708,6 +826,12 @@ func actOnElement(ctx context.Context, verb, ref, value string) (string, error) 
 	if err := node.call(ctx, atspiAccessible, "GetRoleName", &role); err != nil {
 		return "", fmt.Errorf("%s is gone from the app. Read the app again", ref)
 	}
+	var number uint32
+	if err := node.call(ctx, atspiAccessible, "GetRole", &number); err != nil {
+		return "", fmt.Errorf("%s is gone from the app. Read the app again", ref)
+	}
+	// GTK 4 names a password field its own way
+	role = roleOf(role, number)
 	if err := node.still(ctx, ref, target); err != nil {
 		return "", err
 	}
@@ -720,18 +844,26 @@ func actOnElement(ctx context.Context, verb, ref, value string) (string, error) 
 		}
 		return "focused " + ref, nil
 	case "set":
+		if role == "password text" && !ownerSpeaking {
+			return "", fmt.Errorf("%s is a password field. Passwords are the owner's to type: ask them to", ref)
+		}
 		if node.has(ctx, "EditableText") {
 			var ok bool
 			if err := node.call(ctx, "org.a11y.atspi.EditableText", "SetTextContents", &ok, value); err == nil && ok {
 				return "set the text of " + ref, nil
 			}
 		}
+		// typed at a button, a space presses it
 		var ok bool
-		if node.call(ctx, "org.a11y.atspi.Component", "GrabFocus", &ok) != nil || !ok {
+		field := node.states(ctx)[stateEditable] || slices.Contains([]string{"entry", "combo box", "spin button", "text", "text box", "search box"}, role)
+		if !field || node.call(ctx, "org.a11y.atspi.Component", "GrabFocus", &ok) != nil || !ok {
 			return "", fmt.Errorf("%s is not a text field", ref)
 		}
-		if strings.ContainsAny(value, lineBreaks) {
-			return "", fmt.Errorf("%s can only be typed into, and a line break would press Enter there. Type it instead", ref)
+		if strings.ContainsAny(value, lineBreaks+"\t") {
+			return "", fmt.Errorf("%s can only be typed into, where a line break or a tab presses something. Type it instead", ref)
+		}
+		if err := refuseSecret(ctx); err != nil {
+			return "", err
 		}
 		if err := pressKey(ctx, "ctrl+a", 1); err != nil {
 			return "", err

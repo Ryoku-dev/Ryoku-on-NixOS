@@ -81,7 +81,7 @@ func desktopRoles(roles map[string]color.NRGBA, theme map[string]any, wallpaperR
 }
 
 // FromPalette maps a source palette to the complete Lithic role set. Without
-// a palette Lithic paints its signature: the ryoku.dev stock (black paper,
+// a palette Lithic paints its signature: the ryoku.dev stock (near-black paper,
 // bone ink, the sun as the one action), with an edition's signal in place of
 // the sun where os-release names one. A palette only dyes: Lithic owns every
 // lightness (the tone ladder for the mode and contrast), and the palette lends
@@ -114,7 +114,11 @@ func rolesFrom(p Palette, look Look, dyed bool) Roles {
 	neutral := dye{C: fallback["stoneChroma"], H: fallback["neutralHue"]}
 	groundChroma := fallback["groundChroma"]
 	ink := dye{C: fallback["inkChroma"], H: fallback["neutralHue"]}
-	if surface, ok := p.Roles[tokens.PaletteDye["neutral"]]; ok {
+	surface, ok := p.Roles[tokens.PaletteDye["neutral"]]
+	if !ok {
+		surface, ok = p.Roles[tokens.PaletteDye["ground"]]
+	}
+	if ok {
 		d := dyeOf(surface)
 		factor := tintFactor(look.Tint)
 		neutral = dye{C: min(tokens.DyeChroma["stone"], d.C) * factor, H: d.H}
@@ -145,11 +149,8 @@ func rolesFrom(p Palette, look Look, dyed bool) Roles {
 	if primary, ok := p.Roles[tokens.PaletteAccents["gold"]]; ok {
 		gold = accent(primary)
 	}
-	if container, ok := p.Roles[tokens.PaletteAccents["sel"]]; ok {
-		if toward, ok := p.Roles[tokens.PaletteAccents["selMix"]]; ok {
-			container = Mix(container, toward, tokens.AlphaSelMix)
-		}
-		d := dyeOf(container)
+	if chosen, ok := p.Roles[tokens.PaletteAccents["sel"]]; ok {
+		d := dyeOf(chosen)
 		sel = dye{C: min(tokens.DyeChroma["sel"], d.C), H: d.H}
 	}
 	if errorRole, ok := p.Roles[tokens.PaletteAccents["jasper"]]; ok {
@@ -198,9 +199,9 @@ func withMinerals(r Roles, steps map[string]float64) Roles {
 	}
 	r.Jade, r.Lapis, r.Amber = tableColor(minerals, "jade"), tableColor(minerals, "lapis"), tableColor(minerals, "amber")
 	r.mineralTone = steps["mineralField"]
-	alpha := float32(0.14)
+	alpha := float32(tokens.AlphaContainerLight)
 	if r.Dark {
-		alpha = 0.16
+		alpha = tokens.AlphaContainerDark
 	}
 	r.Container, r.OnContainer = WithAlpha(r.Sel, alpha), r.Fg
 	r.Inverse, r.InverseInk, r.InverseAccent = r.Fg, r.Ground, r.Ground

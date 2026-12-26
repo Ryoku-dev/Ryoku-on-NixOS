@@ -89,20 +89,22 @@ func writeMovingImage(dir string, delay int, name, dst, signed string) error {
 		return err
 	}
 	var gif, print []byte
-	if signed != "" {
+	plain := signed != "" && cardPlain()
+	if signed != "" && !plain {
 		print, err = stampMovingFrames(signed, frames, w, h)
 		if err != nil {
 			return err
 		}
 	}
 	// Try every native palette first. A signed print carries the full artwork
-	// separately, so only its chat preview may shrink to fit the upload limit.
+	// separately, so only its chat preview may shrink to fit the upload limit, as may a picture
+	// with no code to keep readable.
 	for _, attempt := range [...]struct{ width, colours int }{
 		{w, 256}, {w, 128}, {w, 64}, {525, 128}, {420, 64},
 	} {
 		if attempt.width == w {
 			gif, err = encodeMovingCard(frames, w, h, delay, attempt.colours)
-		} else if print != nil {
+		} else if print != nil || plain {
 			gif, err = encodeMovingPreview(frames, w, h, delay, attempt.colours, attempt.width)
 		} else {
 			break
@@ -123,8 +125,10 @@ func writeMovingImage(dir string, delay int, name, dst, signed string) error {
 	if errors.Is(err, errPictureTooLarge) || len(gif) > movingCardBytes {
 		return fmt.Errorf("the moving card is too large to send in a chat; share the still card instead")
 	}
-	if err = checkMovingCard(gif); err != nil {
-		return err
+	if !plain {
+		if err = checkMovingCard(gif); err != nil {
+			return err
+		}
 	}
 	if dst != "--copy" {
 		return atomicWrite(dst, gif, 0o644)
@@ -137,6 +141,18 @@ func writeMovingImage(dir string, delay int, name, dst, signed string) error {
 	// as one still frame, so the clipboard names the file instead
 	return copyCardFile(name+".gif", gif)
 }
+
+// cardShareName names a copied file after the card in it, so a chat shows "Ryoku-Moonfang.gif". The
+// prefix is what cardShareFile clears out a day later.
+func cardShareName(name, ext string) string {
+	name = strings.Trim(cardShareWord.ReplaceAllString(name, "-"), "-")
+	if name == "" {
+		name = rand.Text()
+	}
+	return "Ryoku-" + clip(name, 60) + ext
+}
+
+var cardShareWord = regexp.MustCompile(`[^\p{L}\p{M}\p{N}]+`)
 
 func copyCardFile(filename string, data []byte) error {
 	path, err := cardShareFile(filename)

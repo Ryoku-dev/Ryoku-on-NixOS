@@ -33,6 +33,10 @@ func plaquePalette(th *theme.Theme, kind PlaqueKind, iconOnly bool) plaqueColors
 		}
 		return plaqueColors{ink: ink(named.ButtonQuietInk)}
 	case PlaqueOn:
+		// a chosen thing: tinted in Lithic, whose accent fills only the one main action
+		if !th.Spec().Round {
+			return plaqueColors{fill: th.R.Container, ink: th.R.OnContainer}
+		}
 		return plaqueColors{fill: th.R.Sel, ink: th.R.OnSel}
 	case PlaqueDanger:
 		return plaqueColors{fill: th.R.Jasper, ink: palette.InkOn(th.R.Jasper)}
@@ -72,13 +76,16 @@ func interactivePlaqueColors(gtx layout.Context, th *theme.Theme, kind PlaqueKin
 func cutPlaqueColors(gtx layout.Context, th *theme.Theme, kind PlaqueKind, colors plaqueColors, hover float32) plaqueColors {
 	alpha := &th.Spec().Alpha
 	solved := false
+	if colors.fill.A > 0 {
+		colors.fill = over(colors.fill, under(gtx, th))
+	}
 	if hover > 0 {
 		switch {
 		case kind == PlaqueTonal:
 			colors.fill = palette.Mix(colors.fill, th.R.Fg, alpha.HoverPlane*hover)
 		case colors.fill.A == 0:
 			// solved for Qt's sRGB blend; it carries its own fade
-			colors.fill = faintInk(gtx, th, colors.ink, th.R.Ground, alpha.HoverFill*hover)
+			colors.fill = faintInk(gtx, th, colors.ink, under(gtx, th), alpha.HoverFill*hover)
 			solved = true
 		default:
 			colors.fill = palette.Mix(colors.fill, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}, alpha.HoverFill*hover)

@@ -172,19 +172,50 @@ func TestTintMovesColourNeverLightness(t *testing.T) {
 	assertColor(t, "fg under a tint", medium.Fg, off.Fg)
 }
 
-// Panes and slabs lie on the ground's own tone at either contrast; what steps
-// up from it (a field, a hover, an overlay, a hairline) steps further at high.
+// A window must read as layers without its hairlines: the page off the sidebar, a card off
+// the page, a menu off a card. Dark Lithic once painted the first three the same black.
+func TestPlanesReadAsLayers(t *testing.T) {
+	for _, dark := range []bool{true, false} {
+		for _, contrast := range []Contrast{Standard, High} {
+			for _, p := range []Palette{{Dark: dark, Source: "signature"}, {Roles: wallpaper(200, 0.05, 0.2), Dark: dark, Source: "wallpaper"}} {
+				r := FromPalette(p, Look{Contrast: contrast})
+				for _, step := range []struct {
+					name        string
+					under, over color.NRGBA
+					least       float64
+				}{
+					{"list pane on ground", r.Ground, r.Stone1, 0.015}, {"page on ground", r.Ground, r.Stone2, 0.03},
+					{"card on page", r.Stone2, r.Slab, 0.03}, {"menu on card", r.Slab, r.Stone4, 0.003},
+				} {
+					if dark && step.name == "page on ground" {
+						step.least = 0.075 // the step the look rests on: a dark window is never one flat tone
+					}
+					if dark && step.name == "card on page" {
+						step.least = 0.045
+					}
+					if gap := lightness(step.over) - lightness(step.under); gap < step.least {
+						t.Errorf("%s dark %v contrast %d: %s steps %.3f, want %.3f", p.Source, dark, contrast, step.name, gap, step.least)
+					}
+				}
+				// the open place is a plane on the sidebar, darker than it in light mode; the
+				// signature's orange must still read on it at 3:1, so its step is smaller
+				least := 0.035
+				if p.Source == "signature" {
+					least = 0.02
+				}
+				if gap := math.Abs(lightness(r.Field) - lightness(r.Ground)); gap < least {
+					t.Errorf("%s dark %v contrast %d: the open place steps %.3f from the side", p.Source, dark, contrast, gap)
+				}
+			}
+		}
+	}
+}
+
+// What steps up from the ground steps further at high contrast.
 func TestHighContrastSpreadsWhatStepsUp(t *testing.T) {
 	roles := wallpaper(200, 0.05, 0.2)
 	standard := FromPalette(Palette{Roles: roles, Dark: true, Source: "wallpaper"}, Look{})
 	high := FromPalette(Palette{Roles: roles, Dark: true, Source: "wallpaper"}, Look{Contrast: High})
-	for _, r := range []Roles{standard, high} {
-		for name, plane := range map[string]color.NRGBA{"stone1": r.Stone1, "stone2": r.Stone2, "slab": r.Slab} {
-			if d := math.Abs(lightness(plane) - lightness(r.Ground)); d > 0.01 {
-				t.Fatalf("%s sits %.3f off the ground, want it on the ground's tone", name, d)
-			}
-		}
-	}
 	for name, step := range map[string]func(Roles) color.NRGBA{
 		"field":  func(r Roles) color.NRGBA { return r.Field },
 		"stone3": func(r Roles) color.NRGBA { return r.Stone3 },
@@ -212,7 +243,7 @@ func TestEveryHueKeepsTheContrastFloors(t *testing.T) {
 			}
 			check := func(t *testing.T, r Roles, what string) {
 				t.Helper()
-				planes := map[string]color.NRGBA{"stone1": r.Stone1, "stone2": r.Stone2, "slab": r.Slab}
+				planes := map[string]color.NRGBA{"ground": r.Ground, "stone1": r.Stone1, "stone2": r.Stone2, "slab": r.Slab}
 				inks := map[string]struct {
 					c     color.NRGBA
 					floor float64
@@ -349,7 +380,6 @@ func wallpaper(hue, surfaceChroma, accentChroma float64) map[string]color.NRGBA 
 		tokens.PaletteAccents["gold"]:   accent,
 		tokens.PaletteAccents["jasper"]: toned(0.65, dye{C: accentChroma, H: hue}),
 		tokens.PaletteAccents["sel"]:    container,
-		tokens.PaletteAccents["selMix"]: toned(0.4, dye{C: accentChroma / 2, H: hue}),
 		tokens.PaletteAccents["scrim"]:  {A: 255},
 	}
 }

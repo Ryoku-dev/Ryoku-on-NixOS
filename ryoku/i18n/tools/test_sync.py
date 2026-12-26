@@ -3,7 +3,9 @@
 import email.message
 import io
 import json
+import contextlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -63,6 +65,68 @@ class CopyDetectionTest(unittest.TestCase):
         self.assertEqual(sync.unshield("queda __RYOKU_PH_0__m __RYOKU_PH_1__s", tokens),
                          "queda %1m %2s")
 
+
+
+class SchemaShapesTest(unittest.TestCase):
+    def test_quoted_keys_and_positional_rows_are_catalogued(self):
+        # the Bar page's rows are written as JSON and the sound rows by position,
+        # so both stayed English in every language
+        with tempfile.TemporaryDirectory() as hub:
+            os.makedirs(os.path.join(hub, "schema"))
+            with open(os.path.join(hub, "schema", "bar.js"), "w", encoding="utf-8") as fh:
+                fh.write('var rows = [{ "id": "more", "label": "Get more bars" }];\n'
+                         'var cues = [cue("battery-low", "power", "Battery very low", "Battery very low sound",\n'
+                         '    "Repeats every minute", ["warning"], true)];\n')
+            keys = set()
+            sync._scan_hub_data(keys, hub)
+        self.assertEqual(keys, {"Get more bars", "Battery very low", "Battery very low sound",
+                                "Repeats every minute"})
+
+
+class BrokenTranslationTest(unittest.TestCase):
+    def test_what_must_survive_a_translation(self):
+        # shipped machine text once told people to run `تحديث ryoku`
+        for src, tr in (("%1 left", "queda"), ("Hi {name}", "Hola {nombre}"),
+                        ("Run `ryoku update`.", "Ejecuta `ryoku actualizar`."),
+                        ("<b>Stop</b>", "Parar"), ("Press Super + K", "Pulsa la tecla K")):
+            self.assertTrue(sync.broken(src, tr), (src, tr))
+        for src, tr in (("%1 left", "quedan %1"), ("Run `ryoku update`.", "`ryoku update` ejecutar"),
+                        ("Press Super + K", "Pulsa Super + K"), ("<command>", "<orden>")):
+            self.assertEqual(sync.broken(src, tr), "", (src, tr))
+        self.assertEqual(sync.broken("Shift+Del", "Mayús+Supr", human=True), "")
+        self.assertTrue(sync.broken("ddd, d MMM", "TTT, T. MMM"))
+        self.assertTrue(sync.broken("Press space", "Нажмите 切换"))
+        self.assertTrue(sync.broken("type ERASE to confirm", "digite APAGAR"))
+        self.assertTrue(sync.broken("Run sudo ryoku track unstable", "Ejecuta sudo ryoku canal inestable"))
+        self.assertTrue(sync.broken("Filter with type:video", "Filtra con tipo:vídeo"))
+        self.assertTrue(sync.broken("Continue? [y/N]", "Weiter? [j/N]"))
+        self.assertTrue(sync.broken("Edit /etc/mkinitcpio.conf.d/ryoku.conf", "Modifiez /etc/mkinitcpio.d/ryoku.conf"))
+        self.assertTrue(sync.broken("~/Pictures/Wallpapers", "~/Bilder/Hintergrundbilder"))
+        self.assertEqual(sync.broken("Saved in ~/Pictures.", "~/Pictures में सहेजा गया।"), "")
+        self.assertEqual(sync.broken("/boot images", "/boot-Abbilder und /boot"), "")
+        self.assertTrue(sync.broken("radio_button_checked", "ボタン"))
+        self.assertTrue(sync.broken("%d streams on %s", "%s पर %d स्ट्रीम"))
+        self.assertEqual(sync.broken("%1 of %2", "%2 中的 %1"), "")
+        for good in ("d 'de' MMMM", "MMM d日(ddd)"):
+            self.assertEqual(sync.broken("ddd, d MMM", good), "", good)
+
+    def test_icon_names_are_not_looked_up(self):
+        # a translated icon name draws nothing: tray checkboxes and radios
+        icon = re.compile(r'tr\("(?:check_box|radio_button)\w*"\)')
+        for folder, _, files in os.walk(sync.QML_ROOT):
+            for name in files:
+                if name.endswith(".qml"):
+                    with open(os.path.join(folder, name), encoding="utf-8") as fh:
+                        self.assertNotRegex(fh.read(), icon, name)
+
+    def test_shipped_catalogues_are_not_broken(self):
+        self.assertEqual(sync.check_broken(), [])
+
+    def test_pseudo_keeps_what_a_translation_must(self):
+        for src in ("Hold to %1", "Run `ryoku update` with {name}", "Super + K"):
+            out = sync.pseudo(src)
+            self.assertEqual(sync.broken(src, out), "", out)
+            self.assertGreater(len(out), len(src))
 
 
 class CatalogueExtractionTest(unittest.TestCase):
@@ -190,6 +254,48 @@ class CatalogueExtractionTest(unittest.TestCase):
             ["sync", "--engine", "llm", "--store", "../ryostore"])
         self.assertEqual(root, "../ryostore")
         self.assertEqual(args, ["sync", "--engine", "llm"])
+
+
+class GoExtractionTest(unittest.TestCase):
+    def test_a_string_split_across_lines_is_one_key(self):
+        with tempfile.TemporaryDirectory() as root:
+            with open(os.path.join(root, "a.go"), "w", encoding="utf-8") as fh:
+                fh.write('i18n.T("Ryoku ships packages, and\\n" +\n\t"every update re-lays them.")\n')
+            with mock.patch.object(sync, "GO_ROOTS", [root]):
+                self.assertIn("Ryoku ships packages, and\nevery update re-lays them.", sync.extract_keys())
+
+
+class AppStringsTest(unittest.TestCase):
+    def test_an_apps_strings_are_kept_and_its_store_items_are_not(self):
+        with tempfile.TemporaryDirectory() as app:
+            os.makedirs(os.path.join(app, "content"))
+            for rel, text in (("Main.qml", 'text: I18n.tr("Open folder")'),
+                              ("main.go", 'i18n.T("Start the machine")'),
+                              ("content/Item.qml", 'text: I18n.tr("Someone else\'s plugin")')):
+                with open(os.path.join(app, rel), "w", encoding="utf-8") as fh:
+                    fh.write(text)
+            with open(os.path.join(app, "senses.go"), "w", encoding="utf-8") as fh:
+                fh.write('var senses = map[string]string{"Play": "Play\\u0004game"}')
+            with open(os.path.join(app, "Screen.kt"), "w", encoding="utf-8") as fh:
+                fh.write('Text(tr("Paired phones")); trf("%1\\$d files", count); attr("class")')
+            self.assertEqual(sync.app_keys(app), {"Open folder", "Start the machine", "Play\x04game",
+                                                  "Paired phones", "%1$d files"})
+
+
+class AppExportTest(unittest.TestCase):
+    def test_export_writes_only_that_apps_translations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apps, trans, out = (os.path.join(tmp, d) for d in ("apps", "catalog", "out"))
+            os.makedirs(apps)
+            os.makedirs(trans)
+            sync.write_json(os.path.join(trans, "es.json"), {"Open": "Abrir", "Bar": "Barra", "Same": "Same"})
+            with open(os.path.join(apps, "phone.json"), "w", encoding="utf-8") as fh:
+                fh.write('["Open", "Same"]')
+            with mock.patch.multiple(sync, APPS=apps, TRANS=trans, OVERRIDES=os.path.join(trans, "overrides")):
+                with mock.patch.object(sys, "argv", ["sync.py", "export", "phone", out, "es"]):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        self.assertEqual(sync.main(), 0)
+            self.assertEqual(sync.load_json(os.path.join(out, "es.json")), {"Open": "Abrir"})
 
 
 class CardStudioExtractionTest(unittest.TestCase):
@@ -360,6 +466,18 @@ class ShippedOverridesTest(unittest.TestCase):
         for (lang, key), bad in wrong.items():
             catalog = sync.load_json(os.path.join(sync.TRANS, f"{lang}.json"))
             self.assertNotEqual(catalog.get(key), bad, f"{lang}: {key}")
+
+
+class TextOutsideQmlTest(unittest.TestCase):
+    """Words held in JSON, scripts and Go that a screen shows through a variable."""
+
+    def test_they_are_extracted_and_half_sentences_are_not(self):
+        keys = sync.extract_keys()
+        for key in ("Clock island", "Slide vertically", "Names beside pictures", "Niri can't dim windows.",
+                    "Three fingers up", "the Arch Linux extra repository", "Authentication prompt"):
+            self.assertIn(key, keys)
+        for half in ("Niri can't set", "Not installed: the"):
+            self.assertNotIn(half, keys)
 
 
 if __name__ == "__main__":

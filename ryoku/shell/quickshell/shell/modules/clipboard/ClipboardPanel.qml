@@ -48,6 +48,7 @@ Scope {
         anchors { top: true; bottom: true; left: true; right: true }
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "clipboard"
+        AgentHold { name: "clipboard-" + (root.screen ? root.screen.name : ""); held: panel.visible }
         WlrLayershell.keyboardFocus: root.active ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
         mask: Region {
             width: panel.width
@@ -103,8 +104,6 @@ Scope {
                     height: holder.height
                     s: root.s
                     cutSize: Look.cutFrame
-                    cutTopRight: Look.cutFrameQuiet * root.s
-                    cutBottomLeft: Look.cutFrameQuiet * root.s
                     fill: Look.frame
                     strokeColor: Look.frameStroke
                     strokeWidth: Qt.colorEqual(Look.frameStroke, "transparent") ? 0 : 1

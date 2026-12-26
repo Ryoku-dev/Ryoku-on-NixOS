@@ -20,6 +20,7 @@ Scope {
     property string openMon: ""
     property string drawMon: ""
     readonly property bool open: root.openMon !== ""
+    AgentHold { name: "power"; held: root.open }
     readonly property bool shown: root.open || closing.running
 
     readonly property var actions: [
@@ -192,8 +193,6 @@ Scope {
                         height: holder.height
                         s: win.s
                         cutSize: Look.cutFrame
-                        cutTopRight: Look.cutFrameQuiet * win.s
-                        cutBottomLeft: Look.cutFrameQuiet * win.s
                         fill: Look.frame
                         strokeColor: Look.frameStroke
                         strokeWidth: Qt.colorEqual(Look.frameStroke, "transparent") ? 0 : 1

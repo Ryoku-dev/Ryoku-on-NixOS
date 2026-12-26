@@ -51,9 +51,11 @@ func slabContent(gtx layout.Context, th *theme.Theme, plane color.NRGBA, toned b
 		Min: image.Pt(max(0, gtx.Constraints.Min.X-2*inset), max(0, gtx.Constraints.Min.Y-2*inset)),
 		Max: image.Pt(max(0, gtx.Constraints.Max.X-2*inset), max(0, gtx.Constraints.Max.Y-2*inset)),
 	}
+	place := scope{plane: over(plane, under(gtx, th))}
 	if th.Spec().Look.Layer {
-		inner = withScope(inner, scope{plane: over(plane, under(gtx, th)), slab: rows})
+		place.slab = rows
 	}
+	inner = withScope(inner, place)
 	record := op.Record(gtx.Ops)
 	dimensions := body(inner)
 	call := record.Stop()
@@ -73,9 +75,8 @@ func slabContent(gtx layout.Context, th *theme.Theme, plane color.NRGBA, toned b
 
 // SlabSurface paints a slab's plane in bounds. A plain slab (fill is the slab
 // role) is the design's card, th.Planes().Card with its CardStroke: in Lithic
-// the paper it stands on, drawn by its vein hairline alone; in Material and
-// Adwaita a tonal card with no line; in Fluent a tonal card with a thin
-// outline. Any other fill, a mineral field or a caller's tone, is filled as it
+// and Fluent a tonal card with a thin outline; in Material and Adwaita a tonal
+// card with no line. Any other fill, a mineral field or a caller's tone, is filled as it
 // is and carries no line. The corners follow the design from cut.
 //
 // A plain slab is a card on the page pane. One that stands on another card, in
@@ -90,13 +91,6 @@ func slabSurface(gtx layout.Context, th *theme.Theme, bounds image.Rectangle, c 
 		return
 	}
 	planes, line := th.Planes(), hairline(gtx, th)
-	if !th.Spec().Look.Layer {
-		if planes.Card != th.R.Slab {
-			fillPart(gtx, th, bounds, c, planes.Card)
-		}
-		strokePart(gtx, th, bounds, c, line, planes.CardStroke)
-		return
-	}
 	castShadow(gtx, th, bounds, c, th.Spec().Shadow.Card, 1)
 	fillPart(gtx, th, bounds, c, shownAt(gtx, th, planes.Card, 1))
 	strokePart(gtx, th, bounds, c, line, shownAt(gtx, th, planes.CardStroke, 1))

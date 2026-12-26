@@ -485,7 +485,7 @@ func (target studioTarget) command(start string) []string {
 // so a running studio keeps the one it shows, anything unknown is Design.
 func studioSection(name string) string {
 	switch name {
-	case "", "create", "current", "assistant", "import", "design", "resources", "picture", "adjust", "words", "layout", "badge", "submit", "share":
+	case "", "create", "current", "assistant", "binder", "import", "design", "resources", "picture", "adjust", "words", "layout", "badge", "submit", "share":
 		return name
 	}
 	return "design"
@@ -580,7 +580,7 @@ func (d *daemon) studio(args []string) string {
 	}
 	section, ok := studioArgs(args)
 	if !ok {
-		return "err studio: expected open [design|resources|picture|adjust|words|layout|badge|submit|share] [project id]"
+		return "err studio: expected open [create|design|current|binder|resources|picture|adjust|words|layout|badge|submit|share] [project id]"
 	}
 	go func() {
 		target := studioRoute()
@@ -597,6 +597,50 @@ func (d *daemon) studio(args []string) string {
 		}
 	}()
 	return "ok"
+}
+
+// studioFiles are the paths in `studio open /path/a.ryocard ...`, what a file manager asks for.
+func studioFiles(args []string) []string {
+	if len(args) < 3 || args[0] != "studio" || args[1] != "open" {
+		return nil
+	}
+	for _, name := range args[2:] {
+		if !filepath.IsAbs(name) {
+			return nil
+		}
+	}
+	return args[2:]
+}
+
+// How long a second Card Studio may take to hand its files to the first and leave.
+var studioHandover = 5 * time.Second
+
+// openStudioFiles goes past the daemon, whose line of words cannot carry a path.
+// Electron's own lock passes the files to a running Card Studio, which the daemon
+// then brings forward.
+func openStudioFiles(files []string) error {
+	target := studioRoute()
+	if target.launcher == "" {
+		studioNotify(i18n.T("This Card Studio adds cards from its Import page"))
+		return sendCommand("studio open binder")
+	}
+	raw, _, _ := loadSettingsFile(filepath.Join(ryokuConfigDir(), "shell.json"))
+	cmd := exec.Command(target.launcher, files...)
+	cmd.Env = append(studioEnvironment(hubScreenScales(raw), ""), "RYOKU_STUDIO_LOCK="+qsLockPath(target.appID))
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	left := make(chan error, 1)
+	go func() { left <- cmd.Wait() }()
+	select {
+	case err := <-left:
+		if err != nil {
+			return err
+		}
+		return sendCommand("studio open")
+	case <-time.After(studioHandover):
+		return nil // it is the Card Studio that opened them
+	}
 }
 
 // directStudio runs `studio open` with the daemon down, like directHub.

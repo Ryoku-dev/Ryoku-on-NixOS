@@ -126,13 +126,18 @@ FocusScope {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
+            height: field.height
+            verticalAlignment: Text.AlignVCenter
             visible: input.text.length === 0 && input.preeditText.length === 0
             text: I18n.tr("Search apps and more")
             color: K.Style.inkMuted
             font.family: K.Style.font
             font.pixelSize: K.Style.headline
+            // beside the mode tabs a long language takes a second, smaller line
+            fontSizeMode: Text.Fit
+            wrapMode: Text.WordWrap
+            minimumPixelSize: Math.round(K.Style.headline * 0.65)
             font.weight: Font.Normal
-            elide: Text.ElideRight
         }
 
         Text {
@@ -151,8 +156,8 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             focus: true
             color: K.Style.ink
-            selectionColor: K.Style.bone
-            selectedTextColor: K.Style.inkOnBone
+            selectionColor: K.Style.accent
+            selectedTextColor: K.Style.inkOnAccent
             selectByMouse: true
             font.family: K.Style.font
             font.pixelSize: K.Style.headline

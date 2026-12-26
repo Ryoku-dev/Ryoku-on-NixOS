@@ -4,6 +4,10 @@ import {SpringTo} from './spring.js';
 
 // numbers from examples/sheets/overlay-motion and control-motion, the same outlines the QML spatial.js draws
 
+// a cut's shoulders, as shares of the cut along the edge and into the face at rest;
+// in flight they soften to shoulderShare
+const restEdge = 0.27;
+const restFace = 0.19;
 const shoulderShare = 0.32;
 const tangentShare = 0.54;
 const roundHandle = 0.5523;
@@ -92,7 +96,7 @@ export function outline(box, cuts, bows, soften, round = false) {
   const given = corners(cuts);
   const c = {
     tl: clamp(given.tl, 0, limit), tr: clamp(given.tr, 0, limit),
-    br: clamp(given.br, 0, limit), bl: clamp(given.bl, 0, limit),
+    br: clamp(given.br, 0, limit), bl: clamp(given.bl, 0, limit)
   };
   // an edge bows only along its straight run, so a pill's ends never grow a nub
   const bowed = edges(bows);
@@ -101,17 +105,17 @@ export function outline(box, cuts, bows, soften, round = false) {
     top: bowed.top * runShare(right - c.tr - left - c.tl),
     right: bowed.right * runShare(bottom - c.br - top - c.tr),
     bottom: bowed.bottom * runShare(right - c.br - left - c.bl),
-    left: bowed.left * runShare(bottom - c.bl - top - c.tl),
+    left: bowed.left * runShare(bottom - c.bl - top - c.tl)
   };
   const mx = (left + right) / 2, my = (top + bottom) / 2;
   const p = pathOf();
-  const x0 = left + c.tl, x1 = right - c.tr;
-  const y0 = top + c.tr, y1 = bottom - c.br;
-  const xb1 = right - c.br, xb0 = left + c.bl;
-  const yl1 = bottom - c.bl, yl0 = top + c.tl;
   if (round) {
     const k = roundHandle;
-    return p.move(x0, top)
+    const x0 = left + c.tl, x1 = right - c.tr;
+    const y0 = top + c.tr, y1 = bottom - c.br;
+    const xb1 = right - c.br, xb0 = left + c.bl;
+    const yl1 = bottom - c.bl, yl0 = top + c.tl;
+    p.move(x0, top)
       .cubic(mix(x0, mx, 1 - tangentShare), top, mx - (mx - x0) * tangentShare, top - b.top, mx, top - b.top)
       .cubic(mx + (x1 - mx) * tangentShare, top - b.top, mix(x1, mx, 1 - tangentShare), top, x1, top)
       .cubic(x1 + c.tr * k, top, right, y0 - c.tr * k, right, y0)
@@ -124,34 +128,45 @@ export function outline(box, cuts, bows, soften, round = false) {
       .cubic(left, mix(yl1, my, 1 - tangentShare), left - b.left, my + (yl1 - my) * tangentShare, left - b.left, my)
       .cubic(left - b.left, my - (my - yl0) * tangentShare, left, mix(yl0, my, 1 - tangentShare), left, yl0)
       .cubic(left, yl0 - c.tl * k, x0 - c.tl * k, top, x0, top)
-      .close().text();
+      .close();
+    return p.text();
   }
-  const share = shoulderShare * clamp(soften, 0, 1);
-  const s = {tl: c.tl * share, tr: c.tr * share, br: c.br * share, bl: c.bl * share};
+  const flight = clamp(soften, 0, 1);
+  const x0 = left + c.tl, x1 = right - c.tr;
+  const y0 = top + c.tr, y1 = bottom - c.br;
+  const xb1 = right - c.br, xb0 = left + c.bl;
+  const yl1 = bottom - c.bl, yl0 = top + c.tl;
+  // e runs along the edges, f into the face; two shoulders share a short edge
+  const face = mix(restFace, shoulderShare, flight);
+  const edge = (cut, across, down) => Math.max(0, Math.min(cut * mix(restEdge, shoulderShare, flight), across / 2, down / 2));
+  const e = {tl: edge(c.tl, x1 - x0, yl1 - yl0), tr: edge(c.tr, x1 - x0, y1 - y0),
+        br: edge(c.br, xb1 - xb0, y1 - y0), bl: edge(c.bl, xb1 - xb0, yl1 - yl0)};
+  const f = {tl: c.tl * face, tr: c.tr * face, br: c.br * face, bl: c.bl * face};
   // a shoulder's handle never reaches past the middle of its edge
   const along = (from, step, toward) => step >= 0 ? Math.min(from + step, toward) : Math.max(from + step, toward);
-  return p.move(x0 + s.tl, top)
-    .cubic(along(x0, 3 * s.tl, mx), top, mx - (mx - x0) * tangentShare, top - b.top, mx, top - b.top)
-    .cubic(mx + (x1 - mx) * tangentShare, top - b.top, along(x1, -3 * s.tr, mx), top, x1 - s.tr, top)
-    .quad(x1, top, x1 + s.tr, top + s.tr)
-    .line(right - s.tr, y0 - s.tr)
-    .quad(right, y0, right, y0 + s.tr)
-    .cubic(right, along(y0, 3 * s.tr, my), right + b.right, my - (my - y0) * tangentShare, right + b.right, my)
-    .cubic(right + b.right, my + (y1 - my) * tangentShare, right, along(y1, -3 * s.br, my), right, y1 - s.br)
-    .quad(right, y1, right - s.br, y1 + s.br)
-    .line(xb1 + s.br, bottom - s.br)
-    .quad(xb1, bottom, xb1 - s.br, bottom)
-    .cubic(along(xb1, -3 * s.br, mx), bottom, mx + (xb1 - mx) * tangentShare, bottom + b.bottom, mx, bottom + b.bottom)
-    .cubic(mx - (mx - xb0) * tangentShare, bottom + b.bottom, along(xb0, 3 * s.bl, mx), bottom, xb0 + s.bl, bottom)
-    .quad(xb0, bottom, xb0 - s.bl, bottom - s.bl)
-    .line(left + s.bl, yl1 + s.bl)
-    .quad(left, yl1, left, yl1 - s.bl)
-    .cubic(left, along(yl1, -3 * s.bl, my), left - b.left, my + (yl1 - my) * tangentShare, left - b.left, my)
-    .cubic(left - b.left, my - (my - yl0) * tangentShare, left, along(yl0, 3 * s.tl, my), left, yl0 + s.tl)
-    .quad(left, yl0, left + s.tl, yl0 - s.tl)
-    .line(x0 - s.tl, top + s.tl)
-    .quad(x0, top, x0 + s.tl, top)
-    .close().text();
+  p.move(x0 + e.tl, top)
+    .cubic(along(x0, 3 * e.tl, mx), top, mx - (mx - x0) * tangentShare, top - b.top, mx, top - b.top)
+    .cubic(mx + (x1 - mx) * tangentShare, top - b.top, along(x1, -3 * e.tr, mx), top, x1 - e.tr, top)
+    .quad(x1, top, x1 + f.tr, top + f.tr)
+    .line(right - f.tr, y0 - f.tr)
+    .quad(right, y0, right, y0 + e.tr)
+    .cubic(right, along(y0, 3 * e.tr, my), right + b.right, my - (my - y0) * tangentShare, right + b.right, my)
+    .cubic(right + b.right, my + (y1 - my) * tangentShare, right, along(y1, -3 * e.br, my), right, y1 - e.br)
+    .quad(right, y1, right - f.br, y1 + f.br)
+    .line(xb1 + f.br, bottom - f.br)
+    .quad(xb1, bottom, xb1 - e.br, bottom)
+    .cubic(along(xb1, -3 * e.br, mx), bottom, mx + (xb1 - mx) * tangentShare, bottom + b.bottom, mx, bottom + b.bottom)
+    .cubic(mx - (mx - xb0) * tangentShare, bottom + b.bottom, along(xb0, 3 * e.bl, mx), bottom, xb0 + e.bl, bottom)
+    .quad(xb0, bottom, xb0 - f.bl, bottom - f.bl)
+    .line(left + f.bl, yl1 + f.bl)
+    .quad(left, yl1, left, yl1 - e.bl)
+    .cubic(left, along(yl1, -3 * e.bl, my), left - b.left, my + (yl1 - my) * tangentShare, left - b.left, my)
+    .cubic(left - b.left, my - (my - yl0) * tangentShare, left, along(yl0, 3 * e.tl, my), left, yl0 + e.tl)
+    .quad(left, yl0, left + f.tl, yl0 - f.tl)
+    .line(x0 - f.tl, top + f.tl)
+    .quad(x0, top, x0 + e.tl, top)
+    .close();
+  return p.text();
 }
 
 // each cut shortens so a stroke's band stays even around the chamfer
@@ -199,24 +214,25 @@ function bowOf(reveal, bend) {
   return 4 * reveal * (1 - reveal) * bend;
 }
 
-// `side` is "left" or "right", r the reveal, b the bend, and the seam stays straight
+// `side` is 'left' or 'right', r the reveal, b the bend, and the seam stays straight
 export function drawer(w, h, r, b, cut, crest, side) {
   const bow = bowOf(r, b);
   const c = Math.min(cut, 0.5 * Math.min(w, h) * r);
   const lip = w * (1 - r);
   const run = lip + c;
-  const shoulder = c * 0.72 * Math.max(0, -bow);
+  // the closing arc runs into the cut; at rest these are the outline's own shoulders
+  const curl = Math.max(0, -bow);
+  const e = c * mix(restEdge, 0.72, curl), f = c * mix(restFace, 0.72, curl);
   const crestX = clamp(lip - crest * bow, 0, w - 0.24 * w * r);
-  const near = c + shoulder, far = h - near;
+  const near = c + e, far = h - near;
   const tangent = h / 2 - 0.52 * (h / 2 - near);
-  const map = side === 'left' ? (x, y) => [w - x, y] : null;
-  return pathOf(map)
-    .move(run, 0).line(w, 0).line(w, h).line(run, h)
-    .line(lip + shoulder, far + 2 * shoulder)
-    .quad(lip, h - c, lip, far)
+  const turn = c * restEdge, face = c * restFace;
+  return pathOf(side === 'left' ? (x, y) => [w - x, y] : null)
+    .move(run + turn, 0).line(w, 0).line(w, h).line(run + turn, h)
+    .quad(run, h, run - face, h - face).line(lip + f, h - c + f).quad(lip, h - c, lip, far)
     .cubic(lip, h - tangent, crestX, h - tangent, crestX, h / 2)
     .cubic(crestX, tangent, lip, tangent, lip, near)
-    .quad(lip, c, lip + shoulder, near - 2 * shoulder)
+    .quad(lip, c, lip + f, c - f).line(run - face, face).quad(run, 0, run + turn, 0)
     .close().text();
 }
 
@@ -237,22 +253,30 @@ export function dropdown(w, h, r, b, cut, crest, edge) {
   const across = span - side;
   const reach = length * r;
   const crestAt = clamp(reach + crest * bow, reach * 0.24, length);
-  const shoulder = c * 0.72 * Math.max(0, -bow);
-  const near = side + c + shoulder, far = span - near;
+  const curl = Math.max(0, -bow);
+  const e = c * mix(restEdge, 0.72, curl), f = c * mix(restFace, 0.72, curl);
+  const turn = c * restEdge, face = c * restFace;
+  const near = side + c + e, far = span - near;
   const tangent = span / 2 - 0.52 * (span / 2 - near);
-  let map = null;
-  if (edge === 'top') map = (x, y) => [x, h - y];
-  else if (edge === 'right') map = (x, y) => [y, x];
-  else if (edge === 'left') map = (x, y) => [w - y, x];
+  let map;
+  if (edge === 'top')
+    map = (x, y) => [x, h - y];
+  else if (edge === 'right')
+    map = (x, y) => [y, x];
+  else if (edge === 'left')
+    map = (x, y) => [w - y, x];
   return pathOf(map)
-    .move(side + c, 0).line(across - c, 0).line(across, c)
-    .line(across, reach - c)
-    .line(far + 2 * shoulder, reach - shoulder)
+    .move(side + c + turn, 0).line(across - c - turn, 0).quad(across - c, 0, across - c + face, face)
+    .line(across - face, c - face).quad(across, c, across, c + turn)
+    .line(across, Math.max(c + turn, reach - c - turn)).quad(across, reach - c, across - face, reach - c + face)
+    .line(across - c + f, reach - f)
     .quad(across - c, reach, far, reach)
     .cubic(span - tangent, reach, span - tangent, crestAt, span / 2, crestAt)
     .cubic(tangent, crestAt, tangent, reach, near, reach)
-    .quad(side + c, reach, near - 2 * shoulder, reach - shoulder)
-    .line(side, reach - c).line(side, c)
+    .quad(side + c, reach, side + c - f, reach - f)
+    .line(side + face, reach - c + face).quad(side, reach - c, side, Math.max(c + turn, reach - c - turn))
+    .line(side, c + turn).quad(side, c, side + face, c - face)
+    .line(side + c - face, face).quad(side + c, 0, side + c + turn, 0)
     .close().text();
 }
 
@@ -266,10 +290,21 @@ export function swell(w, h, cut, hidden, bow) {
   const c = clamp(cut, 0, Math.min(w, h) / 2);
   const y = clamp(hidden, 0, 1) * h;
   const p = pathOf();
-  if (y >= c) p.move(0, y).quad(w / 2, y - bow * h, w, y);
-  else p.move(c - y, y).quad(w / 2, y - bow * h, w - (c - y), y).line(w, c);
-  p.line(w, h - c).line(w - c, h).line(c, h).line(0, h - c);
-  if (y < c) p.line(0, c);
+  const e = c * restEdge, f = c * restFace;
+  if (y >= c) {
+    p.move(0, y).quad(w / 2, y - bow * h, w, y);
+  } else {
+    // the top turns come in with the last of the rise
+    const k = 1 - y / Math.max(c, 0.001), te = e * k, tf = f * k;
+    p.move(c - y + te, y).quad(w / 2, y - bow * h, w - (c - y) - te, y)
+      .quad(w - (c - y), y, w - (c - y) + tf, y + tf).line(w - tf, c - tf).quad(w, c, w, c + te);
+  }
+  p.line(w, h - c - e).quad(w, h - c, w - f, h - c + f).line(w - c + f, h - f).quad(w - c, h, w - c - e, h)
+    .line(c + e, h).quad(c, h, c - f, h - f).line(f, h - c + f).quad(0, h - c, 0, h - c - e);
+  if (y < c) {
+    const k = 1 - y / Math.max(c, 0.001), te = e * k, tf = f * k;
+    p.line(0, c + te).quad(0, c, tf, c - tf).line(c - y - tf, y + tf).quad(c - y, y, c - y + te, y);
+  }
   return p.close().text();
 }
 
@@ -286,62 +321,33 @@ export function swellOut(t, rise) {
   return {hidden: eased, bow: -4 * eased * (1 - eased), rise: rise * eased};
 }
 
-const glideEases = [bezier(0.24, 0, 0.3, 1), bezier(0.36, 0.03, 0.33, 1), bezier(0.15, 0.72, 0.34, 1), bezier(0.22, 0, 0.36, 1)];
-
-// `from` is what is painted now, `to` is read live so a place that moves is still met
-export function glideFrames(from, to) {
-  const distance = to.start - from.start;
-  const travel = Math.abs(distance);
-  if (travel < 1) {
-    return [
-      {offset: 0, a: from.start, b: from.end, cross: from.cross, liquid: from.liquid, ease: null},
-      {offset: 1, a: to.start, b: to.end, cross: 1, liquid: 0},
-    ];
-  }
-  const down = distance > 0;
-  const sign = down ? 1 : -1;
-  const lead = down ? from.end : from.start;
-  const tail = down ? from.start : from.end;
-  const landing = down ? to.end : to.start;
-  const trailing = down ? to.start : to.end;
-  return [
-    {offset: 0, a: lead, b: tail, cross: from.cross, liquid: from.liquid, ease: glideEases[0]},
-    {offset: 0.28, a: lead + (landing - lead) * Math.min(0.82, 48 / travel), b: tail + 2 * sign, cross: 0.95, liquid: 1, ease: glideEases[1]},
-    {offset: 0.62, a: landing, b: trailing - sign * Math.min(24, travel * 0.45), cross: 0.97, liquid: 0.68, ease: glideEases[2]},
-    {offset: 0.84, a: landing, b: trailing + sign * 5, cross: 1, liquid: 0.22, ease: glideEases[3]},
-    {offset: 1, a: landing, b: trailing, cross: 1, liquid: 0},
-  ];
+// a damped spring's place at t of its run, 0 to 1, where 1 is when it rests; `speed` hurries it
+function response(damping, speed, t) {
+  const run = 6.9 * t * speed;
+  const turn = Math.sqrt(1 - damping * damping) / damping;
+  return 1 - Math.exp(-run) * (Math.cos(run * turn) + Math.sin(run * turn) / turn);
 }
 
+// a mark's two ends on the small spring, over the tail's run: the front goes at 1.25 of its
+// speed and the tail at 0.72, so the front lands first and the mark is long on the way
+const glideDamping = 0.8;
+const glideLead = 1.25 / 0.72;
+
+// `from` is what is painted now; `to` is read live, so a place that moves is still met
 export function glideAt(from, to, t) {
-  const frames = glideFrames(from, to);
   const time = clamp(t, 0, 1);
-  let i = 0;
-  while (i < frames.length - 2 && time > frames[i + 1].offset) ++i;
-  const a = frames[i], b = frames[i + 1];
-  const local = (time - a.offset) / (b.offset - a.offset);
-  const e = a.ease ? a.ease(local) : local;
-  const first = mix(a.a, b.a, e), second = mix(a.b, b.b, e);
+  if (time === 1)
+    return {start: to.start, end: to.end};
+  const lead = response(glideDamping, glideLead, time), tail = response(glideDamping, 1, time);
+  const down = to.start > from.start;
   return {
-    start: Math.min(first, second),
-    end: Math.max(first, second),
-    cross: mix(a.cross, b.cross, e),
-    liquid: mix(a.liquid, b.liquid, e),
+    start: mix(from.start, to.start, down ? tail : lead),
+    end: Math.max(mix(from.start, to.start, down ? tail : lead), mix(from.end, to.end, down ? lead : tail))
   };
 }
 
 export function glideDuration(distance, base, longest) {
   return Math.min(longest, base + Math.abs(distance) * 0.7);
-}
-
-export function liquidLook(liquid, crossLength, cut, insetPx, bowPx) {
-  const amount = clamp(liquid, 0, 1);
-  return {
-    inset: Math.min(insetPx, crossLength * 0.12) * amount,
-    cut: cut * (1 - 0.5 * amount),
-    bow: bowPx * amount,
-    soften: amount,
-  };
 }
 
 // `wakeX` and `energy` are 0..1, `direction` is the way the value went
@@ -603,16 +609,17 @@ export function timeline(element, {duration, id = 'lithic-motion', rate = 1, rev
   };
 }
 
-// A selection plane that glides between places: the front pulls loose and lands first, the tail
-// catches up, and at rest it is exactly the cut plane. `place` takes a box in the coordinates of the
-// mark's offset parent; a new key glides, the same key follows its place
-export function liquidMark(element, {vertical = true, cut = tokens.cut.small, slides = false, rate = () => 1, reduced = () => reducedMotion(element), paint = null} = {}) {
+// A selection plane that glides between places: the front lands first and the tail catches up, so
+// it is long on the way. It is the cut plane throughout. `place` takes a box in the coordinates of the
+// mark's offset parent; a new key glides, the same key follows its place. `part` names its corner in
+// the style, or `cut` gives one
+export function liquidMark(element, {vertical = true, cut = null, part = 'row', slides = false, rate = () => 1, reduced = () => reducedMotion(element), paint = null} = {}) {
   let restKey;
   let placed = false;
   let target = null;
   let from = null;
   let run = null;
-  const shown = {start: 0, end: 0, cross: 1, liquid: 0};
+  const shown = {start: 0, end: 0};
   element.classList.add('l-cut');
 
   const axis = box => vertical
@@ -621,36 +628,17 @@ export function liquidMark(element, {vertical = true, cut = tokens.cut.small, sl
 
   function draw() {
     const place = axis(target);
-    const crossShown = place.crossLength * shown.cross;
     const length = Math.max(0, shown.end - shown.start);
     const box = vertical
-      ? {x: place.crossStart, y: shown.start, width: crossShown, height: length}
-      : {x: shown.start, y: place.crossStart, width: length, height: crossShown};
+      ? {x: place.crossStart, y: shown.start, width: place.crossLength, height: length}
+      : {x: shown.start, y: place.crossStart, width: length, height: place.crossLength};
     const style = element.style;
     style.left = `${box.x}px`;
     style.top = `${box.y}px`;
     style.width = `${box.width}px`;
     style.height = `${box.height}px`;
     style.transform = 'none';
-    if (shown.liquid > 0.001) {
-      const look = liquidLook(shown.liquid, place.crossLength, cut, tokens.size.liquidInset, tokens.size.liquidBow);
-      const pad = tokens.size.liquidBow + 1;
-      const local = vertical
-        ? {left: look.inset, top: 0, right: box.width - look.inset, bottom: box.height}
-        : {left: 0, top: look.inset, right: box.width, bottom: box.height - look.inset};
-      style.setProperty('--l-shape-pad', `${pad}px`);
-      style.setProperty('--l-shape', clipPath(outline(local, look.cut, look.bow, look.soften), pad, pad));
-      element.setAttribute('data-l-shape', '');
-    } else {
-      rest();
-    }
     paint?.(box);
-  }
-
-  function rest() {
-    element.removeAttribute('data-l-shape');
-    element.style.removeProperty('--l-shape');
-    element.style.removeProperty('--l-shape-pad');
   }
 
   // The other styles never run a mark over the parts between: it slides there whole, or it opens
@@ -691,7 +679,7 @@ export function liquidMark(element, {vertical = true, cut = tokens.cut.small, sl
     run = null;
     if (!target) return;
     const place = axis(target);
-    Object.assign(shown, {start: place.start, end: place.end, cross: 1, liquid: 0});
+    Object.assign(shown, {start: place.start, end: place.end});
     draw();
   }
 
