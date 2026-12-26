@@ -743,6 +743,34 @@ plan_target_install() {
   fi
 }
 
+# Match the installed loader and ESP, not the label shared by other disks.
+offline_boot_entry() {
+  run_root efibootmgr --verbose | awk -v uuid="$1" '
+    /^Boot[[:xdigit:]]{4}[*]/ && index(tolower($0), ",gpt," tolower(uuid) ",") &&
+      tolower($0) ~ /\)\/(file\()?\\efi\\systemd\\systemd-bootx64\.efi(\)|[[:space:]]|$)/ && !found {
+        print substr($0, 5, 4); found = 1
+      }'
+}
+
+# The offline generation installs systemd-boot without writing firmware variables.
+# Boot the installed disk once without changing the permanent boot order.
+offline_boot_next() {
+  local entry part
+  run_root test -f "$target_root/boot/EFI/systemd/systemd-bootx64.efi" || return 1
+  entry="$(offline_boot_entry "$3")" || return 1
+  if [ -z "$entry" ]; then
+    # PARTN can be empty before udev has populated its database.
+    if ! part="$(lsblk -dnro PARTN "$2")" || [ -z "$part" ]; then
+      read -r part < "/sys/class/block/${2##*/}/partition" || return 1
+    fi
+    [[ "$part" =~ ^[1-9][0-9]*$ ]] || return 1
+    run_root efibootmgr --create-only --disk "$1" --part "$part" \
+      --label 'Linux Boot Manager' --loader '\EFI\systemd\systemd-bootx64.efi' >/dev/null || return 1
+    entry="$(offline_boot_entry "$3")" || return 1
+  fi
+  [ -n "$entry" ] && run_root efibootmgr --bootnext "$entry" >/dev/null
+}
+
 install_iso() {
   local firmware password_hash typed
   local root_part boot_part manual_root_bytes boot_fs esp_uuid
@@ -958,7 +986,6 @@ install_iso() {
     if [ -n "$offline_system" ]; then
       cp "$payload/hardware-configuration.nix" "$payload/flake.lock" "$iso_work/"
       sed -i 's|^    nixpkgs.url = .*|    nixpkgs.follows = "ryoku/nixpkgs";|' "$iso_work/flake.nix"
-      printf '{ ... }: { }\n' > "$iso_work/pkgs.nix"
     fi
   fi
 
@@ -1238,6 +1265,9 @@ install_iso() {
   else
     run_root nixos-install --root "$target_root" --system "$offline_system" \
       --no-channel-copy --no-root-passwd --substituters ''
+    if ! offline_boot_next "$install_disk" "$boot_part" "$esp_uuid"; then
+      printf 'Warning: could not set UEFI BootNext. Remove the USB or detach the ISO before rebooting.\n' >&2
+    fi
   fi
 
   echo "@@RYOKU_STEP finalize"

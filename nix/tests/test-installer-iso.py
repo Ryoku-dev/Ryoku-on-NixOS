@@ -472,6 +472,7 @@ case "$*" in
     else
       echo "$STUB_LAYOUT"
     fi ;;
+  -dnro\ PARTN\ *) echo 1 ;;
   *NAME,PARTN*) printf '%s1 1\n%s2 2\n' "${@: -1}" "${@: -1}" ;;
   *TYPE*) echo disk ;;
   *RO*) echo 0 ;;
@@ -606,6 +607,21 @@ class ISOPreflightPlanTests(unittest.TestCase):
             stub.chmod(0o755)
         (self.tmp / "stubs/install").write_text(
             f'#!{shutil.which("bash")}\necho "install $*" >> "$STUB_LOG"\ncp "${{@: -2}}"\n')
+        (self.tmp / "stubs/nixos-install").write_text(
+            f'#!{shutil.which("bash")}\necho "nixos-install $*" >> "$STUB_LOG"\n'
+            'mkdir -p "$2/boot/EFI/systemd"\ntouch "$2/boot/EFI/systemd/systemd-bootx64.efi"\n')
+        efi = self.tmp / "stubs/efibootmgr"
+        efi.write_text(f'#!{shutil.which("bash")}\n' + r"""
+echo "efibootmgr $*" >> "$STUB_LOG"
+[ "${STUB_EFI:-}" != readonly ] || exit 1
+echo 'Boot0001* Linux Boot Manager HD(1,GPT,deadbeef,0x800,0x1000)/File(\EFI\systemd\systemd-bootx64.efi)'
+if grep -q 'efibootmgr --create-only' "$STUB_LOG"; then
+  echo 'Boot000A* Linux Boot Manager HD(1,GPT,00112233-4455-6677-8899-aabbccddeeff,0x800,0x3f000)/\EFI\systemd\systemd-bootx64.efi'
+elif [ "${STUB_EFI:-}" = existing ]; then
+  echo 'Boot000A* Linux Boot Manager HD(1,GPT,00112233-4455-6677-8899-aabbccddeeff,0x800,0x1000)/File(\EFI\systemd\systemd-bootx64.efi)'
+fi
+""")
+        efi.chmod(0o755)
         profile = ["--kernel", "latest", "--compositor", "niri", "--browser", "firefox",
                    "--apps", "prompt,fastfetch"]
         args = [shutil.which("bash"), str(self.script), "--iso", "--yes", "--disk", "/dev/fakedisk",
@@ -630,7 +646,12 @@ class ISOPreflightPlanTests(unittest.TestCase):
                 self.assertIn("mkfs.ext4 -F -L RYOKU_ROOT", calls)
                 self.assertIn("mkfs.fat -F 32 -n RYOKU_ESP", calls)
                 self.assertIn(f"--system {payload}/profiles/niri/system --no-channel-copy", calls)
+                self.assertIn("efibootmgr --create-only --disk /dev/fakedisk --part 1", calls)
+                self.assertIn("efibootmgr --bootnext 000A", calls)
+                self.assertNotIn("--bootorder", calls)
                 target = self.tmp / "mnt/etc"
+                self.assertEqual((target / "nixos/pkgs.nix").read_bytes(),
+                                 Path(os.environ["RYOKU_INSTALL_PACKAGES"]).read_bytes())
                 values = (target / "nixos/install-values.nix").read_text()
                 self.assertIn('username = "alex";', values)
                 self.assertIn('hostname = "studio-1";', values)
@@ -642,14 +663,17 @@ class ISOPreflightPlanTests(unittest.TestCase):
         result = subprocess.run(
             [shutil.which("bash"), str(self.script), "--iso", "--yes", "--disk", "/dev/fakedisk",
              "--confirm-disk", "/dev/fakedisk", *umbriel],
-            env=dict(self.env, VERIFY_RC="0", STUB_DISK_RC="0"),
+            env=dict(self.env, VERIFY_RC="0", STUB_DISK_RC="0", STUB_EFI="readonly"),
             capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         calls = self.log.read_text()
         self.assertIn(f"--system {payload}/profiles/umbriel/system", calls)
+        self.assertIn("BootNext", result.stderr)
 
         self.log.write_text("")
-        output, calls = self.manual(profile=profile, VERIFY_RC="0")
+        output, calls = self.manual(profile=profile, VERIFY_RC="0", STUB_EFI="existing")
+        self.assertNotIn("--create-only", calls)
+        self.assertIn("efibootmgr --bootnext 000A", calls)
         self.assertIn("@@RYOKU_DONE", output)
         self.assertIn("mkfs.ext4 -F -L RYOKU_ROOT /dev/fakedisk3", calls)
         self.assertNotIn("mkfs.fat", calls)

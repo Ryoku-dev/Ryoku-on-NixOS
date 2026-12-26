@@ -15,6 +15,7 @@ let
     pciutils
     util-linux
     dosfstools
+    efibootmgr
     e2fsprogs
     btrfs-progs
     systemd
@@ -56,6 +57,7 @@ pkgs.writeShellApplication {
     pciutils
     util-linux
     dosfstools
+    efibootmgr
     e2fsprogs
     btrfs-progs
     python3

@@ -679,7 +679,7 @@ EOF
             ./nix/iso-configs/configuration.nix
             ./nix/iso/offline-hardware.nix
             ({ lib, pkgs, ... }: {
-              disabledModules = [ ./nix/iso-configs/hardware-configuration.nix ./nix/iso-configs/pkgs.nix ];
+              disabledModules = [ ./nix/iso-configs/hardware-configuration.nix ];
               # The prebuilt initrd has no hostname. Use the installer-written
               # file rather than /etc/static/hostname or a DHCP-provided name.
               systemd.services.systemd-hostnamed.environment.SYSTEMD_ETC_HOSTNAME = lib.mkForce "/etc/hostname";
@@ -1096,6 +1096,7 @@ EOF
           ''
             RYOKU_INSTALL_TEST_BACKEND=${ryokuInstallBackend}/bin/ryoku-install-backend \
             RYOKU_INSTALL_BACKEND_SOURCE=${./nix/apps/ryoku-install-backend.sh} \
+            RYOKU_INSTALL_PACKAGES=${./nix/iso-configs/pkgs.nix} \
               python3 ${./nix/tests/test-installer-iso.py}
 
             backend=${./nix/apps/ryoku-install-backend.sh}
@@ -1144,6 +1145,11 @@ EOF
             zenKernel = mkIsoConfigSystem { kernel = "zen"; };
           in
           assert generic.config.networking.hostName == "ryoku-ci";
+          assert builtins.all (host:
+            let defaults = import ./nix/iso-configs/pkgs.nix { inherit (host) pkgs; inputs = { }; };
+            in builtins.all (pkg: builtins.elem pkg host.config.environment.systemPackages)
+              defaults.environment.systemPackages
+          ) (builtins.attrValues offlineTargets);
           assert generic.config.users.users.ryoku.isNormalUser;
           assert offline.networking.hostName == "" && !(offline.environment.etc ? hostname);
           assert offline.systemd.services.systemd-hostnamed.environment.SYSTEMD_ETC_HOSTNAME == "/etc/hostname";
