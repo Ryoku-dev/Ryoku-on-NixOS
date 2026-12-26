@@ -131,7 +131,7 @@ Item {
             radius: K.Style.radius
             color: "transparent"
             border.width: passwordInput.activeFocus ? 2 : K.Style.border
-            border.color: passwordInput.activeFocus ? K.Style.bone : K.Style.line
+            border.color: passwordInput.activeFocus ? K.Style.accent : K.Style.line
         }
 
         K.Label {
@@ -155,9 +155,11 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             activeFocusOnTab: true
             color: K.Style.ink
-            selectionColor: K.Style.bone
-            selectedTextColor: K.Style.inkOnBone
+            selectionColor: K.Style.accent
+            selectedTextColor: K.Style.inkOnAccent
             echoMode: TextInput.Password
+            onActiveFocusChanged: Bus.call("agent.secure", { on: activeFocus })
+            Component.onDestruction: if (activeFocus) Bus.call("agent.secure", { on: false })
             passwordCharacter: "•"
             font.family: K.Style.font
             font.pixelSize: K.Style.body

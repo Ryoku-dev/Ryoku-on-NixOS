@@ -6,6 +6,7 @@ import Quickshell.Wayland
 import Lithic as L
 import Ryoku.Blobs
 import Ryoku.Ui.Singletons
+import shell.services as Services
 import shell.barkit as Pill
 import "../kit" as K
 import "pages" as P
@@ -182,6 +183,7 @@ Scope {
             exclusionMode: ExclusionMode.Ignore
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "ryoku-orpheus-settings"
+            Services.AgentHold { name: "settings"; held: true }
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
             onRequestedOpenChanged: requestedOpen ? showSheet() : hideSheet()
@@ -229,7 +231,7 @@ Scope {
             BlobGroup {
                 id: liquid
 
-                color: K.Style.base
+                color: K.Look.lithic ? L.Lithic.ground : K.Style.base
                 smoothing: K.Look.liquidSmoothing
                 cutCorners: K.Look.lithic
                 borderWidth: K.Style.border
@@ -299,6 +301,7 @@ Scope {
                     transform: Translate { x: -24 * (1 - surface.introSidebar) }
 
                     Rectangle {
+                        visible: !K.Look.lithic
                         anchors.top: parent.top
                         anchors.bottom: parent.bottom
                         anchors.right: parent.right
@@ -485,6 +488,20 @@ Scope {
                         target: saveStatus
                         text: S.Prefs.saveError
                         shown: S.Prefs.saveError.length > 0 && saveHover.hovered
+                    }
+                }
+
+                // Lithic lays the pages on a lighter sheet beside their list; the others rule it off
+                Loader {
+                    anchors.fill: parent
+                    anchors.margins: K.Style.s2
+                    anchors.leftMargin: surface.railW
+                    active: K.Look.lithic
+                    opacity: surface.introContent
+                    sourceComponent: L.CutRect {
+                        part: "pane"
+                        fill: L.Lithic.paint("pane")
+                        lit: true
                     }
                 }
 

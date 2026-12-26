@@ -64,13 +64,16 @@ func (s Style) Profile() Profile {
 }
 
 // Corner is Lithic.cornerRadius, all lengths in dp: the corner a shape of this size and cut
-// wears in s. Lithic, and any cut <= 0, return the cut itself (a cut length, or square). A
+// wears in s. Lithic fits the cut to the shape (CutSize) and a cut <= 0 stays square. A
 // round style reads its steps: the first that reaches the cut gives the radius, held to half
 // the shorter side. The library's own parts name their corner instead (Spec.Corner, Part).
 func (s Style) Corner(cut, width, height float32) float32 {
 	spec := For(s)
-	if !spec.Round || cut <= 0 {
+	if cut <= 0 {
 		return cut
+	}
+	if !spec.Round {
+		return CutSize(cut, width, height)
 	}
 	radius := spec.Steps[len(spec.Steps)-1][1]
 	for _, step := range spec.Steps {
@@ -80,4 +83,19 @@ func (s Style) Corner(cut, width, height float32) float32 {
 		}
 	}
 	return Part(radius, width, height)
+}
+
+// CutSize fits a cut an app names to the shape it is on. It counts in the cut's own size, so a
+// scaled surface keeps its proportions: 8 is 4 on a control, 8 on a tile of 64 and 14 on a pane of 450.
+func CutSize(cut, width, height float32) float32 {
+	if cut <= 0 {
+		return 0
+	}
+	least := max(0, min(width, height))
+	room := least / (cut * 8)
+	fitted := max(min(cut, 4), cut*room*room)
+	if room >= 1 {
+		fitted = max(cut, min(14, cut*min(1.75, 1+(room-1)/8)))
+	}
+	return min(fitted, least/2)
 }

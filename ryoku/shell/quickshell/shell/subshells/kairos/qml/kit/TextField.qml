@@ -1,4 +1,5 @@
 import QtQuick
+import Ryoku.Ui.Singletons
 
 Item {
     id: box
@@ -39,6 +40,9 @@ Item {
         font.family: Md.font
         font.pixelSize: 15
         echoMode: box.password ? TextInput.Password : TextInput.Normal
+        // a password that is shown is still one, and it can be shown or hidden while it has the keys
+        onActiveFocusChanged: Bus.call("agent.secure", { on: activeFocus })
+        Component.onDestruction: if (activeFocus) Bus.call("agent.secure", { on: false })
         selectionColor: Md.accent
         selectedTextColor: Md.inkOnAccent
         selectByMouse: true

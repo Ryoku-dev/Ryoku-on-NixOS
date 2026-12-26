@@ -3,6 +3,8 @@ package palette
 import (
 	"image/color"
 	"math"
+
+	"github.com/ryoku-dev/ryoku/docs/lithic/library/go/tokens"
 )
 
 // The washes are the sheet's ornament inks: fixed alphas of the ink, a little stronger on a
@@ -10,8 +12,9 @@ import (
 //
 // Qt Quick blends in sRGB, Gio in linear light, so the same alpha reads three to four times
 // stronger in Gio at the faint end (fg at .05 over a black ground: Qt #0c0c0b, Gio #312f2c).
-// The washes are therefore solved with SRGBAlpha against the ground, the Hub's paper (the
-// Lithic pane is the same tone), so they land on the Hub's values there.
+// The washes are therefore solved with SRGBAlpha against the ground, a window's side, and land on
+// the Hub's values there. On a lighter plane (a page, a card, a menu) they lose up to half their
+// strength: set Ground to that plane first, or go through the kit, which knows it (kit.Under).
 
 // SRGBAlpha returns the colour to paint, in Gio, so that it lands over under where Qt's sRGB
 // blend of ink at alpha a would: the alpha stays a (raised only when no colour at a can reach
@@ -94,8 +97,8 @@ func (r Roles) Hover() color.NRGBA { return r.Wash(0.06, 0.07) }
 func (r Roles) Press() color.NRGBA { return r.Wash(0.10, 0.12) }
 
 // Select is the open page's wash, Tone.select, which is Lithic.container. On Lithic's ladder
-// (Lithic, and every design on Ryoku's colours) that is the selection at .16 dark, .14 light
-// (Lithic.qml _withMinerals), solved over the ground. A round design on the desktop's colours
+// (Lithic, and every design on Ryoku's colours) that is the selection at the container alpha of
+// tokens.json (Lithic.qml _withMinerals), solved over the ground. A round design on the desktop's colours
 // wears the palette's own secondary container (Material), an opaque tone, returned as it is.
 // The ink on either is OnContainer (Tone.selectInk).
 func (r Roles) Select() color.NRGBA {
@@ -103,7 +106,7 @@ func (r Roles) Select() color.NRGBA {
 		return r.Container
 	}
 	if r.Dark {
-		return SRGBAlpha(r.Sel, r.Ground, 0.16)
+		return SRGBAlpha(r.Sel, r.Ground, tokens.AlphaContainerDark)
 	}
-	return SRGBAlpha(r.Sel, r.Ground, 0.14)
+	return SRGBAlpha(r.Sel, r.Ground, tokens.AlphaContainerLight)
 }

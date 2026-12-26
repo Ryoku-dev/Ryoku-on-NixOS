@@ -607,7 +607,7 @@ Item {
                 ]
                 CutClip {
                     anchors.fill: parent
-                    cut: homeCard.framed ? rim.cut * Lithic.scaleOf(rim) : 0
+                    part: homeCard.framed ? "card" : ""
                     behind: root.preview ? Lithic.ground : Tone.pane
                     Loader {
                         id: cardLoader
@@ -763,6 +763,19 @@ Item {
                     onClicked: root.customise()
                 }
             }
+
+            // Lithic stands the column's blocks on cards; the other styles leave them on the page
+            component Card: Slab {
+                required property Item block
+                visible: Tone.engraved && block.visible
+                transform: Translate { x: root.tiltX * 4; y: root.tiltY * 2 }
+                x: column.x - inset
+                y: column.y + block.y - inset
+                width: column.width + inset * 2
+                height: block.height + inset * 2
+            }
+            Card { block: computer }
+            Card { block: recent }
 
             Column {
                 id: column
@@ -966,6 +979,7 @@ Item {
 
                 // this computer: what stands still in words, then its live readings as lines
                 Column {
+                    id: computer
                     width: parent.width
                     spacing: LithicTokens.space.s3
 
@@ -1039,6 +1053,7 @@ Item {
                 }
 
                 Column {
+                    id: recent
                     visible: Changes.recent.length > 0
                     width: parent.width
                     spacing: LithicTokens.space.s3
@@ -1059,7 +1074,7 @@ Item {
                                 readonly property alias undoButton: undoPlaque
                                 width: parent.width
                                 first: index === 0
-                                plane: Lithic.ground
+                                plane: Tone.engraved ? Lithic.slab : Lithic.ground
                                 title: I18n.tr(modelData.label)
                                 detail: modelData.page && Registry.page(modelData.page) ? I18n.tr(Registry.page(modelData.page).title) : ""
                                 activatable: !!modelData.page

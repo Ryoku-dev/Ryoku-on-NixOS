@@ -34,7 +34,7 @@ type TabletContent struct {
 
 // Tablet is an interactive resource row in the theme's design.
 //
-// Lithic draws the documented tablet: a stone2 plane cut mid with the tone's
+// Lithic draws the documented tablet: a slab plane cut to a row's corner with the tone's
 // notch at its north-west corner and a blade along its foot, inside the cuts,
 // for progress.
 // Material, Adwaita and Fluent draw a row that lies on whatever it stands on,
@@ -329,17 +329,17 @@ func (tablet *Tablet) shape(gtx layout.Context, th *theme.Theme, bounds image.Re
 func (tablet *Tablet) drawCut(gtx layout.Context, th *theme.Theme, bounds image.Rectangle, selected bool, selection color.NRGBA, hover, press float32) {
 	cut := gtx.Dp(th.Cut.Mid)
 	if !tablet.Listed {
-		Fill(gtx, th, bounds, cut, th.R.Stone2)
+		Fill(gtx, th, bounds, cut, th.R.Slab)
 		if selected {
 			Fill(gtx, th, bounds, cut, selection)
 		}
 	}
 	// the Hub's row shows the press wash in place of the hover wash
 	if lit := hover * (1 - press); lit > 0 {
-		Fill(gtx, th, bounds, cut, palette.WithAlpha(th.R.Hover(), lit))
+		Fill(gtx, th, bounds, cut, washed(gtx, th, palette.Roles.Hover, lit))
 	}
 	if press > 0 {
-		Fill(gtx, th, bounds, cut, palette.WithAlpha(th.R.Press(), press))
+		Fill(gtx, th, bounds, cut, washed(gtx, th, palette.Roles.Press, press))
 	}
 }
 
@@ -367,7 +367,7 @@ func selectionInks(gtx layout.Context, th *theme.Theme) (wash, ink, quiet color.
 		ink = th.R.Paint(th.Spec().Paint.RowOnInk)
 		return shown(gtx, th, th.R.Paint(th.Spec().Paint.RowOn)), ink, ink
 	}
-	wash, ink = th.R.Select(), th.R.OnContainer
+	wash, ink = shownAt(gtx, th, th.R.Container, 1), th.R.OnContainer
 	if ink.A == 0 {
 		ink = th.R.Fg
 	}

@@ -1,36 +1,19 @@
 .pragma library
 
 var title = "Oni Helper";
-var lead = "Ask about selected text, translate a passage or rewrite it in place.";
+var lead = "Oni Helper is set up in Ryoni.";
 
 var sections = [
-    { id: "helper", title: "On this desktop" },
-    { id: "extension", title: "Browser extension" }
+    { id: "helper", title: "Oni Helper" }
 ];
 
-// The sentences Oni Helper, its add-on and Ryoni all repeat word for word. A
-// pill action sends on the click, so waiting for Send is not the only gate, and
-// an idle thread only goes when the next ask runs.
-var carries = "Nothing leaves this computer until you press Send or pick an action.";
-// The read-aloud engines that carry text off this computer. A piper voice or a local
-// voice file stays here, so it is not named. Same answer as the helper's own sends().
-function cloudVoice(id) {
-    var engine = String(id || "").split(":")[0].toLowerCase();
-    return engine === "elevenlabs" ? "ElevenLabs" : engine === "openai" ? "OpenAI" : "";
-}
-
-// The selections row: what one ask carries, named from the voice this desktop reads
-// answers with, and how long the helper keeps what it keeps.
-function selectionsDetail(voice) {
-    var cloud = cloudVoice(voice);
-    return "Show actions when you select text on a page. " + carries
-        + (cloud ? " A read-aloud sends read-aloud text to " + cloud + "." : "")
-        + " " + keeps;
-}
-
-var keeps = "Answers stay in memory: the newest 32, each until two hours after its last use, dropped the next time you ask, so an answer can wait there until Oni Helper restarts. Text you keep is saved on this computer with its page title and address, the newest 500, until you remove it.";
+// The old keywords stay so a search for the switches, the model or the browser
+// extension still lands here, now on the one row that opens Ryoni.
+var keywords = ["browser extension", "model", "ember", "pi", "omp", "selection", "ryoni settings",
+                "assistant", "provider", "chromium", "firefox", "install", "extension"];
 
 var rows = [
+<<<<<<< port (main)
     { id: "oni-enabled", section: "helper", label: "Enable Oni Helper", control: "custom", activatable: true,
       detail: "Open Oni from the app launcher or with your keyboard shortcut.",
       keywords: ["disable", "assistant", "system helper"] },
@@ -49,6 +32,17 @@ var rows = [
       keywords: ["copy path", "load unpacked", "manifest.json", "temporary add-on"] },
     { id: "oni-open", section: "extension", label: "Manage extensions", control: "custom", activatable: true,
       keywords: ["open extensions", "reload", "approve"] }
+=======
+    { id: "oni-settings", section: "helper", label: "Oni Helper settings", control: "action",
+      command: ["ryoku-ryoni", "--oni-helper-settings"], actionText: "Open in Ryoni",
+      detail: "Switches, model and browser extension are in Ryoni.",
+      keywords: keywords }
+>>>>>>> upstream Ryoku 2.1.1 (5d7e009)
 ];
 
-var related = ["ryoku-apps", "shortcuts"];
+// The same row when Ryoni is not there. Ryoni installs Oni Helper itself,
+// so Ryoni alone is enough to open the page.
+var missing = { control: "link", link: "ryoku-apps", actionText: "Install Ryoni",
+                detail: "Install Ryoni to open Oni Helper settings." };
+
+var related = ["ryoku-apps"];
