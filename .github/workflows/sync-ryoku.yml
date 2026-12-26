@@ -14,8 +14,8 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  statuses: write
   checks: write
+  statuses: read
 
 jobs:
   sync:
@@ -24,87 +24,78 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency:
-      group: ryoku-sync-unstable
+      group: ryoku-sync-publish-${{ inputs.target_branch || 'main' }}
       cancel-in-progress: false
 
+    outputs:
+      check_head: ${{ steps.sync.outputs.check_head }}
     steps:
+      - name: Compare scheduled tip before fetching history
+        id: tip
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # An inconclusive probe falls back to the regular gated sync.
+          if pinned=$(gh api "repos/$GITHUB_REPOSITORY/contents/nix/sync/ryoku-commit?ref=main" -H 'Accept: application/vnd.github.raw+json') &&
+             tip=$(gh api repos/Ryoku-dev/ryoku/git/ref/heads/unstable-dev --jq .object.sha) &&
+             [[ $pinned =~ ^[0-9a-f]{40}$ && $tip == "$pinned" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+            echo "Already at upstream tip $tip. No checkout or build needed." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Checkout
+        if: steps.tip.outputs.current != 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
       - name: Install Nix for the desktop lock
+        if: steps.tip.outputs.current != 'true'
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
         with:
           determinate: false
 
       - name: Sync Ryoku
+        if: steps.tip.outputs.current != 'true'
         id: sync
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_BRANCH: ${{ inputs.target_branch || 'main' }}
         run: nix/sync/ryoku-sync --publish --base-branch "$TARGET_BRANCH"
 
-      - name: Save sync result
-        if: always()
-        env:
-          CREATED: ${{ steps.sync.outputs.created || 'false' }}
-          HEAD_SHA: ${{ steps.sync.outputs.head }}
-          CONFLICTS: ${{ steps.sync.outputs.conflicts || '0' }}
-        run: |
-          jq -n \
-            --arg created "$CREATED" \
-            --arg head "$HEAD_SHA" \
-            --arg conflicts "$CONFLICTS" \
-            '{created: $created, head: $head, conflicts: $conflicts}' \
-            > "sync-unstable.json"
-
-      - name: Upload sync result
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: sync-unstable-result
-          path: sync-unstable.json
-          if-no-files-found: error
-
   checks:
     name: Check unstable sync
     needs: sync
+    # Decide before entering concurrency. An idle poll must not cancel a build.
+    if: needs.sync.outputs.check_head != ''
+    permissions:
+      contents: read
+      statuses: write
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     concurrency:
-      group: ryoku-sync-checks-unstable
+      group: ryoku-sync-checks-${{ inputs.target_branch || 'main' }}
       cancel-in-progress: true
-
+    env:
+      HEAD_SHA: ${{ needs.sync.outputs.check_head }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
-      - name: Download sync result
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: sync-unstable-result
-
-      - name: Read sync result
-        id: result
+      - name: Mark checks pending
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          file="sync-unstable.json"
-          created=$(jq -r '.created' "$file")
-          head=$(jq -r '.head' "$file")
-          conflicts=$(jq -r '.conflicts' "$file")
-          eligible=false
-          if [[ $created == true && $conflicts == 0 && -n $head ]]; then
-            eligible=true
-          fi
-          echo "eligible=$eligible" >> "$GITHUB_OUTPUT"
-          echo "head=$head" >> "$GITHUB_OUTPUT"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent --method POST \
+            -f state=pending -f context=ryoku-sync/checks \
+            -f description='Checking Hyperion and NixOS' -f target_url="$RUN_URL"
 
       - name: Checkout sync commit
-        if: steps.result.outputs.eligible == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ steps.result.outputs.head }}
-          fetch-depth: 0
+          ref: ${{ needs.sync.outputs.check_head }}
+          persist-credentials: false
 
       - name: Install Nix
-        if: steps.result.outputs.eligible == 'true'
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
         with:
           determinate: false
@@ -113,29 +104,22 @@ jobs:
             extra-trusted-public-keys = ryotunes.cachix.org-1:QNocajCsVm/IAMb8LPOWJi72XwqiexW9ec0UqeXLpGs=
 
       - name: Prepare Bubblewrap for card media checks
-        if: steps.result.outputs.eligible == 'true'
         run: bash nix/tests/ci-bubblewrap.sh
 
       - name: Run NixOS checks
-        if: steps.result.outputs.eligible == 'true'
         run: nix/sync/run-checks
 
       - name: Publish check status
-        if: always() && steps.result.outputs.eligible == 'true'
+        if: always()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HEAD_SHA: ${{ steps.result.outputs.head }}
           JOB_STATUS: ${{ job.status }}
         run: |
-          state=success
-          description='Nix checks passed'
-          if [[ $JOB_STATUS != success ]]; then
-            state=failure
-            description='Nix checks failed'
-          fi
-          gh api "repos/${{ github.repository }}/statuses/$HEAD_SHA" \
-            --method POST \
-            -f state="$state" \
-            -f context='ryoku-sync/checks' \
-            -f description="$description" \
-            -f target_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          case "$JOB_STATUS" in
+            success) state=success; description='Nix checks passed' ;;
+            cancelled) state=error; description='Checks interrupted' ;;
+            *) state=failure; description='Nix checks failed' ;;
+          esac
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent --method POST \
+            -f state="$state" -f context=ryoku-sync/checks \
+            -f description="$description" -f target_url="$RUN_URL"

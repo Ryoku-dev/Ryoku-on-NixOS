@@ -78,11 +78,28 @@ class CiCoverageTests(unittest.TestCase):
                 missing = REQUIRED - listed((ROOT / path).read_text())
                 self.assertFalse(missing, f"{path} does not run {sorted(missing)}")
 
+    def test_idle_schedule_skips_checkout_and_nix(self):
+        publish = (ROOT / ".github/workflows/sync-ryoku.yml").read_text().split("\n  checks:\n", 1)[0]
+        self.assertIn("if: github.event_name == 'schedule'", publish)
+        self.assertIn("statuses: read", publish)
+        for step in ("Checkout", "Install Nix for the desktop lock", "Sync Ryoku"):
+            body = publish.split(f"- name: {step}\n", 1)[1].split("- name:", 1)[0]
+            self.assertIn("if: steps.tip.outputs.current != 'true'", body)
+
+    def test_only_eligible_heads_enter_the_sync_check_queue(self):
+        text = (ROOT / ".github/workflows/sync-ryoku.yml").read_text()
+        publish, checks = text.split("\n  checks:\n", 1)
+        self.assertIn("check_head: ${{ steps.sync.outputs.check_head }}", publish)
+        self.assertIn("    if: needs.sync.outputs.check_head != ''", checks.split("    steps:", 1)[0])
+        self.assertIn("ref: ${{ needs.sync.outputs.check_head }}", checks)
+        self.assertIn("persist-credentials: false", checks)
+
     def test_card_studio_runner_setup(self):
-        for path in WORKFLOWS + [".github/workflows/sync-ryoku.yml"]:
+        for path in WORKFLOWS + [".github/workflows/sync-ryoku.yml", ".github/workflows/sync-pr.yml"]:
             with self.subTest(path=path):
                 text = (ROOT / path).read_text()
-                check = "run: nix/sync/run-checks" if path.endswith("sync-ryoku.yml") else "checks.x86_64-linux.ryoku-hyperion-card-studio"
+                check = "run: nix/sync/run-checks" if "/sync-" in path else "checks.x86_64-linux.ryoku-hyperion-card-studio"
+                self.assertIn(check, text)
                 self.assertIn("run: bash nix/tests/ci-bubblewrap.sh", text.split(check, 1)[0])
 
     def test_pull_request_filter_covers_updater_inputs(self):

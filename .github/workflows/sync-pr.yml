@@ -18,6 +18,7 @@ jobs:
         with:
           persist-credentials: false
       - run: bash nix/tests/test-ryoku-sync.sh
+      - run: python3 nix/tests/test-ci-check-coverage.py
 
   markers:
     name: 'Sync PR: no conflict markers left'
@@ -28,11 +29,14 @@ jobs:
       - name: Checkout sync head
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
 
       - name: Find unresolved conflict markers
-        run: nix/sync/ryoku-sync-markers --base "origin/${{ github.base_ref }}" --annotate
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: nix/sync/ryoku-sync-markers --base "$BASE_SHA" --annotate
 
   checks:
     name: 'Sync PR: Nix checks'
@@ -44,6 +48,7 @@ jobs:
       - name: Checkout sync head
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
 
@@ -54,6 +59,9 @@ jobs:
           extra-conf: |
             extra-substituters = https://ryotunes.cachix.org
             extra-trusted-public-keys = ryotunes.cachix.org-1:QNocajCsVm/IAMb8LPOWJi72XwqiexW9ec0UqeXLpGs=
+
+      - name: Prepare Bubblewrap for card media checks
+        run: bash nix/tests/ci-bubblewrap.sh
 
       - name: Run NixOS checks
         run: nix/sync/run-checks

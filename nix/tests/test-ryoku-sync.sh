@@ -55,9 +55,11 @@ run_sync() {
   local lane=$1
   shift
   : >"$output"
+  : >"$root/outputs"
+  : >"$root/summary"
   (
     cd "$runner"
-    RYOKU_SYNC_GH="$root/gh-stub" \
+    GITHUB_OUTPUT="$root/outputs" GITHUB_STEP_SUMMARY="$root/summary" RYOKU_SYNC_GH="$root/gh-stub" \
       GITHUB_REPOSITORY=Ryoku-dev/Ryoku-on-NixOS \
       "$script" --lane "$lane" --upstream "$upstream" --fork-remote origin "$@"
   ) >"$output"
@@ -68,6 +70,14 @@ mkdir -p "$root/bin"
 cat >"$root/bin/nix" <<'NIX'
 #!/usr/bin/env bash
 set -eu
+if [[ $1 == build ]]; then
+  [[ $* == *--no-update-lock-file* && $* == *--no-link* ]]
+  [[ $* == *'#checks.x86_64-linux.ryoku-sync-preflight'* ]]
+  [[ $* == *'#checks.x86_64-linux.ryoku-hyperion-bundle-provenance'* ]]
+  printf '%s\n' "$*" >"$GH_STATE_DIR/build"
+  [[ ${FAIL_BUILD:-0} == 0 ]] || { echo 'test patch failure' >&2; exit 1; }
+  exit 0
+fi
 [[ "$*" == 'flake lock' ]]
 [[ ${STALE_LOCK:-0} == 0 ]] || exit 0
 rev=$(grep -oE '[0-9a-f]{40}' flake.nix)
@@ -121,7 +131,18 @@ case "$endpoint" in
   repos/*/actions/workflows/testing-gate.yml/runs*)
     cat "$GH_STATE_DIR/passed"
     ;;
+  repos/*/commits/*/statuses*)
+    if [[ -f $GH_STATE_DIR/statuses ]]; then
+      cat "$GH_STATE_DIR/statuses"
+    else
+      echo '[{"context":"ryoku-sync/checks","state":"success"}]'
+    fi
+    ;;
+  repos/*/commits/*/pulls)
+    if [[ -f $GH_STATE_DIR/merged ]]; then cat "$GH_STATE_DIR/merged"; else echo '[]'; fi
+    ;;
   repos/*/pulls)
+    [[ ${FAIL_LOOKUP:-0} == 0 ]] || exit 1
     lane=${head##*/}
     if [[ $method == POST ]]; then
       if [[ $lane == unstable ]]; then number=17; else number=18; fi
@@ -183,9 +204,11 @@ printf 'base wiki\n' >"$upstream/ryoku/rashin/wiki/page.md"
 printf 'retiring docs\n' >"$upstream/retiring/README.md"
 printf 'retiring code\n' >"$upstream/retiring/code.txt"
 catalog=ryoku/i18n/catalog/en.json
+locale=ryoku/i18n/catalog/pt_BR.json
 oni=ryoku/hub/quickshell/pages/OniHelper.qml
 mkdir -p "$upstream/${catalog%/*}" "$upstream/${oni%/*}"
 echo '{"a":"base","b":"base","drop":"gone"}' >"$upstream/$catalog"
+cp "$upstream/$catalog" "$upstream/$locale"
 echo original >"$upstream/$oni"
 commit_all "$upstream" 'feat: initial upstream history'
 git -C "$upstream" rm -q retired.txt
@@ -217,6 +240,7 @@ printf 'fork custom copy\n' >"$fork_seed/custom-copy.txt"
 printf 'retired upstream provider\n' >"$fork_seed/retired.txt"
 rm "$fork_seed/remove-me.txt" "$fork_seed/gone/existing.txt"
 echo '{"a":"port","b":"base","drop":"gone"}' >"$fork_seed/$catalog"
+cp "$fork_seed/$catalog" "$fork_seed/$locale"
 echo standalone >"$fork_seed/$oni"
 commit_all "$fork_seed" 'feat(nix): initial port'
 fork_base=$(git -C "$fork_seed" rev-parse HEAD)
@@ -264,6 +288,7 @@ echo changed > "$upstream/docs/readme/assets/hero.png"
 echo changed > "$upstream/nix/installer.sh"
 echo changed > "$upstream/README.md"
 echo '{"a":"base","b":"upstream","new":""}' >"$upstream/$catalog"
+cp "$upstream/$catalog" "$upstream/$locale"
 echo ryoni >"$upstream/$oni"
 commit_all "$upstream" 'feat: clean upstream changes'
 target_clean=$(git -C "$upstream" rev-parse HEAD)
@@ -286,7 +311,18 @@ run_sync unstable
 if git --git-dir="$fork_bare" show-ref --verify --quiet refs/heads/sync/unstable; then
   fail 'default invocation published a branch'
 fi
+[[ ! -e $gh_state/build ]] || fail 'ordinary preview ran a build'
+if FAIL_BUILD=1 run_sync unstable --apply --rev "$target_clean" 2>"$root/preflight-error"; then
+  fail 'staged an update that failed preflight'
+fi
+grep -q 'test patch failure' "$root/preflight-error" || fail 'lost patch failure diagnostics'
+assert_eq '' "$(git -C "$runner" status --porcelain)" 'failed preflight changed checkout'
+run_sync unstable --dry-run --preflight
+preview_head=$(sed -n 's/^Commit: //p' "$output")
+grep -Fq "rev=$preview_head" "$gh_state/build" || fail 'preflight checked the wrong commit'
+assert_eq '' "$(git -C "$runner" status --porcelain)" 'preview staged changes'
 run_sync unstable --apply --rev "$target_clean"
+assert_eq "$(sed -n 's/^Tree: //p' "$output")" "$(git -C "$runner" write-tree)" 'staged tree differs from tested tree'
 assert_eq "$target_clean" "$(cat "$runner/nix/sync/ryoku-commit")" 'local revision'
 assert_eq "$fork_base" "$(git -C "$runner" rev-parse HEAD)" 'apply committed changes'
 assert_eq '1.1.0' "$(cat "$runner/VERSION")" 'local version'
@@ -301,12 +337,18 @@ run_sync unstable --publish
 
 git -C "$runner" fetch -q origin
 clean_sync=$(git -C "$runner" rev-parse origin/sync/unstable)
+grep -Fxq "check_head=$clean_sync" "$root/outputs" || fail 'clean PR did not request checks on its exact head'
 clean_parents=$(git -C "$runner" show -s --format=%P "$clean_sync")
 assert_eq "$fork_base" "$clean_parents" 'clean sync must have one fork parent'
 assert_file_at "$runner" "$clean_sync" docs/readme/assets/hero.png showcase
 assert_file_at "$runner" "$clean_sync" nix/installer.sh installer
 assert_file_at "$runner" "$clean_sync" README.md overview
 assert_file_at "$runner" "$clean_sync" "$oni" standalone
+assert_eq "$(git -C "$runner" rev-parse "$clean_sync:$catalog")" "$(git -C "$runner" rev-parse "$clean_sync:$locale")" 'regional catalog merge'
+body=$(<"$gh_state/unstable.body")
+[[ $body == *'Review first'*"$catalog"*"$locale"* ]] || fail 'missing port-specific review paths'
+[[ $body != *'`shared.txt`'* ]] || fail 'verbatim import in review list'
+[[ $(<"$root/summary") == *'#17'* ]] || fail 'missing workflow summary'
 git -C "$runner" show "$clean_sync:$catalog" | jq -e '. == {a:"port", b:"upstream", new:""}' >/dev/null || fail 'catalog merge lost edits'
 assert_file_at "$runner" "$clean_sync" shared.txt 'upstream changed'
 assert_file_at "$runner" "$clean_sync" nix/sync/ryoku-commit "$target_clean"
@@ -356,9 +398,29 @@ git -C "$runner" switch -q main
 
 # Re-running with nothing new leaves the branch and its checks alone.
 run_sync unstable --publish
+if grep -q '^check_head=' "$root/outputs"; then fail 'unchanged poll scheduled checks'; fi
 assert_eq "$clean_sync" "$(git --git-dir="$fork_bare" rev-parse refs/heads/sync/unstable)" \
   'unchanged sync was force-pushed again'
 [[ $(<"$output") == *'already up to date'* ]] || fail 'idempotent run notice missing'
+
+# Requeue only missing or interrupted checks, without a new commit or a retry loop.
+for state in missing error stale pending failure exhausted; do
+  case $state in
+    missing) statuses='[]' ;;
+    stale) statuses='[{"state":"pending","created_at":"2020-01-01T00:00:00Z"}]' ;;
+    pending) statuses=$(jq -nc '[{state:"pending",created_at:(now|todate)}]') ;;
+    exhausted) statuses='[{"state":"error"},{"state":"pending"},{"state":"error"},{"state":"pending"}]' ;;
+    *) statuses=$(jq -nc --arg state "$state" '[{state:$state}]') ;;
+  esac
+  jq 'map(.context="ryoku-sync/checks")' <<<"$statuses" >"$gh_state/statuses"
+  run_sync unstable --publish
+  case $state in
+    missing|error|stale) grep -Fxq "check_head=$clean_sync" "$root/outputs" || fail "no recovery for $state" ;;
+    *) if grep -q '^check_head=' "$root/outputs"; then fail "unexpected retry for $state"; fi ;;
+  esac
+done
+rm "$gh_state/statuses"
+assert_eq "$clean_sync" "$(git --git-dir="$fork_bare" rev-parse refs/heads/sync/unstable)" 'retry replaced bot branch'
 
 # A real content conflict remains marked in the generated commit and is listed.
 git -C "$fork_seed" switch -q main
@@ -383,9 +445,12 @@ if run_sync unstable --apply 2>"$root/conflicts"; then fail 'applied unresolved 
 grep -q 'conflicts detected' "$root/conflicts" || fail 'missing conflict warning'
 assert_eq '' "$(git -C "$runner" status --porcelain)" 'conflict modified checkout'
 git -C "$runner" switch -q main
+if FAIL_LOOKUP=1 run_sync unstable --publish 2>"$root/api-error"; then fail 'ignored PR lookup failure'; fi
+assert_eq "$clean_sync" "$(git --git-dir="$fork_bare" rev-parse refs/heads/sync/unstable)" 'pushed before confirming ownership'
 run_sync unstable --publish
 git -C "$runner" fetch -q origin
 conflict_sync=$(git -C "$runner" rev-parse origin/sync/unstable)
+if grep -q '^check_head=' "$root/outputs"; then fail 'conflicted branch scheduled checks'; fi
 assert_eq "$fork_conflict_base" "$(git -C "$runner" show -s --format=%P "$conflict_sync")" \
   'conflict sync must have one fork parent'
 read -r conflict_mode _ < <(git -C "$runner" ls-tree "$conflict_sync" -- conflict.txt)
@@ -444,6 +509,11 @@ assert_eq 1 "$marker_status" 'conflict marker scan status'
 [[ $(<"$summary") == *'| `conflict.txt` |'* ]] \
   || fail 'conflict marker summary missing'
 git -C "$runner" switch -q main
+
+echo '[]' >"$gh_state/statuses"
+run_sync unstable --publish
+if grep -q '^check_head=' "$root/outputs"; then fail 'retried a conflicted branch'; fi
+rm "$gh_state/statuses"
 
 body_cap=1800
 RYOKU_SYNC_BODY_CAP=$body_cap run_sync unstable --dry-run --verbose
@@ -520,9 +590,22 @@ protected_after=$(git --git-dir="$fork_bare" rev-parse refs/heads/sync/unstable)
 assert_eq "$protected_before" "$protected_after" 'maintainer-owned sync branch was rewritten'
 [[ $(<"$output") == *'has a maintainer commit'* ]] || fail 'protected branch notice missing'
 [[ $(<"$gh_state/unstable.body") == *'Newer Ryoku waiting: '* ]] || fail 'waiting note missing from PR body'
+log_size=$(wc -l <"$gh_log")
 run_sync unstable --publish
+if tail -n "+$((log_size + 1))" "$gh_log" | grep -q 'PATCH'; then fail 'repeated the same PR update'; fi
 [[ $(grep -c 'Newer Ryoku waiting: ' "$gh_state/unstable.body") == 1 ]] || fail 'waiting note repeated'
 [[ $(<"$gh_state/unstable.body") == *"<!-- ryoku-sync-head: "* ]] || fail 'waiting note dropped the head marker'
+
+# A closed PR is not permission to erase unmerged maintainer work.
+rm "$gh_state/unstable.number" "$gh_state/unstable.body"
+run_sync unstable --publish
+assert_eq "$protected_before" "$(git --git-dir="$fork_bare" rev-parse refs/heads/sync/unstable)" 'overwrote unpublished maintainer work'
+
+# A squash merge does not put the PR head in main's ancestry. The merged PR
+# must identify this exact head, the destination and the source branch.
+jq -n --arg sha "$protected_before" '[{merged_at:"2026-01-01T00:00:00Z",base:{ref:"main"},head:{sha:$sha,ref:"sync/unstable",repo:{full_name:"Ryoku-dev/Ryoku-on-NixOS"}}}]' >"$gh_state/merged"
+run_sync unstable --publish
+[[ $(git --git-dir="$fork_bare" rev-parse refs/heads/sync/unstable) != "$protected_before" ]] || fail 'squash merge left sync blocked'
 
 # A target whose last trailer is not Note: (Signed-off-by, git-subtree-split)
 # still syncs, and Note: trailers before it are still collected.

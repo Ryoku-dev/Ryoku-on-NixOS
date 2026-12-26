@@ -219,8 +219,8 @@ merge_shared_sources() {
       remove_index_paths "$index" "$path"
       continue
     fi
-    if [[ $path == ryoku/i18n/catalog/en.json ]] && merge_catalog "$path"; then
-      catalog_merged=1
+    if [[ $path =~ ^ryoku/i18n/catalog/[a-z]{2,3}(_[A-Z]{2})?\.json$ ]] && merge_catalog "$path"; then
+      merged_catalogs+=("${path##*/}")
       continue
     fi
     conflicts+=("$path")

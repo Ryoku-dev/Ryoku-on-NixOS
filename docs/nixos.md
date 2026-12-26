@@ -510,6 +510,8 @@ Merging a sync:
 
 - Start with the **What to do** line at the top of the pull request. It says
   whether the sync is ready for checks or needs a maintainer's decision.
+  **Review first** highlights changed shared files that still differ from
+  upstream, separate from the pin and port-owned packaging.
 - Conflicts appear under **Needs a decision**, one file at a time, with the
   marked line ranges and recent changes from Ryoku and the port. The same
   ranges have red marks in **Files changed**.
@@ -526,11 +528,16 @@ review, use `nix/sync/ryoku-sync` from the repository root:
 | --- | --- |
 | `--status` | Show local VERSION and check the marker, URL and lock offline. |
 | `--dry-run` (default) | Show the version transition, strategy, file counts and conflicts against `origin/main` or `--base-branch NAME`. Add `--verbose` for the full PR body. No push. |
-| `--apply` | Stage a clean sync against **local HEAD**, without a commit or push. Refuses a dirty checkout or unresolved conflicts. |
-| `--preflight` | Compare VERSION with the pinned source and test six components' patch sets without compiling the desktop. |
+| `--apply` | Test the proposed sync against **local HEAD** before staging. A dirty checkout, conflicts or failed preflight stop it. No commit or push. |
+| `--preflight` | Check the current pin, VERSION, six patch sets and bundle provenance. Combine with `--dry-run` to check the **proposed** revision instead. |
 | `--check` | Run preflight and the same Nix checks as a clean sync PR. |
 
-For example, on a clean development branch, run `nix/sync/ryoku-sync --apply`,
+To test an update without switching branches, run
+`nix/sync/ryoku-sync --dry-run --preflight --verbose`. This builds checks from
+the preview commit, not your working tree. Use `--base-branch NAME` to test a
+remote development branch that contains these checks instead of `main`.
+
+To stage it on a clean development branch, run `nix/sync/ryoku-sync --apply`,
 review `git diff --cached`, then run `nix/sync/ryoku-sync --check`. Use a
 separate worktree if you already have edits. Preview and apply normally query
 upstream's Testing gate using `gh`. To reproduce a specific newer commit on
