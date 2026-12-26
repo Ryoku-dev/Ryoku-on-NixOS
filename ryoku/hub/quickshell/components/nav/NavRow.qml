@@ -40,8 +40,8 @@ T.AbstractButton {
     readonly property bool _engraved: root._s.look.engraved
     readonly property int _edgeGap: root._engraved ? 4 : 8
     readonly property int _textStart: root._edgeGap + root._s.size.navInset + root._s.size.navIcon + root._s.size.navGap
-    readonly property color _onFill: root._engraved ? Lithic.container : Lithic.paint("navOn", root._s)
-    readonly property color _onInk: root._engraved ? Lithic.containerInk : Lithic.paint("navOnInk", root._s)
+    readonly property color _onFill: Lithic.paint("navOn", root._s)
+    readonly property color _onInk: Lithic.paint("navOnInk", root._s)
     readonly property real indent: root._engraved ? root.depth * 22 : 0
     readonly property real edge: root._engraved ? root.indent + 4 : root._edgeGap
     readonly property bool _lit: root.hovered || root.visualFocus
@@ -55,10 +55,13 @@ T.AbstractButton {
     signal stepped(int direction)
     signal folded(bool open)
 
-    implicitHeight: root._engraved ? (root.folder || root.depth === 0 ? 34 : 30)
+    // a long name, as many translations have, takes a second line and the row grows for it
+    readonly property real _more: name.lineCount > 1 ? (name.lineCount - 1) * name.lineHeight : 0
+
+    implicitHeight: root._more + (root._engraved ? (root.folder || root.depth === 0 ? 34 : 30)
         : root._top ? root._s.size.navHeightTop + 2 + root.after
         : root._seg ? root._s.size.navHeight + 2 + root.after
-        : root._s.size.navHeight
+        : root._s.size.navHeight)
     hoverEnabled: true
     focusPolicy: Qt.TabFocus
     Accessible.role: root.folder ? Accessible.ButtonDropDown : Accessible.Button
@@ -156,7 +159,7 @@ T.AbstractButton {
         // the row leans in under the pointer
         property real lean: root._engraved && root._lit && !root.selected ? 2 : 0
         Behavior on lean {
-            NumberAnimation { duration: Tone.move; easing.type: Easing.OutCubic }
+            NumberAnimation { duration: Tone.travel; easing.type: Tone.ease; easing.bezierCurve: Lithic.curveMove }
         }
 
         // placed by anchors, so a right-to-left language mirrors the whole line
@@ -170,9 +173,7 @@ T.AbstractButton {
             size: 16
             ink: root._lit ? Lithic.fg : Lithic.fg3
             rotation: root.expanded ? (root.LayoutMirroring.enabled ? -90 : 90) : 0
-            Behavior on rotation {
-                NumberAnimation { duration: Tone.move; easing.type: Easing.OutBack; easing.overshoot: 1.6 }
-            }
+            ChiselNumberBehavior on rotation { mark: true }
         }
 
         // the theme's own container, the accent on the open category: a colour of its own for
@@ -245,6 +246,8 @@ T.AbstractButton {
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: root._seg ? -root.after / 2 : 0
             text: root.text
+            wrapMode: Text.WordWrap
+            maximumLineCount: 2
             typeRole: root._top ? "row" : !root._engraved ? (Lithic.typeStyle("label", root._s).weight > Font.Medium ? "row" : "label") : root.numeral !== "" ? "group" : root.folder ? "label" : "detail"
             ink: root._seg ? (root._on ? root._onInk : Lithic.fg)
                 : !root._engraved ? root.ink : root.selected ? root._onInk : root._lit || root.holdsSelection ? Lithic.fg : root.folder ? Lithic.fg : Lithic.fg2
@@ -271,7 +274,9 @@ T.AbstractButton {
         // the line's Japanese gloss, its seal beside the Latin name
         Label {
             id: glossLabel
+            // the seal is ornament: it gives its room up to a name that needs it
             visible: root.gloss !== "" && root._engraved && UiPreferences.showJapaneseGloss
+                && name.implicitWidth <= body.width - name.x - implicitWidth - tail.width - (tail.width > 0 ? 8 : 0) - 6
             anchors.right: tail.left
             anchors.rightMargin: tail.width > 0 ? 8 : 0
             anchors.verticalCenter: parent.verticalCenter

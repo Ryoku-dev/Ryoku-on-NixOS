@@ -35,7 +35,7 @@ Item {
     readonly property real tabPitch: Math.min(Math.round(70 * root.s), (root.height - root.tabTop - 8 * root.s) / Sections.ORDER.length)
     readonly property real tabHeight: root.tabPitch - Math.round(6 * root.s)
     readonly property bool compact: root.tabHeight < 54 * root.s
-    readonly property color recess: Look.lithic ? Lithic.stone2
+    readonly property color recess: Look.lithic ? Lithic.stone1
         : Look.material ? Lithic.mix(Lithic.stone4, Lithic.ground, 0.55)
         : Look.adwaita ? Look.planes.side
         : Lithic.mix(Look.planes.pane, Lithic.ground, 0.6)
@@ -89,15 +89,9 @@ Item {
             PathSvg {
                 path: {
                     const c = outline.frameCorner, x0 = outline.x0, x1 = outline.x1, y1 = outline.y1;
-                    // Lithic's slip keeps its top-right and bottom-left square
-                    const quiet = Look.lithic ? 0 : c;
-                    let d = "M " + (x0 + c) + " 0.5 L " + (x1 - quiet) + " 0.5";
-                    if (quiet > 0)
-                        d += outline.turn(quiet, x1, 0.5 + quiet, true);
+                    let d = "M " + (x0 + c) + " 0.5 L " + (x1 - c) + " 0.5" + outline.turn(c, x1, 0.5 + c, true);
                     d += " L " + x1 + " " + (y1 - c) + outline.turn(c, x1 - c, y1, true);
-                    d += " L " + (x0 + quiet) + " " + y1;
-                    if (quiet > 0)
-                        d += outline.turn(quiet, x0, y1 - quiet, true);
+                    d += " L " + (x0 + c) + " " + y1 + outline.turn(c, x0, y1 - c, true);
                     for (let i = outline.reach.length - 1; i >= 0; --i) {
                         const depth = outline.reach[i] * (x0 - 0.5);
                         if (depth < 2)
@@ -173,14 +167,31 @@ Item {
                     ink: tab.dim ? Lithic.fg3 : tab.marked ? Look.plateMark : Lithic.fg2
                     chosen: tab.marked
                 }
+                TextMetrics {
+                    id: longest
+                    font.family: Look.sans
+                    font.pixelSize: Math.round(13.5 * root.s)
+                    font.weight: Font.Medium
+                    text: tabName.text.split(" ").reduce((a, b) => b.length > a.length ? b : a, "")
+                }
                 Text {
+                    id: tabName
                     x: Math.round(26 * root.s)
-                    y: root.compact ? Math.round((parent.height - height) / 2) : Math.round(11 * root.s)
-                    width: parent.width - x - Math.round(14 * root.s)
+                    y: root.compact ? Math.round((parent.height - contentHeight) / 2) : Math.round(11 * root.s)
+                    width: parent.width - x - Math.round(12 * root.s)
+                    // a long name takes a second line, and only then a smaller size
+                    height: Math.round(36 * root.s)
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 2
+                    fontSizeMode: Text.Fit
+                    minimumPixelSize: Math.round(10 * root.s)
+                    lineHeight: 0.95
                     text: String(root.labels[tab.modelData] || "")
                     color: tab.dim ? Lithic.fg3 : tab.marked ? Lithic.fg : Lithic.fg2
                     font.family: Look.sans
-                    font.pixelSize: Math.round(13.5 * root.s)
+                    // Qt wraps between words but never shrinks one that is wider than the tab
+                    font.pixelSize: Math.min(Math.round(13.5 * root.s),
+                        Math.max(minimumPixelSize, Math.floor(13.5 * root.s * width / Math.max(1, longest.advanceWidth))))
                     font.weight: Font.Medium
                     elide: Text.ElideRight
                     renderType: Text.NativeRendering
@@ -198,7 +209,7 @@ Item {
                 Row {
                     x: Math.round(26 * root.s)
                     visible: !root.compact
-                    y: Math.round(37 * root.s)
+                    y: Math.max(Math.round(37 * root.s), Math.round(tabName.y + tabName.contentHeight + 3 * root.s))
                     spacing: Math.round(8 * root.s)
 
                     Text {
@@ -206,6 +217,9 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         // a wide face or a long translation shrinks a little before it is cut
                         width: tab.level >= 0 ? Math.min(implicitWidth, Math.round(44 * root.s)) : Math.round(96 * root.s)
+                        // under a one-line name there is room for a second line
+                        wrapMode: tab.level >= 0 ? Text.NoWrap : Text.WordWrap
+                        maximumLineCount: tab.level >= 0 || tabName.lineCount > 1 ? 1 : 2
                         fontSizeMode: tab.level >= 0 ? Text.FixedSize : Text.HorizontalFit
                         minimumPixelSize: Math.round(8 * root.s)
                         visible: text.length > 0

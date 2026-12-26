@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -39,7 +40,7 @@ var appRoleDefs = []struct {
 	Role, Label, Fallback string
 	Cands                 [][2]string
 }{
-	{"browser", "Browser", "firefox", [][2]string{
+	{"browser", "Browser", "", [][2]string{
 		{"Firefox", "firefox"}, {"Chromium", "chromium"}, {"Chrome", "google-chrome-stable"},
 		{"Brave", "brave"}, {"Vivaldi", "vivaldi-stable"}, {"Zen", "zen|zen-browser"},
 		{"LibreWolf", "librewolf"}, {"Qutebrowser", "qutebrowser"},
@@ -99,24 +100,11 @@ func resolveAliases(aliases []appAlias) (cmd string, installed bool) {
 	return aliases[0].Cmd, false
 }
 
-func resolveCandidate(spec string) (cmd string, installed bool) {
-	return resolveAliases(candidateAliases(spec))
-}
-
-// browserOrder must match the browser case in ryoku/shell/scripts/ryoku-app.
-const browserOrder = "firefox|chromium|zen|zen-browser"
-
 func appRoles() []appRole {
 	out := make([]appRole, 0, len(appRoleDefs))
 	combos := roleCombos()
 	for _, d := range appRoleDefs {
-		fallback := d.Fallback
-		// The browser default follows ryoku-app's order: Firefox, the installer's
-		// default, then Chromium, then Zen (tarball `zen` or AUR `zen-browser`).
-		if d.Role == "browser" {
-			fallback, _ = resolveCandidate(browserOrder)
-		}
-		r := appRole{Role: d.Role, Label: d.Label, Fallback: fallback, Combo: combos[d.Role]}
+		r := appRole{Role: d.Role, Label: d.Label, Fallback: d.Fallback, Combo: combos[d.Role]}
 		for _, c := range d.Cands {
 			aliases := candidateAliases(c[1])
 			cmd, installed := resolveAliases(aliases)
@@ -165,4 +153,51 @@ func printApps() error {
 	}
 	_, err = os.Stdout.Write(b)
 	return err
+}
+
+// browserRole is the command the Default Apps page stored for the browser, "" for the system browser.
+func browserRole(store map[string]any) string {
+	d, _ := store["desktop"].(map[string]any)
+	a, _ := d["apps"].(map[string]any)
+	s, _ := a["browser"].(string)
+	return strings.TrimSpace(s)
+}
+
+// browserDesktopID finds the desktop entry that starts cmd and opens web links.
+func browserDesktopID(cmd string, dirs []string) string {
+	want := filepath.Base(binOf(cmd))
+	for _, dir := range dirs {
+		files, _ := filepath.Glob(filepath.Join(dir, "applications", "*.desktop"))
+		for _, f := range files {
+			keys := desktopEntryKeys(readFileString(f))
+			if !strings.Contains(keys["MimeType"], "x-scheme-handler/https") {
+				continue
+			}
+			argv := strings.Fields(keys["Exec"])
+			for len(argv) > 0 && (argv[0] == "env" || strings.Contains(argv[0], "=")) {
+				argv = argv[1:]
+			}
+			if len(argv) > 0 && filepath.Base(argv[0]) == want {
+				return filepath.Base(f)
+			}
+		}
+	}
+	return ""
+}
+
+// followBrowserRole makes a browser picked in Settings the one links open in,
+// not only the one its shortcut starts.
+func followBrowserRole(cmd string) {
+	dirs := []string{dataHome()}
+	for _, d := range strings.Split(os.Getenv("XDG_DATA_DIRS"), ":") {
+		if d != "" {
+			dirs = append(dirs, d)
+		}
+	}
+	if len(dirs) == 1 {
+		dirs = append(dirs, "/usr/local/share", "/usr/share")
+	}
+	if id := browserDesktopID(cmd, dirs); id != "" {
+		_ = exec.Command("xdg-mime", "default", id, "x-scheme-handler/http", "x-scheme-handler/https", "text/html").Run()
+	}
 }

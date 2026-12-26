@@ -35,6 +35,9 @@ func (t *Theme) Spec() *design.Spec { return design.For(t.Design) }
 // of a role is solved over under, the plane it lies on, so it lands where Qt's blend does.
 func (t *Theme) Paint(paint string, under color.NRGBA) color.NRGBA {
 	role, share := design.Paint(paint, t.R.Dark)
+	if role == "container" && t.Design == design.Lithic {
+		return palette.SRGBAlpha(t.R.Container, under, share)
+	}
 	if role == "" || share >= 1 {
 		return t.R.Paint(role)
 	}
@@ -42,10 +45,10 @@ func (t *Theme) Paint(paint string, under color.NRGBA) color.NRGBA {
 }
 
 // Corner returns the corner a shape with this cut wears in the theme's style, in pixels: the
-// cut itself in Lithic (and for cut <= 0), a radius from the style's steps in the others, held
-// to half the shorter side.
+// cut fitted to the shape in Lithic, a radius from the style's steps in the others, held to
+// half the shorter side. A cut <= 0 stays as it is.
 func (t *Theme) Corner(gtx layout.Context, cut int, b image.Rectangle) int {
-	if cut <= 0 || !t.Spec().Round {
+	if cut <= 0 {
 		return cut
 	}
 	scale := gtx.Metric.PxPerDp

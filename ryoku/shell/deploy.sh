@@ -920,6 +920,8 @@ if command -v sudo >/dev/null 2>&1; then
   # package's older wrapper and logs in with its startup and failure rules.
   _desktop_install "$here/../lockscreen/sddm/ryoku-wayland-session" \
     /usr/share/ryoku/lockscreen/ryoku-wayland-session 755
+  _desktop_install "$here/../lockscreen/sddm/ryoku-vt-switch" \
+    /usr/share/ryoku/lockscreen/ryoku-vt-switch 755
   # The login screen guard: restarts SDDM when it runs with no greeter and no
   # session. The runit copy lands with the other void/init services below.
   _desktop_install "$here/../lockscreen/sddm/ryoku-greeter-guard" \
@@ -1348,6 +1350,8 @@ install -Dm644 "$here/../hub/ryoku-hub.desktop" "$appshare/applications/ryoku-hu
 install -Dm644 "$here/../hub/ryoku-hub.svg" "$appshare/icons/hicolor/scalable/apps/ryoku-hub.svg"
 install -Dm644 "$here/../hub/ryoku-card-studio.desktop" "$appshare/applications/ryoku-card-studio.desktop"
 install -Dm644 "$here/../hub/ryoku-card-studio.svg" "$appshare/icons/hicolor/scalable/apps/ryoku-card-studio.svg"
+install -Dm644 "$here/../hub/ryoku-cards.xml" "$appshare/mime/packages/ryoku-cards.xml"
+if command -v update-mime-database >/dev/null; then update-mime-database "$appshare/mime" 2>/dev/null || true; fi
 say "installed ryoku-hub and ryoku-card-studio launcher entries"
 
 # In-session lockscreen (qylock). Every deploy stages the complete replacement

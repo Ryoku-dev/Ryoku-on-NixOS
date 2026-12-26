@@ -98,13 +98,8 @@ pkgs.runCommand "ryoku-hyperion-card-studio-check" {
   test -s "${desktopData}/share/applications/ryoku-card-studio.desktop"
   test -s "${desktopData}/share/ryoku/config/starship/layouts/pill.toml"
   grep -Fq 'Exec=ryoku-shell studio open' "${desktopData}/share/applications/ryoku-card-studio.desktop"
-  test -s "$hub/pages/Achievements.qml"
-  test -s "$hub/pages/PointsShop.qml"
   test -s "$hub/art/maintainers/key-c418.mp3"
   test -s "$hub/pages/KeepsakeSoundtrack.qml"
-  test -s "$hub/assets/rewards/black-prism.gif"
-  grep -Fq 'singleton Progression Progression.qml' "$hub/Singletons/qmldir"
-  grep -Fq '"points-shop"' "$hub/registry/registry.js"
-  node --test "$hub"/registry/rarity*.test.mjs "$hub"/registry/progression*.test.mjs "$hub"/KeepsakeSequence.test.mjs
+  node --test "$hub"/registry/rarity*.test.mjs "$hub"/KeepsakeSequence.test.mjs
   touch "$out"
 ''

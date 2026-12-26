@@ -19,8 +19,8 @@ Singleton {
         return Style.Lithic.cornerRadius(cut, width, height);
     }
 
-    // a round design takes its Material roles as they are; Lithic's ladder has fewer tones, so
-    // there several roles share one (and the containers fold into stones)
+    // a round design takes its Material roles as they are. Lithic's come off its own ladder: what
+    // floats over the wallpaper is a sheet above the ground, and each container a step up from it
     readonly property var roles: {
         var out = Object.assign({}, _lithicRoles);
         var material = Style.Lithic.materialRoles;
@@ -29,16 +29,18 @@ Singleton {
         return out;
     }
 
+    readonly property bool _sheets: design === "lithic"
     readonly property var _lithicRoles: ({
-        surface: Style.Lithic.ground,
+        surface: _sheets ? Style.Lithic.stone1 : Style.Lithic.ground,
         surfaceVariant: Style.Lithic.stone3,
         surfaceContainerLowest: Style.Lithic.ground,
-        surfaceContainerLow: Style.Lithic.stone1,
-        surfaceContainer: Style.Lithic.stone2,
+        surfaceContainerLow: _sheets ? Style.Lithic.stone2 : Style.Lithic.stone1,
+        surfaceContainer: _sheets ? Style.Lithic.slab : Style.Lithic.stone2,
         surfaceContainerHigh: Style.Lithic.stone3,
-        surfaceContainerHighest: Style.Lithic.stone4,
-        inverseSurface: Style.Lithic.fg,
-        inverseOnSurface: Style.Lithic.ground,
+        surfaceContainerHighest: _sheets ? Style.Lithic.field : Style.Lithic.stone4,
+        // the inverted plate is what the shell lays under a chosen thing: Lithic's chosen tone
+        inverseSurface: _sheets ? Qt.tint(Style.Lithic.stone2, Style.Lithic.container) : Style.Lithic.fg,
+        inverseOnSurface: _sheets ? Style.Lithic.containerInk : Style.Lithic.ground,
         surfaceTint: Style.Lithic.gold,
         primary: Style.Lithic.gold,
         onPrimary: Style.Lithic.onGold,

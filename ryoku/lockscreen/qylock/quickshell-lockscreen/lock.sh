@@ -42,17 +42,21 @@ cleanup_proof() {
 }
 trap cleanup_proof EXIT
 
+session_state=""
 session_alive() {
     local state
     state="$(loginctl show-session "$session_id" -p State --value 2>/dev/null)" || return 1
+    session_state=$state
     [[ $state == active || $state == online ]]
 }
 
 sleep_while_session_alive() {
-    local remaining=$1
+    local remaining=$1 before=$session_state
     while (( remaining > 0 )); do
         sleep 1
         session_alive || return 1
+        # Back from another tty: the desktop is showing, so lock it now.
+        [[ $before == online && $session_state == active ]] && return 0
         remaining=$((remaining - 1))
     done
 }
@@ -68,7 +72,8 @@ export QML_XHR_ALLOW_FILE_READ=1
 # `import shell.services`. The skin gets neither folder from here. Nothing found
 # means the skin; lock_shell.qml also brings the skin back when the entry fails
 # to load or is not ready for input (no `lockReady`, no password field), and the
-# loop below drops it for this lock after a client failure.
+# loop below drops it for this lock after a client failure. A skin named on the
+# command line (a preview from Settings) is shown as asked, so none is resolved.
 unset RYOKU_LOCK_COMPONENT_ID RYOKU_LOCK_COMPONENT_ENTRY
 resolve_lock_component() {
     command -v jq >/dev/null 2>&1 || return 0
@@ -108,7 +113,7 @@ resolve_lock_component() {
     fi
     export QML2_IMPORT_PATH
 }
-resolve_lock_component
+[[ -n ${1:-} ]] || resolve_lock_component
 # The built-in skin can render Ryogami's passive lock backdrop too.
 shell_root="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell"
 [[ -z ${RYOKU_SHELL_DIR:-} ]] || shell_root="$RYOKU_SHELL_DIR/quickshell"

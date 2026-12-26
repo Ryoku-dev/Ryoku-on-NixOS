@@ -4,7 +4,7 @@
   inputs = {
     ryokuUpstream.follows = "ryokuHyperion";
     # Updated with nix/sync/ryoku-commit by nix/sync/ryoku-sync.
-    ryokuHyperion.url = "github:Ryoku-dev/ryoku/4cf198f78f84f1c1ef440de71d1aac44584cdfe1";
+    ryokuHyperion.url = "github:Ryoku-dev/ryoku/f90d8e5e4d2c63d9a2b6b2da69ac4b2ee80c9b7e";
     ryokuHyperion.inputs.bibataMaterialSrc.follows = "bibataMaterialSrc";
     ryokuHyperion.inputs.skwdWall.inputs.nixpkgs.follows = "ryokuHyperion/nixpkgs";
     umbriel = {
@@ -421,7 +421,7 @@ EOF
         '';
       });
 
-      # Keep the NixOS computer facts component underneath the progression patch.
+      # Start from the NixOS Home page, which carries the computer facts component.
       hyperionDesktopData = hyperionRyoku.desktopData.overrideAttrs (old: {
         prePatch = (old.prePatch or "") + ''
           cp ${./ryoku/hub/quickshell/components/Home.qml} ryoku/hub/quickshell/components/Home.qml
@@ -463,9 +463,6 @@ EOF
             cp "${umbrielRyokuSrc}/$file" "$file"
           done
           hub=ryoku/hub/quickshell
-          for type in AchievementCard AchievementReveal ArchiveSeal BlackPrism ProfileStudio ProgressionTab StickerArtwork; do
-            echo "$type 1.0 $type.qml" >> "$hub/components/about/qmldir"
-          done
           ${import ./nix/packages/ryoku-timezone-qml.nix "$hub/components/time-language/TimeZoneStore.qml"}
           cp -f ${./ryoku/hub/quickshell/pages/OniHelper.qml} "$hub/pages/OniHelper.qml"
           cp -f ${./ryoku/hub/quickshell/pages/oni-helper-guidance.js} "$hub/pages/oni-helper-guidance.js"
@@ -473,11 +470,6 @@ EOF
           cp -f ${./nix/hub/RyokuApps.qml} "$hub/pages/RyokuApps.qml"
           cp -f ${./nix/hub/ryoku-apps.js} "$hub/schema/ryoku-apps.js"
           cp ${./ryoku/hub/quickshell/components/ComputerFacts.qml} "$hub/components/ComputerFacts.qml"
-          mkdir -p "$hub/assets/ryodecors" "$hub/assets/rewards" "$hub/art/maintainers"
-          cp -r ${./nix/assets/hyperion-progression/ryodecors}/. "$hub/assets/ryodecors/"
-          cp -r ${./nix/assets/hyperion-progression/badges}/. "$hub/assets/badges/"
-          cp ${./nix/assets/hyperion-progression/rewards/black-prism.gif} "$hub/assets/rewards/black-prism.gif"
-          cp ${./nix/assets/hyperion-progression/qml/ArchiveSeal.qml} "$hub/components/about/ArchiveSeal.qml"
           cp ${./ryoku/hub/quickshell/art/maintainers/key-c418.mp3} "$hub/art/maintainers/key-c418.mp3"
         '';
         postInstall = (old.postInstall or "") + ''

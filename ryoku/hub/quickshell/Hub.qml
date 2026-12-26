@@ -10,6 +10,8 @@ import "Singletons"
 import "components"
 import "components/nav"
 import "components/sheet"
+import "components/ask"
+import "components/ask/desk.js" as Desk
 import "registry/registry.js" as Registry
 import "registry/provider-map.js" as ProviderMap
 import "schema/index.js" as Schemas
@@ -272,6 +274,8 @@ FocusScope {
         };
         walk(overlayLayer);
     }
+
+    function askContext() { return askButton.context(); }
 
     // a page id, alias or "page/row"; unknown lands on Home
     // quiet: the frame chose the page (a category's tile), so it is not remembered as where the
@@ -931,7 +935,11 @@ FocusScope {
         function onAnnounced(entry) { placards.announce(entry); }
         function onUndone(entry) {
             var key = Changes.keyOf(entry.bind);
-            placards.cards.filter(p => p.key === key).forEach(p => p.close());
+            // several at once and one alone close their own notice only: the other still holds
+            placards.cards.filter(p => entry.parts || (p.entry.parts || []).length > 1 ? p.entry.at === entry.at : p.key === key).forEach(p => p.close());
+        }
+        function onSpared(labels) {
+            placards.announce({ notice: I18n.tr("Changed again since, so left as it is: %1.").replace("%1", Desk.listed(labels, I18n.tr, 40)) });
         }
     }
 
@@ -1013,10 +1021,11 @@ FocusScope {
             height: parent.height - 16
             part: "pane"
             fill: Tone.pane
+            lit: Tone.engraved
             strokeWidth: 1
             strokeColor: Tone.paneStroke
             Behavior on x {
-                NumberAnimation { duration: Tone.move; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: Tone.travel; easing.type: Tone.ease; easing.bezierCurve: Lithic.curveMove }
             }
 
             // the registration sheet the page is printed on
@@ -1187,7 +1196,16 @@ FocusScope {
                 onClicked: hub.openDrawer()
             }
 
+            AskButton {
+                id: askButton
+                hub: hub
+                anchors.right: closeButton.left
+                anchors.rightMargin: 4
+                y: closeButton.y
+            }
+
             IconButton {
+                id: closeButton
                 anchors.right: parent.right
                 anchors.rightMargin: Tone.engraved ? 10 : 12
                 y: Tone.engraved ? 6 : 12
@@ -1212,8 +1230,9 @@ FocusScope {
                 property: "shift"
                 from: Lithic.reduceMotion ? 0 : 14
                 to: 0
-                duration: Tone.move + 60
-                easing.type: Easing.OutCubic
+                duration: Tone.engraved ? Tone.travel : Tone.move + 60
+                easing.type: Tone.ease
+                easing.bezierCurve: Lithic.curveMove
             }
         }
 
@@ -1239,7 +1258,7 @@ FocusScope {
             enabled: hub.wide || hub.narrowView === "nav"
             x: hub.wide || hub.narrowView === "nav" ? 0 : -width - 1
             Behavior on x {
-                NumberAnimation { duration: Tone.move; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: Tone.travel; easing.type: Tone.ease; easing.bezierCurve: Lithic.curveMove }
             }
         }
 
@@ -1303,7 +1322,13 @@ FocusScope {
                 property var cards: []
 
                 // newest at the foot; a drag or held key on one setting updates its own notice,
-                // while discrete changes (those with a notice of their own) each get a card
+                // while discrete changes (those with a notice of their own) each get a card.
+                // One setting changed by hand or by the helper keeps only its newest; without a
+                // bind it is a plain word, with nothing to undo
+                function onlyNewest(entry) {
+                    return !entry.notice || (entry.apart === true && entry.parts.length === 1);
+                }
+
                 function announce(entry) {
                     var key = Changes.keyOf(entry.bind);
                     var top = placards.cards.length > 0 ? placards.cards[0] : null;
@@ -1312,7 +1337,7 @@ FocusScope {
                         top.open();
                         return;
                     }
-                    var stale = entry.notice ? [] : placards.cards.filter(p => p.key === key && !p.entry.notice);
+                    var stale = placards.onlyNewest(entry) ? placards.cards.filter(p => p.key === key && placards.onlyNewest(p.entry)) : [];
                     var keep = [placardComponent.createObject(placards, { entry: entry, key: key })]
                         .concat(placards.cards.filter(p => stale.indexOf(p) < 0));
                     var drop = stale.concat(keep.slice(Lithic.style.size.placardStackCount));
@@ -1381,7 +1406,7 @@ FocusScope {
             message: !card.entry ? "" : card.entry.notice ? card.entry.notice
                 : I18n.tr("%1 changed").replace("%1", I18n.tr(card.entry.label))
             autoDismiss: true
-            actionText: I18n.tr("Undo")
+            actionText: card.entry && card.entry.bind ? I18n.tr("Undo") : ""
             onActionTriggered: Changes.undoEntry(card.entry)
             onClosed: placards.closed(card)
         }

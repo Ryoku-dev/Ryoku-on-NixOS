@@ -10,7 +10,7 @@ If you only read one thing, read **"Who does what"** below.
 
 This is about **shell** plugins, widgets that run in Quickshell. A **Hyprland
 compositor** plugin (a `.so` the compositor loads: title bars, cursor motion,
-key sounds) is a different thing, managed on Settings > Plugins; see
+key sounds) is a different thing, managed on Ryoku Settings > Windows > Window manager; see
 `docs/hyprland-plugins.md`.
 
 ---
@@ -97,9 +97,10 @@ to check, one to install, and one to publish:
 4. **Install.** `ryoku plugin add <dir> --bar --yes` validates again, installs
    through Ryostore's transaction, and enables it on the bar; the shell picks it
    up on the `plugins.json` change, no restart.
-5. **Verify.** Confirm it on the bar and under **QS Bar Settings > Community**.
-6. **Share.** `ryoku plugin share <id>` opens the Ryostore pull request. Run it
-   only when the user asks to publish.
+5. **Verify.** Confirm it on the bar and under **QS Bar Settings > Community**
+   (a bar plugin shows while the QS Bar bar style is active).
+6. **Share.** Push the folder to a public git repository, and others install it
+   with `ryoku plugin add <git-url>`. Do this only when the user asks to publish.
 
 ---
 
@@ -139,8 +140,8 @@ bolted-on instead of native.
 
 ## The four hosts a user can choose
 
-When a user enables your plugin they pick **one** of these in Ryoku Settings →
-Plugins. Your *same* `content/Widget.qml` is used for all four - Ryoku just
+When a user enables your plugin they pick **one** of these in Ryoku Settings >
+Apps > Desktop add-ons. Your *same* `content/Widget.qml` is used for all four - Ryoku just
 renders it differently.
 
 ### 1. Desktop widget - a tile on the wallpaper
@@ -197,18 +198,20 @@ rather than overlap.
 
 ### 3. Bar glyph - rides the bar
 
-It rides the top bar as its own module, in a section you choose (left, centre or
-right) and at the position in that lane you drag it to. Your content is rendered
+It rides QS Bar, the store bar style that hosts `topbarGlyph` plugins, as its
+own module, in a section you choose (left, centre or right) and at the position
+in that lane you drag it to. While another subshell or bar style is active the
+plugin stays installed and does not render. Your content is rendered
 at `glyph` density on the bar's axis, so it must stay small: report a mark-sized
-`implicitWidth`/`implicitHeight` (roughly the bar's inner height) and Ryoku
+`implicitWidth`/`implicitHeight` (roughly the bar's inner height) and the bar
 centres it and reserves exactly that much room; in islands form it gets its own
 island.
 
-- Ryoku handles the **island pill, spacing, and the bar's width arithmetic**.
+- The bar handles the **island pill, spacing, and the bar's width arithmetic**.
 - A bar glyph **is a layout entry**, the same kind of entry as a built-in widget:
   it lives in `shell.json` `qsbar.layout`, so a user drags it between lanes in QS
-  Bar Settings' Layout route or moves it from a terminal with `ryoku-shell bar
-  move <id> --section left|center|right`. It shows once it is enabled with
+  Bar Settings' Layout route or moves it from a terminal with `ryoku-shell ipc
+  call qsbar move <id> <left|center|right> ""`. It shows once it is enabled with
   `host: topbarGlyph` in `plugins.json`.
 
 Declare `topbarGlyph` in `hosts`, and include `"glyph"` in
@@ -455,7 +458,10 @@ them from `Theme`. The vermillion accent is the one accent - use it sparingly.
 
 Your **settings are not QML** - you declare them as a `metadata.settings` schema
 in the manifest (below) and Ryoku renders native controls for them, both in
-Ryoku Settings and in the desktop widget's right-click menu.
+Ryoku Settings and in the desktop widget's right-click menu. The tile menu draws
+`choice` (chips), `toggle`, `slider`, `int` (a stepper with `min`/`max` and an
+optional `step`) and `image`; a `text` field is edited in Ryoku Settings only,
+and a group made only of text fields shows no header in the menu.
 
 ---
 
@@ -535,7 +541,7 @@ value for it, and `undefined` must not become your poll interval.
   and reads no `key` field from your manifest; do not ship one, and do not tell
   users a chord opens your plugin. A frame popout opens on hover at its edge, or
   through `ryoku-shell plugin <id>`, which the user can bind to whatever chord
-  they like in Settings → Keybinds. The shipped bind table stays Ryoku's.
+  they like in Ryoku Settings > Windows > Keyboard shortcuts. The shipped bind table stays Ryoku's.
 - `files` - any extra files the plugin ships beyond its entry points and
   `commands` (helper QML a view imports, images, data). Install fetches the entry
   points, `commands`, `README.md`, and everything listed here; a file you forget
@@ -587,9 +593,9 @@ unsandboxed with your permissions. R1..R11 are what keep it honest.
   installed through Ryostore's transaction so the shell's `discover.sh` loads
   it), or install it from Ryostore itself. Never hand-copy into
   `~/.local/share/ryoku/plugins/`: a folder without a receipt is not loaded.
-- **Enable & place**: Ryoku Settings → Plugins. The user toggles it on, picks a
+- **Enable & place**: Ryoku Settings > Apps > Desktop add-ons. The user toggles it on, picks a
   host, and sets the host placement: edge for a frame popout, or order in
-  Controls > Extensions for a sidebar card. Placement saves to
+  Quick settings > Extensions for a sidebar card. Placement saves to
   `~/.config/ryoku/plugins.json`; the shell watches that file and retunes live -
   no restart.
 - **Desktop widgets** are then moved/resized/hidden directly on the wallpaper
@@ -599,33 +605,26 @@ unsandboxed with your permissions. R1..R11 are what keep it honest.
 
 ## Share it
 
-A widget written on one desktop (by hand, or by asking Rashin) reaches every
-other one through Ryostore. Two commands do the packaging, so the catalogue's
-per-file hashes are never typed by hand:
+Push the plugin's folder to a public git repository. Anyone can then run
+`ryoku plugin add <git-url>`, which checks it the same way as a local folder.
+
+To list it in a store of your own, export it first, so you never type the
+per-file hashes by hand:
 
 ```bash
 ryoku plugin export vpn      # ~/Documents/ryoku-plugins/vpn/: the files,
                              # product-manifest.json, registry-entry.json, a git repo
-ryoku plugin share vpn       # exports if needed, then opens the Ryostore pull
-                             # request (gh logged in) or the submission form
 ```
 
 `export` copies the installed plugin out, writes `product-manifest.json` (the
 sha256/size/mode of every file, docs and preview media marked `install: false`,
 executables `0755`) and `registry-entry.json` (a complete `plugins/registry.json`
 row: `official: false`, `hosts` from the manifest, the `bar-widget` or
-`desktop-widget` tag added), and puts the folder under git. `share` lays that
-into a fork of `ryoku-dev/ryostore` as `plugins/<id>/`, upserts the registry
-entry, pushes `plugin/<id>` and opens the pull request with the catalogue's
-checklist; without `gh` it opens the submission form prefilled and tells you to
-push the folder somewhere public first. A real `assets/preview-widget.png` is
-required either way. Both actions are also buttons on the plugin's row under QS
-Bar Settings > Community.
+`desktop-widget` tag added), and puts the folder under git.
 
-Ryostore lists community plugins under a warning: the review is for listing, not
-a security audit, and a plugin runs unsandboxed in the user's shell. The store's
-Plugins tab parts BAR widgets (manifest `hosts` includes `topbarGlyph`) from
-DESKTOP ones; tag yours `bar-widget` or `desktop-widget` to match.
+Ryoku's own Store takes widgets, bars, docks, launchers and whole subshells
+instead, made with `ryostore new` and sent with `ryostore submit`. See
+[store.md](store.md#making-something-for-the-store).
 
 ---
 

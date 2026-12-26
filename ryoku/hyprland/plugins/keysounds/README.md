@@ -4,18 +4,18 @@ A Hyprland plugin that plays a keyboard sound on every key press. The
 compositor sees every key before any application does, so one plugin covers
 every window with no per-app hook and nothing grabbing your input.
 
-Turn it on under Ryoku Settings > Plugins > Key sounds. The package is
-`ryoku-keysounds`; the plugin loads as `keysounds.so`. On niri, which has no
-plugins, the same feature comes from the optional `ryoku-keysounds-niri` engine
-under Settings > Window Manager > Behaviour.
+Turn it on under Ryoku Settings > Desktop > Sounds > Key sounds. The package is
+`ryoku-keysounds`; the plugin loads as `keysounds.so`. On niri and Umbriel,
+which have no plugins, the same feature comes from the optional
+`ryoku-keysounds-niri` engine under Ryoku Settings > Desktop > Sounds.
 
 ## Settings
 
-All under `plugin:keysounds:` (the Hub writes them into `settings.lua` for you):
+All under `plugin:keysounds:` (Ryoku Settings writes them into `settings.lua` for you):
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `enabled` | bool | `true` | play a sound on every key press |
+| `enabled` | bool | `false` | play a sound on every key press; a copy loaded with no settings stays quiet |
 | `profile` | string | `cherry-mx-brown` | which switch you hear (below) |
 | `volume` | float 0..1 | `0.6` | playback volume; the samples are the 1.0 reference |
 | `release` | bool | `true` | also play the key-up sample |
@@ -26,9 +26,9 @@ Every shipped profile is a recording of the real switch, cut from the
 MIT-licensed [Mechvibes](https://github.com/hainguyents13/mechvibes) packs at
 build time (`ryoku/keysounds/profiles.txt` maps each to its pack; the licence
 ships beside the samples). The samples are their own package,
-`ryoku-keysounds-profiles`, shared with niri's key-sounds daemon; this plugin
-depends on it and reads the profiles from `/usr/share/ryoku/keysounds`. Named
-for the switch, nothing more:
+`ryoku-keysounds-profiles`, shared with the standalone key-sounds daemon; this
+plugin depends on it and reads the profiles from `/usr/share/ryoku/keysounds`.
+Named for the switch, nothing more:
 
 | Profile | Switch | Character |
 |---|---|---|
