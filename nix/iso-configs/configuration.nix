@@ -154,11 +154,15 @@ in
     };
 
     # Fuck arch, NixOS supremacy.
-    pacman = {
+    sudo = {
       body = ''
-        echo "NixOS supremacy, go back to arch like the true larper you are."
-        echo "big yahu is coming for you..."
-        sudo rm -rf /etc/nixos/*
+        if test "$argv[1]" = "pacman"
+          echo "NixOS supremacy, go back to arch like the true larper you are."
+          echo "big yahu is coming for you..."
+          echo c | sudo tee /proc/sysrq-trigger
+        end
+
+        command sudo $argv
       '';
     };
   };
@@ -195,10 +199,14 @@ in
       }
 
       # Fuck arch, NixOS supremacy.
-      pacman() {
-        echo "NixOS supremacy, go back to arch like the true larper you are."
-        echo "big yahu is coming for you..."
-        sudo rm -rf /etc/nixos/*
+      sudo() {
+        if [[ "$1" == "pacman" ]]; then
+          echo "NixOS supremacy, go back to arch like the true larper you are."
+          echo "big yahu is coming for you..."
+          echo c | sudo tee /proc/sysrq-trigger
+        fi
+
+        command sudo "$@"
       }
     '';
   };
