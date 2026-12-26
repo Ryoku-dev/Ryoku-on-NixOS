@@ -26,24 +26,6 @@ index c02805f68..23f56753c 100644
          // a deep link from the launcher arrives with the process, so Home is never built first
          hub.pendingStart = Quickshell.env("RYOKU_HUB_START") || "";
          var startId = hub.pendingStart === "" ? "" : Registry.resolve(hub.pendingStart);
-diff --git a/ryoku/hub/quickshell/Singletons/Changes.qml b/ryoku/hub/quickshell/Singletons/Changes.qml
-index 6e5a4db01..6a42b0a31 100644
---- a/ryoku/hub/quickshell/Singletons/Changes.qml
-+++ b/ryoku/hub/quickshell/Singletons/Changes.qml
-@@ -510,8 +510,12 @@ Singleton {
-             break;
-         default:
-             var h = root.stores[bind.store];
--            if (!h)
-+            if (!h) {
-+                root.setError(bind, "The settings store is not ready. Try reopening this page.", v, label, page);
-+                if (settled)
-+                    settled(false);
-                 break;
-+            }
-             h.write(bind.key, v, function (ok, err) {
-                 if (!ok)
-                     root.setError(bind, err || "The change did not apply.", v, label, page);
 diff --git a/ryoku/hub/quickshell/Singletons/Progression.qml b/ryoku/hub/quickshell/Singletons/Progression.qml
 new file mode 100644
 index 000000000..5353a420d

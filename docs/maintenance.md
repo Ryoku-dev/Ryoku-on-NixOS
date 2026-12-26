@@ -48,7 +48,58 @@ branch. The workflow opens or updates a `sync/unstable` pull request for `main`;
 other targets get a separate `sync/unstable-<branch>` pull request, with `/`
 replaced by `-` in the sync branch name. The scheduled run continues to target
 `main`. The sync selects the newest upstream `unstable-dev` commit whose Testing
-gate has passed.
+gate has passed. If only automated release bumps follow that commit, it takes
+the tip. See [local sync commands](nixos.md#syncing-with-ryoku).
+
+Scheduled runs compare the upstream tip with the marker on `main` before
+checking out history or installing Nix. This is a skip-only optimization: it
+never selects a new revision. Only clean, published heads enter the check queue.
+A poll with no work cannot cancel a build, and different targets have separate
+queues. The bot marks the exact commit pending and links to the Actions run.
+
+### Diagnosing a blocked sync
+
+- **Interrupted checks:** the next poll can requeue a clean bot commit with a
+  missing status, an interrupted run, or a pending status older than 150 minutes
+  (checks time out after 120). After two recorded starts it stops retrying.
+  Actual build failures require investigation; rerun the failed job in Actions
+  if appropriate. No retry rewrites the PR branch. This recovery needs the
+  `Ryoku-Conflicts: 0` trailer written by the new workflow.
+- **Maintainer edits:** the bot respects the head recorded in the PR, preserves
+  unmerged work even if the PR closes, and recognizes a squash merge by its
+  exact PR head and destination. A failed ownership lookup stops publication.
+- **Unexpected lock changes:** `nix/sync/check-lock.py` compares inputs by their
+  logical paths, not generated node IDs. A change reachable independently of
+  Hyperion must be reviewed separately. Do not refresh the whole lock to fix it.
+- **Patch failure:** run `nix/sync/ryoku-sync --preflight` on the PR branch.
+  The `ryoku-patch-check-<component>` log names the failing patch. Check for an
+  upstream equivalent before refreshing it. Preflight uses the actual source,
+  prePatch and ordered patches; postPatch substitutions and runtime behavior
+  still require the full checks and desktop testing.
+- **Source conflicts:** resolve the marked paths on the PR branch. Merge policy
+  lives in `nix/sync/lib-source.sh`, `ignore` and `upstream-wins`. A pin-only
+  update is not safe for arbitrary source changes: native packages use the
+  checkout, as do the mobile Hub, local CLI additions and desktop overlays.
+
+A preview prints a local commit ID for inspection (`git show --stat <id>`).
+It does not create a branch. Add `--preflight` to test that candidate, or
+`--verbose` for the full proposed PR. The bot always prepares the report for
+publication. **Review first** compares final content and file modes against
+upstream. It lists up to 30 changed shared paths that still differ, excluding
+pin bookkeeping. Also check upstream edits to port-owned files and review
+runtime-sensitive changes even if imported verbatim.
+
+The standalone Oni page, schema, guidance and their tests are port-owned as a
+unit. Upstream changes to those paths appear in the PR for review. For content
+conflicts in locale catalogs such as `ryoku/i18n/catalog/en.json` or `pt_BR.json`,
+the sync compares flat string entries against the last upstream revision.
+Independent changes and identical edits merge. Competing edits (including edit
+versus deletion), duplicate keys and unsupported formats need review.
+Nested override files and unrelated JSON use normal Git merge rules.
+
+Run `bash nix/tests/test-ryoku-sync.sh` after changing sync behavior. It uses
+local Git repositories and substitutes for GitHub and Nix locking. Run the real
+preflight separately; it requires Nix and access to the pinned inputs.
 
 ## NixOS-specific seams
 

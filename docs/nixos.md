@@ -474,7 +474,9 @@ Each sync sets the NixOS `VERSION` to the version at that same upstream commit.
 How the merge works:
 
 - `nix/sync/ryoku-commit` records the upstream commit the branch is synced to.
-  The bot runs a three-way merge from there, so only upstream's new changes come in.
+  If only port-owned paths changed upstream, the bot updates the pin and
+  version without merging source. Otherwise it runs a three-way merge from
+  that revision. Native packages and local adaptations still consume shared files.
 - `nix/`, `flake.nix`, `flake.lock`, `.github/`, `website/`, `README.md` and
   this file belong to the port. Upstream edits to them never come in.
 - The port keeps its own `CODENAME` and root `CHANGELOG.md`.
@@ -508,6 +510,8 @@ Merging a sync:
 
 - Start with the **What to do** line at the top of the pull request. It says
   whether the sync is ready for checks or needs a maintainer's decision.
+  **Review first** highlights changed shared files that still differ from
+  upstream, separate from the pin and port-owned packaging.
 - Conflicts appear under **Needs a decision**, one file at a time, with the
   marked line ranges and recent changes from Ryoku and the port. The same
   ranges have red marks in **Files changed**.
@@ -517,15 +521,30 @@ Merging a sync:
   syncs report `ryoku-sync/checks`; maintainer pushes report
   **Sync PR: no conflict markers left** and **Sync PR: Nix checks**.
 
-Run it by hand from **Actions > Sync Ryoku > Run workflow**, or
-from a checkout:
+For a normal update, use **Actions > Sync Ryoku > Run workflow**. For local
+review, use `nix/sync/ryoku-sync` from the repository root:
 
-```bash
-nix/sync/ryoku-sync --dry-run
-```
+| Command option | Result |
+| --- | --- |
+| `--status` | Show local VERSION and check the marker, URL and lock offline. |
+| `--dry-run` (default) | Show the version transition, strategy, file counts and conflicts against `origin/main` or `--base-branch NAME`. Add `--verbose` for the full PR body. No push. |
+| `--apply` | Test the proposed sync against **local HEAD** before staging. A dirty checkout, conflicts or failed preflight stop it. No commit or push. |
+| `--preflight` | Check the current pin, VERSION, six patch sets and bundle provenance. Combine with `--dry-run` to check the **proposed** revision instead. |
+| `--check` | Run preflight and the same Nix checks as a clean sync PR. |
 
-`--dry-run` prints the target, the conflicts and the pull request body without
-pushing. It still queries GitHub for the gate result.
+To test an update without switching branches, run
+`nix/sync/ryoku-sync --dry-run --preflight --verbose`. This builds checks from
+the preview commit, not your working tree. Use `--base-branch NAME` to test a
+remote development branch that contains these checks instead of `main`.
+
+To stage it on a clean development branch, run `nix/sync/ryoku-sync --apply`,
+review `git diff --cached`, then run `nix/sync/ryoku-sync --check`. Use a
+separate worktree if you already have edits. Preview and apply normally query
+upstream's Testing gate using `gh`. To reproduce a specific newer commit on
+`unstable-dev` without querying the gate, add `--rev FULL_SHA` to either.
+This override cannot publish. Only `--publish` pushes a branch and updates a PR;
+the scheduled workflow sets it explicitly. External callers that previously
+relied on implicit publishing must now opt in.
 
 ## Development
 
