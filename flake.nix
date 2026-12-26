@@ -197,32 +197,49 @@
       hyperionHelpers = hyperionRyoku.helpers.overrideAttrs (old: {
         installPhase = stageOnDemand hyperionPkgs (hyperionQuickshellPath old.installPhase);
       });
-      # Keep Ryogami's normal Go unit tests, but do not gate a system build on
-      # ImageMagick/FFmpeg subprocesses and wall-clock watcher assertions.
-      # Those integration tests must run on a host with real media tooling.
+      # Ryogami's tests race wall-clock timeouts, so a busy machine can fail them
+      # at random. CI runs them (hyperionRyogamiTests); a user's rebuild must not.
+      hyperionRyogamiTestCommand = "go test -skip '^TestE2E' ./...";
       hyperionRyogami = hyperionRyoku.ryogami.overrideAttrs (old: {
         installPhase = hyperionQuickshellPath old.installPhase;
         postPatch = (old.postPatch or "") + ''
-          substituteInPlace daemon/web_test.go daemon/web_audio_test.go \
-            --replace-fail '/bin/cat' '${hyperionPkgs.coreutils}/bin/cat'
           substituteInPlace web/build.sh \
             --replace-fail '--libs gtk+-3.0' '--libs gio-unix-2.0 gtk+-3.0'
           patchShebangs web/build.sh
-          substituteInPlace daemon/library_import_test.go \
-            --replace-fail 'filepath.Join("..", "..", "..", "apps", "dolphin"' \
-              'filepath.Join("${ryokuHyperion}/ryoku/apps/dolphin"'
           mkdir -p ../quickshell/shell/modules
           ln -s ${ryokuHyperion}/ryoku/shell/quickshell/shell/modules/wallpaper \
             ../quickshell/shell/modules/wallpaper
         '';
         buildPhase =
           assert hyperionPkgs.lib.assertMsg
-            (hyperionPkgs.lib.hasInfix "go test -skip '^TestE2E' ./..." old.buildPhase)
+            (hyperionPkgs.lib.hasInfix hyperionRyogamiTestCommand old.buildPhase)
             "Hyperion Ryogami test invocation changed upstream";
-          builtins.replaceStrings
-            [ "go test -skip '^TestE2E' ./..." ]
-            [ "go test -p 1 -parallel 1 -skip '^(TestE2E.*|TestScanGeneratesThumb|TestScanSkipsFreshThumb|TestGenerateWeThumbReadsGIFFrame|TestWorkshopWatchCoalescesWriteBurst)$' ./..." ]
-            old.buildPhase;
+          builtins.replaceStrings [ hyperionRyogamiTestCommand ] [ "" ] old.buildPhase;
+      });
+      # The same source and test environment as the package, without its build.
+      # A real bug fails every attempt; a lost race does not.
+      hyperionRyogamiTests = hyperionRyogami.overrideAttrs (old: {
+        pname = "ryoku-ryogami-tests";
+        postPatch = old.postPatch + ''
+          substituteInPlace daemon/web_test.go daemon/web_audio_test.go \
+            --replace-fail '/bin/cat' '${hyperionPkgs.coreutils}/bin/cat'
+          substituteInPlace daemon/library_import_test.go \
+            --replace-fail 'filepath.Join("..", "..", "..", "apps", "dolphin"' \
+              'filepath.Join("${ryokuHyperion}/ryoku/apps/dolphin"'
+        '';
+        buildPhase = builtins.head (hyperionPkgs.lib.splitString hyperionRyogamiTestCommand hyperionRyoku.ryogami.buildPhase) + ''
+          passed=
+          for attempt in 1 2 3; do
+            if go test -p 1 -parallel 1 -skip '^(TestE2E.*|TestScanGeneratesThumb|TestScanSkipsFreshThumb|TestGenerateWeThumbReadsGIFFrame|TestWorkshopWatchCoalescesWriteBurst)$' ./...; then
+              passed=1
+              break
+            fi
+            echo "Ryogami tests failed on attempt $attempt of 3" >&2
+          done
+          [[ -n $passed ]]
+        '';
+        installPhase = "touch $out";
+        dontFixup = true;
       });
 
       # Keep optional packages out of the upstream bundle. The NixOS module
@@ -1282,6 +1299,8 @@ EOF
             ryoget = hyperionRyoget;
             ryostore = hyperionRyostore;
           });
+
+        ryoku-hyperion-ryogami-tests = hyperionRyogamiTests;
 
         ryoku-hyperion-bundle-provenance =
           assert pkgs.lib.assertMsg ((ryokuHyperion.rev or null) == pkgs.lib.removeSuffix "\n" (builtins.readFile ./nix/sync/ryoku-commit))

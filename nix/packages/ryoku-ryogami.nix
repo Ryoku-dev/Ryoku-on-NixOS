@@ -123,17 +123,9 @@ pkgs.stdenv.mkDerivation {
     export GOTOOLCHAIN=local
     export CGO_ENABLED=0
 
-    # Ryogami's ordinary tests exercise the same external image/video
-    # helpers as the runtime. Make the declared runtime closure available
-    # inside the Nix build sandbox as well.
-    export PATH="${runtimePath}:$PATH"
-
-    # The E2E suite launches another daemon inside the build sandbox.
-    # Ordinary package tests still run here.
     # Stay within the cores Nix grants the build (nixos-install passes
     # --cores 2 on low-memory machines); Go and Ninja otherwise use every CPU.
-    go test -p "$NIX_BUILD_CORES" -skip '^(TestE2E.*|TestWorkshopWatchCoalescesWriteBurst|TestPreviewPaletteIsIsolatedCachedAndRestored)$' ./...
-
+    # The Go tests race wall-clock timeouts, so go-unit-tests.yml runs them.
     go build \
       -p "$NIX_BUILD_CORES" \
       -trimpath \

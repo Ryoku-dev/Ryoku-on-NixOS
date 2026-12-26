@@ -171,7 +171,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          # An interrupted job is retried by a later sync run, a failed one is not.
+          # A later sync run retries an interrupted or failed check once.
           named() { jq -r "[to_entries[] | select($1) | .key] | join(\", \")" <<<"$NEEDS"; }
           failed=$(named '.value.result == "failure"')
           stopped=$(named '.value.result != "success"')
@@ -181,3 +181,23 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" --silent --method POST \
             -f state="$state" -f context=ryoku-sync/checks \
             -f description="${description:0:140}" -f target_url="$RUN_URL"
+
+  # Off until a maintainer sets the repository variable RYOKU_SYNC_AUTO_MERGE to
+  # true. Syncs that need a decision or a look are always left open.
+  merge:
+    name: Merge the sync
+    needs: [sync, checks, shellcheck, shell-unit-tests, go-unit-tests, shell-ipc-parity, qmllint, delivery-check, report]
+    if: vars.RYOKU_SYNC_AUTO_MERGE == 'true' && github.ref == 'refs/heads/main' && (inputs.target_branch || 'main') == 'main'
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: nix/sync/auto-merge "${{ needs.sync.outputs.check_head }}"

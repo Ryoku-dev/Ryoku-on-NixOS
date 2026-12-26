@@ -55,10 +55,14 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Run shell unit tests
         shell: bash
+        env:
+          # This upstream test checks upstream's Oni Helper page. The port ships
+          # its own, tested by oni-helper-guidance.test.mjs.
+          NODE_OPTIONS: --test-skip-pattern="/^the Oni Helper page says what is missing/"
         run: RYOKU_PATH="$PWD" tests/shell-unit-tests.sh
 
       - name: Check application scope isolation

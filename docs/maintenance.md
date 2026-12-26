@@ -71,13 +71,25 @@ names the jobs that failed. To add a source test, give its workflow a
 `workflow_call` trigger with a `ref` input, call it from `sync-ryoku.yml`, list
 it in the `report` job and in `nix/tests/test-ci-check-coverage.py`.
 
+### Automatic merging
+
+Set the repository variable `RYOKU_SYNC_AUTO_MERGE` to `true` under **Settings >
+Secrets and variables > Actions > Variables** to let the bot merge its own syncs
+into `main`. It merges only when every check passed, there are no conflicts, no
+port edit was altered or dropped, and `main` has not moved since the checks
+started. Anything else stays open and the run summary says why. Merging then
+starts the binary cache and the rolling release notes. Convert the pull request
+to a draft to hold one sync back. Delete the variable to turn it off.
+
+This ships updates to everyone on `main` with no one having run the desktop.
+CI cannot prove runtime behavior such as suspend, displays or audio.
+
 ### Diagnosing a blocked sync
 
-- **Interrupted checks:** the next poll can requeue a clean bot commit with a
-  missing status, an interrupted run, or a pending status older than 150 minutes
-  (checks time out after 120). After two recorded starts it stops retrying.
-  Actual build failures require investigation; rerun the failed job in Actions
-  if appropriate. No retry rewrites the PR branch. This recovery needs the
+- **Failed or interrupted checks:** the next poll requeues a clean bot commit
+  once if its status is missing, failed, interrupted, or pending for more than
+  150 minutes (checks time out after 120). After two recorded starts it stops
+  retrying, so a second failure is a real one and needs investigation. No retry rewrites the PR branch. This recovery needs the
   `Ryoku-Conflicts: 0` trailer written by the new workflow.
 - **Maintainer edits:** the bot respects the head recorded in the PR, preserves
   unmerged work even if the PR closes, and recognizes a squash merge by its

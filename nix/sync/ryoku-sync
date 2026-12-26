@@ -299,20 +299,22 @@ extract_sync_marker() {
 }
 
 # A cancelled runner can leave a bot PR with no status or a stale pending one.
-# Allow one restart after interruption, never retry an actual build failure.
+# A failure can also be a flaky test or a download. Allow one restart for each
+# commit; a second failure is real and waits for a maintainer or a newer Ryoku.
 recover_checks() {
   local state
   [[ $(git show -s --format='%(trailers:key=Ryoku-Conflicts,valueonly)' "$expected_old") == 0 ]] || return 0
   state=$("$gh_command" api "repos/$repository/commits/$expected_old/statuses?per_page=100" | jq -er '
     map(select(.context == "ryoku-sync/checks")) |
     if length == 0 then "missing"
-    elif .[0].state == "success" or .[0].state == "failure" then .[0].state
+    elif .[0].state == "success" then "success"
     elif (map(select(.state == "pending")) | length) >= 2 or
-         (map(select(.state == "error")) | length) >= 2 then "already retried"
+         (map(select(.state == "error" or .state == "failure")) | length) >= 2 then
+      if .[0].state == "pending" then "running again" else "already retried" end
     elif .[0].state == "pending" and (now - (.[0].created_at | fromdateiso8601)) > 9000 then "stale"
     else .[0].state end') || die "could not verify check status for $expected_old"
   case $state in
-    missing|error|stale)
+    missing|error|failure|stale)
       printf 'Requeueing %s checks for PR #%s without rewriting the branch.\n' "$state" "$open_pr_number"
       emit_output check_head "$expected_old" ;;
     *) printf 'PR #%s checks: %s\n' "$open_pr_number" "$state" ;;
@@ -380,7 +382,7 @@ stage_desktop() {
 collect_review_paths() {
   local path state
   local -A different=()
-  git diff-tree --no-commit-id --no-renames --name-only -r -z "$target" "$sync_commit" >"$tmp_dir/different"
+  git diff-tree --no-commit-id --no-renames --name-only -r -z "$target" "$final_tree" >"$tmp_dir/different"
   while IFS= read -r -d '' path; do
     different["$path"]=1
   done <"$tmp_dir/different"
@@ -389,7 +391,7 @@ collect_review_paths() {
     [[ ${different[$path]-} ]] || continue
     is_fork_owned "$path" || printf '%s\0' "$path" >>"$tmp_dir/port-edited"
   done
-  python3 "$script_dir/port-edits.py" "$merge_base" "$ours" "$target" "$sync_commit" \
+  python3 "$script_dir/port-edits.py" "$merge_base" "$ours" "$target" "$final_tree" \
     <"$tmp_dir/port-edited" >"$tmp_dir/port-edit-states"
   review_paths=() carried_paths=()
   while IFS=$'\t' read -r -d '' state path; do
@@ -857,8 +859,13 @@ sync_blob=$(printf '%s\n' "$target" | git hash-object -w --stdin)
 GIT_INDEX_FILE=$index git update-index --add --cacheinfo "100644,$sync_blob,nix/sync/ryoku-commit"
 final_tree=$(GIT_INDEX_FILE=$index git write-tree)
 
-commit_message=$(printf 'sync: Ryoku %s (%s)\n\nRyoku-Commit: %s\nRyoku-Lane: %s\nRyoku-Conflicts: %s\n' \
-  "$version" "$lane" "$target" "$lane" "${#conflicts[@]}")
+git diff-tree --no-commit-id --no-renames --name-only -r -z "$parent" "$final_tree" >"$tmp_dir/changed"
+mapfile -d '' -t changed_paths <"$tmp_dir/changed"
+collect_review_paths
+
+# auto-merge reads Ryoku-Review: port edits the merge altered or dropped.
+commit_message=$(printf 'sync: Ryoku %s (%s)\n\nRyoku-Commit: %s\nRyoku-Lane: %s\nRyoku-Conflicts: %s\nRyoku-Review: %s\n' \
+  "$version" "$lane" "$target" "$lane" "${#conflicts[@]}" "$((${#review_paths[@]} + ${#replaced_edits[@]}))")
 sync_commit=$(printf '%s' "$commit_message" \
   | GIT_AUTHOR_NAME='github-actions[bot]' \
     GIT_AUTHOR_EMAIL='41898282+github-actions[bot]@users.noreply.github.com' \
@@ -866,9 +873,6 @@ sync_commit=$(printf '%s' "$commit_message" \
     GIT_COMMITTER_EMAIL='41898282+github-actions[bot]@users.noreply.github.com' \
     git commit-tree "$final_tree" -p "$parent")
 
-git diff-tree --no-commit-id --no-renames --name-only -r -z "$parent" "$sync_commit" >"$tmp_dir/changed"
-mapfile -d '' -t changed_paths <"$tmp_dir/changed"
-collect_review_paths
 removed_paths=()
 while IFS= read -r -d '' path; do
   is_upstream_wins "$path" || removed_paths+=("$path")

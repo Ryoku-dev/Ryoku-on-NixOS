@@ -421,7 +421,7 @@ for state in missing error stale pending failure exhausted; do
   jq 'map(.context="ryoku-sync/checks")' <<<"$statuses" >"$gh_state/statuses"
   run_sync unstable --publish
   case $state in
-    missing|error|stale) grep -Fxq "check_head=$clean_sync" "$root/outputs" || fail "no recovery for $state" ;;
+    missing|error|failure|stale) grep -Fxq "check_head=$clean_sync" "$root/outputs" || fail "no recovery for $state" ;;
     *) if grep -q '^check_head=' "$root/outputs"; then fail "unexpected retry for $state"; fi ;;
   esac
 done
@@ -453,6 +453,35 @@ for state in success stale; do
 done
 rm "$gh_state/statuses"
 clean_sync=$(git --git-dir="$fork_bare" rev-parse refs/heads/sync/unstable)
+
+# Automatic merging: only a bot commit with nothing to review, tested on the current main.
+cat >"$root/merge-gh" <<'GH'
+#!/usr/bin/env bash
+case "$2 $*" in
+  *' --method '*) echo "$2" >>"$GH_STATE_DIR/merge-log" ;;
+  */pulls\ *) jq -n --arg h "$HEAD" --argjson d "${DRAFT:-false}" '[{number:17,state:"open",draft:$d,base:{ref:"main"},head:{sha:$h}}]' ;;
+  */git/ref/*) jq -n --arg s "$MAIN" '{object:{sha:$s}}' ;;
+  *) jq -n --arg m "$MESSAGE" --arg l "${LOGIN:-github-actions[bot]}" --arg p "$PARENT" '{commit:{message:$m},author:{login:$l},parents:[{sha:$p}]}' ;;
+esac
+GH
+chmod +x "$root/merge-gh"
+clean_message=$'sync: Ryoku\n\nRyoku-Conflicts: 0\nRyoku-Review: 0'
+try_merge() {
+  rm -f "$gh_state/merge-log"
+  env RYOKU_SYNC_GH="$root/merge-gh" GITHUB_REPOSITORY=o/r HEAD=h MAIN=m PARENT=m MESSAGE="$clean_message" "$@" \
+    "$script_dir/auto-merge" h >"$root/merge-output"
+}
+try_merge
+assert_eq $'repos/o/r/pulls/17/merge\nrepos/o/r/actions/workflows/nix-cache.yml/dispatches\nrepos/o/r/actions/workflows/release-notes.yml/dispatches' \
+  "$(<"$gh_state/merge-log")" 'automatic merge calls'
+for refusal in PARENT=old LOGIN=someone DRAFT=true MESSAGE=none \
+  MESSAGE=$'x\n\nRyoku-Conflicts: 1\nRyoku-Review: 0' MESSAGE=$'x\n\nRyoku-Conflicts: 0\nRyoku-Review: 1'; do
+  try_merge "$refusal"
+  [[ ! -e $gh_state/merge-log ]] || fail "merged despite $refusal"
+  [[ $(<"$root/merge-output") == 'Left for a maintainer: '* ]] || fail "no reason given for $refusal"
+done
+[[ $(git -C "$runner" show -s --format='%(trailers:key=Ryoku-Review,valueonly)' "$clean_sync") =~ ^[0-9]+$ ]] \
+  || fail 'sync commit does not record its review count'
 
 # A real content conflict remains marked in the generated commit and is listed.
 git -C "$fork_seed" switch -q main

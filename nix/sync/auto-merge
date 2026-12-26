@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Merge one bot sync into main after its checks passed. Usage: auto-merge HEAD
+# Declines, successfully, whenever a maintainer has something to look at.
+set -euo pipefail
+
+head=${1:?usage: auto-merge HEAD}
+gh=${RYOKU_SYNC_GH:-gh}
+repo="repos/${GITHUB_REPOSITORY:?}"
+
+leave() {
+  printf 'Left for a maintainer: %s\n' "$*" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  exit 0
+}
+
+commit=$("$gh" api "$repo/commits/$head")
+trailer() { jq -r '.commit.message' <<<"$commit" | sed -n "s/^$1: //p"; }
+[[ $(jq -r '.author.login' <<<"$commit") == 'github-actions[bot]' ]] || leave 'not a bot commit'
+[[ $(trailer Ryoku-Conflicts) == 0 ]] || leave 'the sync has conflicts'
+[[ $(trailer Ryoku-Review) == 0 ]] || leave 'port edits need a look, see the pull request'
+
+# The checks tested this commit on top of its parent. If main has moved since,
+# the merged tree was never tested; the next sync run rebases it.
+main=$("$gh" api "$repo/git/ref/heads/main" | jq -r '.object.sha')
+[[ $(jq -r '.parents | map(.sha) | join(" ")' <<<"$commit") == "$main" ]] || leave 'main moved during the checks'
+
+pull=$("$gh" api "$repo/commits/$head/pulls" | jq -r --arg head "$head" '
+  [.[] | select(.state == "open" and .draft == false and .base.ref == "main" and .head.sha == $head)][0].number // empty')
+[[ -n $pull ]] || leave 'no open, ready pull request ends at this commit'
+
+"$gh" api "$repo/pulls/$pull/merge" --method PUT -f sha="$head" -f merge_method=merge >/dev/null
+printf 'Merged #%s\n' "$pull" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+# A merge made with GITHUB_TOKEN starts no push workflows, so start the two
+# that reach users: the binary cache and the rolling release notes.
+for workflow in nix-cache release-notes; do
+  "$gh" api "$repo/actions/workflows/$workflow.yml/dispatches" --method POST -f ref=main
+done
