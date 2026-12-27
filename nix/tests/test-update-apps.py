@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import runpy
 import unittest
@@ -29,7 +30,8 @@ class Updates(unittest.TestCase):
             path.write_text(old + '"')
             for status in ('behind', 'identical', 'ahead'):
                 with patch('subprocess.check_output', return_value=status), patch('subprocess.run') as lock:
-                    up['update_ryofiles']('b' * 40)
+                    change = up['update_ryofiles']('b' * 40, 'v1')
+                    self.assertEqual(bool(change), status == 'ahead')
                     self.assertEqual(lock.called, status == 'ahead')
                     self.assertEqual(path.read_text().rstrip('"'), old if status != 'ahead' else 'github:Ryoku-dev/ryofiles/' + 'b' * 40)
 
@@ -60,6 +62,68 @@ class Updates(unittest.TestCase):
         for invalid in (log.replace(up['FAKE'], 'other'), log + log, 'network error'):
             with self.assertRaises(ValueError):
                 up['vendor_digest'](invalid)
+
+    def test_one_failure_does_not_hold_back_the_rest(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'nix/packages').mkdir(parents=True)
+            pins = {app: root / f'nix/packages/{app}.nix' for app in ('ryoni', 'ryotunes', 'hikari')}
+            for path in (*pins.values(), root / 'flake.nix', root / 'flake.lock'):
+                path.write_text('old')
+
+            def update(app):
+                if app == 'hikari':
+                    return None
+                for path in [pins[app]] if app in pins else [root / 'flake.nix', root / 'flake.lock']:
+                    path.write_text('new')
+                return '1 to 2'
+
+            def build(app):
+                if app in ('ryoni', 'ryofiles'):
+                    raise RuntimeError('--- FAIL: TestX\n``` | sneaky')
+
+            env = {'UPDATE_APPS_REPORT': tmp + '/report', 'GITHUB_OUTPUT': tmp + '/output'}
+            cwd = os.getcwd()
+            try:
+                with patch.dict(up['main'].__globals__, ROOT=root, update=update, build=build), \
+                        patch.dict(os.environ, env):
+                    up['main'](['ryoni', 'ryotunes', 'hikari', 'ryofiles'])
+            finally:
+                os.chdir(cwd)
+            self.assertEqual({app: path.read_text() for app, path in pins.items()},
+                             {'ryoni': 'old', 'ryotunes': 'new', 'hikari': 'old'})
+            self.assertEqual((root / 'flake.nix').read_text() + (root / 'flake.lock').read_text(), 'oldold')
+            self.assertEqual((root / 'output').read_text(), 'held=ryoni ryofiles\n')
+            text = (root / 'report').read_text()
+            for line in ('| ryotunes | Updated, 1 to 2 |', '| hikari | Already current |', '    ``` | sneaky'):
+                self.assertIn(line, text)
+
+    def test_interrupted_update_restores_pins(self):
+        with TemporaryDirectory() as tmp, patch.dict(up['refresh'].__globals__, ROOT=Path(tmp)):
+            path = Path(tmp) / 'nix/packages/ryoni.nix'
+            path.parent.mkdir(parents=True)
+            path.write_text('old')
+
+            def update(app):
+                path.write_text('half')
+                raise KeyboardInterrupt
+            with patch.dict(up['refresh'].__globals__, update=update), self.assertRaises(KeyboardInterrupt):
+                up['refresh']('ryoni')
+            self.assertEqual(path.read_text(), 'old')
+
+    def test_build_retries_once_and_explains(self):
+        def tool(script):
+            return patch.dict(up['build'].__globals__, BUILD=['sh', '-c', script])
+        with TemporaryDirectory() as tmp:
+            with tool(f'test -e {tmp}/again || {{ touch {tmp}/again; exit 1; }}'):
+                up['build']('ryoni')
+        with tool('echo "x> noise"; echo "x> panic: test timed out"; echo "x>   TestSlow (9m0s)"; exit 1'):
+            with self.assertRaisesRegex(RuntimeError, r'^panic: test timed out\nTestSlow \(9m0s\)$'):
+                up['build']('ryoni')
+
+    def test_unknown_app(self):
+        with self.assertRaisesRegex(SystemExit, 'Unknown app: ryofoo'):
+            up['main'](['ryofoo'])
 
 
 if __name__ == '__main__':

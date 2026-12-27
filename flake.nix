@@ -16,7 +16,7 @@
       flake = false;
     };
     ryofilesSrc = {
-      url = "github:Ryoku-dev/ryofiles/e62f68c98e2737f91f293fc6cfc5f0458d76155f";
+      url = "github:Ryoku-dev/ryofiles/76a9e0ae77313b0066f030d35300ca87e6be2d72";
       flake = false;
     };
     ryomarket = {

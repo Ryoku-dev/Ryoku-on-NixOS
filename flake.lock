@@ -160,17 +160,17 @@
     "ryofilesSrc": {
       "flake": false,
       "locked": {
-        "lastModified": 1798103260,
-        "narHash": "sha256-+NBnzi8GaU6cbA2QNEJb40wzITCyUgJv+5LVwpaNtDU=",
+        "lastModified": 1798305831,
+        "narHash": "sha256-XY+s1vAj9Z3da8QFxenI3ils9IT1+cPybYFA2ba01Mk=",
         "owner": "Ryoku-dev",
         "repo": "ryofiles",
-        "rev": "e62f68c98e2737f91f293fc6cfc5f0458d76155f",
+        "rev": "76a9e0ae77313b0066f030d35300ca87e6be2d72",
         "type": "github"
       },
       "original": {
         "owner": "Ryoku-dev",
         "repo": "ryofiles",
-        "rev": "e62f68c98e2737f91f293fc6cfc5f0458d76155f",
+        "rev": "76a9e0ae77313b0066f030d35300ca87e6be2d72",
         "type": "github"
       }
     },

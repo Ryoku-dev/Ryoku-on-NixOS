@@ -1,14 +1,20 @@
-"""Refresh the six Nix packages, including GitHub prereleases."""
+"""Refresh the six Nix packages, including GitHub prereleases.
+
+Each app is updated and built by itself. One that fails keeps its old pins, so
+it never holds back the others. Pass app names to refresh only those.
+"""
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 APPS = ('ryoni', 'ryotunes', 'ryoport', 'ryomanager', 'hikari', 'ryofiles')
 FAKE = 'sha256-' + 'A' * 43 + '='
 BUILD = ['nix', 'build', '--no-link', '--no-write-lock-file']
+ATTEMPTS = 2
 
 
 def version(tag):
@@ -39,7 +45,7 @@ def vendor_digest(log):
     return hashes[0]
 
 
-def update_ryofiles(rev):
+def update_ryofiles(rev, tag):
     # The upstream Nix expression needs a flake input at evaluation time.
     path = ROOT / 'flake.nix'
     old = path.read_text()
@@ -50,7 +56,7 @@ def update_ryofiles(rev):
                                       '--jq', '.status'], text=True).strip()
     print(f'ryofiles: release {rev[:9]} is {status} relative to {current[:9]}', flush=True)
     if status in ('identical', 'behind'):
-        return
+        return None
     if status != 'ahead':
         raise ValueError('Ryofiles history diverged; review the pin manually')
     prefix = 'github:Ryoku-dev/ryofiles/'
@@ -60,16 +66,18 @@ def update_ryofiles(rev):
     except subprocess.CalledProcessError:
         path.write_text(old)
         raise
+    return f'{current[:9]} to {tag}'
 
 
 def update(app):
+    """Write the newest pins. Return what changed, or None when current."""
     repo = f'Ryoku-dev/{app}'
     releases = json.loads(subprocess.check_output(['gh', 'api', f'repos/{repo}/releases?per_page=100']))
     release = latest(app, releases)
     tag = release['tag_name']
     if app == 'ryofiles':
         rev = subprocess.check_output(['gh', 'api', f'repos/{repo}/commits/{tag}', '--jq', '.sha'], text=True)
-        return update_ryofiles(rev.strip())
+        return update_ryofiles(rev.strip(), tag)
     path = ROOT / 'nix/packages' / f'{app}.nix'
     old = path.read_text()
     current = re.search(r'(?m)^  version = "([0-9.]+)";', old)[1]
@@ -84,9 +92,10 @@ def update(app):
         if count != 1:
             raise ValueError('Missing Ryoport release flag')
     if current == new:
-        if text != old:
-            path.write_text(text)
-        return
+        if text == old:
+            return None
+        path.write_text(text)
+        return f'{current}, prerelease flag'
 
     base = f'https://github.com/{repo}'
     fetch = ['nix', 'store', 'prefetch-file', '--json']
@@ -107,11 +116,89 @@ def update(app):
         finally:
             path.write_text(old)
     path.write_text(text)
+    return f'{current} to {new}'
+
+
+def failure_reason(log):
+    """The lines that say why a build failed, without the build name prefix."""
+    lines = [re.sub(r'^\s*(?:\S*> ?)?\s*', '', line) for line in log.splitlines()]
+    found = [line for line in lines if re.match(r'(--- FAIL|panic:|error:|Test\w+ \()', line)]
+    return '\n'.join(list(dict.fromkeys(found))[:8]) or '\n'.join(lines[-8:])
+
+
+def build(app):
+    targets = [f'.#{app}'] + (['.#checks.x86_64-linux.ryofiles-window'] if app == 'ryofiles' else [])
+    for attempt in range(1, ATTEMPTS + 1):
+        # Stop a hung build while there is still time for the other apps.
+        run = subprocess.Popen([*BUILD, '-L', '--timeout', '1500', *targets], text=True, errors='replace',
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        log = ''
+        for line in run.stdout:
+            print(line, end='', flush=True)
+            log += line
+        if run.wait() == 0:
+            return
+        print(f'{app}: build attempt {attempt} of {ATTEMPTS} failed', flush=True)
+    raise RuntimeError(failure_reason(log))
+
+
+def refresh(app):
+    """Update and build one app. Return its state and a detail for the report."""
+    files = [ROOT / name for name in
+             (['flake.nix', 'flake.lock'] if app == 'ryofiles' else [f'nix/packages/{app}.nix'])]
+    before = [path.read_text() for path in files]
+    kept = False
+    try:
+        change = update(app)
+        if change:
+            build(app)
+        kept = True
+        return ('updated', change) if change else ('current', '')
+    except Exception as error:
+        return 'held', str(error).strip() or type(error).__name__
+    finally:
+        if not kept:
+            for path, text in zip(files, before):
+                path.write_text(text)
+
+
+def report(results):
+    text = 'Note: Changed: Refresh Ryoku app packages from upstream releases, including prereleases.\n\n'
+    text += '| App | Result |\n| --- | --- |\n'
+    for app, (state, detail) in results.items():
+        text += f'| {app} | ' + {'updated': f'Updated, {detail}', 'current': 'Already current',
+                                 'held': '**Held back**, still on its old version'}[state] + ' |\n'
+    text += '\nEvery updated app was built here with the tests its package runs.\n'
+    for app, (state, detail) in results.items():
+        if state == 'held':
+            # Indented code cannot be closed early by the log it quotes.
+            quoted = '\n'.join('    ' + line for line in detail[-3000:].splitlines())
+            text += f'\nWhy {app} was held back:\n\n{quoted}\n'
+    return text
+
+
+def main(names):
+    unknown = set(names) - set(APPS)
+    if unknown:
+        sys.exit(f'Unknown app: {", ".join(sorted(unknown))}. Choose from {", ".join(APPS)}.')
+    os.chdir(ROOT)
+    results = {}
+    for app in names or APPS:
+        print(f'::group::{app}' if os.environ.get('GITHUB_ACTIONS') else f'== {app}', flush=True)
+        results[app] = refresh(app)
+        if os.environ.get('GITHUB_ACTIONS'):
+            print('::endgroup::', flush=True)
+        print(app + ': ' + ' '.join(results[app]).strip(), flush=True)
+    text = report(results)
+    if path := os.environ.get('UPDATE_APPS_REPORT'):
+        Path(path).write_text(text)
+    else:
+        print('\n' + text)
+    if path := os.environ.get('GITHUB_OUTPUT'):
+        held = ' '.join(app for app, (state, _) in results.items() if state == 'held')
+        with open(path, 'a') as output:
+            output.write(f'held={held}\n')
 
 
 if __name__ == '__main__':
-    os.chdir(ROOT)
-    for name in APPS:
-        update(name)
-    subprocess.run([*BUILD, '--print-out-paths', '--keep-going', '.#checks.x86_64-linux.ryofiles-window',
-                    *['.#' + a for a in APPS]], check=True)
+    main(sys.argv[1:])

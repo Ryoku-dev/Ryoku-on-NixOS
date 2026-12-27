@@ -1,6 +1,9 @@
 name: Update Ryoku apps
 
 on:
+  # Daily, away from the hour, when GitHub drops the most scheduled runs.
+  schedule:
+    - cron: '37 5 * * *'
   workflow_dispatch:
 
 permissions:
@@ -14,7 +17,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -24,17 +27,26 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
         with:
           determinate: false
+          extra-conf: |
+            extra-substituters = https://ryotunes.cachix.org
+            extra-trusted-public-keys = ryotunes.cachix.org-1:QNocajCsVm/IAMb8LPOWJi72XwqiexW9ec0UqeXLpGs=
+
+      # Without this the runner refuses RyoFiles' sandbox and its tests hang.
+      - name: Prepare Bubblewrap for the RyoFiles tests
+        run: bash nix/tests/ci-bubblewrap.sh
 
       - name: Test updater
         run: python3 nix/tests/test-update-apps.py
 
       - name: Refresh releases and verify builds
+        id: apps
         env:
           GH_TOKEN: ${{ github.token }}
+          UPDATE_APPS_REPORT: ${{ runner.temp }}/apps.md
         run: |
           python3 nix/scripts/update-apps.py
           git diff --check
-          git diff --stat >> "$GITHUB_STEP_SUMMARY"
+          cat "$UPDATE_APPS_REPORT" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Open or refresh the update PR
         uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
@@ -51,7 +63,13 @@ jobs:
             flake.lock
           commit-message: 'chore(apps): refresh Ryoku application releases'
           title: 'chore(apps): refresh Ryoku application releases'
-          body: |
-            Note: Changed: Refresh Ryoku app packages from upstream releases, including prereleases.
+          body-path: ${{ runner.temp }}/apps.md
 
-            All six packages built and the RyoFiles window check passed. Review the version and hash changes before merging.
+      # The PR above still carries every app that worked.
+      - name: Report apps that were held back
+        if: steps.apps.outputs.held != ''
+        env:
+          HELD: ${{ steps.apps.outputs.held }}
+        run: |
+          echo "::error::Held back: $HELD. The run summary says why. The other apps were not affected."
+          exit 1

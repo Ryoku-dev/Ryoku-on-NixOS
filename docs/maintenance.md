@@ -136,6 +136,23 @@ Run `bash nix/tests/test-ryoku-sync.sh` after changing sync behavior. It uses
 local Git repositories and substitutes for GitHub and Nix locking. Run the real
 preflight separately; it requires Nix and access to the pinned inputs.
 
+## Ryoku app updates
+
+**Update Ryoku apps** runs daily and on demand. It moves Ryoni, Ryotunes,
+Ryoport, RyoManager, Hikari and RyoFiles to their newest releases, builds each
+one that changed, and opens or refreshes one PR for them. Review and merge it.
+
+Each app stands alone. One that fails twice keeps its old version and the PR
+carries the rest. The run then ends red, and both the PR and the run summary
+say which app was held back and why. The next run tries it again.
+
+To refresh apps on your own machine, with `gh` signed in:
+
+```bash
+python3 nix/scripts/update-apps.py            # all six
+python3 nix/scripts/update-apps.py ryofiles   # only the ones you name
+```
+
 ## NixOS-specific seams
 
 Examples of work that belongs to the port include:
