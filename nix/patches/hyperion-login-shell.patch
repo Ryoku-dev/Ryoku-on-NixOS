@@ -1,0 +1,152 @@
+diff --git a/ryoku/shell/ipc/daemon.go b/ryoku/shell/ipc/daemon.go
+index c57d9ea..602796f 100644
+--- a/ryoku/shell/ipc/daemon.go
++++ b/ryoku/shell/ipc/daemon.go
+@@ -351,6 +351,7 @@ func runDaemon() error {
+ 	}
+ 	d.ln = ln
+ 	d.lock = lock // held for the process lifetime: closing it would free the guard
++	refreshLoginShell()
+ 
+ 	go func() {
+ 		sig := make(chan os.Signal, 1)
+@@ -1796,6 +1797,7 @@ func (d *daemon) dispatch(line string) string {
+ // on the same error is what made `ryoku reload` look like it does nothing on a
+ // black screen.
+ func (d *daemon) reload() string {
++	refreshLoginShell()
+ 	_ = beginReloadCover()
+ 	d.mu.Lock()
+ 	was := make(map[string]int, len(d.proc))
+diff --git a/ryoku/shell/ipc/login_shell.go b/ryoku/shell/ipc/login_shell.go
+new file mode 100644
+index 0000000..2549083
+--- /dev/null
++++ b/ryoku/shell/ipc/login_shell.go
+@@ -0,0 +1,44 @@
++package main
++
++import (
++	"log"
++	"os"
++	"strconv"
++	"strings"
++)
++
++var passwdPath = "/etc/passwd"
++
++// accountShell is the login shell the account has now, "" when it cannot be
++// read or run.
++func accountShell(uid int) string {
++	b, err := os.ReadFile(passwdPath)
++	if err != nil {
++		return ""
++	}
++	for _, line := range strings.Split(string(b), "\n") {
++		parts := strings.Split(line, ":")
++		if len(parts) != 7 || parts[2] != strconv.Itoa(uid) {
++			continue
++		}
++		if st, err := os.Stat(parts[6]); err != nil || st.IsDir() || st.Mode()&0o111 == 0 {
++			return ""
++		}
++		return parts[6]
++	}
++	return ""
++}
++
++// refreshLoginShell gives everything the desktop starts from here on the
++// account's current shell. The daemon outlives a login shell change, and a
++// compositor that reads its environment once (Umbriel) keeps exporting the old
++// one, so neither inherited value can be trusted.
++func refreshLoginShell() {
++	shell := accountShell(os.Getuid())
++	if shell == "" || shell == os.Getenv("SHELL") {
++		return
++	}
++	if err := os.Setenv("SHELL", shell); err != nil {
++		log.Printf("ryoku-shell: login shell: %v", err)
++	}
++}
+diff --git a/ryoku/shell/ipc/login_shell_test.go b/ryoku/shell/ipc/login_shell_test.go
+new file mode 100644
+index 0000000..5bf34ec
+--- /dev/null
++++ b/ryoku/shell/ipc/login_shell_test.go
+@@ -0,0 +1,59 @@
++package main
++
++import (
++	"fmt"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"strings"
++	"testing"
++)
++
++// A terminal the desktop opens runs $SHELL. Follow the account through a change
++// in both directions and check which shell really starts.
++func TestLoginShellReachesLaunchedTerminals(t *testing.T) {
++	dir := t.TempDir()
++	sh, err := exec.LookPath("sh")
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, name := range []string{"bash", "fish"} {
++		body := fmt.Sprintf("#!%s\necho running-%s\n", sh, name)
++		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
++			t.Fatal(err)
++		}
++	}
++	old := passwdPath
++	passwdPath = filepath.Join(dir, "passwd")
++	t.Cleanup(func() { passwdPath = old })
++	account := func(shell string) {
++		row := fmt.Sprintf("other:x:%d:1::/:/bin/false\nme:x:%d:1::/home/me:%s\n", os.Getuid()+1, os.Getuid(), shell)
++		if err := os.WriteFile(passwdPath, []byte(row), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++	t.Setenv("SHELL", filepath.Join(dir, "bash"))
++	// reload with no desktop behind it: nothing to cover, restart or wait for.
++	oldCover, oldComponents := reloadCoverBegin, components
++	reloadCoverBegin, components = func() string { return "" }, nil
++	t.Cleanup(func() { reloadCoverBegin, components = oldCover, oldComponents })
++	d := &daemon{}
++	for _, name := range []string{"fish", "bash", "fish"} {
++		account(filepath.Join(dir, name))
++		if got := d.reload(); got != "ok" {
++			t.Fatal(got)
++		}
++		terminal := exec.Command(sh, "-c", `exec "$SHELL"`)
++		terminal.Env = qsEnv()
++		out, err := terminal.CombinedOutput()
++		if err != nil || strings.TrimSpace(string(out)) != "running-"+name {
++			t.Fatalf("account shell %s, terminal ran %q (%v)", name, out, err)
++		}
++	}
++	// A shell that is gone must not replace one that works.
++	account(filepath.Join(dir, "missing"))
++	refreshLoginShell()
++	if got := os.Getenv("SHELL"); got != filepath.Join(dir, "fish") {
++		t.Fatalf("SHELL = %q", got)
++	}
++}
+diff --git a/ryoku/shell/scripts/ryoku-app b/ryoku/shell/scripts/ryoku-app
+index 1f00348..31dcba2 100644
+--- a/ryoku/shell/scripts/ryoku-app
++++ b/ryoku/shell/scripts/ryoku-app
+@@ -26,6 +26,12 @@ if [ -z "${LIBEI_SOCKET:-}" ] && [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/ryoku-ei
+ 	export LIBEI_SOCKET=ryoku-eis-0
+ fi
+ 
++# A compositor can keep exporting the login shell the session started with after
++# the account's changed, and a terminal runs $SHELL. The account decides.
++if account=$(getent passwd "$UID" 2>/dev/null) && [ -x "${account##*:}" ]; then
++	export SHELL="${account##*:}"
++fi
++
+ role="${1:-}"
+ [ -n "$role" ] || { echo "usage: ryoku-app <role> [-- <program or target> [arg...]]" >&2; exit 2; }
+ shift

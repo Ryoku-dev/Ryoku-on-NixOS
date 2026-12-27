@@ -1,0 +1,54 @@
+diff --git a/gpuapply.go b/gpuapply.go
+index 72f7c77..cab2531 100644
+--- a/gpuapply.go
++++ b/gpuapply.go
+@@ -94,6 +94,13 @@ func escalateSelf(args ...string) error {
+ 	uid := strconv.Itoa(os.Getuid())
+ 	full := append([]string{"env", "PKEXEC_UID=" + uid, exe}, args...)
+ 	cmd := exec.Command("pkexec", full...)
++	// pkexec refuses, without asking, when SHELL is not listed in /etc/shells.
++	// A session can outlive the shell it started with, and root needs none.
++	for _, entry := range os.Environ() {
++		if !strings.HasPrefix(entry, "SHELL=") {
++			cmd.Env = append(cmd.Env, entry)
++		}
++	}
+ 	cmd.Stdout, cmd.Stderr, cmd.Stdin = os.Stdout, os.Stderr, os.Stdin
+ 	return runForwardingStop(cmd)
+ }
+diff --git a/shellpref_test.go b/shellpref_test.go
+index 33520ef..57465e5 100644
+--- a/shellpref_test.go
++++ b/shellpref_test.go
+@@ -2,6 +2,7 @@ package main
+ 
+ import (
+ 	"os"
++	"os/exec"
+ 	"path/filepath"
+ 	"strings"
+ 	"testing"
+@@ -207,3 +208,23 @@ func TestEnsureShellLoadersKeepsRefusedSymlink(t *testing.T) {
+ 		t.Fatalf(".bashrc = %q after a refused set", got)
+ 	}
+ }
++
++// pkexec turns a session with an unlisted SHELL away before it asks for a password.
++func TestShellSetEscalatesWithoutTheSessionShell(t *testing.T) {
++	sh, err := exec.LookPath("sh")
++	if err != nil {
++		t.Fatal(err)
++	}
++	bin := t.TempDir()
++	// Only an exported SHELL reaches the child's own environment.
++	stub := "#!" + sh + "\ncase \"$(\"" + sh + "\" -c 'export -p')\" in *stale*) exit 127 ;; esac\n[ \"$KEEP\" = yes ]\n"
++	if err := os.WriteFile(filepath.Join(bin, "pkexec"), []byte(stub), 0o755); err != nil {
++		t.Fatal(err)
++	}
++	t.Setenv("PATH", bin)
++	t.Setenv("SHELL", "/gone/stale")
++	t.Setenv("KEEP", "yes")
++	if err := applyShellChoice(t.TempDir(), "fish"); err != nil {
++		t.Fatal(err)
++	}
++}

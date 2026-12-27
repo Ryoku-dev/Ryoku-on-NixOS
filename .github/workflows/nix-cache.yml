@@ -71,6 +71,7 @@ jobs:
             .#checks.x86_64-linux.ryoku-nix-update-track-build-rollback \
             .#checks.x86_64-linux.ryoku-hyperion-niri-only \
             .#checks.x86_64-linux.ryoku-hyperion-bundle-provenance \
+            .#checks.x86_64-linux.ryoku-login-shell \
             .#checks.x86_64-linux.ryoku-ci-check-coverage \
             .#checks.x86_64-linux.ryoku-iso-configs
 

@@ -39,6 +39,7 @@ nix build --no-update-lock-file --no-link \
   .#checks.x86_64-linux.ryoku-hyperion-niri-only \
   .#checks.x86_64-linux.ryoku-hyperion-bundle-provenance \
   .#checks.x86_64-linux.ryoku-hyperion-ryogami-tests \
+  .#checks.x86_64-linux.ryoku-login-shell \
   .#checks.x86_64-linux.ryoku-ci-check-coverage \
   .#checks.x86_64-linux.ryoku-iso-configs
 nix build --no-update-lock-file --dry-run .#ryoku-iso

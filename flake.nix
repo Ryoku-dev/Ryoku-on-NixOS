@@ -196,6 +196,7 @@
         [ (toString hyperionPkgs.quickshell) ] [ (toString hyperionQuickshell) ];
       hyperionHelpers = hyperionRyoku.helpers.overrideAttrs (old: {
         installPhase = stageOnDemand hyperionPkgs (hyperionQuickshellPath old.installPhase);
+        patches = (old.patches or [ ]) ++ [ ./nix/patches/hyperion-login-shell.patch ];
       });
       # Ryogami's tests race wall-clock timeouts, so a busy machine can fail them
       # at random. CI runs them (hyperionRyogamiTests); a user's rebuild must not.
@@ -390,6 +391,7 @@ EOF
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-hub-nixos.patch
           ./nix/patches/hyperion-hub-go-security.patch
+          ./nix/patches/hyperion-hub-login-shell.patch
           ./nix/patches/hyperion-media-runtime-test.patch
         ];
         postPatch = (old.postPatch or "") + ''
@@ -413,7 +415,7 @@ EOF
         doCheck = true;
         checkPhase = ''
           runHook preCheck
-          go test -mod=vendor -run '^(TestSetLockSkin|TestMediaRuntimeResolvesOwnExecutable|TestNixCardboxRuntime|TestCardboxArgumentsAreLocked|TestCardboxModulesMatchTheCheck)' .
+          go test -mod=vendor -run '^(TestSetLockSkin|TestMediaRuntimeResolvesOwnExecutable|TestNixCardboxRuntime|TestCardboxArgumentsAreLocked|TestCardboxModulesMatchTheCheck|TestShellSetEscalates)' .
           RYOKU_TEST_CLI=${hyperionCli}/bin/.ryoku-wrapped \
             RYOKU_TEST_HUB="$PWD/ryoku-hub" \
             bash ${./nix/tests/test-hyperion-wm-switch.sh}
@@ -522,7 +524,14 @@ EOF
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-settings-provider.patch
           ./nix/patches/hyperion-renderer-fallback.patch
+          ./nix/patches/hyperion-login-shell.patch
         ];
+        doCheck = true;
+        checkPhase = ''
+          runHook preCheck
+          (cd ryoku/shell/ipc && go test -mod=vendor -run '^TestLoginShell' .)
+          runHook postCheck
+        '';
       });
 
       hyperionRyoget = hyperionRyoku.ryoget.overrideAttrs (old: {
@@ -792,6 +801,9 @@ EOF
           postPatch = ''
             substituteInPlace ryoku/wm/umbriel/wayland_session.go \
               --replace-fail 'Exec=/usr/bin/start-umbriel' 'Exec=ryoku-umbriel-session'
+            # As upstream does now: the chosen terminal, in the account's shell.
+            substituteInPlace ryoku/wm/umbriel/binds.toml \
+              --replace-fail '"spawn kitty"' '"spawn ryoku-app terminal"'
           '';
         };
         ryoku-shima = ryokuShima;
@@ -1288,11 +1300,17 @@ EOF
             hub = hyperionHub;
             desktopData = hyperionDesktopData;
             shell = hyperionShell;
+            helpers = hyperionHelpers;
             ryoget = hyperionRyoget;
             ryostore = hyperionRyostore;
           });
 
         ryoku-hyperion-ryogami-tests = hyperionRyogamiTests;
+
+        ryoku-login-shell = pkgs.runCommand "ryoku-login-shell-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
+          bash ${./nix/tests/test-login-shell-launch.sh} ${hyperionHelpers}/bin/ryoku-app
+          touch "$out"
+        '';
 
         ryoku-hyperion-bundle-provenance =
           assert pkgs.lib.assertMsg ((ryokuHyperion.rev or null) == pkgs.lib.removeSuffix "\n" (builtins.readFile ./nix/sync/ryoku-commit))

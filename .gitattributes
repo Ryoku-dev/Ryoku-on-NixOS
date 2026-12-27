@@ -27,6 +27,8 @@ ryoku/**/*.qmlc binary
 ryoku/**/*.jsc binary
 # Unified diffs require a leading space on empty context lines.
 nix/patches/hyperion-ryostore-catalog-migration.patch -whitespace
+nix/patches/hyperion-login-shell.patch -whitespace
+nix/patches/hyperion-hub-login-shell.patch -whitespace
 nix/patches/hyperion-ryostore-license.patch -whitespace
 nix/patches/hyperion-ryomarket-nixos.patch -whitespace
 nix/patches/hyperion-media-runtime.patch -whitespace
