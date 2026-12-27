@@ -2,12 +2,12 @@
 
 let
   inherit (pkgs) lib;
-  version = "0.10.4";
+  version = "0.10.5";
   src = pkgs.fetchFromGitHub {
     owner = "Ryoku-dev";
     repo = "hikari";
     tag = "v${version}";
-    hash = "sha256-HvAfnwwq2f5ms1Cn8ut+4jD9r7SBtyvmAOM1hIHDSrA=";
+    hash = "sha256-j2d01jWdrKADEulkj4rhjxd4mPymiItfTtx/z3lVMU0=";
   };
 
   # build.rs needs the Python rules next to the native crate.
