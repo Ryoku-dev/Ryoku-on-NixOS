@@ -6,6 +6,8 @@
 # 73-seat-late applies the ACL (see the file number).
 SUBSYSTEM=="input", ENV{ID_INPUT_KEYBOARD}=="1", TAG+="uaccess"
 
-# GPU Screen Recorder forwards grabbed keys through a virtual keyboard with no
+# GPU Screen Recorder forwards grabbed keys through virtual keyboards with no
 # physical path. Give the standalone Key Sounds engine its usual discovery link.
+# Newer versions copy the real keyboard's name, so only phys tells them apart.
 SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEYBOARD}=="1", ATTRS{name}=="gsr-ui virtual keyboard", SYMLINK+="input/by-path/ryoku-gsr-%k-event-kbd"
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEYBOARD}=="1", ATTRS{phys}=="gsr-ui-virtual-keyboard", SYMLINK+="input/by-path/ryoku-gsr-%k-event-kbd"

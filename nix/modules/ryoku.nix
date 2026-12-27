@@ -1859,7 +1859,8 @@ in
         if [[ -S /run/udev/control ]]; then
           for dev in /sys/devices/virtual/input/input*/event*; do
             [[ -r "$dev/device/name" ]] || continue
-            [[ "$(<"$dev/device/name")" == 'gsr-ui virtual keyboard' ]] || continue
+            [[ "$(<"$dev/device/name")" == 'gsr-ui virtual keyboard' ||
+               "$(<"$dev/device/phys")" == gsr-ui-virtual-keyboard ]] || continue
             [[ ! -e /dev/input/by-path/ryoku-gsr-''${dev##*/}-event-kbd ]] || continue
             ${udevadm} control --reload-rules &&
               ${udevadm} trigger --action=change --settle "$dev" ||
