@@ -58,7 +58,7 @@
     };
 
     imgbordersSrc = {
-      url = "git+https://codeberg.org/zacoons/imgborders.git?ref=master";
+      url = "github:feelyourwarmth/imgborders/master";
       flake = false;
     };
   };

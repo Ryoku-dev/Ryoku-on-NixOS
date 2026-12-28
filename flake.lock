@@ -56,16 +56,16 @@
       "locked": {
         "lastModified": 1793621436,
         "narHash": "sha256-6OFCgrdrezGxGKBjHy44nZD7bYZkVnUAdjQfqNqDnr8=",
-        "ref": "master",
+        "owner": "feelyourwarmth",
+        "repo": "imgborders",
         "rev": "a4cc5c7f15c98762611e80f4feb8f2e63fed44e2",
-        "revCount": 78,
-        "type": "git",
-        "url": "https://codeberg.org/zacoons/imgborders.git"
+        "type": "github"
       },
       "original": {
+        "owner": "feelyourwarmth",
         "ref": "master",
-        "type": "git",
-        "url": "https://codeberg.org/zacoons/imgborders.git"
+        "repo": "imgborders",
+        "type": "github"
       }
     },
     "imgbordersSrc_2": {
