@@ -1,4 +1,6 @@
 # Generic UEFI profile for the prebuilt offline generation.
+# Build input only: never install this as /etc/nixos/hardware-configuration.nix.
+# Its overrides would stay active after the first rebuild.
 { lib, pkgs, ... }:
 {
   boot.initrd.availableKernelModules = [

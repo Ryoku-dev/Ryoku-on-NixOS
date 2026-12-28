@@ -46,6 +46,17 @@ the live image; use Ethernet or USB tethering for them.
 The offline ISO asks for a username, hostname and password after partitioning.
 Both names default to `ryoku`. The prebuilt system uses the selected identity
 on first boot, and `/etc/nixos/install-values.nix` records it for rebuilds.
+The installer also writes a `hardware-configuration.nix` for the machine. The
+first rebuild uses it in place of the generic prebuilt profile.
+
+Older offline ISOs left the generic profile in `/etc/nixos`, which turns off
+32-bit graphics and EFI boot entry updates. If `hardware-configuration.nix`
+starts with `# Generic UEFI profile`, replace it and rebuild:
+
+```bash
+sudo nixos-generate-config
+sudo nixos-rebuild switch --flake /etc/nixos#ryoku
+```
 
 The online ISO uses one continuous Bubble Tea wizard for installation.
 The backend receives a fully validated non-interactive install plan; it does not

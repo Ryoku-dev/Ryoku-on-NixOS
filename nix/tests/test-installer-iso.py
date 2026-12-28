@@ -595,8 +595,7 @@ class ISOPreflightPlanTests(unittest.TestCase):
             switch.parent.mkdir(parents=True)
             switch.touch(mode=0o755)
             (payload / "profiles" / compositor / "reserved-users").write_text("root\nnobody\n")
-        for name in ("hardware-configuration.nix", "flake.lock"):
-            (payload / name).write_text("# bundled\n")
+        (payload / "flake.lock").write_text("# bundled\n")
         self.script.write_text(self.script.read_text()
                                .replace("/etc/ryoku/offline", str(payload))
                                .replace("/sys/firmware/efi", str(payload)))
@@ -605,6 +604,10 @@ class ISOPreflightPlanTests(unittest.TestCase):
             stub.write_text(f'#!{shutil.which("bash")}\necho "{name} $*" >> "$STUB_LOG"\n'
                             + ('exit "$VERIFY_RC"\n' if name == "nix" else 'exit 0\n'))
             stub.chmod(0o755)
+        generate = self.tmp / "stubs/nixos-generate-config"
+        generate.write_text(f'#!{shutil.which("bash")}\necho "nixos-generate-config $*" >> "$STUB_LOG"\n'
+                            'echo "# generated for this machine"\n')
+        generate.chmod(0o755)
         (self.tmp / "stubs/install").write_text(
             f'#!{shutil.which("bash")}\necho "install $*" >> "$STUB_LOG"\ncp "${{@: -2}}"\n')
         (self.tmp / "stubs/nixos-install").write_text(
@@ -652,6 +655,10 @@ fi
                 target = self.tmp / "mnt/etc"
                 self.assertEqual((target / "nixos/pkgs.nix").read_bytes(),
                                  Path(os.environ["RYOKU_INSTALL_PACKAGES"]).read_bytes())
+                self.assertEqual((target / "nixos/hardware-configuration.nix").read_text(),
+                                 "# generated for this machine\n")
+                self.assertEqual((target / "nixos/flake.lock").read_text(), "# bundled\n")
+                self.assertLess(calls.rindex("\nmount "), calls.index("nixos-generate-config --root"))
                 values = (target / "nixos/install-values.nix").read_text()
                 self.assertIn('username = "alex";', values)
                 self.assertIn('hostname = "studio-1";', values)

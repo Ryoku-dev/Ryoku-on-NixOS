@@ -8,7 +8,6 @@
   environment.etc =
     {
       "ryoku/offline/flake.lock".text = builtins.toJSON (import ./offline-lock.nix { inherit self lib; });
-      "ryoku/offline/hardware-configuration.nix".source = ./offline-hardware.nix;
     }
     // lib.concatMapAttrs (compositor: profile: {
       "ryoku/offline/profiles/${compositor}/system".source = profile.system;

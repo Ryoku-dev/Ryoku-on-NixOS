@@ -984,7 +984,7 @@ install_iso() {
   else
     render_iso_target "$iso_work" "$firmware" "$password_hash"
     if [ -n "$offline_system" ]; then
-      cp "$payload/hardware-configuration.nix" "$payload/flake.lock" "$iso_work/"
+      cp "$payload/flake.lock" "$iso_work/"
       sed -i 's|^    nixpkgs.url = .*|    nixpkgs.follows = "ryoku/nixpkgs";|' "$iso_work/flake.nix"
     fi
   fi
@@ -1226,9 +1226,9 @@ install_iso() {
   echo "@@RYOKU_STEP configuration"
   printf 'Generating hardware configuration under %s/etc/nixos.\n' "$target_root"
   run_root mkdir -p "$target_root/etc/nixos"
-  if [ -z "$offline_system" ]; then
-    run_root nixos-generate-config --root "$target_root" --show-hardware-config > "$iso_work/hardware-configuration.nix"
-  fi
+  # The offline generation boots with its own generic profile. Later rebuilds
+  # still need the real hardware, so generate this for every install.
+  run_root nixos-generate-config --root "$target_root" --show-hardware-config > "$iso_work/hardware-configuration.nix"
   run_root cp -a "$iso_work/." "$target_root/etc/nixos/"
   # The staging tree belongs to the live `nixos` user. `cp -a` would preserve
   # that numeric ownership into the installed system, making /etc/nixos
