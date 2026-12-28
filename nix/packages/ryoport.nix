@@ -1,7 +1,7 @@
 { pkgs }:
 
 let
-  version = "2.2.4";
+  version = "2.2.8";
 in
 pkgs.buildGoModule {
   pname = "ryoport";
@@ -10,7 +10,7 @@ pkgs.buildGoModule {
     owner = "Ryoku-dev";
     repo = "ryoport";
     tag = "v${version}";
-    hash = "sha256-ES2G1Z2RY0l6CJ2tWXv3W1p6gCfWoolVSSfYnvZF8Lk=";
+    hash = "sha256-W1vvD3t+LeTftubLkb9eQWaROVZ/45NOreRggztu0nI=";
   };
   vendorHash = null;
 
