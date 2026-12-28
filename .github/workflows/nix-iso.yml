@@ -106,6 +106,9 @@ jobs:
         uses: DeterminateSystems/nix-installer-action@v23
         with:
           determinate: false
+          extra-conf: |
+            max-jobs = 2
+            cores = 2
 
       - name: Prepare Bubblewrap for card media checks
         run: bash nix/tests/ci-bubblewrap.sh
