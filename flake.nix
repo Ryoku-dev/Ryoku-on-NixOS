@@ -18,7 +18,7 @@
       flake = false;
     };
     ryofilesSrc = {
-      url = "github:Ryoku-dev/ryofiles/76a9e0ae77313b0066f030d35300ca87e6be2d72";
+      url = "github:Ryoku-dev/ryofiles/5e6db5e0c56f8e16b9dfe30bc392b3cbc29c3919";
       flake = false;
     };
     ryomarket = {
@@ -27,7 +27,7 @@
       inputs.ryoku.follows = "ryokuHyperion";
     };
     ryostoreUnified = {
-      url = "git+https://github.com/Ryoku-dev/ryostore-app.git?ref=unstable-dev";
+      url = "github:Ryoku-dev/ryostore-app/2db4998f1318055a92142c0b269bcc4a08b662c2";
       flake = false;
     };
 

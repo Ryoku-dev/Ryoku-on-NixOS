@@ -1,4 +1,4 @@
-"""Refresh the six Nix packages, including GitHub prereleases.
+"""Refresh the seven Nix packages, including GitHub prereleases.
 
 Each app is updated and built by itself. One that fails keeps its old pins, so
 it never holds back the others. Pass app names to refresh only those.
@@ -11,7 +11,13 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-APPS = ('ryoni', 'ryotunes', 'ryoport', 'ryomanager', 'hikari', 'ryofiles')
+APPS = ('ryoni', 'ryotunes', 'ryoport', 'ryomanager', 'hikari', 'ryofiles', 'ryostore-app')
+# These are flake inputs, because their upstream Nix expression is needed at
+# evaluation time. Each lists what to build after moving its pin.
+INPUTS = {
+    'ryofiles': ['ryofiles', 'checks.x86_64-linux.ryofiles-window'],
+    'ryostore-app': ['ryostore-unified', 'checks.x86_64-linux.ryostore-unified-layout'],
+}
 FAKE = 'sha256-' + 'A' * 43 + '='
 BUILD = ['nix', 'build', '--no-link', '--no-write-lock-file']
 ATTEMPTS = 2
@@ -22,6 +28,11 @@ def version(tag):
 
 
 def latest(app, releases):
+    if app == 'ryostore-app':
+        # Its tags name a commit, not a version. created_at is the commit date.
+        return max((r for r in releases if not r['draft'] and
+                    re.fullmatch('ryostore-[0-9a-f]{40}', r['tag_name'])),
+                   key=lambda r: (r['created_at'], r['published_at']))
     prefix = 'ryoni-v' if app == 'ryoni' else 'v'
     pattern = prefix + r'[0-9]+\.[0-9]+\.[0-9]+'
     if app == 'ryofiles':
@@ -45,28 +56,27 @@ def vendor_digest(log):
     return hashes[0]
 
 
-def update_ryofiles(rev, tag):
-    # The upstream Nix expression needs a flake input at evaluation time.
+def update_input(app, rev, tag):
     path = ROOT / 'flake.nix'
     old = path.read_text()
-    current, = re.findall(r'github:Ryoku-dev/ryofiles/([0-9a-f]{40})"', old)
+    current, = re.findall(rf'github:Ryoku-dev/{app}/([0-9a-f]{{40}})"', old)
     if not re.fullmatch('[0-9a-f]{40}', rev):
-        raise ValueError('Invalid Ryofiles commit')
-    status = subprocess.check_output(['gh', 'api', f'repos/Ryoku-dev/ryofiles/compare/{current}...{rev}',
+        raise ValueError(f'Invalid {app} commit')
+    status = subprocess.check_output(['gh', 'api', f'repos/Ryoku-dev/{app}/compare/{current}...{rev}',
                                       '--jq', '.status'], text=True).strip()
-    print(f'ryofiles: release {rev[:9]} is {status} relative to {current[:9]}', flush=True)
+    print(f'{app}: release {rev[:9]} is {status} relative to {current[:9]}', flush=True)
     if status in ('identical', 'behind'):
         return None
     if status != 'ahead':
-        raise ValueError('Ryofiles history diverged; review the pin manually')
-    prefix = 'github:Ryoku-dev/ryofiles/'
+        raise ValueError(f'{app} history diverged; review the pin manually')
+    prefix = f'github:Ryoku-dev/{app}/'
     path.write_text(old.replace(prefix + current, prefix + rev))
     try:
         subprocess.run(['nix', 'flake', 'lock'], check=True, cwd=ROOT)
     except subprocess.CalledProcessError:
         path.write_text(old)
         raise
-    return f'{current[:9]} to {tag}'
+    return f'{current[:9]} to ' + (rev[:9] if rev in tag else tag)
 
 
 def update(app):
@@ -75,9 +85,9 @@ def update(app):
     releases = json.loads(subprocess.check_output(['gh', 'api', f'repos/{repo}/releases?per_page=100']))
     release = latest(app, releases)
     tag = release['tag_name']
-    if app == 'ryofiles':
+    if app in INPUTS:
         rev = subprocess.check_output(['gh', 'api', f'repos/{repo}/commits/{tag}', '--jq', '.sha'], text=True)
-        return update_ryofiles(rev.strip(), tag)
+        return update_input(app, rev.strip(), tag)
     path = ROOT / 'nix/packages' / f'{app}.nix'
     old = path.read_text()
     current = re.search(r'(?m)^  version = "([0-9.]+)";', old)[1]
@@ -122,12 +132,12 @@ def update(app):
 def failure_reason(log):
     """The lines that say why a build failed, without the build name prefix."""
     lines = [re.sub(r'^\s*(?:\S*> ?)?\s*', '', line) for line in log.splitlines()]
-    found = [line for line in lines if re.match(r'(--- FAIL|panic:|error:|Test\w+ \()', line)]
+    found = [line for line in lines if re.match(r'(--- FAIL|panic:|error:|Test\w+ \(|\w+_test\.go:\d+:)', line)]
     return '\n'.join(list(dict.fromkeys(found))[:8]) or '\n'.join(lines[-8:])
 
 
 def build(app):
-    targets = [f'.#{app}'] + (['.#checks.x86_64-linux.ryofiles-window'] if app == 'ryofiles' else [])
+    targets = [f'.#{name}' for name in INPUTS.get(app, [app])]
     for attempt in range(1, ATTEMPTS + 1):
         # Stop a hung build while there is still time for the other apps.
         run = subprocess.Popen([*BUILD, '-L', '--timeout', '1500', *targets], text=True, errors='replace',
@@ -145,7 +155,7 @@ def build(app):
 def refresh(app):
     """Update and build one app. Return its state and a detail for the report."""
     files = [ROOT / name for name in
-             (['flake.nix', 'flake.lock'] if app == 'ryofiles' else [f'nix/packages/{app}.nix'])]
+             (['flake.nix', 'flake.lock'] if app in INPUTS else [f'nix/packages/{app}.nix'])]
     before = [path.read_text() for path in files]
     kept = False
     try:

@@ -139,8 +139,9 @@ preflight separately; it requires Nix and access to the pinned inputs.
 ## Ryoku app updates
 
 **Update Ryoku apps** runs daily and on demand. It moves Ryoni, Ryotunes,
-Ryoport, RyoManager, Hikari and RyoFiles to their newest releases, builds each
-one that changed, and opens or refreshes one PR for them. Review and merge it.
+Ryoport, RyoManager, Hikari, RyoFiles and the Ryostore app to their newest
+releases, builds each one that changed, and opens or refreshes one PR for them.
+Review and merge it.
 
 Each app stands alone. One that fails twice keeps its old version and the PR
 carries the rest. The run then ends red, and both the PR and the run summary
@@ -149,7 +150,7 @@ say which app was held back and why. The next run tries it again.
 To refresh apps on your own machine, with `gh` signed in:
 
 ```bash
-python3 nix/scripts/update-apps.py            # all six
+python3 nix/scripts/update-apps.py            # all seven
 python3 nix/scripts/update-apps.py ryofiles   # only the ones you name
 ```
 

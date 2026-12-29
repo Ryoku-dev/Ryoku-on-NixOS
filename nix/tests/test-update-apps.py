@@ -23,17 +23,44 @@ class Updates(unittest.TestCase):
         self.assertEqual(up['latest']('ryofiles', rows)['tag_name'], 'v0.36.1.r231')
         self.assertEqual(up['latest']('hikari', rows)['tag_name'], 'v0.36.1')
 
-    def test_ryofiles_only_moves_forward(self):
-        with TemporaryDirectory() as tmp, patch.dict(up['update'].__globals__, ROOT=Path(tmp)):
-            path = Path(tmp) / 'flake.nix'
-            old = 'github:Ryoku-dev/ryofiles/' + 'a' * 40
-            path.write_text(old + '"')
-            for status in ('behind', 'identical', 'ahead'):
-                with patch('subprocess.check_output', return_value=status), patch('subprocess.run') as lock:
-                    change = up['update_ryofiles']('b' * 40, 'v1')
-                    self.assertEqual(bool(change), status == 'ahead')
+    def test_ryostore_newest_commit(self):
+        rows = [{'tag_name': tag, 'draft': draft, 'created_at': made, 'published_at': out} for tag, draft, made, out in [
+            ('ryostore-' + 'a' * 40, False, '2026-12-29', '2026-12-30'),
+            ('ryostore-' + 'b' * 40, False, '2026-12-29', '2026-12-31'),
+            ('ryostore-' + 'c' * 40, False, '2026-12-28', '2027-01-01'),
+            ('ryostore-' + 'd' * 40, True, '2027-01-01', '2027-01-01'), ('v9.0.0', False, '2027-01-01', '2027-01-01')]]
+        self.assertEqual(up['latest']('ryostore-app', rows)['tag_name'], 'ryostore-' + 'b' * 40)
+
+    def test_inputs_only_move_forward(self):
+        for app in up['INPUTS']:
+            for status in ('behind', 'identical', 'ahead', 'diverged'):
+                with self.subTest(app=app, status=status), TemporaryDirectory() as tmp, \
+                        patch.dict(up['update'].__globals__, ROOT=Path(tmp)), \
+                        patch('subprocess.check_output', return_value=status), patch('subprocess.run') as lock:
+                    path = Path(tmp) / 'flake.nix'
+                    pins = {name: f'github:Ryoku-dev/{name}/' + 'a' * 40 + '"\n' for name in up['INPUTS']}
+                    path.write_text(''.join(pins.values()))
+                    if status == 'diverged':
+                        with self.assertRaisesRegex(ValueError, 'diverged'):
+                            up['update_input'](app, 'b' * 40, 'v1')
+                    else:
+                        self.assertEqual(up['update_input'](app, 'b' * 40, 'v1'),
+                                         'aaaaaaaaa to v1' if status == 'ahead' else None)
+                    if status == 'ahead':
+                        pins[app] = pins[app].replace('a' * 40, 'b' * 40)
                     self.assertEqual(lock.called, status == 'ahead')
-                    self.assertEqual(path.read_text().rstrip('"'), old if status != 'ahead' else 'github:Ryoku-dev/ryofiles/' + 'b' * 40)
+                    self.assertEqual(path.read_text(), ''.join(pins.values()))
+
+    def test_every_app_is_pinned_and_in_the_pr(self):
+        root = Path(__file__).parents[2]
+        flake = (root / 'flake.nix').read_text()
+        workflow = (root / '.github/workflows/update-apps.yml').read_text()
+        for app in up['APPS']:
+            if app in up['INPUTS']:
+                self.assertRegex(flake, rf'github:Ryoku-dev/{app}/[0-9a-f]{{40}}"')
+            else:
+                self.assertTrue((root / f'nix/packages/{app}.nix').is_file())
+                self.assertIn(f'nix/packages/{app}.nix\n', workflow)
 
     def test_only_one_pin(self):
         text = '  hash = "old";\n  vendorHash = null;\n'
@@ -116,6 +143,9 @@ class Updates(unittest.TestCase):
             return patch.dict(up['build'].__globals__, BUILD=['sh', '-c', script])
         with TemporaryDirectory() as tmp:
             with tool(f'test -e {tmp}/again || {{ touch {tmp}/again; exit 1; }}'):
+                up['build']('ryoni')
+        with tool('echo "x> --- FAIL: TestA (0.1s)"; echo "x>     a_test.go:9: refused"; exit 1'):
+            with self.assertRaisesRegex(RuntimeError, r'^--- FAIL: TestA \(0.1s\)\na_test.go:9: refused$'):
                 up['build']('ryoni')
         with tool('echo "x> noise"; echo "x> panic: test timed out"; echo "x>   TestSlow (9m0s)"; exit 1'):
             with self.assertRaisesRegex(RuntimeError, r'^panic: test timed out\nTestSlow \(9m0s\)$'):
