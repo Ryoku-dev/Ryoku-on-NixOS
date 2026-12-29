@@ -6,8 +6,6 @@
   timeZone = "UTC";
   locale = "en_US.UTF-8";
   keyboardLayout = "us";
-  kernel = "latest";
-  compositor = "niri";
   browser = "firefox";
   shell = "fish";
   optionalApps = [ "prompt" "fastfetch" ];

@@ -1,4 +1,3 @@
-
 package main
 
 import (
@@ -106,7 +105,7 @@ func loadTimezones(zoneinfoDir string) ([]string, error) {
 	return zones, nil
 }
 
-func timezoneSearchKey(value string) string {
+func searchKey(value string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			return unicode.ToLower(r)
@@ -115,20 +114,59 @@ func timezoneSearchKey(value string) string {
 	}, value)
 }
 
-func filterTimezones(zones []string, query string) []string {
-	query = timezoneSearchKey(query)
-
+func filterChoices(items []choice, query string) []choice {
+	query = searchKey(query)
 	if query == "" {
-		return zones
+		return items
 	}
-
-	var matches []string
-
-	for _, zone := range zones {
-		if strings.Contains(timezoneSearchKey(zone), query) {
-			matches = append(matches, zone)
+	var exact, matches []choice
+	for _, item := range items {
+		if searchKey(item.key) == query {
+			exact = append(exact, item)
+		} else if strings.Contains(searchKey(item.key+" "+item.label+" "+item.detail), query) {
+			matches = append(matches, item)
 		}
 	}
+	return append(exact, matches...)
+}
 
-	return matches
+// loadKeyboards reads the "! layout" section of xkeyboard-config's base.lst.
+func loadKeyboards(path string) ([]choice, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var items []choice
+	inLayouts := false
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, "!") {
+			inLayouts = strings.TrimSpace(strings.TrimPrefix(line, "!")) == "layout"
+			continue
+		}
+		code, name, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if inLayouts && ok && code != "custom" {
+			items = append(items, choice{code, strings.TrimSpace(name), code})
+		}
+	}
+	if len(items) == 0 {
+		return nil, fmt.Errorf("no keyboard layouts in %s", path)
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].label < items[j].label })
+	return items, nil
+}
+
+// loadLocales reads one glibc locale per line.
+func loadLocales(path string) ([]choice, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var items []choice
+	for _, name := range strings.Fields(string(data)) {
+		items = append(items, choice{name, name, ""})
+	}
+	if len(items) == 0 {
+		return nil, fmt.Errorf("no locales in %s", path)
+	}
+	return items, nil
 }

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -132,7 +134,7 @@ func TestISODiskAutomationSelectsDirectBackend(t *testing.T) {
 
 func TestISOKernelChoicesMatchBackendContract(t *testing.T) {
 	want := []string{"default", "latest", "zen"}
-	choices := isoChoices("kernel")
+	choices := isoChoices("kernel", false)
 	if len(choices) != len(want) {
 		t.Fatalf("kernel choices = %d, want %d", len(choices), len(want))
 	}
@@ -145,25 +147,28 @@ func TestISOKernelChoicesMatchBackendContract(t *testing.T) {
 
 func TestOfflineISOFlow(t *testing.T) {
 	m := isoModelForProfile(defaultOptions(), true)
-	m.picks["disk"] = "/dev/vda"
-	for _, want := range []string{"disk", "partitioning", "username", "hostname", "password", "compositor", "review", "confirm"} {
+	m.picks["disk"], m.picks["partitioning"] = "/dev/vda", "wipe"
+	for i, want := range []string{"timezone", "kernel", "compositor", "disk", "partitioning", "hostname", "username", "password", "review", "confirm"} {
 		if m.current().key != want {
-			t.Fatalf("expected %s, got %s", want, m.current().key)
+			t.Fatalf("step %d is %s, want %s", i, m.current().key, want)
 		}
 		m.next()
 	}
 	m.back()
 	m.back()
-	if m.current().key != "compositor" {
-		t.Fatal("back from review should return to compositor")
+	if m.current().key != "password" {
+		t.Fatal("back from review should return to the password")
 	}
-	if got := isoChoices("compositor"); len(got) != 3 {
+	if got := isoChoices("compositor", true); len(got) != 3 {
 		t.Fatalf("offline compositor choices = %d, want 3", len(got))
 	}
-	m.picks["compositor"] = "umbriel"
-	m.text["username"], m.text["hostname"] = "alex", "studio-1"
+	if got := isoChoices("kernel", true); len(got) != 2 || got[0].key != "latest" || got[1].key != "zen" {
+		t.Fatalf("offline kernels = %v", got)
+	}
+	m.picks["compositor"], m.picks["kernel"] = "umbriel", "zen"
+	m.text["username"], m.text["hostname"], m.text["timezone"] = "alex", "studio-1", "Europe/Paris"
 	args := strings.Join(m.backendArgs(), " ")
-	for _, want := range []string{"--username alex", "--hostname studio-1", "--kernel latest", "--browser firefox", "--apps prompt,fastfetch", "--compositor umbriel", "--confirm-disk /dev/vda"} {
+	for _, want := range []string{"--username alex", "--hostname studio-1", "--kernel zen", "--timezone Europe/Paris", "--browser firefox", "--apps prompt,fastfetch", "--compositor umbriel", "--confirm-disk /dev/vda"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("missing %s in %s", want, args)
 		}
@@ -218,9 +223,9 @@ func TestISOExactDiskConfirmation(t *testing.T) {
 	o.iso = true
 	m := newISOModel(o)
 	m.w, m.h = 112, 40
-	m.picks["disk"] = "/dev/vda"
+	m.picks["disk"], m.picks["partitioning"] = "/dev/vda", "wipe"
 	m.gotoKey("confirm")
-	m.text["disk-confirm"] = "/dev/sda"
+	m.text["typed"] = "/dev/sda"
 	model, cmd := m.onKey("enter")
 	got := model.(isoModel)
 	if cmd != nil || got.installing || got.err == nil {
@@ -232,7 +237,7 @@ func TestISODryRunUsesSyntheticDiskWhenNoneFound(t *testing.T) {
 	o.iso = true
 	o.dryRun = true
 	m := newISOModel(o)
-	m.gotoKey("network")
+	m.gotoKey("configuration")
 
 	model, _ := m.Update(isoDisksMsg{disks: nil})
 	got := model.(isoModel)
@@ -297,8 +302,8 @@ func TestISOTextFieldsAcceptQ(t *testing.T) {
 	m.gotoKey("confirm")
 	model, cmd := m.onKey("q")
 	got := model.(isoModel)
-	if cmd != nil || got.text["disk-confirm"] != "q" {
-		t.Fatalf("confirm: q was not entered into disk confirmation: %q", got.text["disk-confirm"])
+	if cmd != nil || got.text["typed"] != "q" {
+		t.Fatalf("confirm: q was not entered into disk confirmation: %q", got.text["typed"])
 	}
 }
 
@@ -307,10 +312,10 @@ func TestISOTimezonePickerAcceptsQAsSearch(t *testing.T) {
 	o.iso = true
 
 	m := newISOModel(o)
-	m.timezones = []string{
-		"America/Sao_Paulo",
-		"UTC",
-	}
+	m.lists = map[string][]choice{"timezone": {
+		{"America/Sao_Paulo", "America/Sao_Paulo", ""},
+		{"UTC", "UTC", ""},
+	}}
 
 	m.gotoKey("timezone")
 
@@ -323,10 +328,10 @@ func TestISOTimezonePickerAcceptsQAsSearch(t *testing.T) {
 		t.Fatal("typing q unexpectedly returned a command")
 	}
 
-	if got.timezoneQuery != "q" {
+	if got.query != "q" {
 		t.Fatalf(
 			"q was not entered into timezone search: got %q",
-			got.timezoneQuery,
+			got.query,
 		)
 	}
 
@@ -341,7 +346,7 @@ func TestISOTimezonePickerAcceptsQAsSearch(t *testing.T) {
 
 func TestISOInstallStepContractIncludesPreflightValidation(t *testing.T) {
 	steps := isoInstallSteps()
-	if len(steps) != 7 || steps[0] != "Resolve flake inputs" || steps[1] != "Validate target config" {
+	if len(steps) != 7 || steps[0] != "Look up packages" || steps[1] != "Check the configuration" {
 		t.Fatalf("unexpected install steps: %v", steps)
 	}
 	if idx, ok := isoInstallStepIndex("validate"); !ok || idx != 1 {
@@ -363,9 +368,9 @@ func TestISOBackendFailureKeepsDiagnosticsAndBlocksRetry(t *testing.T) {
 	o.iso = true
 	m := newISOModel(o)
 	m.w, m.h = 120, 44
+	m.picks["disk"], m.picks["partitioning"] = "/dev/vda", "wipe"
 	m.gotoKey("confirm")
-	m.picks["disk"] = "/dev/vda"
-	m.text["disk-confirm"] = "/dev/vda"
+	m.text["typed"] = "/dev/vda"
 	started, next := m.onKey("enter")
 	m = started.(isoModel)
 	if !m.installing || next == nil {
@@ -396,8 +401,8 @@ func TestISOBackendFailureKeepsDiagnosticsAndBlocksRetry(t *testing.T) {
 		t.Fatalf("backend output not logged: %q", data)
 	}
 	screen := isoANSI.ReplaceAllString(m.render(), "")
-	if !strings.Contains(screen, "Do not confirm the disk again") || !strings.Contains(screen, "Full log:") || !strings.Contains(screen, "ryoku-") {
-		t.Fatal("failure screen lacks safety guidance or log filename")
+	if !strings.Contains(screen, "already being changed") || strings.Contains(screen, "back to review") || !strings.Contains(screen, "Full log:") || !strings.Contains(screen, ".log") {
+		t.Fatalf("failure screen lacks safety guidance or log filename:\n%s", screen)
 	}
 	for _, key := range []string{"x", "r"} {
 		model, cmd := m.onKey(key)
@@ -411,18 +416,25 @@ func TestISOBackendFailureKeepsDiagnosticsAndBlocksRetry(t *testing.T) {
 func TestCompactISOReviewKeepsDiskWarningAndPagesImportDetails(t *testing.T) {
 	m := newISOModel(defaultOptions())
 	m.w, m.h = 80, 24
-	m.gotoKey("review")
-	m.picks["configuration"] = "import"
-	m.picks["disk"] = "/dev/vda"
+	m.picks["configuration"], m.picks["disk"], m.picks["partitioning"] = "import", "/dev/vda", "wipe"
 	m.text["import-path"] = "/tmp/import-test"
+	m.gotoKey("review")
 	screen, pages := m.layout()
-	if pages == 0 || !strings.Contains(screen, "ALL DATA ON /dev/vda") || !strings.Contains(screen, "PgUp/Dn") {
+	if pages == 0 || !strings.Contains(screen, "ALL DATA ON /dev/vda") || !strings.Contains(screen, "PgUp/PgDn") {
 		t.Fatal("compact review must show the disk warning and scrolling keys")
 	}
-	next, _ := m.onKey("pgdown")
-	screen = next.(isoModel).render()
-	if !strings.Contains(screen, "/tmp/import-test") || !strings.Contains(screen, "final confirmation") {
-		t.Fatal("import details and confirmation action must be reachable")
+	seen := screen
+	for range pages {
+		next, _ := m.onKey("pgdown")
+		m = next.(isoModel)
+		screen = m.render()
+		seen += screen
+		if !strings.Contains(screen, "Yes") {
+			t.Fatal("the answer must stay visible while scrolling")
+		}
+	}
+	if !strings.Contains(seen, "/tmp/import-test") {
+		t.Fatal("import details must be reachable")
 	}
 }
 
@@ -469,31 +481,71 @@ func TestInstallerJournalRecordsFailureAndPreservesCLIOutput(t *testing.T) {
 }
 
 func TestISOProgressFitsConsole(t *testing.T) {
-	for _, size := range [][2]int{{76, 24}, {80, 25}, {128, 60}} {
-		m := isoModel{w: size[0], h: size[1], installing: true, installAt: 2,
+	for _, size := range [][2]int{{minW, minH}, {80, 25}, {128, 60}} {
+		m := isoModel{clock: clock{intro: 1}, w: size[0], h: size[1], installing: true, installAt: 2, flow: isoFlow,
 			installLogPath: "/home/nixos/.local/state/ryoku/installer/ryoku-iso-20261215-172654-2650749654.log"}
 		for range 40 {
 			m.installLog = append(m.installLog, "17:26:54  "+strings.Repeat("界", 100))
 		}
 		m.installLog = append(m.installLog, "17:26:55  latest output")
 		screen, pages := m.layout()
-		if pages != 0 || lipgloss.Height(screen) != m.h || lipgloss.Width(screen) != m.w {
+		if pages != 0 || lipgloss.Height(screen) != m.h || lipgloss.Width(screen) > m.w {
 			t.Fatalf("%v console rendered %dx%d, last page %d", size, lipgloss.Width(screen), lipgloss.Height(screen), pages)
 		}
-		for _, want := range []string{"Stage 3 / 7", "Partition disk", "latest output", "Full log", "abort installation"} {
+		for _, want := range []string{"Prepare the disk", "latest output", "log  /home/nixos", "stop the installation"} {
 			if !strings.Contains(screen, want) {
 				t.Errorf("%v console missing %q", size, want)
 			}
 		}
-		m.opts.dryRun = true
-		if preview := m.render(); strings.Contains(preview, "Partition disk") || !strings.Contains(preview, "Preview configuration") {
-			t.Errorf("%v preview shows incorrect stage", size)
+	}
+	m := isoModel{installAt: 5, total: 200, built: 100}
+	if got := m.progress(); got < 0.5 || got > 0.6 {
+		t.Errorf("half of the packages = %.2f", got)
+	}
+}
+
+// Every screen must fit every console, and only use glyphs its font has.
+func TestScreensFitConsoles(t *testing.T) {
+	saved := []*string{&gCheck, &gPend, &gCurrent, &gSelect, &gPrompt, &gCaret, &gBad, &gWarn, &gMore, &gHide, &gFull, &gEmpty, &gMove, &gSides}
+	values := make([]string, len(saved))
+	for i, glyph := range saved {
+		values[i] = *glyph
+	}
+	savedSpinner := spinner
+	t.Cleanup(func() {
+		for i, glyph := range saved {
+			*glyph = values[i]
+		}
+		spinner = savedSpinner
+	})
+	t.Setenv("TERM", "linux")
+	initGlyphs()
+	const cp437 = "─│┌┐└┘═║╔╗╚╝█▀▄▌░·•►√↑↓←→"
+	for _, size := range [][2]int{{minW, minH}, {76, 24}, {80, 25}, {128, 48}, {240, 67}} {
+		for _, offline := range []bool{false, true} {
+			for _, demo := range demoModels(offline) {
+				m := demo.model
+				m.w, m.h = size[0], size[1]
+				screen, pages := m.layout()
+				for page := 0; page <= pages; page++ {
+					m.page = page
+					screen = isoANSI.ReplaceAllString(m.render(), "")
+					if lipgloss.Height(screen) != m.h || lipgloss.Width(screen) > m.w {
+						t.Fatalf("%s at %v rendered %dx%d", demo.name, size, lipgloss.Width(screen), lipgloss.Height(screen))
+					}
+				}
+				for _, r := range screen {
+					if r > 126 && !strings.ContainsRune(cp437, r) {
+						t.Fatalf("%s uses %q, which the console cannot draw", demo.name, r)
+					}
+				}
+			}
 		}
 	}
 }
 
 func TestInstallerCompositors(t *testing.T) {
-	for _, choices := range [][]choice{flow[0].choices, isoChoices("compositor")} {
+	for _, choices := range [][]choice{flow[0].choices, isoChoices("compositor", false)} {
 		var keys []string
 		for _, item := range choices {
 			keys = append(keys, item.key)
@@ -504,62 +556,201 @@ func TestInstallerCompositors(t *testing.T) {
 	}
 }
 
-func TestISOPartitioning(t *testing.T) {
-	t.Run("online", func(t *testing.T) { testPartitioning(t, false, "filesystem") })
-	t.Run("offline", func(t *testing.T) { testPartitioning(t, true, "username") })
+func press(t *testing.T, m *isoModel, keys ...string) {
+	t.Helper()
+	for _, k := range keys {
+		next, _ := m.onKey(k)
+		*m = next.(isoModel)
+	}
 }
 
-func testPartitioning(t *testing.T, offline bool, nextStep string) {
+func wizardAtDisk(offline bool, disk isoDisk) isoModel {
 	m := isoModelForProfile(options{iso: true}, offline)
-	m.disks = []isoDisk{{Path: "/dev/vda", Size: minISODiskBytes}}
-	m.gotoKey("disk")
-	key := func(k string) {
-		next, _ := m.onKey(k)
-		m = next.(isoModel)
-	}
-	key("enter")
-	if m.current().key != "partitioning" || len(isoChoices("partitioning")) != 2 {
-		t.Fatal("missing partitioning choices")
-	}
-	key("enter")
-	if m.current().key != nextStep {
-		t.Fatal("wipe must skip individual partitions")
-	}
-	key("esc")
-	key("down")
-	key("enter")
-	if !m.busy || m.current().key != "root" {
-		t.Fatal("manual choice must scan disk")
-	}
-	next, _ := m.Update(partitionsMsg{inventory: partitionInventory{Firmware: "uefi", Snapshot: "layout", Partitions: []isoPartition{
-		{Role: "root", Path: "/dev/vda3"}, {Role: "boot", Path: "/dev/vda1", FS: "vfat"},
-	}}})
+	next, _ := m.Update(isoDisksMsg{disks: []isoDisk{disk}})
 	m = next.(isoModel)
-	key("enter")
-	key("enter")
-	args := strings.Join(m.backendArgs(), " ")
-	if m.current().key != nextStep || strings.Contains(args, "--confirm-disk") {
-		t.Fatal(args)
+	m.w, m.h = 112, 40
+	m.gotoKey("disk")
+	return m
+}
+
+func afterStorage(offline bool) string {
+	if offline {
+		return "hostname"
 	}
-	for _, want := range []string{"--partitioning manual", "--root-partition /dev/vda3", "--boot-partition /dev/vda1", "--boot-action reuse", "--partition-snapshot layout", "--confirm-root /dev/vda3"} {
+	return "filesystem"
+}
+
+func TestISOKeepsWindowsByDefault(t *testing.T) {
+	for _, offline := range []bool{false, true} {
+		m := wizardAtDisk(offline, demoDisk())
+		press(t, &m, "enter")
+		items, _ := m.storageChoices()
+		if len(items) != 3 || items[len(items)-1].key != "wipe" {
+			t.Fatalf("erasing must come last: %v", items)
+		}
+		if _, set := m.picks["partitioning"]; set {
+			t.Fatal("nothing may be chosen before the user chooses")
+		}
+		press(t, &m, "enter")
+		if m.current().key != afterStorage(offline) || m.picks["partitioning"] != "alongside" {
+			t.Fatalf("enter chose %q", m.picks["partitioning"])
+		}
+		args := strings.Join(m.backendArgs(), " ")
+		region := demoDisk().Inv.Free[0]
+		want := fmt.Sprintf("--partitioning alongside --free-start %d --free-size %d --partition-snapshot demo", region.Start, region.Size)
+		if !strings.Contains(args, want) || strings.Contains(args, "confirm") {
+			t.Fatal(args)
+		}
+		if m.needsTyping() {
+			t.Fatal("an install that deletes nothing needs no typed confirmation")
+		}
+		m.gotoKey("review")
+		if screen := m.render(); !strings.Contains(screen, "Your partitions and files stay") || strings.Contains(screen, "ERASED") {
+			t.Fatal("review must say that existing data stays")
+		}
+		// The safe answer is preselected.
+		press(t, &m, "enter")
+		if m.installing || m.current().key != "password" {
+			t.Fatal("enter on No must not install")
+		}
+	}
+}
+
+func TestISOErasingWindowsIsExplicit(t *testing.T) {
+	m := wizardAtDisk(false, demoDisk())
+	press(t, &m, "enter", "down", "down")
+	if !strings.Contains(m.render(), "This deletes Windows") {
+		t.Fatal("erasing must name Windows")
+	}
+	press(t, &m, "enter")
+	m.gotoKey("review")
+	if !strings.Contains(m.render(), "THIS INCLUDES WINDOWS") {
+		t.Fatal("review must name Windows")
+	}
+	press(t, &m, "y", "enter")
+	if m.installing || m.current().key != "confirm" {
+		t.Fatal("erasing needs a typed confirmation")
+	}
+	press(t, &m, "enter")
+	if m.installing || m.err == nil {
+		t.Fatal("an empty confirmation started the install")
+	}
+	if screen := m.render(); !strings.Contains(screen, "erased") || !strings.Contains(screen, "nvme0n1p3") {
+		t.Fatal("the last check must list what is lost")
+	}
+}
+
+func TestISOStorageWithoutFreeSpace(t *testing.T) {
+	disk := demoDisk()
+	disk.Inv.Free, disk.Inv.Alongside = nil, "Needs 40 GiB of unallocated space."
+	m := wizardAtDisk(true, disk)
+	press(t, &m, "enter")
+	items, off := m.storageChoices()
+	if off["alongside"] == "" || !strings.Contains(off["alongside"], "Shrink Volume") || items[m.cursor].key != "manual" {
+		t.Fatalf("items %v, reasons %v, cursor %d", items, off, m.cursor)
+	}
+	press(t, &m, "1")
+	if m.current().key != "partitioning" {
+		t.Fatal("an impossible choice was accepted")
+	}
+
+	blank := isoDisk{Path: "/dev/vda", Size: minISODiskBytes, Inv: partitionInventory{Snapshot: "blank", Firmware: "uefi"}}
+	m = wizardAtDisk(true, blank)
+	press(t, &m, "enter")
+	if items, _ := m.storageChoices(); items[m.cursor].key != "wipe" {
+		t.Fatal("an empty disk should offer the whole disk first")
+	}
+	press(t, &m, "enter")
+	if m.needsTyping() {
+		t.Fatal("an empty disk has nothing to confirm")
+	}
+
+	old := demoDisk()
+	old.Inv.Table, old.Inv.Free, old.Inv.Alongside = "dos", nil, "This disk uses the old MBR layout."
+	m = wizardAtDisk(true, old)
+	press(t, &m, "enter", "enter")
+	if items, _ := m.storageChoices(); m.current().key != "partitioning" || items[m.cursor].key == "wipe" {
+		t.Fatal("erasing an old Windows disk must not be the default")
+	}
+
+	disk.Err = errors.New("unmount it first")
+	m = wizardAtDisk(true, disk)
+	press(t, &m, "enter")
+	if m.current().key != "disk" || !strings.Contains(m.render(), "unmount it first") {
+		t.Fatal("a disk the backend refuses must not be selectable")
+	}
+}
+
+func TestISOManualPartitions(t *testing.T) {
+	inventory := partitionInventory{Firmware: "uefi", Table: "gpt", Snapshot: "layout", Partitions: []isoPartition{
+		{Path: "/dev/vda1", Role: "boot", FS: "vfat", RootReason: "type is not Linux filesystem"},
+		{Path: "/dev/vda2", RootReason: "Windows, never formatted here", BootReason: "not an EFI System partition"},
+		{Path: "/dev/vda3", Role: "root", BootReason: "not an EFI System partition"},
+	}}
+	for _, offline := range []bool{false, true} {
+		m := wizardAtDisk(offline, isoDisk{Path: "/dev/vda", Size: minISODiskBytes, Inv: inventory})
+		press(t, &m, "enter", "2")
+		if m.current().key != "root" || m.cursor != 2 {
+			t.Fatalf("landed on %s, cursor %d", m.current().key, m.cursor)
+		}
+		press(t, &m, "up", "enter")
+		if m.picks["root"] != "" {
+			t.Fatal("a Windows partition was accepted")
+		}
+		press(t, &m, "down", "enter", "enter")
+		args := strings.Join(m.backendArgs(), " ")
+		if m.current().key != afterStorage(offline) || strings.Contains(args, "--confirm-disk") {
+			t.Fatal(args)
+		}
+		want := "--partitioning manual --root-partition /dev/vda3 --boot-partition /dev/vda1 --boot-action reuse --partition-snapshot layout --confirm-root /dev/vda3"
 		if !strings.Contains(args, want) {
 			t.Fatal(args)
 		}
+		m.gotoKey("confirm")
+		m.text["typed"] = "/dev/vda"
+		press(t, &m, "enter")
+		if m.err == nil || m.installing {
+			t.Fatal("whole disk confirmation accepted for manual install")
+		}
+		m.gotoKey("boot")
+		press(t, &m, "e")
+		if !m.busy {
+			t.Fatal("editor did not launch")
+		}
+		next, _ := m.Update(editorDoneMsg{})
+		m = next.(isoModel)
+		if m.current().key != "root" || m.inventory.known() || m.picks["root"] != "" || m.picks["boot"] != "" {
+			t.Fatal("stale selection after editing")
+		}
 	}
-	m.gotoKey("confirm")
-	m.text["disk-confirm"] = "/dev/vda"
-	key("enter")
-	if m.err == nil || m.installing {
-		t.Fatal("whole disk confirmation accepted for manual install")
+}
+
+func TestISOFailureBeforeDiskWritesCanRetry(t *testing.T) {
+	m := isoModelForProfile(options{iso: true}, false)
+	m.w, m.h = 112, 40
+	m.picks["disk"], m.picks["partitioning"] = "/dev/vda", "wipe"
+	m.failed, m.installAt, m.err = true, 1, errors.New("exit status 1")
+	if !strings.Contains(m.render(), "Nothing was written to your disk") {
+		t.Fatal("an early failure must say the disk is untouched")
 	}
-	m.gotoKey("boot")
-	key("e")
-	if !m.busy {
-		t.Fatal("editor did not launch")
+	press(t, &m, "r")
+	if m.failed || m.current().key != "review" {
+		t.Fatal("retry should return to the review")
 	}
-	next, _ = m.Update(editorDoneMsg{})
-	m = next.(isoModel)
-	if m.current().key != "root" || m.inventory.Snapshot != "" || m.picks["root"] != "" || m.picks["boot"] != "" {
-		t.Fatal("stale selection after editing")
+}
+
+func TestLoadKeyboardsAndLocales(t *testing.T) {
+	dir := t.TempDir()
+	rules := filepath.Join(dir, "base.lst")
+	os.WriteFile(rules, []byte("! model\n  pc105  Generic\n! layout\n  us              English (US)\n  fr              French\n  custom          A user-defined custom Layout\n! variant\n  azerty          fr: French (AZERTY)\n"), 0600)
+	items, err := loadKeyboards(rules)
+	if err != nil || !reflect.DeepEqual(items, []choice{{"us", "English (US)", "us"}, {"fr", "French", "fr"}}) {
+		t.Fatalf("%v, %v", items, err)
+	}
+	if got := filterChoices(items, "fr"); len(got) != 1 || got[0].key != "fr" {
+		t.Fatalf("search = %v", got)
+	}
+	if _, err := loadLocales(filepath.Join(dir, "missing")); err == nil {
+		t.Fatal("a missing list must be an error")
 	}
 }

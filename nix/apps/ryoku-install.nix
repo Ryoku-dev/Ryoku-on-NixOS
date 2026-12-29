@@ -1,12 +1,19 @@
 { pkgs, backend }:
 
+let
+  # Names only. The full locale archive would add over 200 MB to the image.
+  locales = pkgs.runCommand "ryoku-install-locales" { } ''
+    sed -n 's|^\([^/ ]*\.UTF-8\)/UTF-8.*|\1|p' ${pkgs.glibcLocales}/share/i18n/SUPPORTED > "$out"
+    grep -Fxq en_US.UTF-8 "$out"
+  '';
+in
 pkgs.buildGo126Module {
   pname = "ryoku-install";
   version = "unstable";
 
   src = ../installer/tui;
 
-  vendorHash = "sha256-xWBwrvVVKSCtUi3v3AmVOcFeBz4cwKFwI3tKUNHXnUc=";
+  vendorHash = "sha256-a19DqwmKl8Cjkh+2oEsxtyqsr1adofnNz0mv0SYvCAg=";
 
   nativeBuildInputs = [ pkgs.makeWrapper ];
 
@@ -21,7 +28,9 @@ pkgs.buildGo126Module {
     wrapProgram "$out/bin/ryoku-install" \
       --set RYOKU_INSTALL_BACKEND "${backend}/bin/ryoku-install-backend" \
       --set RYOKU_ZONEINFO_DIR "${pkgs.tzdata}/share/zoneinfo" \
-      --prefix PATH : "${pkgs.lib.makeBinPath [ pkgs.coreutils pkgs.curl pkgs.networkmanager pkgs.util-linux pkgs.whois ]}"
+      --set RYOKU_XKB_RULES "${pkgs.xkeyboard_config}/share/X11/xkb/rules/base.lst" \
+      --set RYOKU_LOCALES "${locales}" \
+      --prefix PATH : "${pkgs.lib.makeBinPath [ pkgs.ckbcomp pkgs.coreutils pkgs.curl pkgs.kbd pkgs.networkmanager pkgs.util-linux pkgs.whois ]}"
   '';
 
   meta = {

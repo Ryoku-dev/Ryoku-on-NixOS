@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Show the "LOADING DESKTOP" cover at login without holding up the session.
+#
+# `ryoku-host session start` does this on Arch. NixOS starts its session through
+# ryoku-nix-session-start instead, which calls this script.
+set -u
+
+cover=@cover@
+
+runtime="${XDG_RUNTIME_DIR:-/tmp}"
+state="$runtime/ryoku-reload-cover.json"
+before="$(cat "$state" 2>/dev/null)"
+
+(
+  token="$("$cover" begin boot)" || exit 0
+  # The built-in shell releases the cover itself. A desktop that runs in its
+  # place does not know about it and only writes its PID to a ready file.
+  for _ in $(seq 1 225); do
+    grep -Fqs "$token" "$state" || exit 0
+    for ready in "$runtime"/ryoku-shell-runtime-ready-*; do
+      pid=
+      [ -s "$ready" ] && read -r pid < "$ready"
+      if [ -n "$pid" ] && kill -0 "$pid"; then
+        "$cover" finish "$token"
+        exit 0
+      fi
+    done
+    sleep 0.2
+  done
+) </dev/null >/dev/null 2>&1 &
+starting=$!
+
+# The shell reads the cover's token once, as it starts. Wait until this login's
+# token is there, or the cover would stay up until its own deadline.
+for _ in $(seq 1 40); do
+  now="$(cat "$state" 2>/dev/null)"
+  [ -n "$now" ] && [ "$now" != "$before" ] && break
+  kill -0 "$starting" 2>/dev/null || break
+  sleep 0.05
+done
+exit 0

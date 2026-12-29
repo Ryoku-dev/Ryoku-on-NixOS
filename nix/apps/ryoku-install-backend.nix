@@ -29,6 +29,7 @@ let
       "@INSTALL_EDIT@"
       "@ISO_CONFIGS@"
       "@ZONEINFO_ROOT@"
+      "@EDK2_SHELL@"
     ]
     [
       trustedRootPath
@@ -36,6 +37,7 @@ let
       "${./ryoku-install-edit.py}"
       "${../iso-configs}"
       "${pkgs.tzdata}/share/zoneinfo"
+      "${pkgs.edk2-uefi-shell}/shell.efi"
     ]
     (builtins.readFile ./ryoku-install-backend.sh);
 in

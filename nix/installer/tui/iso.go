@@ -17,7 +17,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // Match the backend minimum checked before partitioning.
@@ -27,69 +26,79 @@ const dryRunDiskPath = "/dev/vda"
 
 type isoStep struct {
 	key   string
+	short string // name in the step rail
 	title string
 	desc  string
 }
 
 var (
-	usernameStep  = isoStep{key: "username", title: "Username", desc: "Create the primary Ryoku user."}
-	hostnameStep  = isoStep{key: "hostname", title: "Hostname", desc: "Name this machine on your local network."}
-	partitionStep = isoStep{key: "partitioning", title: "Partitioning", desc: "Choose how to use the selected disk."}
-	rootStep      = isoStep{key: "root", title: "Root partition", desc: "Choose the partition to format for Ryoku (/)."}
-	bootStep      = isoStep{key: "boot", title: "Boot partition", desc: "Choose the boot partition on the same disk."}
+	timezoneStep  = isoStep{"timezone", "timezone", "Timezone", "Type to search for your city or region."}
+	diskStep      = isoStep{"disk", "disk", "Target disk", "Choose the disk Ryoku goes on. Nothing is written yet."}
+	storageStep   = isoStep{"partitioning", "storage", "Where should Ryoku go?", ""}
+	rootStep      = isoStep{"root", "root", "Partition for Ryoku", ""}
+	bootStep      = isoStep{"boot", "boot", "Boot partition", ""}
+	hostnameStep  = isoStep{"hostname", "hostname", "Computer name", "The name of this PC on your network."}
+	usernameStep  = isoStep{"username", "account", "Your account", "Your login name. This account is the administrator."}
+	passwordStep  = isoStep{"password", "password", "Password", "Used to log in and for administrator tasks."}
+	reviewStep    = isoStep{"review", "review", "Review", ""}
+	confirmStep   = isoStep{"confirm", "confirm", "Last check", ""}
+	desktopStep   = isoStep{"compositor", "desktop", "Window manager", "How windows are arranged. You can switch later in Ryoku."}
+	desktopNoStep = isoStep{"compositor", "desktop", "Window manager", "How windows are arranged. All three are on this USB."}
 )
 
+// The same order as the Arch installer. A step that does not apply is skipped
+// by stepActive.
 var isoFlow = []isoStep{
-	{key: "network", title: "Network", desc: "Ryoku verifies HTTPS access to the Nix binary cache before installation."},
-	{key: "disk", title: "Installation disk", desc: "Choose the disk to install on. You will choose how to partition it next."},
-	partitionStep, rootStep, bootStep,
-	{key: "filesystem", title: "Filesystem", desc: "Choose the filesystem for the new NixOS root."},
-	usernameStep, hostnameStep,
-	{key: "password", title: "Password", desc: "The plaintext password stays inside this process. Only its yescrypt hash reaches the backend."},
-	{key: "timezone", title: "Timezone", desc: "Search and select your IANA timezone."},
-	{key: "kernel", title: "Kernel", desc: "Choose a kernel policy from the ISO's pinned nixpkgs revision."},
-	{key: "compositor", title: "Window manager", desc: "Choose the Ryoku compositor selected on first boot."},
-	{key: "browser", title: "Web browser", desc: "Choose the declarative browser role."},
-	{key: "shell", title: "Interactive shell", desc: "Choose the user's interactive shell."},
-	{key: "apps", title: "Apps & tools", desc: "Space toggles optional software. Required desktop contracts remain installed."},
-	{key: "configuration", title: "Configuration", desc: "Use Ryoku's generated configuration or import an existing NixOS flake."},
-	{key: "import-path", title: "Import flake", desc: "Advanced mode: enter the directory containing the existing flake.nix."},
-	{key: "import-host", title: "Import host", desc: "Optional when the imported flake exposes exactly one nixosConfiguration."},
-	{key: "review", title: "Review", desc: "Check the selected devices and installation settings."},
-	{key: "confirm", title: "Final confirmation", desc: "Check the target before continuing."},
+	{"keyboard", "keyboard", "Keyboard layout", "Type to search. It applies here and on the installed system."},
+	{"locale", "locale", "Language and formats", "Type to search. en_US.UTF-8 is a safe choice."},
+	timezoneStep,
+	{"network", "network", "Network", "Ryoku downloads what it needs from the NixOS cache."},
+	{"kernel", "kernel", "Kernel", "You can change it later in /etc/nixos."},
+	desktopStep,
+	{"browser", "browser", "Web browser", "You can add others later."},
+	{"shell", "shell", "Terminal shell", "What runs when you open a terminal."},
+	{"apps", "apps", "Apps & tools", "Space keeps or removes an app."},
+	{"configuration", "config", "Configuration", "Most people want Ryoku's own configuration."},
+	{"import-path", "flake", "Your NixOS flake", "The folder that contains flake.nix."},
+	{"import-host", "host", "Host in your flake", "Leave this empty if the flake has only one host."},
+	diskStep, storageStep, rootStep, bootStep,
+	{"filesystem", "filesystem", "Filesystem", "How files are stored on the Ryoku partition."},
+	hostnameStep, usernameStep, passwordStep, reviewStep, confirmStep,
 }
 
 var offlineFlow = []isoStep{
-	{key: "disk", title: "Offline installation · UEFI", desc: "Choose a disk for Ryoku. The root partition will be formatted as ext4."},
-	partitionStep, rootStep, bootStep,
-	usernameStep, hostnameStep,
-	{key: "password", title: "Password", desc: "Set the administrator password. Keyboard: US."},
-	{key: "compositor", title: "Window manager", desc: "Choose the prebuilt Ryoku compositor selected on first boot."},
-	{key: "review", title: "Review offline installation", desc: "Check the target disk and prebuilt settings."},
-	{key: "confirm", title: "Final confirmation", desc: "Check the target before continuing."},
+	timezoneStep,
+	{"kernel", "kernel", "Kernel", "Both are on this USB."},
+	desktopNoStep,
+	diskStep, storageStep, rootStep, bootStep,
+	hostnameStep, usernameStep, passwordStep, reviewStep, confirmStep,
 }
 
 type isoDisk struct {
 	Path  string
 	Model string
 	Size  int64
+	Inv   partitionInventory
+	Err   error // why the backend refuses this disk
 }
 
 type isoModel struct {
+	clock
 	w, h, page int
 	opts       options
 	offline    bool
 	flow       []isoStep
+	welcome    bool
+	social     bool
 
-	idx       int
-	cursor    int
-	appCursor int
-	appOffset int
+	idx    int
+	cursor int
 
 	picks map[string]string
 	keep  map[string]bool
 
 	inventory     partitionInventory
+	region        freeRegion
 	editorErr     error
 	disks         []isoDisk
 	diskLoading   bool
@@ -97,21 +106,24 @@ type isoModel struct {
 	netChecked    bool
 	netOnline     bool
 	busy          bool
-	status        string
 	err           error
 
 	text          map[string]string
 	passwordField int
 	passwordHash  string
+	keyboardErr   error
 
-	timezones       []string
-	timezoneQuery   string
-	timezoneCursor  int
-	timezoneOffset  int
-	timezoneLoadErr error
+	lists    map[string][]choice // keyboard, locale and timezone
+	listErrs map[string]error
+	query    string
 
+	yes            bool
 	installing     bool
 	installAt      int
+	started        time.Time
+	total, built   int
+	shown          float64
+	notes          []string
 	installLog     []string
 	installLogPath string
 	logNotice      string
@@ -119,6 +131,7 @@ type isoModel struct {
 	istream        *isoInstallStream
 	done           bool
 	failed         bool
+	after          string // reboot or poweroff, once the wizard has closed
 }
 
 type isoNetworkMsg struct {
@@ -135,12 +148,15 @@ type isoPasswordHashMsg struct {
 	hash string
 	err  error
 }
-type isoTimezonesMsg struct {
-	zones []string
-	err   error
+type isoListsMsg struct {
+	lists map[string][]choice
+	errs  map[string]error
 }
+type isoKeyboardMsg struct{ err error }
 type isoInstallLineMsg string
 type isoInstallStepMsg int
+type isoInstallTotalMsg int
+type isoInstallNoteMsg string
 type isoInstallDoneMsg struct {
 	err       error
 	notice    string
@@ -191,10 +207,12 @@ func isoModelForProfile(opts options, offline bool) isoModel {
 		keep[app.ID] = true
 	}
 	m := isoModel{
-		opts: opts,
-		flow: isoFlow,
+		clock:       clock{intro: 1},
+		opts:        opts,
+		flow:        isoFlow,
+		welcome:     true,
+		diskLoading: true,
 		picks: map[string]string{
-			"partitioning":  "wipe",
 			"filesystem":    "ext4",
 			"kernel":        "default",
 			"compositor":    "niri",
@@ -204,16 +222,11 @@ func isoModelForProfile(opts options, offline bool) isoModel {
 		},
 		keep: keep,
 		text: map[string]string{
-			"username":     "user",
-			"hostname":     "ryoku",
-			"password":     "",
-			"confirm":      "",
-			"timezone":     "UTC",
-			"locale":       "en_US.UTF-8",
-			"keyboard":     "us",
-			"import-path":  "",
-			"import-host":  "",
-			"disk-confirm": "",
+			"username": "user",
+			"hostname": "ryoku",
+			"timezone": "UTC",
+			"locale":   "en_US.UTF-8",
+			"keyboard": "us",
 		},
 	}
 	if offline {
@@ -228,14 +241,11 @@ func isoModelForProfile(opts options, offline bool) isoModel {
 }
 
 func (m isoModel) Init() tea.Cmd {
-	if m.offline {
-		return isoLoadDisksCmd()
+	cmds := []tea.Cmd{tick(), isoLoadDisksCmd(), isoLoadListsCmd()}
+	if !m.offline {
+		cmds = append(cmds, isoCheckNetworkCmd())
 	}
-	return tea.Batch(
-		isoCheckNetworkCmd(),
-		isoLoadDisksCmd(),
-		isoLoadTimezonesCmd(),
-	)
+	return tea.Batch(cmds...)
 }
 
 func isoCheckNetworkCmd() tea.Cmd {
@@ -285,19 +295,45 @@ func isoCheckNetworkCmd() tea.Cmd {
 	}
 }
 
-func isoLoadTimezonesCmd() tea.Cmd {
+func isoLoadListsCmd() tea.Cmd {
 	return func() tea.Msg {
+		msg := isoListsMsg{map[string][]choice{}, map[string]error{}}
 		zones, err := loadTimezones(os.Getenv("RYOKU_ZONEINFO_DIR"))
-
-		return isoTimezonesMsg{
-			zones: zones,
-			err:   err,
+		msg.errs["timezone"] = err
+		for _, zone := range zones {
+			msg.lists["timezone"] = append(msg.lists["timezone"], choice{zone, zone, ""})
 		}
+		msg.lists["keyboard"], msg.errs["keyboard"] = loadKeyboards(os.Getenv("RYOKU_XKB_RULES"))
+		msg.lists["locale"], msg.errs["locale"] = loadLocales(os.Getenv("RYOKU_LOCALES"))
+		return msg
+	}
+}
+
+// Type the password on the layout that the login screen will use.
+func isoApplyKeyboardCmd(layout string) tea.Cmd {
+	if os.Getenv("TERM") != "linux" {
+		return nil
+	}
+	return func() tea.Msg {
+		keymap, err := exec.Command("ckbcomp", "-layout", layout).Output()
+		if err != nil {
+			return isoKeyboardMsg{err}
+		}
+		loadkeys, err := exec.LookPath("loadkeys")
+		if err != nil {
+			return isoKeyboardMsg{err}
+		}
+		cmd := exec.Command("/run/wrappers/bin/sudo", "-n", loadkeys, "-q", "-u")
+		cmd.Stdin = bytes.NewReader(keymap)
+		err = cmd.Run()
+		return isoKeyboardMsg{err}
 	}
 }
 
 func isoConfigureNetworkCmd() tea.Cmd {
-	return tea.ExecProcess(exec.Command("nmtui-connect"), func(err error) tea.Msg {
+	cmd := exec.Command("nmtui-connect")
+	cmd.Stdout = os.Stdout // the terminal itself, not consoleOutput
+	return tea.ExecProcess(cmd, func(err error) tea.Msg {
 		return isoNetworkConfiguredMsg{err: err}
 	})
 }
@@ -399,6 +435,9 @@ func isoLoadDisksCmd() tea.Cmd {
 			}
 			disks = append(disks, isoDisk{Path: path, Model: strings.TrimSpace(d.Model), Size: size})
 		}
+		for i := range disks {
+			disks[i].Inv, disks[i].Err = scanDisk(disks[i].Path)
+		}
 		return isoDisksMsg{disks: disks}
 	}
 }
@@ -428,90 +467,115 @@ func (m isoModel) current() isoStep {
 func (m *isoModel) gotoKey(key string) {
 	for i, step := range m.flow {
 		if step.key == key {
-			m.idx = i
-			m.cursor = 0
+			m.enter(i)
 			return
 		}
 	}
 }
 
-func (m isoModel) afterStorage() string {
-	if m.offline {
-		return "username"
+// enter opens a step with its cursor on the current choice.
+func (m *isoModel) enter(i int) {
+	m.idx, m.welcome, m.page, m.query, m.cursor = i, false, 0, "", 0
+	key := m.current().key
+	switch key {
+	case "review":
+		m.yes = false
+	case "confirm":
+		m.text["typed"] = ""
+	case "disk":
+		for i, disk := range m.disks {
+			if disk.Path == m.picks["disk"] {
+				m.cursor = i
+			}
+		}
+	case "partitioning":
+		m.cursor = -1
+		items, off := m.storageChoices()
+		for i, item := range items {
+			mode, region := m.storageMode(item.key)
+			chosen := mode == m.picks["partitioning"] && region == m.region
+			// Erasing a disk that holds something is never the default.
+			safe := off[item.key] == "" && (item.key != "wipe" || !m.inventory.populated())
+			if chosen || (m.cursor < 0 && safe) {
+				m.cursor = i
+			}
+		}
+		m.cursor = max(0, m.cursor)
+	case "root", "boot":
+		items, off := m.partitionChoices(key)
+		m.cursor = -1
+		for i, item := range items {
+			if item.key == m.picks[key] || (m.cursor < 0 && off[item.key] == "") {
+				m.cursor = i
+			}
+		}
+		m.cursor = max(0, m.cursor)
+	default:
+		for i, item := range append(m.lists[key], isoChoices(key, m.offline)...) {
+			if item.key == m.picks[key] || item.key == m.text[key] && m.text[key] != "" {
+				m.cursor = i
+				break
+			}
+		}
 	}
-	return "filesystem"
 }
 
-func (m *isoModel) next() {
-	key := m.current().key
-	if (key == "network" && m.opts.dryRun && m.syntheticDisk) || (key == "partitioning" && m.picks[key] == "wipe") {
-		m.gotoKey(m.afterStorage())
-		return
+func (m isoModel) stepActive(key string) bool {
+	switch key {
+	case "disk", "partitioning":
+		return !(m.opts.dryRun && m.syntheticDisk)
+	case "root", "boot":
+		return m.picks["partitioning"] == "manual"
+	case "import-path", "import-host":
+		return m.picks["configuration"] == "import"
+	case "confirm":
+		return m.needsTyping()
 	}
-	if key == "configuration" && m.picks["configuration"] == "ryoku" {
-		m.gotoKey("review")
-		return
-	}
-	if key == "import-host" {
-		m.gotoKey("review")
-		return
-	}
-	if key == "review" {
-		m.gotoKey("confirm")
-		return
-	}
-	if m.idx < len(m.flow)-1 {
-		m.idx++
-		m.cursor = 0
-	}
+	return true
 }
+
+func (m *isoModel) move(step int) bool {
+	for i := m.idx + step; i >= 0 && i < len(m.flow); i += step {
+		if m.stepActive(m.flow[i].key) {
+			m.enter(i)
+			return true
+		}
+	}
+	return false
+}
+
+func (m *isoModel) next() { m.move(1) }
 
 func (m *isoModel) back() {
-	key := m.current().key
-	if key == "filesystem" && m.opts.dryRun && m.syntheticDisk {
-		m.gotoKey("network")
-		return
-	}
-	if key == m.afterStorage() && m.picks["partitioning"] == "wipe" {
-		m.gotoKey("partitioning")
-		return
-	}
-	if !m.offline && key == "review" && m.picks["configuration"] == "ryoku" {
-		m.gotoKey("configuration")
-		return
-	}
-	if key == "confirm" {
-		m.gotoKey("review")
-		return
-	}
-	if m.idx > 0 {
-		m.idx--
-		m.cursor = 0
+	if !m.move(-1) {
+		m.welcome = true
 	}
 }
 
-func isoChoices(key string) []choice {
+func isoChoices(key string, offline bool) []choice {
 	switch key {
-	case "partitioning":
-		return []choice{{"wipe", "Wipe entire disk", "Erase all partitions and create a new layout automatically."}, {"manual", "Manual partitioning", "Create or select GPT partitions. Keep other partitions intact."}}
 	case "filesystem":
-		return []choice{{"ext4", "ext4", "mature · simple · conservative default"}, {"btrfs", "Btrfs", "checksums · snapshots capable"}}
+		return []choice{{"ext4", "ext4", "simple and proven"}, {"btrfs", "Btrfs", "checksums, can take snapshots"}}
 	case "kernel":
-		return []choice{
-			{"default", "NixOS default", "LTS-oriented default from the pinned nixpkgs"},
-			{"latest", "Latest", "newest kernel package exposed by the pinned nixpkgs"},
-			{"zen", "Zen", "desktop-focused tuning from linuxPackages_zen"},
+		kernels := []choice{
+			{"default", "NixOS default", "long-term support"},
+			{"latest", "Latest", "newest hardware support"},
+			{"zen", "Zen", "tuned for desktops and games"},
 		}
+		if offline {
+			return kernels[1:]
+		}
+		return kernels
 	case "compositor":
 		return compositorChoices
 	case "browser":
-		return []choice{{"chromium", "Chromium", "Chromium engine · Ryoku NixOS default"}, {"firefox", "Firefox", "Gecko engine · Mozilla browser"}}
+		return []choice{{"chromium", "Chromium", "Ryoku's default on NixOS"}, {"firefox", "Firefox", "Mozilla's browser"}}
 	case "shell":
-		return []choice{{"fish", "Fish", "Ryoku default · friendly interactive shell"}, {"zsh", "Zsh", "Ryoku integration · user .zshrc remains user-owned"}}
+		return []choice{{"fish", "Fish", "Ryoku's default"}, {"zsh", "Zsh", "your .zshrc stays yours"}}
 	case "configuration":
 		return []choice{
-			{"ryoku", "Ryoku configuration", "recommended · installer owns the generated NixOS profile"},
-			{"import", "Import existing NixOS flake", "ADVANCED · only adds the Ryoku flake input"},
+			{"ryoku", "Ryoku's configuration", "recommended"},
+			{"import", "Import my NixOS flake", "advanced, only adds the Ryoku input"},
 		}
 	}
 	return nil
@@ -521,8 +585,6 @@ var (
 	hostnameRE = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$|^[A-Za-z0-9]$`)
 	usernameRE = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 	timezoneRE = regexp.MustCompile(`^[A-Za-z0-9_+.-]+(?:/[A-Za-z0-9_+.-]+)*$`)
-	localeRE   = regexp.MustCompile(`^[A-Za-z0-9_.@-]+$`)
-	keyboardRE = regexp.MustCompile(`^[A-Za-z0-9_,+-]+$`)
 )
 
 func (m isoModel) validateTextStep(key string) error {
@@ -539,14 +601,6 @@ func (m isoModel) validateTextStep(key string) error {
 	case "timezone":
 		if !timezoneRE.MatchString(v) || strings.Contains(v, "..") {
 			return fmt.Errorf("invalid IANA timezone")
-		}
-	case "locale":
-		if !localeRE.MatchString(v) {
-			return fmt.Errorf("invalid locale")
-		}
-	case "keyboard":
-		if !keyboardRE.MatchString(v) {
-			return fmt.Errorf("invalid XKB keyboard layout")
 		}
 	case "import-path":
 		if v == "" {
@@ -590,26 +644,6 @@ func appendInput(value, k string) string {
 	return value
 }
 
-func (m *isoModel) setChoiceCursor(key string) {
-	if key == "root" || key == "boot" {
-		m.cursor = 0
-		for i, p := range m.candidates(key) {
-			if p.Path == m.picks[key] {
-				m.cursor = i
-			}
-		}
-		return
-	}
-	choices := isoChoices(key)
-	for i, c := range choices {
-		if c.key == m.picks[key] {
-			m.cursor = i
-			return
-		}
-	}
-	m.cursor = 0
-}
-
 func (m isoModel) selectedApps() []string {
 	var out []string
 	for _, app := range optionalApps() {
@@ -618,26 +652,6 @@ func (m isoModel) selectedApps() []string {
 		}
 	}
 	return out
-}
-
-func (m isoModel) selectedDisk() string {
-	if len(m.disks) == 0 {
-		return ""
-	}
-	i := clamp(m.cursor, 0, len(m.disks)-1)
-	return m.disks[i].Path
-}
-
-func (m *isoModel) fixAppScroll() {
-	visible := appRows(m.h)
-	apps := optionalApps()
-	m.appCursor = clamp(m.appCursor, 0, len(apps)-1)
-	if m.appCursor < m.appOffset {
-		m.appOffset = m.appCursor
-	}
-	if m.appCursor >= m.appOffset+visible {
-		m.appOffset = m.appCursor - visible + 1
-	}
 }
 
 func (m isoModel) backendArgs() []string {
@@ -669,9 +683,13 @@ func (m isoModel) backendArgs() []string {
 		"--apps", appArg,
 		"--config-mode", m.picks["configuration"],
 	)
-	if m.picks["partitioning"] == "manual" {
+	switch m.picks["partitioning"] {
+	case "manual":
 		args = append(args, "--partitioning", "manual", "--root-partition", m.picks["root"], "--boot-partition", m.picks["boot"], "--boot-action", m.picks["boot-action"], "--partition-snapshot", m.inventory.Snapshot, "--confirm-root", m.picks["root"])
-	} else {
+	case "alongside":
+		args = append(args, "--partitioning", "alongside", "--free-start", strconv.FormatInt(m.region.Start, 10),
+			"--free-size", strconv.FormatInt(m.region.Size, 10), "--partition-snapshot", m.inventory.Snapshot)
+	default:
 		args = append(args, "--confirm-disk", m.picks["disk"])
 	}
 	if m.picks["configuration"] == "import" {
@@ -718,6 +736,9 @@ func isoSanitizeLine(s string) string {
 func (m *isoModel) startInstall() tea.Cmd {
 	stream := &isoInstallStream{ch: make(chan tea.Msg, 128), procDone: make(chan struct{}), stop: make(chan struct{})}
 	m.istream = stream
+	m.installing, m.failed, m.err = true, false, nil
+	m.installAt, m.total, m.built, m.shown = 0, 0, 0, 0
+	m.installLog, m.errorTail, m.notes, m.started = nil, nil, nil, time.Now()
 	log, err := openInstallLog(m.opts)
 	if err != nil {
 		return func() tea.Msg { return isoInstallDoneMsg{err: err} }
@@ -743,6 +764,15 @@ func (m *isoModel) startInstall() tea.Cmd {
 				send(isoInstallStepMsg(idx))
 				return
 			}
+		}
+		if count, ok := strings.CutPrefix(line, "@@RYOKU_TOTAL "); ok {
+			total, _ := strconv.Atoi(strings.TrimSpace(count))
+			send(isoInstallTotalMsg(total))
+			return
+		}
+		if text, ok := strings.CutPrefix(line, "@@RYOKU_NOTE "); ok {
+			send(isoInstallNoteMsg(isoSanitizeLine(text)))
+			return
 		}
 		if display != "" {
 			send(isoInstallLineMsg(display))
@@ -783,28 +813,18 @@ func (m isoModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
-		m.fixAppScroll()
-		m.fixTimezoneScroll()
-		return m, nil
+	case tickMsg:
+		m.step()
+		m.shown += (m.progress() - m.shown) * 0.2
+		return m, tick()
 	case isoNetworkMsg:
-		m.netChecked = true
-		m.netOnline = msg.online
-		m.busy = false
-		if msg.online {
-			m.status = "Connected to cache.nixos.org over HTTPS"
-			m.err = nil
-		} else {
-			m.status = "No working HTTPS connection"
-			m.err = msg.err
-		}
-		return m, nil
+		m.netChecked, m.netOnline, m.busy = true, msg.online, false
+		m.err = nil
 	case isoNetworkConfiguredMsg:
 		m.busy = true
-		m.status = "Rechecking network…"
-		if msg.err != nil {
-			m.err = msg.err
-		}
 		return m, isoCheckNetworkCmd()
+	case isoKeyboardMsg:
+		m.keyboardErr = msg.err
 	case editorDoneMsg:
 		m.gotoKey("root")
 		m.editorErr = msg.err
@@ -813,31 +833,29 @@ func (m isoModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case partitionsMsg:
 		m.busy = false
 		m.err = msg.err
-		m.inventory = msg.inventory
+		m.setInventory(msg.inventory)
+		for i := range m.disks {
+			if m.disks[i].Path == m.picks["disk"] {
+				m.disks[i].Inv = msg.inventory
+			}
+		}
 		if m.err == nil && m.editorErr != nil {
-			m.err = fmt.Errorf("partition editor failed: %v", m.editorErr)
+			m.err = fmt.Errorf("cfdisk failed: %v", m.editorErr)
 		}
 		m.editorErr = nil
-		return m, nil
+		m.enter(m.idx)
 	case isoDisksMsg:
 		m.diskLoading = false
-		if m.opts.dryRun && (msg.err != nil || len(msg.disks) == 0) {
-			m.syntheticDisk = true
-			m.disks = nil
-			m.picks["disk"] = dryRunDiskPath
+		m.err = msg.err
+		m.disks = msg.disks
+		m.syntheticDisk = m.opts.dryRun && len(m.disks) == 0
+		if m.syntheticDisk {
 			m.err = nil
-			m.status = "No eligible disks found; using /dev/vda as a synthetic dry-run target"
+			m.picks["disk"], m.picks["partitioning"] = dryRunDiskPath, "wipe"
 			if m.current().key == "disk" {
 				m.next()
-				m.setChoiceCursor(m.current().key)
 			}
-		} else if msg.err != nil {
-			m.err = msg.err
-		} else {
-			m.syntheticDisk = false
-			m.disks = msg.disks
 		}
-		return m, nil
 	case isoPasswordHashMsg:
 		m.busy = false
 		if msg.err != nil {
@@ -845,27 +863,23 @@ func (m isoModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.passwordHash = msg.hash
-		m.text["password"] = ""
-		m.text["confirm"] = ""
+		m.text["password"], m.text["repeat"] = "", ""
+		m.passwordField = 0
 		m.err = nil
 		m.next()
-		return m, nil
-	case isoTimezonesMsg:
-		m.timezones = msg.zones
-		m.timezoneLoadErr = msg.err
-		if msg.err == nil {
-			m.timezoneCursor = 0
-			for i, zone := range m.timezones {
-				if zone == m.text["timezone"] {
-					m.timezoneCursor = i
-					break
-				}
-			}
-			m.fixTimezoneScroll()
+	case isoListsMsg:
+		m.lists, m.listErrs = msg.lists, msg.errs
+		if m.lists[m.current().key] != nil && m.query == "" {
+			welcome := m.welcome
+			m.enter(m.idx)
+			m.welcome = welcome
 		}
-		return m, nil
 	case isoInstallLineMsg:
-		m.installLog = append(m.installLog, string(msg))
+		line := string(msg)
+		if m.installAt == 5 && (strings.Contains(line, "copying path '") || strings.Contains(line, "building '/nix/store/")) {
+			m.built++
+		}
+		m.installLog = append(m.installLog, line)
 		if len(m.installLog) > 300 {
 			m.installLog = m.installLog[len(m.installLog)-300:]
 		}
@@ -873,18 +887,19 @@ func (m isoModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case isoInstallStepMsg:
 		m.installAt = int(msg)
 		return m, m.istream.wait()
+	case isoInstallTotalMsg:
+		m.total = int(msg)
+		return m, m.istream.wait()
+	case isoInstallNoteMsg:
+		m.notes = append(m.notes, string(msg))
+		return m, m.istream.wait()
 	case isoInstallDoneMsg:
 		m.installing = false
-		m.text["disk-confirm"] = ""
+		m.page, m.cursor = 0, 0
 		m.err = msg.err
-		m.failed = msg.err != nil
+		m.failed, m.done = msg.err != nil, msg.err == nil
 		m.logNotice = msg.notice
 		m.errorTail = msg.errorTail
-		if msg.err == nil {
-			m.done = true
-			m.installAt = len(isoInstallSteps())
-		}
-		return m, nil
 	case tea.KeyPressMsg:
 		return m.onKey(msg.String())
 	case tea.MouseWheelMsg:
@@ -898,58 +913,72 @@ func (m isoModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// typing reports the steps where letters are text and not shortcuts.
+func (m isoModel) typing() bool {
+	switch m.current().key {
+	case "keyboard", "locale", "timezone", "password", "hostname", "username", "import-path", "import-host", "confirm":
+		return !m.welcome
+	}
+	return false
+}
+
 func (m isoModel) onKey(k string) (tea.Model, tea.Cmd) {
-	if k == "pgup" || k == "pgdown" {
-		if k == "pgup" {
-			m.page = max(0, m.page-1)
-		} else {
-			_, last := m.layout()
-			m.page = min(last, m.page+1)
-		}
+	if m.intro < 1 {
+		m.intro = 1
 		return m, nil
 	}
-	m.page = 0
+	if k == "pgup" || k == "pgdown" {
+		_, last := m.layout()
+		if k == "pgup" {
+			last = m.page - 1
+		} else {
+			last = min(last, m.page+1)
+		}
+		m.page = max(0, last)
+		return m, nil
+	}
 	if k == "ctrl+c" {
 		if m.installing {
 			m.istream.kill()
 		}
 		return m, tea.Quit
 	}
+	if m.installing || m.busy {
+		return m, nil
+	}
 	if m.done || m.failed {
-		if k == "enter" || k == "q" || k == "esc" {
-			return m, tea.Quit
+		return m.endKey(k)
+	}
+	if k == "q" && !m.typing() {
+		return m, tea.Quit
+	}
+	if m.welcome {
+		switch {
+		case k == "s" || m.social && k == "esc":
+			m.social = !m.social
+		case k == "enter" && !m.social:
+			first := -1
+			for i, step := range m.flow {
+				if first < 0 && m.stepActive(step.key) {
+					first = i
+				}
+			}
+			m.enter(first)
 		}
 		return m, nil
 	}
-	if m.installing {
-		return m, nil
-	}
-	if m.busy {
-		return m, nil
-	}
-	if k == "q" {
-		switch m.current().key {
-		case "password", "hostname", "username", "timezone", "locale", "keyboard", "import-path", "import-host", "confirm":
-			// q is normal text while the user is typing into a field.
-		default:
-			return m, tea.Quit
-		}
-	}
+	m.page = 0
+	key := m.current().key
 	if k == "esc" {
 		m.err = nil
-
-		if m.current().key == "timezone" {
-			m.timezoneQuery = ""
-			m.timezoneCursor = 0
-			m.timezoneOffset = 0
+		if m.query != "" {
+			m.query, m.cursor = "", 0
+			return m, nil
 		}
-
 		m.back()
-		m.setChoiceCursor(m.current().key)
 		return m, nil
 	}
 
-	key := m.current().key
 	switch key {
 	case "network":
 		if !m.netChecked {
@@ -961,87 +990,90 @@ func (m isoModel) onKey(k string) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if k == "up" || k == "k" {
-			m.cursor = clamp(m.cursor-1, 0, 2)
-		} else if k == "down" || k == "j" {
-			m.cursor = clamp(m.cursor+1, 0, 2)
-		} else if k == "enter" {
-			switch m.cursor {
-			case 0:
-				m.busy = true
-				m.status = "Opening NetworkManager…"
+		cursor, picked := pickKey(k, networkChoices, m.cursor, nil)
+		m.cursor = cursor
+		if picked {
+			m.busy = networkChoices[cursor].key != "quit"
+			switch networkChoices[cursor].key {
+			case "setup":
 				return m, isoConfigureNetworkCmd()
-			case 1:
-				m.busy = true
-				m.status = "Rechecking network…"
+			case "retry":
 				return m, isoCheckNetworkCmd()
-			case 2:
+			default:
 				return m, tea.Quit
 			}
 		}
 		return m, nil
-	case "root", "boot":
-		return m.partitionKey(k)
+	case "keyboard", "locale", "timezone":
+		return m.listKey(key, k)
 	case "disk":
-		if len(m.disks) == 0 {
-			if k == "r" {
-				m.diskLoading = true
-				return m, isoLoadDisksCmd()
-			}
-			return m, nil
+		if k == "r" {
+			m.diskLoading = true
+			return m, isoLoadDisksCmd()
 		}
-		if k == "up" || k == "k" {
-			m.cursor = clamp(m.cursor-1, 0, len(m.disks)-1)
-		} else if k == "down" || k == "j" {
-			m.cursor = clamp(m.cursor+1, 0, len(m.disks)-1)
-		} else if k == "enter" || k == "tab" {
-			if m.picks["disk"] != m.selectedDisk() {
-				m.picks["partitioning"] = "wipe"
+		items, off := m.diskChoices()
+		cursor, picked := pickKey(k, items, m.cursor, off)
+		m.cursor = cursor
+		if picked {
+			disk := m.disks[cursor]
+			if m.picks["disk"] != disk.Path || m.inventory.Snapshot != disk.Inv.Snapshot {
+				delete(m.picks, "partitioning")
+				m.picks["disk"] = disk.Path
+				m.setInventory(disk.Inv)
 			}
-			m.picks["disk"] = m.selectedDisk()
 			m.next()
-			m.setChoiceCursor(m.current().key)
 		}
 		return m, nil
+	case "partitioning":
+		if k == "r" {
+			cmd := m.scanPartitions()
+			return m, cmd
+		}
+		items, off := m.storageChoices()
+		cursor, picked := pickKey(k, items, m.cursor, off)
+		m.cursor = cursor
+		if picked {
+			m.err = nil
+			m.picks["partitioning"], m.region = m.storageMode(items[cursor].key)
+			m.next()
+		}
+		return m, nil
+	case "root", "boot":
+		return m.partitionKey(k)
 	case "apps":
 		apps := optionalApps()
 		switch k {
 		case "up", "k":
-			m.appCursor = clamp(m.appCursor-1, 0, len(apps)-1)
+			m.cursor = max(0, m.cursor-1)
 		case "down", "j":
-			m.appCursor = clamp(m.appCursor+1, 0, len(apps)-1)
+			m.cursor = min(len(apps)-1, m.cursor+1)
 		case "space", " ":
-			m.keep[apps[m.appCursor].ID] = !m.keep[apps[m.appCursor].ID]
-		case "a":
+			m.keep[apps[m.cursor].ID] = !m.keep[apps[m.cursor].ID]
+		case "a", "n":
 			for _, app := range apps {
-				m.keep[app.ID] = true
-			}
-		case "n":
-			for _, app := range apps {
-				m.keep[app.ID] = false
+				m.keep[app.ID] = k == "a"
 			}
 		case "enter", "tab":
 			m.next()
-			m.setChoiceCursor(m.current().key)
 		}
-		m.fixAppScroll()
 		return m, nil
 	case "password":
-		if k == "tab" {
+		switch k {
+		case "tab", "up", "down":
 			m.passwordField = 1 - m.passwordField
 			return m, nil
-		}
-		if k == "enter" {
-			if m.passwordField == 0 {
-				m.passwordField = 1
-				return m, nil
-			}
+		case "enter":
 			if m.text["password"] == "" {
-				m.err = fmt.Errorf("password cannot be empty")
+				m.passwordField = 0
+				m.err = fmt.Errorf("choose a password")
 				return m, nil
 			}
-			if m.text["password"] != m.text["confirm"] {
-				m.err = fmt.Errorf("passwords do not match")
+			if m.passwordField == 0 {
+				m.passwordField, m.err = 1, nil
+				return m, nil
+			}
+			if m.text["password"] != m.text["repeat"] {
+				m.err = fmt.Errorf("the two passwords are different")
 				return m, nil
 			}
 			m.busy = true
@@ -1050,605 +1082,546 @@ func (m isoModel) onKey(k string) (tea.Model, tea.Cmd) {
 		}
 		field := "password"
 		if m.passwordField == 1 {
-			field = "confirm"
+			field = "repeat"
 		}
 		m.text[field] = appendInput(m.text[field], k)
 		return m, nil
-	case "timezone":
-		return m.onTimezoneKey(k)
-	case "hostname", "username", "locale", "keyboard", "import-path", "import-host":
+	case "hostname", "username", "import-path", "import-host":
 		if k == "enter" || k == "tab" {
-			if err := m.validateTextStep(key); err != nil {
-				m.err = err
-				return m, nil
+			if m.err = m.validateTextStep(key); m.err == nil {
+				m.next()
 			}
-			m.err = nil
-			m.next()
-			m.setChoiceCursor(m.current().key)
 			return m, nil
 		}
+		m.err = nil
 		m.text[key] = appendInput(m.text[key], k)
 		return m, nil
 	case "review":
-		if k == "enter" {
-			m.text["disk-confirm"] = ""
-			m.next()
+		switch k {
+		case "left", "right", "h", "l", "tab":
+			m.yes = !m.yes
+		case "y":
+			m.yes = true
+		case "n":
+			m.yes = false
+		case "up", "k":
+			m.page = max(0, m.page-1)
+		case "enter":
+			if !m.yes {
+				m.back()
+				return m, nil
+			}
+			if m.needsTyping() {
+				m.next()
+				return m, nil
+			}
+			cmd := m.startInstall()
+			return m, cmd
 		}
 		return m, nil
 	case "confirm":
 		if k == "enter" {
-			if m.opts.dryRun || (m.confirmationTarget() != "" && m.text["disk-confirm"] == m.confirmationTarget()) {
-				m.installing = true
-				m.installAt = 0
-				m.installLog = nil
-				m.failed = false
-				m.err = nil
-				return m, m.startInstall()
+			if target := m.confirmationTarget(); target == "" || m.text["typed"] != target {
+				m.err = fmt.Errorf("type %s exactly", target)
+				return m, nil
 			}
-			m.err = fmt.Errorf("confirmation must exactly match %s", m.confirmationTarget())
-			return m, nil
+			cmd := m.startInstall()
+			return m, cmd
 		}
-		m.text["disk-confirm"] = appendInput(m.text["disk-confirm"], k)
+		m.err = nil
+		m.text["typed"] = appendInput(m.text["typed"], k)
 		return m, nil
 	}
 
-	choices := isoChoices(key)
-	if len(choices) > 0 {
-		if k == "up" || k == "k" {
-			m.cursor = clamp(m.cursor-1, 0, len(choices)-1)
-		} else if k == "down" || k == "j" {
-			m.cursor = clamp(m.cursor+1, 0, len(choices)-1)
-		} else if k == "enter" || k == "tab" {
-			m.picks[key] = choices[m.cursor].key
-			m.next()
-			if key == "partitioning" && m.picks[key] == "manual" {
-				cmd := m.scanPartitions()
-				return m, cmd
+	items := isoChoices(key, m.offline)
+	cursor, picked := pickKey(k, items, m.cursor, nil)
+	m.cursor = cursor
+	if picked {
+		m.picks[key] = items[cursor].key
+		m.next()
+	}
+	return m, nil
+}
+
+var endChoices = []choice{
+	{"reboot", "Restart now", "recommended"},
+	{"poweroff", "Power off", ""},
+	{"shell", "Exit to a shell", "look around first"},
+}
+
+// untouched is true when the install stopped before its first disk write.
+func (m isoModel) untouched() bool { return m.installAt < 2 }
+
+func (m isoModel) endKey(k string) (tea.Model, tea.Cmd) {
+	if m.failed && m.untouched() && k == "r" {
+		m.failed, m.err = false, nil
+		m.gotoKey("review")
+		return m, nil
+	}
+	if k == "q" || k == "esc" {
+		return m, tea.Quit
+	}
+	if m.failed || m.opts.dryRun {
+		if k == "enter" {
+			return m, tea.Quit
+		}
+		return m, nil
+	}
+	cursor, picked := pickKey(k, endChoices, m.cursor, nil)
+	m.cursor = cursor
+	if picked {
+		m.after = endChoices[cursor].key
+		return m, tea.Quit
+	}
+	return m, nil
+}
+
+func (m isoModel) listItems(key string) []choice { return filterChoices(m.lists[key], m.query) }
+
+func (m isoModel) listKey(key, k string) (tea.Model, tea.Cmd) {
+	items := m.listItems(key)
+	switch k {
+	case "up":
+		m.cursor = max(0, m.cursor-1)
+	case "down":
+		m.cursor = min(max(0, len(items)-1), m.cursor+1)
+	case "enter", "tab":
+		// With no list to pick from, keep the default and go on.
+		if len(m.lists[key]) > 0 {
+			if len(items) == 0 {
+				m.err = fmt.Errorf("nothing matches %q", m.query)
+				return m, nil
 			}
-			m.setChoiceCursor(m.current().key)
+			m.text[key] = items[clamp(m.cursor, 0, len(items)-1)].key
+		}
+		m.err = nil
+		m.next()
+		if key == "keyboard" {
+			return m, isoApplyKeyboardCmd(m.text[key])
+		}
+	default:
+		if query := appendInput(m.query, k); query != m.query {
+			m.query, m.cursor, m.err = query, 0, nil
 		}
 	}
 	return m, nil
 }
 
 func humanBytes(n int64) string {
-	const gib = 1024 * 1024 * 1024
-	if n <= 0 {
-		return "0 GiB"
+	size, unit := float64(n)/(1<<20), "MiB"
+	if size >= 1024 {
+		size, unit = size/1024, "GiB"
 	}
-	return fmt.Sprintf("%.1f GiB", float64(n)/gib)
+	if size >= 1024 {
+		size, unit = size/1024, "TiB"
+	}
+	if size >= 10 || size == float64(int64(size)) {
+		return fmt.Sprintf("%.0f %s", size, unit)
+	}
+	return fmt.Sprintf("%.1f %s", size, unit)
 }
 
-func (m isoModel) networkBody() string {
+var networkChoices = []choice{
+	{"setup", "Connect to Wi-Fi", "opens the network menu"},
+	{"retry", "Try again", "for a cable you just plugged in"},
+	{"quit", "Quit the installer", ""},
+}
+
+func (m isoModel) networkBody(w int) string {
 	if !m.netChecked || m.busy {
-		return fg(cSub, "Waiting for network; automatically retrying for up to 30 seconds…")
+		return fg(cBrand, m.spin()) + fg(cSub, "  Checking the connection. This can take 30 seconds.")
 	}
 	if m.netOnline {
-		return bold(cGreen, checkGlyph()+"  Connected") + "\n\n" + fg(cSub, "The Nix cache is reachable over HTTPS. Press Enter to continue.")
+		return bold(cGreen, gCheck+"  Connected") + "\n\n" + fg(cSub, "Press Enter to continue.")
 	}
-	items := []string{"Configure network", "Retry connection", "Quit installer"}
-	var b strings.Builder
-	b.WriteString(bold(cRed, "Cannot reach Nix cache over HTTPS") + "\n\n")
-	for i, item := range items {
-		prefix := "  "
-		if i == m.cursor {
-			prefix = bold(cBrand, "▌ ")
-		}
-		b.WriteString(prefix + fg(cText, item) + "\n")
-	}
-	b.WriteString("\n" + fg(cSub, "Network setup opens NetworkManager's nmtui and returns here automatically."))
-	return b.String()
+	return bold(cYell, gWarn+" The NixOS cache cannot be reached.") + "\n\n" +
+		pickList(networkChoices, m.cursor, 3, w, nil)
 }
 
-func (m isoModel) diskBody() string {
+func (m isoModel) diskChoices() ([]choice, map[string]string) {
+	var items []choice
+	off := map[string]string{}
+	for _, disk := range m.disks {
+		name := strings.TrimPrefix(disk.Path, "/dev/")
+		if disk.Model != "" {
+			name += "  " + disk.Model
+		}
+		holds, _, _ := strings.Cut(disk.Inv.summary(), " · ")
+		detail := humanBytes(disk.Size) + " · " + holds
+		if disk.Err != nil {
+			detail = humanBytes(disk.Size) + " · not available"
+			off[disk.Path] = disk.Err.Error()
+		}
+		items = append(items, choice{disk.Path, name, detail})
+	}
+	return items, off
+}
+
+func (m isoModel) diskBody(w int) string {
 	if m.diskLoading {
-		return fg(cSub, "Scanning writable disks …")
+		return fg(cBrand, m.spin()) + fg(cSub, "  Looking at your disks")
 	}
 	if len(m.disks) == 0 {
-		return bold(cRed, "No eligible writable disks found") + "\n\n" + fg(cSub, fmt.Sprintf("Ryoku hides the live installer disk and disks smaller than %d GiB. Press R to rescan.", minISODiskGiB))
+		return bold(cYell, gWarn+" No disk can be used.") + "\n\n" +
+			wrap(cSub, fmt.Sprintf("Ryoku needs %d GiB. The USB you started from is hidden. If your disk is missing, look for a RAID, RST or VMD setting in the firmware and switch it to AHCI.", minISODiskGiB), w)
 	}
-	var b strings.Builder
-	for i, disk := range m.disks {
-		prefix := "  "
-		name := fg(cText, disk.Path)
-		if i == m.cursor {
-			prefix = bold(cBrand, "▌ ")
-			name = bold(cText, disk.Path)
+	items, off := m.diskChoices()
+	cursor := clamp(m.cursor, 0, len(items)-1)
+	body := pickList(items, cursor, 6, w, off)
+	if disk := m.disks[cursor]; disk.Inv.known() && disk.Inv.populated() {
+		preview := m
+		preview.inventory = disk.Inv
+		body += "\n\n" + fg(cSub, "On this disk now: "+disk.Inv.summary()) + "\n" + preview.diskMap("", freeRegion{}, w)
+	}
+	return body
+}
+
+func (m isoModel) passwordPin() string {
+	line := func(label, field string, active bool) string {
+		name := fg(cSub, padTo(label, 10))
+		if !active {
+			return name + fg(cSub, "  "+strings.Repeat(gHide, len([]rune(m.text[field]))))
 		}
-		model := disk.Model
-		if model == "" {
-			model = "Unknown disk"
-		}
-		b.WriteString(prefix + name + "  " + fg(cSub, humanBytes(disk.Size)+" · "+model) + "\n")
+		return name + inputBox(m.text[field], "", true)
 	}
-	b.WriteString("\n" + bold(cYell, "Next, choose Wipe entire disk or Manual partitioning."))
-	return b.String()
+	return line("Password", "password", m.passwordField == 0) + "\n" + line("Repeat", "repeat", m.passwordField == 1)
 }
 
-func masked(s string) string {
-	if s == "" {
-		return ""
+func (m isoModel) listBody(key string, w int) string {
+	if err := m.listErrs[key]; err != nil {
+		return wrap(cYell, "The list could not be loaded: "+err.Error(), w) + "\n\n" + row("Default", m.text[key], w)
 	}
-	return strings.Repeat("•", len([]rune(s)))
+	if len(m.lists[key]) == 0 {
+		return fg(cSub, "Loading"+gMore)
+	}
+	return inputBox(m.query, "type to search", false) + "\n\n" +
+		pickList(m.listItems(key), m.cursor, listRows(m.h)-1, w, nil)
 }
 
-func inputLine(label, value string, active, secret bool) string {
-	shown := value
-	if secret {
-		shown = masked(value)
-	}
-	cursor := "  "
-	if active {
-		cursor = bold(cBrand, "▌ ")
-	}
-	return cursor + fg(cSub, fmt.Sprintf("%-12s", label)) + fg(cText, shown) + fg(cDim, "_")
-}
-
-func (m isoModel) passwordBody() string {
-	return inputLine("* Password", m.text["password"], m.passwordField == 0, true) + "\n\n" +
-		inputLine("* Confirm", m.text["confirm"], m.passwordField == 1, true) + "\n\n" +
-		fg(cSub, "Tab switches fields. Enter on Confirm hashes the password with yescrypt.")
-}
-
-func (m isoModel) textBody(key string) string {
-	label := m.current().title
-	if key == "import-host" {
-		label = "Host"
-	}
-	return inputLine(label, m.text[key], true, false)
-}
-
-func (m isoModel) filteredTimezones() []string {
-	return filterTimezones(m.timezones, m.timezoneQuery)
-}
-
-func (m isoModel) timezoneVisibleCount() int {
-	switch {
-	case m.h > 40:
-		return 12
-	case m.h > 32:
-		return 9
-	default:
-		return 6
-	}
-}
-
-func (m *isoModel) fixTimezoneScroll() {
-	matches := m.filteredTimezones()
-
-	if len(matches) == 0 {
-		m.timezoneCursor = 0
-		m.timezoneOffset = 0
-		return
-	}
-
-	visible := m.timezoneVisibleCount()
-	m.timezoneCursor = clamp(m.timezoneCursor, 0, len(matches)-1)
-
-	if m.timezoneCursor < m.timezoneOffset {
-		m.timezoneOffset = m.timezoneCursor
-	}
-
-	if m.timezoneCursor >= m.timezoneOffset+visible {
-		m.timezoneOffset = m.timezoneCursor - visible + 1
-	}
-
-	maxOffset := len(matches) - visible
-	if maxOffset < 0 {
-		maxOffset = 0
-	}
-
-	m.timezoneOffset = clamp(m.timezoneOffset, 0, maxOffset)
-}
-
-func (m isoModel) onTimezoneKey(k string) (tea.Model, tea.Cmd) {
-	matches := m.filteredTimezones()
-
-	switch k {
-	case "up":
-		if len(matches) > 0 {
-			m.timezoneCursor = clamp(
-				m.timezoneCursor-1,
-				0,
-				len(matches)-1,
-			)
-		}
-
-	case "down":
-		if len(matches) > 0 {
-			m.timezoneCursor = clamp(
-				m.timezoneCursor+1,
-				0,
-				len(matches)-1,
-			)
-		}
-
-	case "enter", "tab":
-		if len(matches) == 0 {
-			m.err = fmt.Errorf(
-				"no timezones match %q",
-				m.timezoneQuery,
-			)
-			return m, nil
-		}
-
-		m.text["timezone"] = matches[m.timezoneCursor]
-		m.timezoneQuery = ""
-		m.timezoneCursor = 0
-		m.timezoneOffset = 0
-		m.err = nil
-
-		m.next()
-		m.setChoiceCursor(m.current().key)
-
-		return m, nil
-
-	case "backspace":
-		m.timezoneQuery = appendInput(m.timezoneQuery, k)
-		m.timezoneCursor = 0
-		m.timezoneOffset = 0
-		m.err = nil
-
-	default:
-		if value, ok := inputKey(k); ok {
-			m.timezoneQuery += value
-			m.timezoneCursor = 0
-			m.timezoneOffset = 0
-			m.err = nil
+func label(choices []choice, key string) string {
+	for _, c := range choices {
+		if c.key == key {
+			return c.label
 		}
 	}
-
-	m.fixTimezoneScroll()
-
-	return m, nil
+	return key
 }
 
-func (m isoModel) timezoneBody() string {
-	if m.timezoneLoadErr != nil {
-		return bold(cRed, "Could not load timezone database") +
-			"\n\n" + fg(cSub, m.timezoneLoadErr.Error()) +
-			"\n\n" + fg(cSub, "Check RYOKU_ZONEINFO_DIR and rebuild the installer.")
+func (m isoModel) reviewBody(w int) string {
+	pick := func(key string) string { return label(isoChoices(key, m.offline), m.picks[key]) }
+	disk := m.picks["disk"]
+	for _, d := range m.disks {
+		if d.Path == disk && d.Model != "" {
+			disk += " · " + d.Model
+		}
 	}
-
-	if len(m.timezones) == 0 {
-		return fg(cSub, "Loading timezone database…")
+	lines := []string{m.storageNotice(w), ""}
+	if m.inventory.known() && m.inventory.populated() {
+		lines = append(lines, m.diskMap(m.picks["partitioning"], m.region, w), "")
 	}
-
-	matches := m.filteredTimezones()
-
-	var b strings.Builder
-
-	b.WriteString(inputLine(
-		"Search",
-		m.timezoneQuery,
-		true,
-		false,
-	) + "\n")
-
-	b.WriteString(
-		fg(cSub, fmt.Sprintf("%d matching timezones", len(matches))) +
-			"\n\n",
+	lines = append(lines,
+		row("Disk", disk, w),
+		row("Filesystem", m.picks["filesystem"], w),
+		row("Computer", strings.TrimSpace(m.text["hostname"]), w),
+		row("Account", strings.TrimSpace(m.text["username"]), w),
+		row("Timezone", m.text["timezone"], w),
+		row("Language", m.text["locale"], w),
+		row("Keyboard", m.text["keyboard"], w),
+		row("Kernel", pick("kernel"), w),
+		row("Desktop", pick("compositor"), w),
+		row("Browser", pick("browser"), w),
+		row("Shell", pick("shell"), w),
 	)
-
-	if len(matches) == 0 {
-		b.WriteString(bold(cYell, "No matching timezones found."))
+	if m.offline {
+		lines = append(lines, "", wrap(cSub, "Offline installs start in English with a US keyboard. Change both in /etc/nixos/install-values.nix, then run rebuild once online.", w))
 	} else {
-		visible := m.timezoneVisibleCount()
-
-		start := clamp(
-			m.timezoneOffset,
-			0,
-			max(0, len(matches)-visible),
-		)
-
-		end := clamp(start+visible, 0, len(matches))
-
-		for i := start; i < end; i++ {
-			prefix := "  "
-			name := fg(cText, matches[i])
-
-			if i == m.timezoneCursor {
-				prefix = bold(cBrand, "▌ ")
-				name = bold(cText, matches[i])
-			}
-
-			b.WriteString(prefix + name + "\n")
-		}
-	}
-
-	b.WriteString(
-		"\n" + fg(cSub, "Current selection: ") +
-			bold(cText, m.text["timezone"]),
-	)
-
-	return b.String()
-}
-
-func (m isoModel) reviewBody() string {
-	row := func(k, v string) string { return fg(cSub, fmt.Sprintf("%-13s", k)) + fg(cText, v) }
-	apps := m.selectedApps()
-	notice := bold(cRed, "ALL DATA ON "+m.picks["disk"]+" WILL BE ERASED.")
-	if m.picks["partitioning"] == "manual" {
-		notice = m.manualWarning()
-	}
-	if m.opts.dryRun {
-		notice = bold(cYell, "Dry run   The disk and its files are preserved.")
-	}
-	lines := []string{notice, "",
-		row("Disk", m.picks["disk"]),
-		row("Filesystem", m.picks["filesystem"]),
-		row("Hostname", strings.TrimSpace(m.text["hostname"])),
-		row("Username", strings.TrimSpace(m.text["username"])),
-		row("Timezone", strings.TrimSpace(m.text["timezone"])),
-		row("Locale", strings.TrimSpace(m.text["locale"])),
-		row("Keyboard", strings.TrimSpace(m.text["keyboard"])),
-		row("Kernel", m.picks["kernel"]),
-		row("Window mgr", m.picks["compositor"]),
-		row("Browser", m.picks["browser"]),
-		row("Shell", m.picks["shell"]),
-		row("Apps", fmt.Sprintf("%d selected", len(apps))),
-		row("Config", m.picks["configuration"]),
+		lines = append(lines, row("Apps", fmt.Sprintf("%d of %d optional", len(m.selectedApps()), len(optionalApps())), w))
 	}
 	if m.picks["configuration"] == "import" {
 		host := strings.TrimSpace(m.text["import-host"])
 		if host == "" {
-			host = "auto-detect single host"
+			host = "the only one"
 		}
-		lines = append(lines,
-			row("Import", strings.TrimSpace(m.text["import-path"])),
-			row("Import host", host), "",
-			bold(cYell, "ADVANCED IMPORT: the imported flake owns users, kernel, desktop modules and system policy."),
-			fg(cSub, "Ryoku only adds its flake input. The installer replaces root hardware-configuration.nix for this machine."),
-			fg(cSub, "Earlier profile choices are shown for transparency but are not injected into the imported configuration."),
-		)
+		lines = append(lines, row("Flake", strings.TrimSpace(m.text["import-path"]), w), row("Host", host, w), "",
+			wrap(cYell, "Your flake decides users, kernel and desktop. Ryoku only adds its input and replaces hardware-configuration.nix. The account, kernel and app choices above are not used.", w))
 	}
 	return strings.Join(lines, "\n")
 }
 
-func (m isoModel) confirmBody() string {
-	if m.opts.dryRun {
-		return bold(cGreen, "Dry run confirmation") + "\n\n" + fg(cSub, "Press Enter to validate the complete backend plan. No disk will be touched.")
+func (m isoModel) confirmBody(w int) string {
+	body := m.storageNotice(w) + "\n\n"
+	if m.inventory.known() {
+		body += m.diskMap(m.picks["partitioning"], m.region, w) + "\n\n"
 	}
-	warning := bold(cRed, "ALL DATA ON "+m.picks["disk"]+" WILL BE ERASED.")
-	if m.picks["partitioning"] == "manual" {
-		warning = m.manualWarning()
-	}
-	return warning + "\n\n" +
-		fg(cText, "Type exactly: ") + bold(cYell, m.confirmationTarget()) + "\n\n" +
-		inputLine("Confirm", m.text["disk-confirm"], true, false) + "\n\n" +
-		fg(cSub, "Press Esc to review your choices before starting.")
+	return body + fg(cText, "This cannot be undone. To start, type ") + bold(cYell, m.confirmationTarget())
 }
 
 func isoInstallSteps() []string {
-	return []string{"Resolve flake inputs", "Validate target config", "Partition disk", "Create filesystems", "Write configuration", "Install NixOS", "Finalize"}
+	return []string{"Look up packages", "Check the configuration", "Prepare the disk", "Create filesystems", "Write the configuration", "Install Ryoku", "Finish up"}
 }
 
 func (m isoModel) installSteps() []string {
 	steps := isoInstallSteps()
 	if m.offline {
-		steps[0], steps[1] = "Read bundled profile", "Verify offline system"
-	}
-	if m.picks["partitioning"] == "manual" {
-		steps[2] = "Use selected partitions"
+		steps[0], steps[1] = "Read the USB", "Check the files on the USB"
 	}
 	return steps
 }
 
+// progress follows the stages. Installing is most of the time, so that stage
+// counts the packages the plan announced.
+func (m isoModel) progress() float64 {
+	starts := []float64{0, 0.04, 0.12, 0.14, 0.16, 0.18, 0.97, 1}
+	at := clamp(m.installAt, 0, len(starts)-2)
+	part := 0.0
+	if at == 5 && m.total > 0 {
+		part = min(1, float64(m.built)/float64(m.total))
+	}
+	return starts[at] + (starts[at+1]-starts[at])*part
+}
+
 func (m isoModel) installScreen() (string, int) {
-	// Keep the actions close to the output even on a tall framebuffer.
-	w, h := panelWidth(m.w), min(m.h, 32)
+	w := innerWidth(m.w, false, true)
 	steps := m.installSteps()
 	at := clamp(m.installAt, 0, len(steps)-1)
-	status := fmt.Sprintf("Stage %d / %d", at+1, len(steps))
-	heading := bold(cBrand, steps[at]) + "\n" + progressBar(at, len(steps), w)
+	title := "Installing Ryoku"
 	if m.opts.dryRun {
-		status = "Preview"
-		heading = bold(cBrand, "Preview configuration")
+		title = "Dry run. Nothing is written"
 	}
-	heading += "\n\n" + bold(cText, "Live output")
-	location := sty().Width(w).Foreground(cSub).Render(logLocation(m.installLogPath, m.logNotice))
-	// Reserve the frame, headings, and a blank line before the full log path.
-	rows := max(1, h-6-lipgloss.Height(heading)-1-lipgloss.Height(location))
-	log := m.installLog[max(0, len(m.installLog)-rows):]
-	lines := make([]string, 0, len(log))
-	for _, line := range log {
-		line = ansi.Truncate(strings.ReplaceAll(line, "\t", "    "), w, "...")
-		if len(line) >= 10 && line[2] == ':' && line[5] == ':' && line[8:10] == "  " {
-			line = fg(cDim, line[:10]) + fg(cText, line[10:])
-		} else {
-			line = fg(cText, line)
+	body := bar(m.shown, clamp(w-16, 20, 70)) + fg(cSub, fmt.Sprintf(" %3.0f%%", m.shown*100))
+	if !m.started.IsZero() {
+		elapsed := time.Since(m.started).Round(time.Second)
+		body += fg(cDim, fmt.Sprintf("  %d:%02d", int(elapsed.Minutes()), int(elapsed.Seconds())%60))
+	}
+	body += "\n"
+	if m.h >= 30 {
+		body += "\n"
+	}
+	for i, name := range steps {
+		if m.h < 24 && i != at {
+			continue // only room for the current step
 		}
-		lines = append(lines, line)
-	}
-	output := sty().Height(rows).Render(strings.Join(lines, "\n"))
-	body := heading + "\n" + output + "\n\n" + location
-	panel, pages := installerScreen(m.w, h, m.page, "Live ISO", status, body, m.footer(), "")
-	return lipgloss.Place(m.w, m.h, lipgloss.Center, lipgloss.Center, panel), pages
-}
-
-func (m isoModel) failedBody() string {
-	var b strings.Builder
-	b.WriteString(bold(cRed, "Ryoku installation failed") + "\n\n")
-	b.WriteString(fg(cText, fmt.Sprint(m.err)) + "\n\n")
-	steps := m.installSteps()
-	if m.installAt >= 0 && m.installAt < len(steps) {
-		b.WriteString(fg(cSub, "Last stage: ") + fg(cText, steps[m.installAt]) + "\n")
-	}
-	if m.installLogPath != "" {
-		b.WriteString(fg(cText, logLocation(m.installLogPath, m.logNotice)) + "\n")
-	}
-	b.WriteString("\n" + bold(cYell, "Do not confirm the disk again. The target may already be partitioned.") + "\n")
-	b.WriteString(fg(cSub, "Leave the installer to inspect the log and recover from the live environment.") + "\n")
-	if len(m.errorTail) > 0 {
-		b.WriteString("\n" + bold(cText, "Last stderr output") + "\n" + strings.Join(m.errorTail, "\n"))
-		return strings.TrimRight(b.String(), "\n")
-	}
-	if len(m.installLog) > 0 {
-		b.WriteString("\n" + bold(cText, "Last output") + "\n")
-		log := m.installLog
-		if len(log) > 10 {
-			log = log[len(log)-10:]
-		}
-		for _, line := range log {
-			if len([]rune(line)) > 110 {
-				line = string([]rune(line)[:110]) + "…"
+		switch {
+		case i < at:
+			body += fg(cGreen, gCheck+" ") + fg(cSub, name) + "\n"
+		case i == at:
+			body += fg(cBrand, m.spin()+" ") + fg(cText, name)
+			if i == 5 && m.total > 0 {
+				body += fg(cDim, fmt.Sprintf("  %d of %d packages", min(m.built, m.total), m.total))
 			}
-			b.WriteString(fg(cSub, line) + "\n")
+			body += "\n"
+		default:
+			body += fg(cDim, gPend+" "+name) + "\n"
 		}
 	}
-	return strings.TrimRight(b.String(), "\n")
+	body += fg(cDim, strings.Repeat(border().Top, w)) + "\n"
+	rows := clamp(m.h-24, 4, 16)
+	if m.h < 30 {
+		rows = clamp(m.h-19, 3, 8)
+	}
+	tail := m.installLog[max(0, len(m.installLog)-rows):]
+	for i := range rows {
+		if i < len(tail) {
+			body += fg(cDim, truncW(strings.ReplaceAll(tail[i], "\t", "    "), w))
+		}
+		body += "\n"
+	}
+	pin := ""
+	if m.installLogPath != "" {
+		pin = fg(cDim, truncW("log  "+m.installLogPath, w))
+	}
+	return screen{w: m.w, h: m.h, phase: m.phase(), tag: m.tag(), title: title, body: strings.TrimSuffix(body, "\n"), pin: pin,
+		wide: true, edge: cBrand, foot: keyHint("ctrl+c", "stop the installation")}.render()
 }
 
-func (m isoModel) wizardBody() string {
+func (m isoModel) failedScreen() (string, int) {
+	w := clamp(m.w-10, 40, 90)
+	steps := m.installSteps()
+	advice := "The disk was already being changed. Save the log before you try again. Restart the PC to run the installer from the beginning."
+	foot := keys(keyHint("enter", "exit to a shell"))
+	if m.untouched() {
+		advice = "Nothing was written to your disk."
+		foot = keys(keyHint("r", "back to review"), keyHint("enter", "exit to a shell"))
+	} else if m.picks["partitioning"] == "alongside" {
+		advice = "Ryoku only used the free space. Your other partitions were not formatted. To retry, start the installer again and choose the new Ryoku partitions yourself."
+	}
+	reason := fmt.Sprint(m.err)
+	if len(m.errorTail) > 0 {
+		if _, message, ok := strings.Cut(m.errorTail[len(m.errorTail)-1], "ryoku-install: "); ok {
+			reason = message
+		}
+	}
+	card := bold(cRed, gBad+"  Installation failed") + "\n\n" +
+		row("Step", steps[clamp(m.installAt, 0, len(steps)-1)], w) + "\n" +
+		wrap(cText, reason, w) + "\n\n" +
+		wrap(cSub, logLocation(m.installLogPath, m.logNotice), w) + "\n\n" +
+		wrap(cYell, advice, w)
+	tail := m.errorTail
+	if len(tail) == 0 {
+		tail = m.installLog
+	}
+	if tail = tail[max(0, len(tail)-6):]; len(tail) > 0 {
+		card += "\n"
+		for _, line := range tail {
+			card += "\n" + wrap(cDim, line, w)
+		}
+	}
+	block := sty().Border(border()).BorderForeground(cRed).Padding(1, 3).Render(card)
+	if code := qrCode(supportURL); m.h-lipgloss.Height(block) > lipgloss.Height(code)+12 {
+		block = lipgloss.JoinVertical(lipgloss.Center, block, "", code)
+	}
+	block = lipgloss.JoinVertical(lipgloss.Center, block, "", fg(cSub, "Help: "+supportURL))
+	return screen{w: m.w, h: m.h, page: m.page, phase: m.phase(), tag: m.tag(), body: block, plain: true, foot: foot}.render()
+}
+
+func (m isoModel) doneScreen() (string, int) {
+	w := clamp(m.w-10, 40, 64)
+	if m.opts.dryRun {
+		card := bold(cGreen, gCheck+"  Dry run complete") + "\n\n" + fg(cText, "Nothing was installed.") + "\n\n" +
+			wrap(cSub, logLocation(m.installLogPath, m.logNotice), w)
+		return screen{w: m.w, h: m.h, phase: m.phase(), tag: m.tag(), plain: true, foot: keyHint("enter", "exit"),
+			body: sty().Border(borderDouble()).BorderForeground(cGreen).Padding(1, 3).Render(card)}.render()
+	}
+	card := bold(cGreen, gCheck+"  Ryoku is installed") + "\n\n" +
+		fg(cText, strings.TrimSpace(m.text["hostname"])+" · "+strings.TrimSpace(m.text["username"])+" · "+label(compositorChoices, m.picks["compositor"])) + "\n\n" +
+		wrap(cSub, "Remove the USB when the PC restarts. Your configuration lives in /etc/nixos.", w)
+	for _, note := range m.notes {
+		card += "\n\n" + wrap(cYell, note, w)
+	}
+	block := lipgloss.JoinVertical(lipgloss.Center,
+		sty().Border(borderDouble()).BorderForeground(cGreen).Padding(1, 3).Render(card), "",
+		sty().Width(44).Render(pickList(endChoices, m.cursor, 3, 44, nil)))
+	return screen{w: m.w, h: m.h, page: m.page, phase: m.phase(), tag: m.tag(), body: block, plain: true,
+		foot: keys(keyHint(gMove, "choose"), keyHint("enter", "confirm"))}.render()
+}
+
+func (m isoModel) wizardBody(w int) (body, pin string) {
 	step := m.current()
-	var body string
+	if step.desc != "" {
+		body = wrap(cSub, step.desc, w) + "\n\n"
+	}
 	switch step.key {
 	case "network":
-		body = m.networkBody()
+		body += m.networkBody(w)
 	case "disk":
-		body = m.diskBody()
+		body += m.diskBody(w)
+	case "partitioning":
+		body += m.storageBody(w)
 	case "root", "boot":
-		body = m.partitionBody(step.key)
-	case "password":
-		body = m.passwordBody()
+		body += m.partitionBody(step.key, w)
+	case "keyboard", "locale", "timezone":
+		body += m.listBody(step.key, w)
 	case "apps":
-		body = appList(m.h, m.appCursor, m.appOffset, m.keep)
-	case "timezone":
-		body = m.timezoneBody()
-	case "hostname", "username", "locale", "keyboard", "import-path", "import-host":
-		body = m.textBody(step.key)
+		body += appList(m.h, w, m.cursor, m.keep)
+	case "password":
+		pin = m.passwordPin()
+		if m.keyboardErr != nil {
+			body += wrap(cYell, gWarn+" This console could not switch to your layout. Its keys are still US, so choose a password that types the same on both.", w)
+		}
+	case "hostname", "username", "import-path", "import-host":
+		pin = inputBox(m.text[step.key], "", false)
 	case "review":
-		body = m.reviewBody()
+		body += m.reviewBody(w)
+		pin = fg(cText, "Install with these choices?") + "\n" + yesNo(m.yes)
 	case "confirm":
-		body = m.confirmBody()
+		body += m.confirmBody(w)
+		pin = inputBox(m.text["typed"], m.confirmationTarget(), false)
 	default:
-		body = choiceList(isoChoices(step.key), m.cursor)
+		body += pickList(isoChoices(step.key, m.offline), m.cursor, 9, w, nil)
 	}
-	content := bold(cBrand, step.title) + "\n" + fg(cSub, step.desc) + "\n\n" + body
 	if m.err != nil {
-		content += "\n\n" + bold(cRed, "! "+m.err.Error())
+		pin = strings.TrimPrefix(pin+"\n"+wrap(cRed, gWarn+" "+m.err.Error(), w), "\n")
 	}
-	return content
+	return strings.TrimRight(body, "\n"), pin
 }
 
 func (m isoModel) footer() string {
-	if m.installing {
-		return keyHint("ctrl+c", "abort installation")
-	}
-	if m.done {
-		return keyHint("enter", "close")
-	}
-	if m.failed {
-		return keyHint("enter", "exit to live shell")
-	}
-	key := m.current().key
-	switch key {
+	move, enter, back := keyHint(gMove, "move"), keyHint("enter", "select"), keyHint("esc", "back")
+	switch m.current().key {
 	case "root", "boot":
-		return keyHint("↑↓", "move") + "   " + keyHint("enter", "select") + "   " + keyHint("r", "rescan") + "   " + keyHint("esc", "back")
+		return keys(move, enter, keyHint("e", "edit in cfdisk"), keyHint("r", "rescan"), back)
+	case "disk", "partitioning":
+		return keys(move, enter, keyHint("r", "rescan"), back)
 	case "network":
 		if m.netOnline {
-			return keyHint("enter", "continue") + fg(cDim, "  ·  ") + keyHint("q", "quit")
+			return keys(keyHint("enter", "continue"), back)
 		}
-		return keyHint("↑↓", "move") + fg(cDim, "  ·  ") + keyHint("enter", "select")
+	case "keyboard", "locale", "timezone":
+		return keys(keyHint("type", "search"), move, enter, back)
 	case "apps":
-		return keyHint("↑↓", "move") + fg(cDim, "  ·  ") + keyHint("space", "toggle") + fg(cDim, "  ·  ") + keyHint("a/n", "all/none") + fg(cDim, "  ·  ") + keyHint("enter", "next")
+		return keys(move, keyHint("space", "keep/remove"), keyHint("a/n", "all/none"), keyHint("enter", "continue"), back)
 	case "password":
-		return keyHint("tab", "switch field") + fg(cDim, "  ·  ") + keyHint("enter", "continue") + fg(cDim, "  ·  ") + keyHint("esc", "back")
-	case "timezone":
-		return keyHint("type", "search") +
-			fg(cDim, "  ·  ") +
-			keyHint("↑↓", "browse") +
-			fg(cDim, "  ·  ") +
-			keyHint("enter", "select") +
-			fg(cDim, "  ·  ") +
-			keyHint("esc", "back")
-	case "hostname", "username", "locale", "keyboard", "import-path", "import-host", "confirm":
-		return keyHint("enter", "continue") + fg(cDim, "  ·  ") + keyHint("backspace", "edit") + fg(cDim, "  ·  ") + keyHint("esc", "back")
+		return keys(keyHint("tab", "other field"), keyHint("enter", "continue"), back)
+	case "hostname", "username", "import-path", "import-host":
+		return keys(keyHint("enter", "continue"), back)
+	case "confirm":
+		return keys(keyHint("enter", "start"), back)
 	case "review":
-		return keyHint("enter", "final confirmation") + fg(cDim, "  ·  ") + keyHint("esc", "back")
-	default:
-		return keyHint("↑↓", "move") + fg(cDim, "  ·  ") + keyHint("enter", "select") + fg(cDim, "  ·  ") + keyHint("esc", "back")
+		return keys(keyHint(gSides, "choose"), keyHint("enter", "confirm"), back)
 	}
+	return keys(move, enter, back, keyHint("q", "quit"))
+}
+
+func (m isoModel) tag() string {
+	var parts []string
+	if m.offline {
+		parts = append(parts, "Offline installer")
+	}
+	if m.opts.dryRun {
+		parts = append(parts, "Dry run")
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (m isoModel) railSteps() (steps []railStep, at int) {
+	for i, step := range m.flow {
+		if !m.stepActive(step.key) {
+			continue
+		}
+		value := m.text[step.key]
+		if value == "" {
+			value = m.picks[step.key]
+		}
+		if word := map[string]string{"alongside": "shared", "wipe": "erase"}[value]; word != "" {
+			value = word
+		}
+		steps = append(steps, railStep{step.short, strings.TrimPrefix(value, "/dev/")})
+		if i <= m.idx {
+			at = len(steps)
+		}
+	}
+	return steps, at
 }
 
 func (m isoModel) render() string {
-	screen, _ := m.layout()
-	return screen
+	content, _ := m.layout()
+	return content
 }
 
 func (m isoModel) layout() (string, int) {
-	if m.w == 0 {
+	switch {
+	case m.w == 0:
 		return "", 0
-	}
-	if m.w < 76 || m.h < 24 {
-		return lipgloss.Place(m.w, m.h, lipgloss.Center, lipgloss.Center, bold(cYell, "Terminal too small")+"\n"+fg(cSub, "Ryoku needs at least 76 × 24.")), 0
-	}
-	var body string
-	if m.installing {
+	case m.intro < 1:
+		return m.introScreen(m.w, m.h), 0
+	case m.installing:
 		return m.installScreen()
-	} else if m.failed {
-		body = m.failedBody()
-	} else if m.done {
-		title := "Ryoku is installed"
-		if m.opts.dryRun {
-			title = "Dry run complete"
-		}
-		body = lipgloss.JoinVertical(lipgloss.Center, logoBlock(true), "", bold(cGreen, checkGlyph()+"  "+title), "", fg(cSub, logLocation(m.installLogPath, m.logNotice)))
-	} else {
-		body = m.wizardBody()
-	}
-	rail := ""
-	status := "Installation"
-	if !m.failed && !m.done {
-		section := 0
-		switch m.current().key {
-		case "username", "hostname", "password", "timezone":
-			section = 1
-		case "kernel", "compositor", "browser", "shell", "apps":
-			section = 2
-		case "configuration", "import-path", "import-host":
-			section = 3
-		case "review", "confirm":
-			section = 4
-		}
-		rail = sectionRail([]string{"Network & storage", "Account & region", "Desktop & software", "Configuration", "Review & install"}, section)
-		var current, total int
+	case m.failed:
+		return m.failedScreen()
+	case m.done:
+		return m.doneScreen()
+	case m.welcome:
+		lines := []string{"This installer puts Ryoku on NixOS on your PC. It can go next to Windows or take a whole disk.",
+			"Nothing is written until you confirm on the review screen."}
 		if m.offline {
-			offlineSection := 0
-			switch m.current().key {
-			case "username", "hostname", "password":
-				offlineSection = 1
-			case "compositor":
-				offlineSection = 2
-			case "review", "confirm":
-				offlineSection = 3
-			}
-			rail = sectionRail([]string{"Disk", "Account", "Desktop", "Review & install"}, offlineSection)
+			lines[1] = "Everything it needs is on this USB. " + lines[1]
 		}
-		for i, step := range m.flow {
-			if (step.key == "import-path" || step.key == "import-host") && m.picks["configuration"] != "import" {
-				continue
-			}
-			if (step.key == "root" || step.key == "boot") && m.picks["partitioning"] != "manual" {
-				continue
-			}
-			if (step.key == "disk" || step.key == "partitioning") && m.opts.dryRun && m.syntheticDisk {
-				continue
-			}
-			total++
-			if i <= m.idx {
-				current++
-			}
-		}
-		status = fmt.Sprintf("Step %d / %d", current, total)
+		return welcomeScreen(m.w, m.h, m.page, m.clock, m.tag(), "Thank you for installing Ryoku", lines, "", m.social)
 	}
-	if m.offline {
-		status = "Offline   " + status
-	}
-	if m.opts.dryRun {
-		status = "Preview   " + status
-	}
-	return installerScreen(m.w, m.h, m.page, "Live ISO", status, body, m.footer(), rail)
+	steps, at := m.railSteps()
+	body, pin := m.wizardBody(innerWidth(m.w, true, false))
+	return screen{w: m.w, h: m.h, page: m.page, phase: m.phase(), tag: m.tag(), at: at, total: len(steps), rail: steps,
+		title: m.current().title, body: body, pin: pin, foot: m.footer()}.render()
 }
 
 func (m isoModel) View() tea.View { return installerView(m.render()) }

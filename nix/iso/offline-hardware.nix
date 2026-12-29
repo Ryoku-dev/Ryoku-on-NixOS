@@ -22,6 +22,9 @@
     fsType = "vfat";
     options = [ "umask=0077" ];
   };
+  # The installer links /etc/localtime to the zone chosen there. The first
+  # rebuild takes over with the value it wrote to install-values.nix.
+  time.timeZone = lib.mkForce null;
   hardware.enableRedistributableFirmware = true;
   hardware.graphics.enable32Bit = lib.mkForce false;
 

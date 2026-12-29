@@ -466,6 +466,11 @@ exit 0
     "lsblk": r"""
 case "$*" in
   -dnro\ PARTUUID\ *) echo '00112233-4455-6677-8899-aabbccddeeff' ;;
+  -nrpo\ NAME,PARTUUID\ *)
+    sed -nE 's/.*append-line .*uuid=([^,]+), name="([^"]+)".*/\1 \2/p' "$STUB_LOG" | sort -u |
+      while read -r uuid name; do
+        if [ "$name" = Ryoku ]; then echo "/dev/fakedisk6 $uuid"; else echo "/dev/fakedisk5 $uuid"; fi
+      done ;;
   *PARTUUID*)
     if [ -n "$STUB_CHANGED" ] && grep -q 'nix build' "$STUB_LOG"; then
       echo "$STUB_CHANGED"
@@ -473,6 +478,9 @@ case "$*" in
       echo "$STUB_LAYOUT"
     fi ;;
   -dnro\ PARTN\ *) echo 1 ;;
+  *LOG-SEC*) echo "${STUB_SECTOR:-512}" ;;
+  -nrpo\ NAME,PARTTYPE*) printf '%b' "$STUB_EFI_PARTS" ;;
+  "-nro FSTYPE") printf '%b' "$STUB_FSTYPES" ;;
   *NAME,PARTN*) printf '%s1 1\n%s2 2\n' "${@: -1}" "${@: -1}" ;;
   *TYPE*) echo disk ;;
   *RO*) echo 0 ;;
@@ -489,7 +497,22 @@ esac
     "id": "echo 0\n",
     # Reaching any of these means the disk would have been modified. They
     # fail unless a test lets the install continue past the erase.
-    "sfdisk": 'echo "sfdisk $*" >> "$STUB_LOG"; test "$1" = --verify',
+    "sfdisk": r"""
+echo "sfdisk $*" >> "$STUB_LOG"
+case "$*" in
+  --verify*) exit 0 ;;
+  --dump*)
+    # The table as it was, unless a test pretends the append damaged it.
+    if grep -q '^append-line' "$STUB_LOG" && [ -n "${STUB_DAMAGED:-}" ]; then
+      echo "/dev/fakedisk2 : start=1, size=1"
+    else
+      echo "/dev/fakedisk2 : start=2099200, size=104857600"
+    fi ;;
+  "--no-act --append"*) cat >/dev/null; exit "${STUB_OVERLAP:-0}" ;;
+  "--append"*) sed 's/^/append-line /' >> "$STUB_LOG" ;;
+  *) exit 1 ;;
+esac
+""",
     "mkfs.btrfs": 'echo "mkfs.btrfs $*" >> "$STUB_LOG"',
     "wipefs": 'if [ "$1" = --all ]; then echo "wipefs $*" >> "$STUB_LOG"; exit 0; fi; if [ "$1" = --noheadings ]; then echo "$STUB_SIGNATURE"; exit 0; fi; printf "wipefs %s\\n" "$*" >> "$STUB_LOG"; exit "${STUB_DISK_RC:-1}"\n',
     "parted": 'printf "parted %s\\n" "$*" >> "$STUB_LOG"; exit "${STUB_DISK_RC:-1}"\n',
@@ -500,6 +523,11 @@ esac
     # Stop at the ESP mount: everything after it needs a real system.
     "mount": 'printf "mount %s\\n" "$*" >> "$STUB_LOG"; case "${@: -1}" in */boot) exit 1 ;; esac\n',
 }
+
+
+# Somebody deleted every partition while the wizard was open.
+EMPTY_DISK = json.dumps(dict(blockdevices=[
+    dict(type="disk", path="/dev/fakedisk", pttype="gpt", size=200 * GIB)]))
 
 
 class ISOPreflightPlanTests(unittest.TestCase):
@@ -573,7 +601,8 @@ class ISOPreflightPlanTests(unittest.TestCase):
                               capture_output=True, text=True, timeout=30)
         self.assertEqual(scan.returncode, 0, scan.stderr)
         inventory = json.loads(scan.stdout)
-        self.assertNotIn("/dev/fakedisk2", str(inventory))
+        windows, = [p for p in inventory["partitions"] if p["path"] == "/dev/fakedisk2"]
+        self.assertEqual((windows["role"], windows["kind"]), ("", "Windows (NTFS)"))
         result = subprocess.run(args + [
             "--yes", "--gpu", "none", *(profile or ["--apps", "none"]), "--partitioning", "manual",
             "--root-partition", root, "--boot-partition", "/dev/fakedisk1",
@@ -588,9 +617,178 @@ class ISOPreflightPlanTests(unittest.TestCase):
             self.assertNotIn(unexpected, calls)
         return result.stdout + result.stderr, calls
 
+    ESP = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+    NTFS = "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"
+
+    def windows_disk(self, gib=200, shrunk=100, table="gpt"):
+        """A Windows laptop disk with free space between C: and recovery."""
+        mib = 1024 * 1024
+        part = dict(type="part", pkname="fakedisk", ro=False)
+        end = gib * GIB - 700 * mib - mib
+        return [
+            dict(type="disk", path="/dev/fakedisk", pttype=table, size=gib * GIB),
+            dict(part, path="/dev/fakedisk1", start=2048, size=100 * mib, partuuid="efi",
+                 fstype="vfat", parttype=self.ESP),
+            dict(part, path="/dev/fakedisk2", start=2048 + 200 * 1024, size=16 * mib, partuuid="msr",
+                 fstype=None, parttype="e3c9e316-0b5c-4db8-817d-f92df00215ae"),
+            dict(part, path="/dev/fakedisk3", start=(117 * mib) // 512, size=shrunk * GIB, partuuid="c",
+                 fstype="ntfs", label="Windows", parttype=self.NTFS),
+            dict(part, path="/dev/fakedisk4", start=end // 512, size=700 * mib, partuuid="re",
+                 fstype="ntfs", parttype="de94bba4-06d1-4d40-a16a-bfd50179d6ac"),
+        ]
+
+    def scan(self, devices, firmware="uefi", **env):
+        settings = dict(self.env, STUB_LAYOUT=json.dumps(dict(blockdevices=devices)),
+                        STUB_DISK_BYTES=str(200 * GIB), **env)
+        result = subprocess.run(
+            [shutil.which("bash"), str(self.script), "--iso", "--disk", "/dev/fakedisk",
+             "--firmware", firmware, "--list-partitions"],
+            env=settings, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout), settings
+
+    def alongside(self, devices=None, region=None, extra=(), profile=("--apps", "none"), **env):
+        self.log.write_text("")
+        self.plan.write_text(plan_text(["etc"], "10.0 GiB"))
+        inventory, settings = self.scan(devices or self.windows_disk(), **env)
+        free = region or next((r for r in inventory["free"] if r["usable"]), dict(start=GIB, size=50 * GIB))
+        result = subprocess.run(
+            [shutil.which("bash"), str(self.script), "--iso", "--yes", "--disk", "/dev/fakedisk",
+             "--firmware", "uefi", "--gpu", "none", "--partitioning", "alongside",
+             "--free-start", str(free["start"]), "--free-size", str(free["size"]),
+             "--partition-snapshot", inventory["snapshot"], *profile, *extra],
+            env=settings, capture_output=True, text=True, timeout=60)
+        return result.stdout + result.stderr, self.log.read_text(), free
+
+    def test_inventory_reports_windows_and_free_space(self):
+        inventory, _ = self.scan(self.windows_disk())
+        mib = 1024 * 1024
+        self.assertTrue(inventory["windows"])
+        self.assertFalse(inventory["bitlocker"])
+        self.assertEqual(inventory["alongside"], "")
+        free, = inventory["free"]
+        self.assertEqual(free, dict(start=117 * mib + 100 * GIB, size=free["size"], usable=True))
+        self.assertEqual((free["start"] % mib, free["size"] % mib), (0, 0))
+        self.assertLessEqual(free["start"] + free["size"], 200 * GIB - 701 * mib)
+        self.assertGreater(free["size"], 98 * GIB)
+        esp = inventory["partitions"][0]
+        self.assertEqual((esp["kind"], esp["role"], esp["bootReason"]),
+                         ("EFI boot", "", "too small, needs 512 MiB"))
+
+        for devices, firmware, usable, reason in [
+            (self.windows_disk(shrunk=170), "uefi", False, "largest free area is 29"),
+            (self.windows_disk(table="dos"), "uefi", False, "old MBR layout"),
+            (self.windows_disk(), "bios", False, "UEFI mode"),
+        ]:
+            with self.subTest(reason=reason):
+                inventory, _ = self.scan(devices, firmware)
+                self.assertIn(reason, inventory["alongside"])
+                self.assertFalse(any(r["usable"] for r in inventory["free"]))
+
+        blank, _ = self.scan([dict(type="disk", path="/dev/fakedisk", pttype=None, size=200 * GIB)])
+        self.assertEqual((blank["partitions"], blank["free"], blank["windows"]), ([], [], False))
+
+    def test_free_space_is_found_in_any_order_and_never_overlaps(self):
+        part = dict(type="part", pkname="fakedisk", ro=False, fstype="ext4",
+                    parttype="0fc63daf-8483-4772-8e79-3d69d8477de4")
+        disk = dict(type="disk", path="/dev/fakedisk", pttype="gpt", size=200 * GIB)
+        # Unaligned, listed out of order, with free space before, between and after.
+        parts = [dict(part, path="/dev/fakedisk1", start=150 * GIB // 512, size=5 * GIB + 512, partuuid="b"),
+                 dict(part, path="/dev/fakedisk2", start=50 * GIB // 512 + 1, size=50 * GIB, partuuid="a")]
+        inventory, _ = self.scan([disk, *parts])
+        self.assertEqual(len(inventory["free"]), 3)
+        self.assertEqual([p["path"] for p in inventory["partitions"]], ["/dev/fakedisk2", "/dev/fakedisk1"])
+        for region in inventory["free"]:
+            self.assertGreaterEqual(region["start"], 1024 * 1024)
+            self.assertLessEqual(region["start"] + region["size"], 200 * GIB - 1024 * 1024)
+            for p in parts:
+                start = p["start"] * 512
+                self.assertTrue(region["start"] + region["size"] <= start
+                                or region["start"] >= start + p["size"], (region, p))
+
+    def test_alongside_only_appends_in_the_free_space(self):
+        for sector in (512, 4096):
+            with self.subTest(sector=sector):
+                output, calls, free = self.alongside(STUB_SECTOR=str(sector))
+                for forbidden in ("parted", "sgdisk", "wipefs -af", "mklabel", "/dev/fakedisk1",
+                                  "/dev/fakedisk3", "/dev/fakedisk4"):
+                    self.assertNotIn(forbidden, calls, output)
+                lines = [l for l in calls.splitlines() if l.startswith("append-line")]
+                self.assertEqual(len(lines), 2, output + calls)
+                spans = []
+                for line in lines:
+                    fields = dict(f.split("=", 1) for f in line.removeprefix("append-line ").split(", "))
+                    spans.append((int(fields["start"]) * sector, int(fields["size"]) * sector))
+                (boot, boot_size), (root, root_size) = spans
+                self.assertEqual((boot, boot_size), (free["start"], GIB))
+                self.assertEqual((root, root + root_size), (boot + GIB, free["start"] + free["size"]))
+                self.assertIn("sfdisk --append --wipe never --wipe-partitions always /dev/fakedisk", calls)
+                self.assertLess(calls.index("--no-act --append"), calls.index("sfdisk --append"))
+                self.assertIn("mkfs.ext4 -F -L nixos /dev/fakedisk6", calls)
+                self.assertIn("mkfs.fat -F 32 -n EFI /dev/fakedisk5", calls)
+
+    def test_alongside_refuses_before_writing(self):
+        for kwargs, reason in [
+            (dict(region=dict(start=GIB, size=60 * GIB)), "cannot hold Ryoku"),
+            (dict(devices=self.windows_disk(shrunk=170)), "cannot hold Ryoku"),
+            (dict(STUB_CHANGED=EMPTY_DISK), "partition layout changed"),
+            (dict(STUB_OVERLAP="1"), "do not fit"),
+            (dict(extra=("--confirm-disk", "/dev/fakedisk")), "alongside installation requires"),
+            (dict(extra=("--firmware", "bios")), "requires UEFI mode"),
+        ]:
+            with self.subTest(reason=reason):
+                output, calls, _ = self.alongside(**kwargs)
+                self.assertIn(reason, output)
+                for command in ("append-line", "mkfs", "wipefs", "parted"):
+                    self.assertNotIn(command, calls, output)
+
+    def test_alongside_stops_when_an_existing_entry_changes(self):
+        output, calls, _ = self.alongside(STUB_DAMAGED="1")
+        self.assertIn("changed unexpectedly", output)
+        self.assertNotIn("mkfs", calls)
+        self.assertIn("were not formatted", output)
+
+    def test_windows_boot_entry(self):
+        """Run the packaged function against another EFI partition."""
+        text = self.script.read_text()
+        start = text.index("# Shown again on the wizard's last screen.")
+        functions = text[start:text.index("install_iso() {", start)]
+        target = self.tmp / "target"
+        work = self.tmp / "work"
+        (self.tmp / "stubs/mount").write_text(
+            f'#!{shutil.which("bash")}\nmkdir -p "${{@: -1}}/EFI/Microsoft/Boot"\n'
+            '[ -z "$HAS_WINDOWS" ] || touch "${@: -1}/EFI/Microsoft/Boot/bootmgfw.efi"\necho "mount $*" >> "$STUB_LOG"\n')
+        (self.tmp / "stubs/umount").write_text(f'#!{shutil.which("bash")}\nexit 0\n')
+        (self.tmp / "stubs/umount").chmod(0o755)
+        for windows, bitlocker, entry, note in [
+            ("1", "", True, "Pick it in the boot menu"),
+            ("1", "BitLocker\n", False, "uses BitLocker"),
+            ("", "", False, ""),
+        ]:
+            with self.subTest(windows=windows, bitlocker=bitlocker):
+                shutil.rmtree(target, ignore_errors=True)
+                shutil.rmtree(work, ignore_errors=True)
+                work.mkdir()
+                self.log.write_text("")
+                result = subprocess.run(
+                    [shutil.which("bash"), "-c", 'set -euo pipefail\nrun_root() { "$@"; }\n' + functions
+                     + '\nadd_windows_boot_entry /dev/fakedisk5'],
+                    env=dict(self.env, PATH=f"{self.tmp / 'stubs'}:{os.environ['PATH']}",
+                             target_root=str(target), iso_work=str(work), HAS_WINDOWS=windows,
+                             STUB_FSTYPES=bitlocker,
+                             STUB_EFI_PARTS=f"/dev/fakedisk5 {self.ESP}\n/dev/fakedisk1 {self.ESP}\n/dev/fakedisk3 {self.NTFS}\n"),
+                    capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((target / "boot/loader/entries/windows.conf").exists(), entry)
+                self.assertIn(note, result.stdout)
+                self.assertEqual("@@RYOKU_NOTE" in result.stdout, bool(note))
+                mounts = [l for l in self.log.read_text().splitlines() if l.startswith("mount ")]
+                self.assertEqual(len(mounts), 1)
+                self.assertIn("-o ro /dev/fakedisk1 ", mounts[0])
+
     def test_offline_payload_before_erase_and_install_without_flake(self):
         payload = self.tmp / "payload"
-        for compositor in ("niri", "umbriel"):
+        for compositor in ("niri", "niri-zen", "umbriel"):
             switch = payload / "profiles" / compositor / "system/bin/switch-to-configuration"
             switch.parent.mkdir(parents=True)
             switch.touch(mode=0o755)
@@ -617,6 +815,7 @@ class ISOPreflightPlanTests(unittest.TestCase):
         efi.write_text(f'#!{shutil.which("bash")}\n' + r"""
 echo "efibootmgr $*" >> "$STUB_LOG"
 [ "${STUB_EFI:-}" != readonly ] || exit 1
+echo 'BootOrder: 0001,000A,0003'
 echo 'Boot0001* Linux Boot Manager HD(1,GPT,deadbeef,0x800,0x1000)/File(\EFI\systemd\systemd-bootx64.efi)'
 if grep -q 'efibootmgr --create-only' "$STUB_LOG"; then
   echo 'Boot000A* Linux Boot Manager HD(1,GPT,00112233-4455-6677-8899-aabbccddeeff,0x800,0x3f000)/\EFI\systemd\systemd-bootx64.efi'
@@ -628,7 +827,8 @@ fi
         profile = ["--kernel", "latest", "--compositor", "niri", "--browser", "firefox",
                    "--apps", "prompt,fastfetch"]
         args = [shutil.which("bash"), str(self.script), "--iso", "--yes", "--disk", "/dev/fakedisk",
-                "--confirm-disk", "/dev/fakedisk", "--username", "alex", "--hostname", "studio-1", *profile]
+                "--confirm-disk", "/dev/fakedisk", "--username", "alex", "--hostname", "studio-1",
+                "--timezone", "Europe/Paris", *profile]
         reserved = subprocess.run([*args, "--username", "root"], env=self.env,
                                   capture_output=True, text=True, timeout=30)
         self.assertIn("username reserved", reserved.stderr)
@@ -661,6 +861,8 @@ fi
                 self.assertLess(calls.rindex("\nmount "), calls.index("nixos-generate-config --root"))
                 values = (target / "nixos/install-values.nix").read_text()
                 self.assertIn('username = "alex";', values)
+                self.assertIn('timeZone = "Europe/Paris";', values)
+                self.assertEqual(os.readlink(target / "localtime"), "/etc/zoneinfo/Europe/Paris")
                 self.assertIn('hostname = "studio-1";', values)
                 self.assertEqual((target / "hostname").read_text(), "studio-1\n")
                 self.assertEqual((target / "ryoku/username").read_text(), "alex\n")
@@ -686,6 +888,20 @@ fi
         self.assertNotIn("mkfs.fat", calls)
         self.assertIn("/etc/ryoku/esp-partuuid", calls)
         self.assertIn(f"--system {payload}/profiles/niri/system", calls)
+        # Next to another system, Ryoku has to stay first after this boot too.
+        self.assertIn("efibootmgr --bootorder 000A,0001,0003", calls)
+
+        zen = [value if value != "latest" else "zen" for value in profile]
+        output, calls, _ = self.alongside(profile=zen, VERIFY_RC="0", STUB_EFI="existing")
+        self.assertIn("@@RYOKU_DONE", output)
+        self.assertIn(f"--system {payload}/profiles/niri-zen/system", calls)
+        self.assertIn("mkfs.ext4 -F -L RYOKU_ROOT /dev/fakedisk6", calls)
+        self.assertIn("mkfs.fat -F 32 -n RYOKU_ESP /dev/fakedisk5", calls)
+
+        missing = [value if value != "niri" else "hyprland" for value in zen]
+        output, calls, _ = self.alongside(profile=missing, VERIFY_RC="0")
+        self.assertIn("no prebuilt profile", output)
+        self.assertNotIn("append-line", calls)
 
     def test_manual_reuses_efi_and_formats_only_root(self):
         output, calls = self.manual()
@@ -708,7 +924,7 @@ fi
             (dict(confirm="/dev/fakedisk"), "--confirm-root"),
             (dict(root="/dev/fakeother3"), "not an eligible root"),
             (dict(size=20), "not an eligible root"),
-            (dict(STUB_CHANGED='{"blockdevices":[]}'), "partition layout changed"),
+            (dict(STUB_CHANGED=EMPTY_DISK), "partition layout changed"),
         ]:
             with self.subTest(kwargs=kwargs):
                 self.log.write_text("")

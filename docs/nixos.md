@@ -112,8 +112,9 @@ nix run github:Ryoku-dev/Ryoku-on-NixOS/main#install -- \
 A dry run prints the proposed `flake.nix` changes and generated `ryoku.nix`
 without modifying the system.
 
-The live ISO offers **Wipe entire disk** and **Manual partitioning**. See the
-[partitioning guide](../nix/iso/README.md#partitioning) for GPT types and sizes.
+The live ISO can install next to Windows in unallocated space, use partitions
+you choose, or erase the whole disk. See the
+[partitioning guide](../nix/iso/README.md#partitioning) for the requirements.
 
 The ISO and existing-system installers set Nix build parallelism automatically.
 They read the available logical CPUs and available RAM at startup, reserve
@@ -320,6 +321,13 @@ come from the live compositor session.
 
 Do not add a second manual Ryoku shell `exec-once` when the NixOS module already
 manages `ryoku-shell.service`.
+
+### Without the login screen
+
+You can also start the desktop from a text console (`Ctrl+Alt+F3`): log in and
+run `niri`, `start-hyprland` or `start-umbriel`. The first login there sets up
+the configuration for your account. If the login screen is missing,
+`journalctl -b -t ryoku-greeter -t ryoku-greeter-guard` shows why.
 
 ## Updating
 

@@ -22,6 +22,8 @@ manual_root=""
 manual_boot=""
 boot_action=""
 confirm_root=""
+free_start=""
+free_size=""
 validated_disk_identity=""
 filesystem=""
 target_hostname=""
@@ -59,6 +61,9 @@ bootstrap_cache=(
 # space in the middle of nixos-install.
 min_install_disk_gib=40
 min_install_disk_bytes=$((min_install_disk_gib * 1024 * 1024 * 1024))
+# Free space next to another system: a boot partition plus the smallest root.
+boot_partition_mib=1024
+min_region_bytes=$min_install_disk_bytes
 
 trusted_root_path="@TRUSTED_ROOT_PATH@:/run/current-system/sw/bin:/run/wrappers/bin"
 
@@ -464,37 +469,103 @@ resolve_firmware() {
   esac
 }
 
-# The wizard and the last pre-format check use exactly the same inventory.
+# The wizard and the last pre-write check use exactly the same inventory.
 # Bind the choices to the disk identity, partition UUIDs, extents and signatures.
+# Every partition is listed, so the wizard can say what is on the disk and why
+# something cannot be used. Offsets and sizes are bytes; lsblk START is always
+# in 512-byte units, whatever the logical sector size.
 partition_inventory() {
-  local disk="$1" firmware="$2" identity layout snapshot
+  local disk="$1" firmware="$2" identity layout snapshot taken=0
   identity="$(disk_identity "$disk")" || die "cannot identify $disk"
-  layout="$(lsblk -Jbl -o PATH,TYPE,PKNAME,PARTUUID,PARTTYPE,SIZE,FSTYPE,RO,START,PTTYPE,UUID "$disk")" ||
+  layout="$(lsblk -Jbl -o PATH,TYPE,PKNAME,PARTUUID,PARTTYPE,SIZE,FSTYPE,RO,START,PTTYPE,UUID,LABEL,PARTLABEL "$disk")" ||
     die "cannot read partitions on $disk"
+  jq -e 'all(.blockdevices[]; .type == "disk" or .type == "part")' <<< "$layout" >/dev/null ||
+    die "close active encrypted, RAID or volume mappings on $disk first"
   snapshot="$(printf '%s\n' "$identity" "$firmware" "$layout" | sha256sum | cut -d' ' -f1)"
-  jq -ce --arg parent "${disk##*/}" --arg firmware "$firmware" --arg snapshot "$snapshot" '
-    if any(.blockdevices[]; .type != "disk" and .type != "part") then
-      error("Close active encrypted, RAID or volume mappings before partitioning")
-    else
-      {snapshot: $snapshot, firmware: $firmware, partitions: [
-        select(any(.blockdevices[]; .type == "disk" and .pttype == "gpt"))
-        | .blockdevices[]
-        | select(.type == "part" and .pkname == $parent
-                 and .partuuid and (.ro == false or .ro == 0))
+  # The prebuilt offline system finds its root by this label.
+  if [ -d /etc/ryoku/offline ] && [ -e /dev/disk/by-label/RYOKU_ROOT ]; then taken=1; fi
+  jq -ce --arg parent "${disk##*/}" --arg firmware "$firmware" --arg snapshot "$snapshot" \
+    --argjson taken "$taken" --argjson region_min "$min_region_bytes" '
+    def mib: 1048576;
+    def gib: 1073741824;
+    def bytes: if . == null then 0 else tonumber end;
+    def esp: "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
+    def bios_boot: "21686148-6449-6e6f-744e-656564454649";
+    def linux_type: . == "0fc63daf-8483-4772-8e79-3d69d8477de4" or . == "4f68bce3-e8cd-4db1-96e7-fbcaf984b709";
+    def linux_fs: . as $fs | ["ext4", "ext3", "ext2", "btrfs", "xfs", "f2fs"] | index($fs) != null;
+    def kind($id; $fs):
+      if $fs == "BitLocker" then "Windows (BitLocker)"
+      elif $id == "de94bba4-06d1-4d40-a16a-bfd50179d6ac" then "Windows recovery"
+      elif $id == "e3c9e316-0b5c-4db8-817d-f92df00215ae" then "Windows reserved"
+      elif $fs == "ntfs" then "Windows (NTFS)"
+      elif $id == esp then "EFI boot"
+      elif $id == bios_boot then "BIOS boot"
+      elif $fs == "swap" or $id == "0657fd6d-a4ab-43c4-84e5-0933c84b4f4f" then "Linux swap"
+      elif $fs == "crypto_LUKS" then "Linux (encrypted)"
+      elif $fs | linux_fs then "Linux"
+      elif $fs == "apfs" or $fs == "hfsplus" then "macOS"
+      elif $fs == "" then "Empty"
+      else "Data" end;
+    def root_reason($id; $fs; $size; $ro):
+      if $ro then "read-only"
+      elif $fs == "ntfs" or $fs == "BitLocker" then "Windows, never formatted here"
+      elif ($id | linux_type) | not then "type is not Linux filesystem"
+      elif $size < 38 * gib then "smaller than 38 GiB"
+      elif $fs != "" and ($fs | linux_fs | not) then "holds " + $fs
+      else "" end;
+    def boot_reason($id; $fs; $size; $ro):
+      if $ro then "read-only"
+      elif $firmware == "uefi" then
+        if $id != esp then "not an EFI System partition"
+        elif $size < 512 * mib then "too small, needs 512 MiB"
+        elif $fs != "vfat" and $fs != "" then "holds " + $fs
+        else "" end
+      elif $id != bios_boot then "not a BIOS boot partition"
+      elif $size < mib then "too small, needs 1 MiB"
+      elif $fs != "" then "holds " + $fs
+      else "" end;
+
+    first(.blockdevices[] | select(.type == "disk")) as $disk
+    | ($disk.pttype // "") as $table
+    | ($disk.size | bytes) as $disk_size
+    | [.blockdevices[]
+        | select(.type == "part" and .pkname == $parent)
         | (.parttype // "" | ascii_downcase) as $id
-        | (.size | tonumber) as $size
         | (.fstype // "") as $fs
-        | {path, size: $size, fs: $fs, role:
-            (if ($id == "0fc63daf-8483-4772-8e79-3d69d8477de4" or
-                 $id == "4f68bce3-e8cd-4db1-96e7-fbcaf984b709") and $size >= (38 * 1024 * 1024 * 1024)
-                 and (["", "ext4", "ext3", "ext2", "btrfs", "xfs", "f2fs"] | index($fs)) then "root"
-             elif $firmware == "uefi" and $id == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
-                 and $size >= (512 * 1024 * 1024) and ($fs == "vfat" or $fs == "") then "boot"
-             elif $firmware == "bios" and $id == "21686148-6449-6e6f-744e-656564454649"
-                 and $size >= 1048576 and $fs == "" then "boot"
-             else empty end)}
-      ]}
-    end' <<< "$layout"
+        | (.size | bytes) as $size
+        | (.ro == true or .ro == 1) as $ro
+        | (if $table != "gpt" or (.partuuid | not) then "needs a GPT disk"
+           else root_reason($id; $fs; $size; $ro) end) as $root_reason
+        | (if $table != "gpt" or (.partuuid | not) then "needs a GPT disk"
+           else boot_reason($id; $fs; $size; $ro) end) as $boot_reason
+        | {path, size: $size, start: ((.start | bytes) * 512), fs: $fs,
+           label: (.label // .partlabel // ""), kind: kind($id; $fs),
+           role: (if $root_reason == "" then "root" elif $boot_reason == "" then "boot" else "" end),
+           rootReason: $root_reason, bootReason: $boot_reason}]
+      | sort_by(.start) as $parts
+    # Keep 1 MiB at both ends for the two copies of the partition table.
+    | (if $table != "gpt" then [] else
+        [foreach ($parts[], {start: ($disk_size - mib), size: 0}) as $part
+          ({at: mib, gap: null};
+           (((.at + mib - 1) / mib | floor) * mib) as $from
+           | {at: ([.at, $part.start + $part.size] | max),
+              gap: {start: $from, size: ((($part.start - $from) / mib | floor) * mib)}};
+           .gap | select(.size >= gib))]
+        | map(. + {usable: ($firmware == "uefi" and $taken == 0 and .size >= $region_min)})
+      end) as $free
+    | {snapshot: $snapshot, firmware: $firmware, table: $table, size: $disk_size,
+       diskFs: (if $table == "" then $disk.fstype // "" else "" end),
+       windows: any($parts[]; .kind | startswith("Windows")),
+       bitlocker: any($parts[]; .fs == "BitLocker"),
+       partitions: $parts, free: $free,
+       alongside:
+        (if any($free[]; .usable) then ""
+         elif $table != "" and $table != "gpt" then "This disk uses the old MBR layout. Ryoku can only share GPT disks."
+         elif $firmware != "uefi" then "Start this USB in UEFI mode to share the disk with another system."
+         elif $taken == 1 then "An earlier offline install already uses the name RYOKU_ROOT. Erase the disk or pick that partition yourself."
+         else "Needs \($region_min / gib) GiB of unallocated space. The largest free area is \(([$free[].size, 0] | max) / gib * 10 | floor / 10) GiB."
+         end)}
+    ' <<< "$layout" || die "cannot read the partition layout of $disk"
 }
 
 validate_manual_layout() {
@@ -510,7 +581,7 @@ validate_manual_layout() {
       'any(.partitions[]; .path == $dev and .role == $role)' <<< "$inventory" >/dev/null ||
       die "$dev is not an eligible $role partition on $install_disk"
   done
-  manual_root_bytes="$(jq -r --arg dev "$manual_root" '.partitions[] | select(.path == $dev) | .size' <<< "$inventory")"
+  target_root_bytes="$(jq -r --arg dev "$manual_root" '.partitions[] | select(.path == $dev) | .size' <<< "$inventory")"
   if [ "$firmware" = uefi ]; then
     boot_fs="$(jq -r --arg dev "$manual_boot" '.partitions[] | select(.path == $dev) | .fs' <<< "$inventory")"
     if [ "$boot_fs" = vfat ]; then
@@ -521,6 +592,61 @@ validate_manual_layout() {
   else
     [ "$boot_action" = bios ] || die "BIOS mode requires a BIOS boot partition"
   fi
+}
+
+# Free space stays usable only while the disk still looks as it did when the
+# user picked it.
+validate_free_region() {
+  local inventory
+  inventory="$(partition_inventory "$install_disk" "$firmware")" || die "cannot verify partition layout"
+  [ "$(jq -r .snapshot <<< "$inventory")" = "$partition_snapshot" ] ||
+    die "partition layout changed on $install_disk; rescan and choose the free space again"
+  jq -e --argjson start "$free_start" --argjson size "$free_size" \
+    'any(.free[]; .usable and .start == $start and .size == $size)' <<< "$inventory" >/dev/null ||
+    die "the selected free space on $install_disk cannot hold Ryoku. $(jq -r .alongside <<< "$inventory")"
+  target_root_bytes=$((free_size - boot_partition_mib * 1048576))
+}
+
+# Two new GPT entries inside the chosen free space, in sfdisk's own format.
+alongside_script() {
+  local sector="$1" boot_uuid="$2" root_uuid="$3"
+  local boot_bytes=$((boot_partition_mib * 1048576))
+  printf 'start=%s, size=%s, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, uuid=%s, name="Ryoku boot"\n' \
+    "$((free_start / sector))" "$((boot_bytes / sector))" "$boot_uuid"
+  printf 'start=%s, size=%s, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, uuid=%s, name="Ryoku"\n' \
+    "$(((free_start + boot_bytes) / sector))" "$(((free_size - boot_bytes) / sector))" "$root_uuid"
+}
+
+partition_entries() {
+  run_root sfdisk --dump "$1" | grep '^/dev/'
+}
+
+# Append only. Existing entries are compared before and after the write.
+create_alongside_partitions() {
+  local before="$1" script="$2" boot_uuid="$3" root_uuid="$4" after entry
+  run_root sfdisk --append --wipe never --wipe-partitions always "$install_disk" <<< "$script" ||
+    die "could not add partitions to $install_disk"
+  run_root udevadm settle
+  after="$(partition_entries "$install_disk")" || die "cannot read back the partition table of $install_disk"
+  while IFS= read -r entry; do
+    grep -Fxq -- "$entry" <<< "$after" ||
+      die "an existing partition entry on $install_disk changed unexpectedly: $entry"
+  done <<< "$before"
+  boot_part="$(partition_by_uuid "$install_disk" "$boot_uuid")" || die "boot partition did not appear after partitioning"
+  root_part="$(partition_by_uuid "$install_disk" "$root_uuid")" || die "root partition did not appear after partitioning"
+}
+
+partition_by_uuid() {
+  local disk="$1" uuid="$2" part attempt
+  for ((attempt = 0; attempt < 50; attempt++)); do
+    part="$(lsblk -nrpo NAME,PARTUUID "$disk" 2>/dev/null | awk -v id="$uuid" 'tolower($2) == tolower(id) { print $1; exit }')"
+    if [ -n "$part" ]; then
+      printf '%s\n' "$part"
+      return 0
+    fi
+    sleep 0.1
+  done
+  return 1
 }
 
 partition_by_number() {
@@ -659,7 +785,7 @@ plan_size_mib() {
 plan_target_install() {
   local drv="$1" firmware="$2"
   local probe plan fetched builds=0 unpacked_mib=0 jobs
-  local disk_bytes root_mib usable_mib need_mib build_mib esp_mib
+  local disk_bytes root_mib usable_mib need_mib build_mib esp_mib fetched_paths
   local -a heavy=()
   local name
 
@@ -711,9 +837,9 @@ plan_target_install() {
 
   esp_mib=3
   [ "$firmware" = "uefi" ] && esp_mib=1025
-  if [ "$partitioning" = manual ]; then
+  if [ "$partitioning" != wipe ]; then
     esp_mib=0
-    disk_bytes="$manual_root_bytes"
+    disk_bytes="$target_root_bytes"
   elif [ -b "$install_disk" ]; then
     disk_bytes="$(lsblk -bdnro SIZE "$install_disk" 2>/dev/null || true)"
   else
@@ -726,6 +852,9 @@ plan_target_install() {
   # ext4 keeps 5% for root; Nix builds run as unprivileged build users.
   usable_mib=$((root_mib * 95 / 100))
 
+  # The wizard counts finished paths and builds against this total.
+  fetched_paths="$(sed -nE 's/^these ([0-9]+) paths will be fetched.*/\1/p; s/^this path will be fetched.*/1/p' <<< "$plan" | head -n 1)"
+  printf '@@RYOKU_TOTAL %s\n' "$((builds + ${fetched_paths:-0}))"
   printf 'Download from binary caches: %s MiB unpacked\n' "$unpacked_mib"
   printf 'Packages built on this machine: %s\n' "$builds"
   printf 'Estimated space needed: %s GiB of about %s GiB usable on %s\n' \
@@ -768,12 +897,80 @@ offline_boot_next() {
       --label 'Linux Boot Manager' --loader '\EFI\systemd\systemd-bootx64.efi' >/dev/null || return 1
     entry="$(offline_boot_entry "$3")" || return 1
   fi
-  [ -n "$entry" ] && run_root efibootmgr --bootnext "$entry" >/dev/null
+  [ -n "$entry" ] || return 1
+  # Next to another system, BootNext alone would start Ryoku only once.
+  if [ "$partitioning" != wipe ]; then
+    local order
+    order="$(run_root efibootmgr | sed -n 's/^BootOrder: //p' | tr ',' '\n' | grep -Fxv -- "$entry" | paste -sd, -)" || true
+    run_root efibootmgr --bootorder "$entry${order:+,$order}" >/dev/null || return 1
+  fi
+  run_root efibootmgr --bootnext "$entry" >/dev/null
+}
+
+# Shown again on the wizard's last screen.
+note() {
+  printf '@@RYOKU_NOTE %s\n' "$*"
+}
+
+# systemd-boot only lists systems on its own EFI partition, and Ryoku does not
+# write to the one Windows uses. Add an entry that finds and starts the Windows
+# boot manager wherever it is. nixos-rebuild leaves this file alone.
+add_windows_boot_entry() {
+  local ours="$1" boot="$target_root/boot" probe dev found=0
+  [ ! -e "$boot/EFI/Microsoft/Boot/bootmgfw.efi" ] || return 0
+  probe="$iso_work/other-efi"
+  mkdir -p "$probe"
+  while read -r dev; do
+    [ "$dev" != "$ours" ] || continue
+    run_root mount -t vfat -o ro "$dev" "$probe" >/dev/null 2>&1 || continue
+    if run_root test -f "$probe/EFI/Microsoft/Boot/bootmgfw.efi"; then found=1; fi
+    run_root umount "$probe" || true
+    [ "$found" = 0 ] || break
+  done < <(lsblk -nrpo NAME,PARTTYPE | awk 'tolower($2) == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" { print $1 }')
+  [ "$found" = 1 ] || return 0
+
+  # Starting it through another boot loader makes BitLocker ask for its key.
+  if lsblk -nro FSTYPE | grep -Fxq BitLocker; then
+    note "Windows is still installed. Its drive uses BitLocker, so start it from the boot menu of your PC, not from Ryoku's."
+    return 0
+  fi
+  run_root install -D -m 0644 @EDK2_SHELL@ "$boot/EFI/ryoku-windows/shell.efi" || return 1
+  cat > "$iso_work/startup.nsh" <<'EOF_NSH'
+@echo -off
+for %d run (0 63 1)
+  if exist FS%d:\EFI\Microsoft\Boot\bootmgfw.efi then
+    FS%d:\EFI\Microsoft\Boot\bootmgfw.efi
+    exit
+  endif
+endfor
+# Fast boot can leave other drives asleep. Wake them and look again.
+connect -r
+map -r
+for %d run (0 63 1)
+  if exist FS%d:\EFI\Microsoft\Boot\bootmgfw.efi then
+    FS%d:\EFI\Microsoft\Boot\bootmgfw.efi
+    exit
+  endif
+endfor
+echo "Windows was not found on any disk."
+stall 5000000
+exit
+EOF_NSH
+  cat > "$iso_work/windows.conf" <<'EOF_ENTRY'
+title Windows
+efi /EFI/ryoku-windows/shell.efi
+options -nointerrupt -noversion -nomap -delay 0
+sort-key z_windows
+EOF_ENTRY
+  run_root install -D -m 0644 "$iso_work/startup.nsh" "$boot/EFI/ryoku-windows/startup.nsh" || return 1
+  run_root install -D -m 0644 "$iso_work/windows.conf" "$boot/loader/entries/windows.conf" || return 1
+  note "Windows is still installed. Pick it in the boot menu when the PC starts."
 }
 
 install_iso() {
   local firmware password_hash typed
-  local root_part boot_part manual_root_bytes boot_fs esp_uuid
+  local root_part boot_part target_root_bytes boot_fs esp_uuid
+  local new_boot_uuid new_root_uuid new_partitions existing_entries sector
   local target_source_ref target_nixpkgs_ref
   local payload=/etc/ryoku/offline offline_system=''
   local root_label=nixos boot_label=EFI
@@ -782,14 +979,14 @@ install_iso() {
     [ "$config_mode" = ryoku ] && [ "$source_explicit" = 0 ] ||
       die "offline media supports only the bundled system"
     local profile="$payload/profiles/$compositor"
+    [ "$kernel_choice" != zen ] || profile+="-zen"
     [ -d "$profile" ] ||
-      die "offline media has no prebuilt profile for compositor: $compositor"
+      die "offline media has no prebuilt profile for compositor: $compositor with the $kernel_choice kernel"
     offline_system="$(readlink -e "$profile/system")" || die "offline system missing"
     [ -x "$offline_system/bin/switch-to-configuration" ] || die "invalid offline system"
     [ -s "$profile/reserved-users" ] || die "offline user list missing"
     root_label=RYOKU_ROOT
     boot_label=RYOKU_ESP
-    gpu_spec=none
   fi
 
   if [ -z "$install_disk" ]; then
@@ -809,6 +1006,9 @@ install_iso() {
   if [ "$partitioning" = manual ]; then
     [ "$manual_root" != "$manual_boot" ] || die "choose distinct root and boot partitions"
     validate_manual_layout
+  elif [ "$partitioning" = alongside ]; then
+    [ "$firmware" = uefi ] || die "sharing a disk with another system requires UEFI mode"
+    validate_free_region
   fi
 
   if [ -z "$filesystem" ]; then
@@ -904,14 +1104,20 @@ install_iso() {
     if grep -Fxq -- "$target_username" "$profile/reserved-users"; then
       die "username reserved by the offline system: $target_username"
     fi
-    [ "$filesystem:$target_timezone:$target_locale:$target_keyboard" = 'ext4:UTC:en_US.UTF-8:us' ] &&
-      [ "$kernel_choice:$browser:$shell_choice:$apps_spec" = 'latest:firefox:fish:prompt,fastfetch' ] ||
+    [ "$filesystem:$target_locale:$target_keyboard" = 'ext4:en_US.UTF-8:us' ] &&
+      [[ "$kernel_choice" =~ ^(latest|zen)$ ]] &&
+      [ "$browser:$shell_choice:$apps_spec" = 'firefox:fish:prompt,fastfetch' ] ||
       die "offline media requires the prebuilt profile; run ryoku-install --iso"
   fi
 
   resolve_gpu_vendors
   for item in "${gpu_vendors[@]}"; do
     if [ "$item" = "nvidia" ]; then
+      # Offline, the driver is only recorded for the first online rebuild.
+      if [ -n "$offline_system" ] && ! (resolve_nvidia_policy) >/dev/null 2>&1; then
+        gpu_vendors=()
+        break
+      fi
       resolve_nvidia_policy
       break
     fi
@@ -955,6 +1161,9 @@ install_iso() {
     if [ "$status" -ne 0 ] && [ "${disk_modified:-0}" -eq 1 ]; then
       if [ "$partitioning" = manual ]; then
         printf 'ryoku-install: INSTALLATION DID NOT COMPLETE. %s may have been formatted. Check the log before retrying.\n' "$manual_root" >&2
+      elif [ "$partitioning" = alongside ]; then
+        printf 'ryoku-install: INSTALLATION DID NOT COMPLETE. Only the selected free space on %s was used; the partitions that were already there were not formatted.\n' "$install_disk" >&2
+        printf 'ryoku-install: To retry, choose the new "Ryoku" and "Ryoku boot" partitions yourself in the installer.\n' >&2
       else
         printf 'ryoku-install: INSTALLATION DID NOT COMPLETE. %s was already repartitioned and is not a bootable system.\n' "$install_disk" >&2
         printf 'ryoku-install: Do not reboot into it. Fix the error above and run the installer again; the disk contents before this run cannot be recovered by the installer.\n' >&2
@@ -994,6 +1203,8 @@ install_iso() {
   printf 'Disk       %s\n' "$install_disk"
   if [ "$partitioning" = manual ]; then
     printf 'Root       %s (format)\nBoot       %s (%s)\n' "$manual_root" "$manual_boot" "$boot_action"
+  elif [ "$partitioning" = alongside ]; then
+    printf 'Free space %s GiB, other partitions stay\n' "$((free_size / 1073741824))"
   fi
   printf 'Filesystem %s\n' "$filesystem"
   printf 'Firmware   %s\n' "$firmware"
@@ -1061,10 +1272,13 @@ install_iso() {
     echo "@@RYOKU_STEP validate"
     printf 'Verifying bundled NixOS system before disk changes…\n'
     nix store verify --offline --recursive --no-trust "$offline_system" || die "offline system verification failed"
+    printf '@@RYOKU_TOTAL %s\n' "$(nix path-info --offline --recursive "$offline_system" 2>/dev/null | wc -l)"
     local existing_root="/dev/disk/by-label/$root_label"
     if [ -e "$existing_root" ]; then
       if [ "$partitioning" = manual ]; then
         [ "$existing_root" -ef "$manual_root" ] || die "another partition already uses label $root_label"
+      elif [ "$partitioning" = alongside ]; then
+        die "another partition already uses label $root_label"
       else
         [ "$(lsblk -ndo PKNAME "$existing_root")" = "${install_disk##*/}" ] ||
           die "another disk already uses label $root_label"
@@ -1117,6 +1331,8 @@ install_iso() {
       read -r confirm_root
     fi
     [ "$confirm_root" = "$manual_root" ] || die "manual installation requires --confirm-root $manual_root"
+  elif [ "$partitioning" = alongside ]; then
+    printf 'Ryoku will use %s GiB of free space on %s. Existing partitions stay as they are.\n' "$((free_size / 1073741824))" "$install_disk"
   else
     printf '\n%s\n' "WARNING: ALL DATA ON $install_disk WILL BE PERMANENTLY ERASED."
     if [ "$assume_yes" -eq 1 ]; then
@@ -1150,6 +1366,18 @@ install_iso() {
       signatures="$(run_root wipefs --noheadings --output TYPE "$manual_boot")" || die "cannot inspect $manual_boot"
       [ -z "$signatures" ] || die "refusing to format an EFI partition with existing signatures"
     fi
+  elif [ "$partitioning" = alongside ]; then
+    validate_free_region
+    run_root sfdisk --verify "$install_disk" || die "invalid partition table on $install_disk"
+    sector="$(lsblk -bdnro LOG-SEC "$install_disk" | tr -d '[:space:]')"
+    [[ "$sector" =~ ^[1-9][0-9]*$ ]] || die "cannot read the sector size of $install_disk"
+    read -r new_boot_uuid < /proc/sys/kernel/random/uuid
+    read -r new_root_uuid < /proc/sys/kernel/random/uuid
+    new_partitions="$(alongside_script "$sector" "$new_boot_uuid" "$new_root_uuid")"
+    existing_entries="$(partition_entries "$install_disk")" || die "cannot read the partition table of $install_disk"
+    # Rejects an overlap with anything on the disk before the first write.
+    run_root sfdisk --no-act --append --wipe never "$install_disk" <<< "$new_partitions" >/dev/null ||
+      die "the new partitions do not fit in the free space on $install_disk"
   fi
 
   # Global on purpose: the EXIT trap reads it after this function's frame.
@@ -1161,6 +1389,9 @@ install_iso() {
     root_part="$manual_root"
     boot_part="$manual_boot"
     printf 'Using the selected partitions on %s without rewriting the partition table.\n' "$install_disk"
+  elif [ "$partitioning" = alongside ]; then
+    printf 'Adding two partitions in the free space on %s.\n' "$install_disk"
+    create_alongside_partitions "$existing_entries" "$new_partitions" "$new_boot_uuid" "$new_root_uuid"
   else
     printf 'Writing a GPT partition table to %s for %s boot.\n' "$install_disk" "$firmware"
     run_root wipefs -af "$install_disk"
@@ -1196,7 +1427,7 @@ install_iso() {
   printf 'Creating the %s root filesystem on %s.\n' "$filesystem" "$root_part"
   # On reused partitions mkfs can leave a second, conflicting signature.
   # Clear only the selected root before creating its new filesystem.
-  if [ "$partitioning" = manual ]; then
+  if [ "$partitioning" != wipe ]; then
     run_root wipefs --all "$root_part"
   fi
   if [ "$filesystem" = "ext4" ]; then
@@ -1248,6 +1479,8 @@ install_iso() {
       run_root install -m 0644 -o root -g root "$iso_work/username" "$target_root/etc/ryoku/username"
       printf '%s\n' "$esp_uuid" > "$iso_work/esp-partuuid"
       run_root install -m 0644 -o root -g root "$iso_work/esp-partuuid" "$target_root/etc/ryoku/esp-partuuid"
+      # The prebuilt system leaves the timezone to this link.
+      run_root ln -sfn "/etc/zoneinfo/$target_timezone" "$target_root/etc/localtime"
     fi
     run_root install -m 0600 -o root -g root "$password_file" \
       "$target_root/etc/ryoku/user-password.hash"
@@ -1267,7 +1500,17 @@ install_iso() {
       --no-channel-copy --no-root-passwd --substituters ''
     if ! offline_boot_next "$install_disk" "$boot_part" "$esp_uuid"; then
       printf 'Warning: could not set UEFI BootNext. Remove the USB or detach the ISO before rebooting.\n' >&2
+      [ "$partitioning" = wipe ] ||
+        note "The PC did not save Ryoku's boot entry. If another system starts, pick Ryoku's disk in the PC's boot menu."
     fi
+    if [[ " ${gpu_vendors[*]} " == *" nvidia "* ]]; then
+      note "NVIDIA's own driver is not on this USB. Once online, run 'rebuild' in a terminal to install it."
+    fi
+  fi
+  if [ "$firmware" = uefi ]; then
+    # Extra convenience: the installed system is already complete without it.
+    add_windows_boot_entry "$boot_part" ||
+      printf 'Warning: could not add Windows to the boot menu.\n' >&2
   fi
 
   echo "@@RYOKU_STEP finalize"
@@ -1299,8 +1542,10 @@ Options:
   --apps CSV            Optional app IDs, comma-separated; use none for empty
   --iso                 Install a fresh NixOS + Ryoku system to a disk
   --disk DEVICE         Whole target disk for --iso
-  --partitioning MODE   wipe (default) or manual
-  --list-partitions     Show eligible GPT partitions and snapshot for --iso --disk
+  --partitioning MODE   wipe (default), alongside or manual
+  --list-partitions     Show partitions, free space and snapshot for --iso --disk
+  --free-start BYTES    Free space to use with --partitioning alongside
+  --free-size BYTES     Both values come from --list-partitions
   --root-partition DEV  Manual root (will be formatted)
   --boot-partition DEV  EFI System or BIOS boot partition on the same disk
   --boot-action ACTION  reuse existing FAT EFI, format blank EFI, or bios
@@ -1394,6 +1639,11 @@ while [ "$#" -gt 0 ]; do
     --partitioning)
       [ "$#" -ge 2 ] && [ -n "$2" ] || die "--partitioning requires a value"
       partitioning="$2"
+      shift 2
+      ;;
+    --free-start|--free-size)
+      [ "$#" -ge 2 ] && [[ "$2" =~ ^[1-9][0-9]{0,18}$ ]] || die "$1 requires a size in bytes"
+      if [ "$1" = --free-start ]; then free_start="$2"; else free_size="$2"; fi
       shift 2
       ;;
     --root-partition)
@@ -1527,9 +1777,15 @@ if [ -n "$partition_tool" ]; then
 fi
 
 case "$partitioning" in
-  wipe) [ -z "$manual_root$manual_boot$partition_snapshot$boot_action$confirm_root" ] ||
-          die "partition options require --partitioning manual" ;;
+  wipe) [ -z "$manual_root$manual_boot$partition_snapshot$boot_action$confirm_root$free_start$free_size" ] ||
+          die "partition options require --partitioning manual or alongside" ;;
+  alongside)
+    [ "$iso_mode" = 1 ] && [ -n "$install_disk" ] && [ -n "$free_start" ] && [ -n "$free_size" ] &&
+      [ -n "$partition_snapshot" ] && [ -z "$manual_root$manual_boot$boot_action$confirm_root$confirm_disk" ] ||
+      die "alongside installation requires --iso, --disk, --free-start, --free-size and partition snapshot"
+    ;;
   manual)
+    [ -z "$free_start$free_size" ] || die "free space options require --partitioning alongside"
     [ "$iso_mode" = 1 ] && [ -n "$install_disk" ] && [ -n "$manual_root" ] && [ -n "$manual_boot" ] &&
       [ -n "$partition_snapshot" ] && [ -n "$boot_action" ] && [ -z "$confirm_disk" ] ||
       die "manual installation requires --iso, --disk, root and boot partitions, boot action and partition snapshot"

@@ -54,6 +54,8 @@ in
     layout = install.keyboardLayout;
     variant = "";
   };
+  # Text consoles use the same layout, so the password types the same there.
+  console.useXkbConfig = true;
 
   # ──────────────────────────────────────────────────────────────────────────
   # Nix

@@ -161,6 +161,12 @@ let
       --prefix PATH : ${lib.makeBinPath [ pkgs.util-linux ]}
   '';
 
+  ryokuLoginCover = pkgs.writeShellScript "ryoku-login-cover"
+    (builtins.replaceStrings
+      [ "#!/usr/bin/env bash\n" "@cover@" ]
+      [ "" "${ryokuHelpers}/bin/ryoku-reload-cover" ]
+      (builtins.readFile ../scripts/ryoku-login-cover));
+
   ryokuNixSessionStart = pkgs.writeShellScriptBin "ryoku-nix-session-start" ''
     set -euo pipefail
 
@@ -175,7 +181,8 @@ let
         session_class="$(${pkgs.systemd}/bin/loginctl show-session "$sid" -p Class --value 2>/dev/null || true)"
         session_active="$(${pkgs.systemd}/bin/loginctl show-session "$sid" -p Active --value 2>/dev/null || true)"
 
-        if [ "$session_type" = "wayland" ] &&
+        # A compositor typed at a text console keeps that console's type.
+        if { [ "$session_type" = "wayland" ] || [ "$session_type" = "tty" ]; } &&
            { [ "$session_class" = "user" ] || [ "$session_class" = "user-early" ]; } &&
            [ "$session_active" = "yes" ]
         then
@@ -193,7 +200,26 @@ let
       fi
     fi
 
+    # A session typed at a text console did not pass the login screen: tell apps
+    # and portals what it is, and drop the handles an earlier compositor left.
+    # Services would talk to that one: wrong compositor, dead keybinds, no Hub.
+    export XDG_SESSION_TYPE=wayland
+    # niri only names itself in a session from the login screen.
+    if [ -n "''${NIRI_SOCKET:-}" ]; then
+      export XDG_CURRENT_DESKTOP="''${XDG_CURRENT_DESKTOP:-niri}"
+    fi
+    stale=()
+    for key in RYOKU_WM UMBRIEL_SOCKET NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE; do
+      if [ -z "''${!key:-}" ]; then
+        unset "$key"
+        stale+=("$key")
+        ${pkgs.dbus}/bin/dbus-update-activation-environment "$key="
+      fi
+    done
     ${pkgs.dbus}/bin/dbus-update-activation-environment --systemd --all
+    [ "''${#stale[@]}" -eq 0 ] || ${pkgs.systemd}/bin/systemctl --user unset-environment "''${stale[@]}"
+
+    ${lib.optionalString cfg.hyperionPackages.enable "${ryokuLoginCover} || true"}
 
     # Older Ryoku releases enabled user units into ~/.config/systemd/user. A
     # dangling user-local .wants link outranks the declarative /etc link, so
@@ -453,10 +479,71 @@ EOF
     set -eu
     if [ "$#" -eq 4 ] && [ "$1" = svc ] && [ "$2" = --system ] &&
        [ "$3" = restart ] && [ "$4" = sddm ]; then
+      # The restart moves the screen to the login console. Somebody working on
+      # another console keeps it until they leave it.
+      on_console() {
+        sid="$(${pkgs.systemd}/bin/loginctl show-seat seat0 -p ActiveSession --value 2>/dev/null || true)"
+        [ -n "$sid" ] || return 1
+        case "$(${pkgs.systemd}/bin/loginctl show-session "$sid" -p Class --value 2>/dev/null || true)" in
+          user*) return 0 ;;
+          *) return 1 ;;
+        esac
+      }
+      if on_console; then
+        while on_console; do ${pkgs.coreutils}/bin/sleep 1; done
+        # SDDM may be back by now; do not end its session.
+        if ${pkgs.procps}/bin/pgrep -x sddm-helper >/dev/null; then exit 0; fi
+      fi
       exec ${pkgs.systemd}/bin/systemctl restart display-manager.service
     fi
     printf 'ryoku-greeter-guard-host: unsupported request\n' >&2
     exit 2
+  '';
+
+  # Upstream's greeter compositor. Plain weston can pick the GPU without the
+  # screen, and nothing starts it again when it dies: both leave a black screen
+  # with a cursor, mostly on laptops with two GPUs.
+  ryokuGreeter = let
+    inherit (config.services.xserver) xkb;
+    # Where the script looks for the layout on other distributions.
+    keyboard = pkgs.writeText "ryoku-greeter-keyboard.conf" ''
+      Option "XkbLayout" "${xkb.layout}"
+      Option "XkbVariant" "${xkb.variant}"
+      Option "XkbOptions" "${xkb.options}"
+    '';
+  in pkgs.writeShellScript "ryoku-greeter" ''
+    export PATH=${lib.makeBinPath [
+      pkgs.weston pkgs.libdrm pkgs.coreutils pkgs.gawk pkgs.getent pkgs.gnugrep
+      pkgs.gnused pkgs.systemd pkgs.util-linux
+    ]}
+    export RYOKU_GREETER_KB_CONF=${keyboard}
+    export RYOKU_GREETER_MESA_EGL=/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json
+    export XCURSOR_PATH=/run/current-system/sw/share/icons
+    # A driver that loads now would take the screen away from a running greeter.
+    # SDDM waits 15 seconds for the greeter, so stay well below that.
+    udevadm settle --timeout=8 || true
+    exec ${pkgs.bash}/bin/bash ${../../ryoku/lockscreen/sddm/ryoku-greeter} "$@"
+  '';
+
+  # Upstream's session command waits until the greeter has let go of the GPU and
+  # shows the login screen again when a session fails. The three calls it makes
+  # for other distributions belong to the NixOS environment and the
+  # ryoku-*-session scripts here.
+  ryokuWaylandSession = let
+    script = pkgs.runCommand "ryoku-wayland-session-script" { } ''
+      cp ${../../ryoku/lockscreen/sddm/ryoku-wayland-session} "$out"
+      chmod u+w "$out"
+      for call in import_session_environment apply_panel_gpu_environment lay_missing_config; do
+        grep -qx "$call" "$out"
+        sed -i "/^$call\$/d" "$out"
+      done
+    '';
+  in pkgs.writeShellScript "ryoku-wayland-session" ''
+    export PATH="${lib.makeBinPath [
+      pkgs.coreutils pkgs.gnugrep pkgs.kmod pkgs.procps pkgs.systemd pkgs.util-linux
+    ]}''${PATH:+:$PATH}"
+    export RYOKU_WAYLAND_SESSION_DEFAULT=${pkgs.kdePackages.sddm.unwrapped}/share/sddm/scripts/wayland-session
+    exec ${pkgs.bash}/bin/bash ${script} "$@"
   '';
 
   ryokuGreeterGuard = pkgs.writeShellApplication {
@@ -1637,6 +1724,9 @@ in
     systemd.tmpfiles.rules = lib.mkAfter [
       "d /var/lib/ryoku 0755 root root -"
       "d /var/lib/ryoku/network 0755 root root -"
+      # The session tells the login screen its main display and numlock here.
+      "f /var/lib/ryoku/greeter-primary 0666 root root -"
+      "f /var/lib/ryoku/greeter-numlock 0666 root root -"
       "f /var/lib/ryoku/network/wifi-backend.conf 0644 root root -"
       "f /var/lib/ryoku/network/dns.conf 0644 root root -"
       "f /var/lib/ryoku/network/regdom 0644 root root -"
@@ -1942,6 +2032,14 @@ in
         (config.services.displayManager.sddm.enable && !config.services.xserver.enable)
         (lib.mkDefault true);
 
+      # Leave another greeter compositor, such as kwin, as the user set it.
+      wayland.compositorCommand = lib.mkIf
+        (config.services.displayManager.sddm.wayland.compositor == "weston")
+        (lib.mkOverride 900 (toString ryokuGreeter));
+      settings.Wayland.SessionCommand = lib.mkIf
+        config.services.displayManager.sddm.wayland.enable
+        (lib.mkDefault (toString ryokuWaylandSession));
+
       extraPackages = lib.mkIf config.services.displayManager.sddm.enable [
         ryokuSddmTheme
         pkgs.qt6.qt5compat
@@ -1976,6 +2074,16 @@ in
           RestartSec = 5;
         };
       };
+
+    # niri, start-hyprland and umbriel typed at a text console must find the
+    # Ryoku configuration, even if the login screen never worked on this PC.
+    environment.loginShellInit = lib.mkAfter ''
+      if [ "''${XDG_SESSION_TYPE:-}" = tty ] && [ -n "''${XDG_VTNR:-}" ] &&
+         [ "$(${pkgs.coreutils}/bin/id -u)" -ge 1000 ] && [ ! -d "$HOME/.config/ryoku" ]; then
+        echo "Setting up the Ryoku desktop for this account..."
+        ${materializeBestEffort} >/dev/null || true
+      fi
+    '';
 
     # NixOS uses Ryoku's Nix-only update backend; the Arch transaction stays disabled.
     # Session scope also covers Hub instances launched directly.
@@ -2395,7 +2503,8 @@ in
     # Desktop apps are owned by programs.ryoku.apps, never by this service.
     systemd.user.services.ryoku-hyperion-apps = lib.mkIf cfg.hyperionPackages.enable {
       description = "Deliver waifu2x once";
-      after = [ "ryoku-materialize.service" ];
+      # After the target, or the whole session waits for this download.
+      after = [ "ryoku-materialize.service" "ryoku-session.target" ];
       wantedBy = [ "ryoku-session.target" ];
       path = [ config.nix.package pkgs.coreutils pkgs.gnugrep pkgs.jq ];
       unitConfig = {

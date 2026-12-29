@@ -192,8 +192,20 @@
       });
       hyperionQuickshellPath = builtins.replaceStrings
         [ (toString hyperionPkgs.quickshell) ] [ (toString hyperionQuickshell) ];
+      hyperionCoverQml = hyperionPkgs.lib.makeSearchPath "lib/qt-6/qml" [
+        hyperionQmlRuntime
+        hyperionPkgs.qt6.qt5compat
+        hyperionPkgs.qt6.qtmultimedia
+      ];
       hyperionHelpers = hyperionRyoku.helpers.overrideAttrs (old: {
-        installPhase = stageOnDemand hyperionPkgs (hyperionQuickshellPath old.installPhase);
+        # A compositor or a terminal can start the cover, and neither has the
+        # shell unit's QML paths.
+        installPhase = stageOnDemand hyperionPkgs (hyperionQuickshellPath old.installPhase) + ''
+          wrapProgram "$out/bin/ryoku-reload-cover" \
+            --prefix QML_IMPORT_PATH : "${hyperionCoverQml}" \
+            --prefix QML2_IMPORT_PATH : "${hyperionCoverQml}" \
+            --prefix QT_PLUGIN_PATH : "${hyperionPkgs.qt6.qtimageformats}/lib/qt-6/plugins"
+        '';
         patches = (old.patches or [ ]) ++ [ ./nix/patches/hyperion-login-shell.patch ];
       });
       # nixpkgs' patchelf 0.19 corrupts some prebuilt binaries when it adds a
@@ -712,15 +724,16 @@ EOF
         modules = [ ./nix/iso ];
       };
 
-      offlineValues = compositor:
-        (import ./nix/iso/offline-values.nix) // { inherit compositor; };
+      offlineValues = import ./nix/iso/offline-values.nix;
 
-      offlineTargets = nixpkgs.lib.genAttrs [ "niri" "hyprland" "umbriel" ] (compositor:
+      # One prebuilt system per compositor and kernel. The backend looks for
+      # the plain compositor name, or the name with "-zen".
+      offlineTargets = nixpkgs.lib.mapAttrs (_: choice:
         nixpkgs.lib.nixosSystem {
           inherit system;
           specialArgs = {
             inputs = { };
-            install = (offlineValues compositor) // { prebuilt = true; };
+            install = offlineValues // choice // { prebuilt = true; };
           };
           modules = [
             ryokuNixosModule
@@ -743,7 +756,10 @@ EOF
               };
             })
           ];
-        });
+        }) (nixpkgs.lib.concatMapAttrs (compositor: _: {
+          ${compositor} = { inherit compositor; kernel = "latest"; };
+          "${compositor}-zen" = { inherit compositor; kernel = "zen"; };
+        }) { niri = null; hyprland = null; umbriel = null; });
 
       mkIsoConfigSystem = {
         gpuVendors ? [ ],
@@ -789,7 +805,7 @@ EOF
       # Keep the previous ISO output as an alias for existing build scripts.
       nixosConfigurations.ryoku-iso = mkRyokuIso "main";
       nixosConfigurations.ryoku-iso-offline = (mkRyokuIso "main").extendModules {
-        specialArgs.offlineProfiles = nixpkgs.lib.mapAttrs (compositor: target: {
+        specialArgs.offlineProfiles = nixpkgs.lib.mapAttrs (_: target: {
           system = target.config.system.build.toplevel;
           reservedUsers = builtins.attrNames target.config.users.users;
         }) offlineTargets;
@@ -870,6 +886,12 @@ EOF
         ryoku-upstream-nixos-bundle = ryokuUpstreamNixosBundle;
         ryoku-install = ryokuInstall;
         ryoku-install-backend = ryokuInstallBackend;
+        ryoku-installer-vm-test = import ./nix/tests/installer-alongside-vm.nix {
+          inherit pkgs nixpkgs ryokuInstall;
+        };
+        ryoku-login-vm-test = import ./nix/tests/login-vm.nix {
+          inherit pkgs ryokuNixosModule;
+        };
         ryoku-iso = self.nixosConfigurations.ryoku-iso.config.system.build.isoImage;
         ryoku-iso-offline = let
           live = self.nixosConfigurations.ryoku-iso-offline.config;
@@ -1208,6 +1230,12 @@ EOF
           assert offline.networking.networkmanager.settings.main.hostname-mode == "none";
           assert offline.users.mutableUsers && !(offline.users.users ? ryoku);
           assert offline.system.activationScripts ? offlineAccount;
+          assert offline.time.timeZone == null && !(offline.environment.etc ? localtime);
+          assert builtins.attrNames offlineTargets ==
+            [ "hyprland" "hyprland-zen" "niri" "niri-zen" "umbriel" "umbriel-zen" ];
+          assert offline.boot.kernelPackages.kernel.version == nixpkgs.legacyPackages.${system}.linuxPackages_latest.kernel.version;
+          assert offlineTargets.niri-zen.config.boot.kernelPackages.kernel.version == nixpkgs.legacyPackages.${system}.linuxPackages_zen.kernel.version;
+          assert generic.config.console.useXkbConfig;
           assert builtins.all (group: builtins.hasAttr group offline.users.groups)
             [ "users" "audio" "input" "networkmanager" "video" "wheel" ];
           assert generic.config.programs.ryoku.enable;
@@ -1865,6 +1893,11 @@ EOF
             grep -Fq 'dbus-update-activation-environment --systemd --all' "$session_module"
             grep -Fq '    ''${materializeBestEffort}' "$session_module"
             grep -Fq 'systemctl --user restart ryoku-session.target' "$session_module"
+            # The cover has to be up before the shell starts and reads its token.
+            sed -n '/ryokuNixSessionStart = /,/restart ryoku-session.target/p' "$session_module" |
+              grep -Fq "''${ryokuLoginCover}"
+            bash ${./nix/tests/test-login-cover.sh} ${./nix/scripts/ryoku-login-cover} \
+              ${hyperionHelpers}/bin/ryoku-reload-cover ${ryokuHyperion}/ryoku/shell/quickshell/reload-cover
 
             niri_module=${./nix/modules/ryoku.nix}
             niri_wrapper="$TMPDIR/niri-session-wrapper-source"

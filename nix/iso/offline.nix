@@ -9,9 +9,9 @@
     {
       "ryoku/offline/flake.lock".text = builtins.toJSON (import ./offline-lock.nix { inherit self lib; });
     }
-    // lib.concatMapAttrs (compositor: profile: {
-      "ryoku/offline/profiles/${compositor}/system".source = profile.system;
-      "ryoku/offline/profiles/${compositor}/reserved-users".text =
+    // lib.concatMapAttrs (name: profile: {
+      "ryoku/offline/profiles/${name}/system".source = profile.system;
+      "ryoku/offline/profiles/${name}/reserved-users".text =
         lib.concatLines profile.reservedUsers;
     }) offlineProfiles;
 }

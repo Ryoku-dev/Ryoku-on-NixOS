@@ -43,9 +43,18 @@ the live image; use Ethernet or USB tethering for them.
 
 ## Guided installation
 
-The offline ISO asks for a username, hostname and password after partitioning.
-Both names default to `ryoku`. The prebuilt system uses the selected identity
-on first boot, and `/etc/nixos/install-values.nix` records it for rebuilds.
+Both ISOs open the same wizard, styled after the Arch installer. Nothing is
+written until you confirm on the review screen. When it finishes you can
+restart, power off or open a shell.
+
+The offline ISO needs no network. It asks for the timezone, kernel (latest or
+Zen), window manager, disk, hostname, username and password. The rest is fixed
+in the prebuilt system: ext4, `en_US.UTF-8`, a US keyboard, Firefox and Fish.
+`/etc/nixos/install-values.nix` records your choices. Change the language or
+keyboard there and run `rebuild` once you are online. The NVIDIA driver is not
+on the offline ISO either. The installer records your GPU, and that same first
+rebuild installs the driver.
+
 The installer also writes a `hardware-configuration.nix` for the machine. The
 first rebuild uses it in place of the generic prebuilt profile.
 
@@ -58,20 +67,21 @@ sudo nixos-generate-config
 sudo nixos-rebuild switch --flake /etc/nixos#ryoku
 ```
 
-The online ISO uses one continuous Bubble Tea wizard for installation.
 The backend receives a fully validated non-interactive install plan; it does not
-fall back to shell prompts halfway through the installation. The wizard covers:
+fall back to shell prompts halfway through the installation. The online wizard
+covers:
 
 - HTTPS connectivity to `cache.nixos.org`, with NetworkManager `nmtui` recovery;
 - target disk and ext4/Btrfs filesystem;
 - hostname, username and a masked/confirmed password;
-- timezone, locale and keyboard layout;
+- timezone, locale and keyboard layout, each from a searchable list. The
+  keyboard also applies to the live console, so the password types the same;
 - kernel policy: NixOS default, latest, or Zen from the pinned nixpkgs;
 - Ryoku compositor: niri, Hyprland or Umbriel;
 - browser, shell and optional Ryoku apps/tools;
 - generated Ryoku configuration, or advanced input-only import of an existing
   NixOS flake;
-- final review and exact disk or root partition confirmation.
+- final review. If a disk or partition will be erased, you also type its name.
 
 GPU vendors and UEFI/BIOS mode are still detected by the backend. Password
 plaintext never enters backend argv, a temporary file, or installer logs: the
@@ -80,16 +90,25 @@ TUI sends only its yescrypt hash through the backend environment.
 ### Partitioning
 
 Select an unmounted writable disk of at least 40 GiB. The live medium is
-excluded. Back up important files first.
+excluded. Back up important files first. The storage step draws the disk and
+marks what stays and what goes.
 
-- **Wipe entire disk** creates a new GPT layout and erases all partitions.
-  Confirm the full disk path. Unattended wipes require matching `--disk` and
-  `--confirm-disk` arguments.
-- **Manual partitioning** lets you select existing GPT partitions or press
+- **Install next to Windows** (or another system) uses unallocated space and is
+  preselected when there is enough. It needs a GPT disk, UEFI mode and 40 GiB of
+  free space in one piece. To make room, shrink `C:` in Windows Disk Management
+  and leave the new space unallocated. The installer adds a 1 GiB boot partition
+  and a root partition there. It never changes, moves or formats the partitions
+  that already exist, and it stops if the disk changed since you chose.
+- **Choose partitions myself** lets you select existing GPT partitions or press
   **E** to open `cfdisk`. On an empty disk choose GPT. Use **New** on free
   space and **Type** to assign the types below. **Write** saves immediately,
   even if you cancel the wizard later. **Quit** returns to partition selection.
   Changing partition boundaries does not resize the filesystem inside them.
+- **Erase the whole disk** creates a new GPT layout and erases all partitions.
+  It is never preselected on a disk with Windows or other data. Unattended
+  wipes require matching `--disk` and `--confirm-disk` arguments.
+
+For your own partitions, the rules are:
 
 Select a Linux filesystem partition of at least 38 GiB for `/`. The installer
 formats it as ext4 or Btrfs after you confirm its full partition path. Choose
@@ -102,7 +121,12 @@ a boot partition on the same disk according to the live system's boot mode.
   writes to this partition and the disk boot sector.
 
 The installer rechecks the layout before formatting. It leaves other partitions
-alone. It does not configure other operating systems in the boot menu.
+alone.
+
+Ryoku starts first after the installation, and Windows is in its boot menu. If
+Windows uses BitLocker, there is no such entry, because starting it that way
+asks for the recovery key. Use the boot menu of your PC instead. Other Linux
+systems on the disk stay installed but are not listed.
 
 The live image also
 enables compressed zram and automatically limits Nix build parallelism on
@@ -173,6 +197,13 @@ The resulting local ISO is under `result/iso/`. Its name carries the channel and
 source revision, for example
 `ryoku-nixos-0.103.5-beta.20-main-586140e-x86_64-linux.iso`.
 `.#ryoku-iso-stable` is a compatibility alias for the same image.
+
+To test an installation next to Windows from the first key press to booting both
+systems, on a virtual disk (needs KVM, takes a few minutes):
+
+```bash
+nix build .#ryoku-installer-vm-test
+```
 
 To build the newest `main` without a checkout:
 
