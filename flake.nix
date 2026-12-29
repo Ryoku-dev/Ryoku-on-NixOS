@@ -5,6 +5,8 @@
     ryokuUpstream.follows = "ryokuHyperion";
     # Updated with nix/sync/ryoku-commit by nix/sync/ryoku-sync.
     ryokuHyperion.url = "github:Ryoku-dev/ryoku/f90d8e5e4d2c63d9a2b6b2da69ac4b2ee80c9b7e";
+    # One package set, so the shell, its QML plugins and ryoku-qs share a Qt.
+    ryokuHyperion.inputs.nixpkgs.follows = "ryokuPackagesNixpkgs";
     ryokuHyperion.inputs.bibataMaterialSrc.follows = "bibataMaterialSrc";
     ryokuHyperion.inputs.skwdWall.inputs.nixpkgs.follows = "ryokuHyperion/nixpkgs";
     umbriel = {
@@ -168,7 +170,7 @@
         ];
       };
 
-      # Hyperion's own package universe: its nixpkgs pin plus the quickshell
+      # Hyperion's package universe: Ryoku's locked nixpkgs plus the quickshell
       # overlay its flake applies (identical to ours), so the derivations
       # imported below are the same ones the Hyperion flake exports.
       hyperionPkgs = import ryokuHyperion.inputs.nixpkgs {
@@ -185,12 +187,8 @@
       hyperionWmHyprland = hyperionRyoku.wmHyprland;
       hyperionWmNiri = hyperionRyoku.wmNiri;
 
-      # Ignore callbacks from retired FileView watchers without changing Qt versions.
       hyperionQuickshell = hyperionPkgs.quickshell.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [
-          ./nix/patches/quickshell-fileview-watcher.patch
-          ./nix/patches/quickshell-desktop-scope.patch
-        ];
+        patches = (old.patches or [ ]) ++ [ ./nix/patches/quickshell-desktop-scope.patch ];
       });
       hyperionQuickshellPath = builtins.replaceStrings
         [ (toString hyperionPkgs.quickshell) ] [ (toString hyperionQuickshell) ];
@@ -198,12 +196,30 @@
         installPhase = stageOnDemand hyperionPkgs (hyperionQuickshellPath old.installPhase);
         patches = (old.patches or [ ]) ++ [ ./nix/patches/hyperion-login-shell.patch ];
       });
+      # nixpkgs' patchelf 0.19 corrupts some prebuilt binaries when it adds a
+      # runpath: waifu2x and Ryoni's Node segfault at startup.
+      patchelf015 = hyperionPkgs.patchelf.overrideAttrs {
+        version = "0.15.2";
+        src = hyperionPkgs.fetchurl {
+          url = "https://github.com/NixOS/patchelf/releases/download/0.15.2/patchelf-0.15.2.tar.bz2";
+          hash = "sha256-F3RfVkFZyOIo/EEtplogSLhGxLa0Igt3y/IkFuAvLXw=";
+        };
+      };
+      hyperionWaifu2xFixed = hyperionRyoku.waifu2x.overrideAttrs (old: {
+        nativeBuildInputs = [ patchelf015 ] ++ old.nativeBuildInputs;
+      });
+      # Swap it into Ryogami, dropping the build dependency on the broken one.
+      hyperionWaifu2xPath = text: builtins.appendContext
+        (builtins.replaceStrings [ (toString hyperionRyoku.waifu2x) ] [ (toString hyperionWaifu2xFixed) ]
+          (builtins.unsafeDiscardStringContext text))
+        (removeAttrs (builtins.getContext text)
+          [ (builtins.unsafeDiscardStringContext hyperionRyoku.waifu2x.drvPath) ]);
       # Ryogami's tests race wall-clock timeouts, so a busy machine can fail them
       # at random. CI runs them (hyperionRyogamiTests); a user's rebuild must not.
       hyperionRyogamiTestCommand = "go test -skip '^TestE2E' ./...";
       hyperionRyogami = hyperionRyoku.ryogami.overrideAttrs (old: {
-        installPhase = hyperionQuickshellPath old.installPhase;
-        postPatch = (old.postPatch or "") + ''
+        installPhase = hyperionWaifu2xPath (hyperionQuickshellPath old.installPhase);
+        postPatch = hyperionWaifu2xPath (old.postPatch or "") + ''
           substituteInPlace web/build.sh \
             --replace-fail '--libs gtk+-3.0' '--libs gio-unix-2.0 gtk+-3.0'
           patchShebangs web/build.sh
@@ -215,7 +231,7 @@
           assert hyperionPkgs.lib.assertMsg
             (hyperionPkgs.lib.hasInfix hyperionRyogamiTestCommand old.buildPhase)
             "Hyperion Ryogami test invocation changed upstream";
-          builtins.replaceStrings [ hyperionRyogamiTestCommand ] [ "" ] old.buildPhase;
+          hyperionWaifu2xPath (builtins.replaceStrings [ hyperionRyogamiTestCommand ] [ "" ] old.buildPhase);
       });
       # The same source and test environment as the package, without its build.
       # A real bug fails every attempt; a lost race does not.
@@ -228,7 +244,7 @@
             --replace-fail 'filepath.Join("..", "..", "..", "apps", "dolphin"' \
               'filepath.Join("${ryokuHyperion}/ryoku/apps/dolphin"'
         '';
-        buildPhase = builtins.head (hyperionPkgs.lib.splitString hyperionRyogamiTestCommand hyperionRyoku.ryogami.buildPhase) + ''
+        buildPhase = hyperionWaifu2xPath (builtins.head (hyperionPkgs.lib.splitString hyperionRyogamiTestCommand hyperionRyoku.ryogami.buildPhase)) + ''
           passed=
           for attempt in 1 2 3; do
             if go test -p 1 -parallel 1 -skip '^(TestE2E.*|TestScanGeneratesThumb|TestScanSkipsFreshThumb|TestGenerateWeThumbReadsGIFFrame|TestWorkshopWatchCoalescesWriteBurst)$' ./...; then
@@ -270,7 +286,7 @@
           '') sizes;
         };
       hyperionRyoManager = import ./nix/packages/ryomanager.nix { pkgs = hyperionPkgs; };
-      hyperionWaifu2x = withLithicIcon hyperionRyoku.waifu2x "waifu2x-ncnn-vulkan" "waifu2x-ncnn-vulkan" [ ];
+      hyperionWaifu2x = withLithicIcon hyperionWaifu2xFixed "waifu2x-ncnn-vulkan" "waifu2x-ncnn-vulkan" [ ];
       hyperionQmkHid = withLithicIcon hyperionRyoku.qmkHid "qmk-hid" "qmk-hid" [ ];
 
       hyperionRyoMarket = (hyperionPkgs.callPackage "${ryostoreUnified}/nix/package.nix" {
@@ -841,7 +857,7 @@ EOF
           quickshell = hyperionQuickshell;
         };
         oni-helper = pkgs.callPackage ./nix/packages/oni-helper.nix { };
-        ryoni = hyperionPkgs.callPackage ./nix/packages/ryoni.nix { };
+        ryoni = hyperionPkgs.callPackage ./nix/packages/ryoni.nix { patchelf = patchelf015; };
         ryostore = hyperionRyostore;
         ryoport = hyperionRyoportPackage;
         ryomanager = hyperionRyoManager;

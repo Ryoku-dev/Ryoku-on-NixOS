@@ -34,7 +34,6 @@ nix/patches/hyperion-ryomarket-nixos.patch -whitespace
 nix/patches/hyperion-media-runtime.patch -whitespace
 nix/patches/hyperion-settings-provider.patch -whitespace
 nix/patches/hyperion-renderer-fallback.patch -whitespace
-nix/patches/quickshell-fileview-watcher.patch -whitespace
 
 # Preserve whitespace in the mirrored handbook Markdown sources.
 website/docs/sources/** -whitespace

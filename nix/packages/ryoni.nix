@@ -1,4 +1,4 @@
-{ lib, stdenv, fetchurl, autoPatchelfHook, alsa-lib, at-spi2-core, cairo
+{ lib, stdenv, fetchurl, patchelf, autoPatchelfHook, alsa-lib, at-spi2-core, cairo
 , cups, dbus, expat, glib, gtk3, libgbm, nspr, nss, pango, systemd
 , libxkbcommon, libX11, libxcb, libXcomposite, libXdamage, libXext
 , libXfixes, libXrandr, libGL, wayland }:
@@ -11,7 +11,7 @@ stdenv.mkDerivation (finalAttrs: {
     hash = "sha256-7WhwJiU96qWR6aY0mCSQa3ZtRZHwXogUD8z/esBaL20=";
   };
 
-  nativeBuildInputs = [ autoPatchelfHook ];
+  nativeBuildInputs = [ patchelf autoPatchelfHook ];
   buildInputs = [
     stdenv.cc.cc.lib alsa-lib at-spi2-core cairo cups dbus expat glib gtk3
     libgbm nspr nss pango systemd libxkbcommon libX11 libxcb libXcomposite
@@ -68,6 +68,7 @@ stdenv.mkDerivation (finalAttrs: {
     grep -Fx "ExecStart=$out/bin/ryoku-ryoni-engine serve" "$out/lib/systemd/user/ryoni-runtime.service"
     HOME="$TMPDIR" "$out/lib/ryoni/oni-helper/bin/oni-helper" --help
     HOME="$TMPDIR" "$out/lib/ryoni/runtime/omp" --version
+    "$out/lib/ryoni/runtime/node" --version
     ELECTRON_RUN_AS_NODE=1 "$out/lib/ryoni/electron/electron" -p process.versions.electron
   '';
 

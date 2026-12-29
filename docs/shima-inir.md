@@ -17,9 +17,8 @@ also available with `programs.ryoku.shima.enable = true;`.
 RyoStore builds a small standalone flake containing the compatibility layer and
 the same locked iNiR source and **Ryoku-owned package set** (`ryokuPackagesNixpkgs`),
 including the shared Quickshell screencopy compatibility patch. It must not use
-Ryoku's separate `nixpkgs` compatibility input: that previously installed
-Quickshell 0.3.2 / Qt 6.12 rather than the validated Quickshell 0.3.0 / Qt 6.11.1,
-causing a reproducible Qt Quick startup crash. Its source is shipped with RyoStore;
+Ryoku's separate `nixpkgs` compatibility input, which can carry a different Qt
+than the one Ryoku is built with and crash Qt Quick at startup. Its source is shipped with RyoStore;
 the iNiR runtime and dependencies enter the user's dedicated Nix profile only
 when installed. A successful build atomically advances that profile. Failed
 builds preserve the installed generation. Updates use the same install action.

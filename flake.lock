@@ -118,22 +118,6 @@
         "type": "github"
       }
     },
-    "nixpkgs_2": {
-      "locked": {
-        "lastModified": 1787498568,
-        "narHash": "sha256-9i/VTdusq/+NM/tz+J1Re+ojkMB8MBf0QshnYfzHz30=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "56c02bc00adcf003215cc4bd996d6efaf4cff188",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "56c02bc00adcf003215cc4bd996d6efaf4cff188",
-        "type": "github"
-      }
-    },
     "root": {
       "inputs": {
         "bibataMaterialSrc": "bibataMaterialSrc",
@@ -181,7 +165,9 @@
         ],
         "hyprglassSrc": "hyprglassSrc_2",
         "imgbordersSrc": "imgbordersSrc_2",
-        "nixpkgs": "nixpkgs_2",
+        "nixpkgs": [
+          "ryokuPackagesNixpkgs"
+        ],
         "ryomanagerSrc": "ryomanagerSrc",
         "ryoport": "ryoport",
         "ryotunesSrc": "ryotunesSrc",
