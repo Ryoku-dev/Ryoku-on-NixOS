@@ -321,6 +321,8 @@
         '';
         postPatch = (old.postPatch or "") + ''
           cp ${./ryoku/cli/internal/sys/lithic.go} internal/sys/lithic.go
+          substituteInPlace internal/keyboard/xkbrules.go \
+            --replace-fail '/usr/share/X11/xkb' '${hyperionPkgs.xkeyboard_config}/share/X11/xkb'
         '';
         installPhase = builtins.replaceStrings
           [ (toString hyperionRyoku.desktopData) ]
@@ -404,6 +406,8 @@ EOF
             --replace-fail '/usr/lib/qt6/bin/qsb' '${hyperionPkgs.qt6.qtshadertools}/bin/qsb'
           substituteInPlace studiorender.go \
             --replace-fail 'var tried []string' 'tried := []string{"${hyperionDesktopData}/share/ryoku/config/quickshell/hub/studio"}'
+          substituteInPlace desktop_enum.go \
+            --replace-fail '/usr/share/X11/xkb' '${hyperionPkgs.xkeyboard_config}/share/X11/xkb'
           substituteInPlace lock.go \
             --replace-fail 'exec.Command("pkexec", selfExe(), "lock", "apply-greeter", slug, strconv.FormatBool(clock24h))' \
               'exec.Command("pkexec", "/run/current-system/sw/bin/ryoku-sddm-theme-apply", slug, strconv.FormatBool(clock24h))'
@@ -416,6 +420,9 @@ EOF
         checkPhase = ''
           runHook preCheck
           go test -mod=vendor -run '^(TestSetLockSkin|TestMediaRuntimeResolvesOwnExecutable|TestNixCardboxRuntime|TestCardboxArgumentsAreLocked|TestCardboxModulesMatchTheCheck|TestShellSetEscalates)' .
+          # Without the XKB rules, the pickers offer eight bare codes and no variants.
+          ./ryoku-hub desktop layouts | grep -F '"name":"Portuguese (Brazil)"' >/dev/null
+          ./ryoku-hub desktop variants us | grep -F '"code":"dvorak"' >/dev/null
           RYOKU_TEST_CLI=${hyperionCli}/bin/.ryoku-wrapped \
             RYOKU_TEST_HUB="$PWD/ryoku-hub" \
             bash ${./nix/tests/test-hyperion-wm-switch.sh}
