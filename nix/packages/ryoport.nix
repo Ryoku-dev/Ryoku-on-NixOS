@@ -1,7 +1,7 @@
 { pkgs }:
 
 let
-  version = "2.2.8";
+  version = "2.2.9";
 in
 pkgs.buildGoModule {
   pname = "ryoport";
@@ -36,7 +36,7 @@ pkgs.buildGoModule {
 
   buildPhase = ''
     runHook preBuild
-    make build RYOPORT_VERSION="${version}" RYOPORT_PRERELEASE=true
+    make build RYOPORT_VERSION="${version}" RYOPORT_PRERELEASE=false
     runHook postBuild
   '';
 
