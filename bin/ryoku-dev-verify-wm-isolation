@@ -58,11 +58,13 @@ report() {
 #    the way a human tester would. The shipped umbriel.service.d drop-in names
 #    UMBRIEL_SOCKET legitimately: it exports the live handle into the session.
 #    The compositor-neutral helpers live in ryoku/shell/scripts and reach a
-#    compositor only through `ryoku wm`.
+#    compositor only through `ryoku wm`. The Shima runtime patch rewrites
+#    /usr/bin paths in iNiR, a third-party shell with its own compositor layer.
 report 'compositor sockets/handles: hyprctl, HYPRLAND_INSTANCE_SIGNATURE, .socket2.sock, UMBRIEL_SOCKET, umbriel msg, umbriel-*.sock (route through wm.Client)' \
 	'hyprctl|HYPRLAND_INSTANCE_SIGNATURE|\.socket2\.sock|UMBRIEL_SOCKET|umbriel[[:space:]]+msg|umbriel-[A-Za-z0-9._-]*\.sock' \
 	':(exclude)ryoku/wm/*' ':(exclude)ryoku/hyprland/*' ':(exclude)ryoku/umbriel/*' \
 	':(exclude)ryoku/shell/systemd/user/umbriel.service.d/*' \
+	':(exclude)ryoku/shell/quickshell/shima-overlay/runtime.patch' \
 	':(exclude)tests/*' ':(exclude)*/qa/*'
 
 # 2. the compositor's own QML: the Ryoku.Wm.<name> facade replaces it everywhere
@@ -79,10 +81,15 @@ report 'import Quickshell.Hyprland / Quickshell.Umbriel (import Ryoku.Wm.<name> 
 #    allowed; only the bare name as the whole branched value is a leak. The seam
 #    (ryoku/wm) is the one place allowed to resolve a name, and ryoku/hyprland and
 #    ryoku/umbriel are the payloads; ryoku-shell-installer reads foreign configs
-#    by name.
+#    by name. The two iNiR patches branch on iNiR's own CompositorService, which
+#    ryoku/wm is not part of. The NixOS install backend writes the host's config
+#    for the compositor being installed, as nix/modules/ryoku.nix selects it.
 report 'isHyprland / isNiri / isUmbriel or a compositor name compared or switched on' \
 	'\b[iI]s(Hyprland|Niri|Umbriel)\b|[=!]=+[[:space:]]*"(hyprland|niri|umbriel)"|"(hyprland|niri|umbriel)"[[:space:]]*[=!]=+|[=!]=+[[:space:]]*(hyprland|niri|umbriel)([[:space:]);]|$)|^[[:space:]]*"?(hyprland|niri|umbriel)"?\)|\bcase[[:space:]]+"?(hyprland|niri|umbriel)"?[[:space:]:)]' \
-	':(exclude)ryoku/wm/*' ':(exclude)ryoku/hyprland/*' ':(exclude)ryoku/umbriel/*' ':(exclude)ryoku-shell-installer/*'
+	':(exclude)ryoku/wm/*' ':(exclude)ryoku/hyprland/*' ':(exclude)ryoku/umbriel/*' ':(exclude)ryoku-shell-installer/*' \
+	':(exclude)ryoku/shell/quickshell/shima-overlay/runtime.patch' \
+	':(exclude)ryoku/shell/quickshell/inir/patches/shima-overview-terminal.patch' \
+	':(exclude)nix/apps/ryoku-install-backend.sh'
 
 # 4. a capability named after a compositor (the niriBackdropSupported mistake):
 #    capabilities describe behaviour, never a compositor. Allowed nowhere.
