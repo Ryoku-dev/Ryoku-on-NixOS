@@ -148,7 +148,7 @@ func TestISOKernelChoicesMatchBackendContract(t *testing.T) {
 func TestOfflineISOFlow(t *testing.T) {
 	m := isoModelForProfile(defaultOptions(), true)
 	m.picks["disk"], m.picks["partitioning"] = "/dev/vda", "wipe"
-	for i, want := range []string{"timezone", "kernel", "compositor", "disk", "partitioning", "hostname", "username", "password", "review", "confirm"} {
+	for i, want := range []string{"timezone", "kernel", "compositor", "disk", "partitioning", "username", "hostname", "password", "review", "confirm"} {
 		if m.current().key != want {
 			t.Fatalf("step %d is %s, want %s", i, m.current().key, want)
 		}
@@ -164,6 +164,9 @@ func TestOfflineISOFlow(t *testing.T) {
 	}
 	if got := isoChoices("kernel", true); len(got) != 2 || got[0].key != "latest" || got[1].key != "zen" {
 		t.Fatalf("offline kernels = %v", got)
+	}
+	if m.text["username"] != "user" || m.text["hostname"] != "ryoku" {
+		t.Fatalf("offline defaults = %s, %s", m.text["username"], m.text["hostname"])
 	}
 	m.picks["compositor"], m.picks["kernel"] = "umbriel", "zen"
 	m.text["username"], m.text["hostname"], m.text["timezone"] = "alex", "studio-1", "Europe/Paris"
@@ -575,7 +578,7 @@ func wizardAtDisk(offline bool, disk isoDisk) isoModel {
 
 func afterStorage(offline bool) string {
 	if offline {
-		return "hostname"
+		return "username"
 	}
 	return "filesystem"
 }

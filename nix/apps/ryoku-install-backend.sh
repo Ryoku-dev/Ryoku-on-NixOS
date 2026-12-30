@@ -1029,27 +1029,27 @@ install_iso() {
     *) die "invalid filesystem: $filesystem" ;;
   esac
 
+  if [ -z "$target_username" ]; then
+    if [ "$assume_yes" -eq 1 ]; then
+      target_username="user"
+    else
+      printf '\nUsername [user]: '
+      read -r target_username
+      target_username="${target_username:-user}"
+    fi
+  fi
+  valid_username "$target_username" || die "invalid username: $target_username"
+
   if [ -z "$target_hostname" ]; then
     if [ "$assume_yes" -eq 1 ]; then
       target_hostname="ryoku"
     else
-      printf '\nHostname [ryoku]: '
+      printf 'Hostname [ryoku]: '
       read -r target_hostname
       target_hostname="${target_hostname:-ryoku}"
     fi
   fi
   valid_hostname "$target_hostname" || die "invalid hostname: $target_hostname"
-
-  if [ -z "$target_username" ]; then
-    if [ "$assume_yes" -eq 1 ]; then
-      target_username="ryoku"
-    else
-      printf 'Username [ryoku]: '
-      read -r target_username
-      target_username="${target_username:-ryoku}"
-    fi
-  fi
-  valid_username "$target_username" || die "invalid username: $target_username"
 
   if [ -z "$target_timezone" ]; then
     if [ "$assume_yes" -eq 1 ]; then
@@ -1208,8 +1208,8 @@ install_iso() {
   fi
   printf 'Filesystem %s\n' "$filesystem"
   printf 'Firmware   %s\n' "$firmware"
-  printf 'Hostname   %s\n' "$target_hostname"
   printf 'User       %s\n' "$target_username"
+  printf 'Hostname   %s\n' "$target_hostname"
   printf 'Timezone   %s\n' "$target_timezone"
   printf 'Locale     %s\n' "$target_locale"
   printf 'Keyboard   %s\n' "$target_keyboard"
@@ -1552,8 +1552,8 @@ Options:
   --partition-snapshot HASH  From --list-partitions
   --confirm-root DEV     Manual confirmation with --yes instead of --confirm-disk
   --filesystem TYPE     ext4 or btrfs (default: ext4)
+  --username NAME       Target user for --iso (default: user)
   --hostname NAME       Target hostname for --iso (default: ryoku)
-  --username NAME       Target user for --iso (default: ryoku)
   --timezone ZONE       Target timezone (default: UTC)
   --locale LOCALE       Target locale (default: en_US.UTF-8)
   --keyboard LAYOUT     XKB keyboard layout (default: us)

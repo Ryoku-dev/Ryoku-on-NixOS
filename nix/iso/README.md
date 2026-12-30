@@ -48,7 +48,7 @@ written until you confirm on the review screen. When it finishes you can
 restart, power off or open a shell.
 
 The offline ISO needs no network. It asks for the timezone, kernel (latest or
-Zen), window manager, disk, hostname, username and password. The rest is fixed
+Zen), window manager, disk, username, hostname and password. The rest is fixed
 in the prebuilt system: ext4, `en_US.UTF-8`, a US keyboard, Firefox and Fish.
 `/etc/nixos/install-values.nix` records your choices. Change the language or
 keyboard there and run `rebuild` once you are online. The NVIDIA driver is not
@@ -73,7 +73,7 @@ covers:
 
 - HTTPS connectivity to `cache.nixos.org`, with NetworkManager `nmtui` recovery;
 - target disk and ext4/Btrfs filesystem;
-- hostname, username and a masked/confirmed password;
+- username, hostname and a masked/confirmed password;
 - timezone, locale and keyboard layout, each from a searchable list. The
   keyboard also applies to the live console, so the password types the same;
 - kernel policy: NixOS default, latest, or Zen from the pinned nixpkgs;

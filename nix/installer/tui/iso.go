@@ -63,7 +63,7 @@ var isoFlow = []isoStep{
 	{"import-host", "host", "Host in your flake", "Leave this empty if the flake has only one host."},
 	diskStep, storageStep, rootStep, bootStep,
 	{"filesystem", "filesystem", "Filesystem", "How files are stored on the Ryoku partition."},
-	hostnameStep, usernameStep, passwordStep, reviewStep, confirmStep,
+	usernameStep, hostnameStep, passwordStep, reviewStep, confirmStep,
 }
 
 var offlineFlow = []isoStep{
@@ -71,7 +71,7 @@ var offlineFlow = []isoStep{
 	{"kernel", "kernel", "Kernel", "Both are on this USB."},
 	desktopNoStep,
 	diskStep, storageStep, rootStep, bootStep,
-	hostnameStep, usernameStep, passwordStep, reviewStep, confirmStep,
+	usernameStep, hostnameStep, passwordStep, reviewStep, confirmStep,
 }
 
 type isoDisk struct {
@@ -234,7 +234,6 @@ func isoModelForProfile(opts options, offline bool) isoModel {
 		m.flow = offlineFlow
 		m.picks["kernel"] = "latest"
 		m.picks["browser"] = "firefox"
-		m.text["username"] = "ryoku"
 		m.keep = map[string]bool{"prompt": true, "fastfetch": true}
 	}
 	return m
@@ -1322,8 +1321,8 @@ func (m isoModel) reviewBody(w int) string {
 	lines = append(lines,
 		row("Disk", disk, w),
 		row("Filesystem", m.picks["filesystem"], w),
-		row("Computer", strings.TrimSpace(m.text["hostname"]), w),
 		row("Account", strings.TrimSpace(m.text["username"]), w),
+		row("Computer", strings.TrimSpace(m.text["hostname"]), w),
 		row("Timezone", m.text["timezone"], w),
 		row("Language", m.text["locale"], w),
 		row("Keyboard", m.text["keyboard"], w),
@@ -1483,7 +1482,7 @@ func (m isoModel) doneScreen() (string, int) {
 			body: sty().Border(borderDouble()).BorderForeground(cGreen).Padding(1, 3).Render(card)}.render()
 	}
 	card := bold(cGreen, gCheck+"  Ryoku is installed") + "\n\n" +
-		fg(cText, strings.TrimSpace(m.text["hostname"])+" · "+strings.TrimSpace(m.text["username"])+" · "+label(compositorChoices, m.picks["compositor"])) + "\n\n" +
+		fg(cText, strings.TrimSpace(m.text["username"])+" · "+strings.TrimSpace(m.text["hostname"])+" · "+label(compositorChoices, m.picks["compositor"])) + "\n\n" +
 		wrap(cSub, "Remove the USB when the PC restarts. Your configuration lives in /etc/nixos.", w)
 	for _, note := range m.notes {
 		card += "\n\n" + wrap(cYell, note, w)
