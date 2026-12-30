@@ -75,6 +75,12 @@ jobs:
             .#checks.x86_64-linux.ryoku-ci-check-coverage \
             .#checks.x86_64-linux.ryoku-iso-configs
 
+      - name: Evaluate the default install without the xorg renames
+        run: |
+          set -euo pipefail
+          nix eval --option eval-cache false --raw .#ryoku-default-system.drvPath 2> eval.log || { cat eval.log; exit 1; }
+          if grep -F "xorg package set has been deprecated" eval.log; then exit 1; fi
+
   cache:
     # Only a tree whose checks passed reaches the cache.
     needs: checks
