@@ -1,7 +1,7 @@
 { pkgs }:
 
 let
-  version = "2.2.9";
+  version = "2.3.2";
 in
 pkgs.buildGoModule {
   pname = "ryoport";
@@ -10,7 +10,7 @@ pkgs.buildGoModule {
     owner = "Ryoku-dev";
     repo = "ryoport";
     tag = "v${version}";
-    hash = "sha256-W1vvD3t+LeTftubLkb9eQWaROVZ/45NOreRggztu0nI=";
+    hash = "sha256-qQYRx4ilfM0uKnxu48bSmdlPY0Gir0keHdKT0MKfn4s=";
   };
   vendorHash = null;
 
@@ -36,7 +36,7 @@ pkgs.buildGoModule {
 
   buildPhase = ''
     runHook preBuild
-    make build RYOPORT_VERSION="${version}" RYOPORT_PRERELEASE=false
+    make build RYOPORT_VERSION="${version}" RYOPORT_PRERELEASE=true
     runHook postBuild
   '';
 
