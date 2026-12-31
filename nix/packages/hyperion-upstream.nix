@@ -42,5 +42,12 @@ import (root + "/nix/packages") {
     ryotunesSrc
     ;
   skwdPaper = inputs.skwdWall.packages.${system}.skwd-paper;
-  ryoportPackage = inputs.ryoport.packages.${system}.default;
+  # Upstream's package, its X11 libraries named without the deprecated xorg set.
+  # The provenance check needs the very same build, so only the names differ.
+  ryoportPackage = inputs.ryoport.packages.${system}.default.overrideAttrs (_: {
+    buildInputs = with inputs.ryoport.inputs.nixpkgs.legacyPackages.${system}; [
+      wayland libxkbcommon libGL libglvnd vulkan-headers vulkan-loader
+      libx11 libxcursor libxfixes libxi libxrandr libxcb
+    ];
+  });
 }

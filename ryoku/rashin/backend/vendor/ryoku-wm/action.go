@@ -1,5 +1,11 @@
 package wm
 
+import (
+	"math"
+	"strconv"
+	"strings"
+)
+
 // Actions are semantic ("close this window"), not a dispatcher passthrough. A
 // passthrough would re-export one compositor's command language through a
 // neutral door and callers would be writing Hyprland dispatchers again.
@@ -11,31 +17,31 @@ type Action string
 const (
 	// Window ids are whatever the state frames used; a caller round-trips one
 	// and never parses it.
-	ActionWindowFocus      Action = "window.focus"
-	ActionWindowClose      Action = "window.close"
-	ActionWindowFullscreen Action = "window.fullscreen"
-	ActionWindowFloat      Action = "window.float"
+	ActionWindowFocus       Action = "window.focus"
+	ActionWindowClose       Action = "window.close"
+	ActionWindowFullscreen  Action = "window.fullscreen"
+	ActionWindowFloat       Action = "window.float"
+	ActionWindowSetFloating Action = "window.setFloating" // <id> <on|off>
 	// ActionWindowPlace makes a window floating and sets its output-relative
 	// logical rectangle. Args are id, x, y, width, height, output; the id is the
 	// opaque handle published in Window.ID.
-	ActionWindowPlace           Action = "window.place"
-	ActionWindowMoveToWorkspace Action = "window.moveToWorkspace"
+	ActionWindowPlace                Action = "window.place"
+	ActionWindowMoveToWorkspace      Action = "window.moveToWorkspace"
+	ActionWindowMoveToWorkspaceQuiet Action = "window.moveToWorkspaceQuiet" // <id> <workspace-id>
+	// ActionWindowMoveToWorkspaceBy sends the focused window one or more
+	// workspaces along the compositor's own order.
+	ActionWindowMoveToWorkspaceBy Action = "window.moveToWorkspaceBy" // <delta>
 
 	// ActionWindowSummon raises an already-open window to the current
-	// workspace and focuses it, matched by exact title. The desktop's summon
-	// keybind brings a single-instance window forward from wherever it first
-	// opened; a title is the only handle when every window of an app shares one
-	// app id, so the app-focus key cannot tell them apart.
+	// workspace and focuses it. Its selector is an exact title by default;
+	// app-id:<id> selects an application window instead.
 	ActionWindowSummon Action = "window.summon"
 	// ActionWindowHide moves the focused or named window into the provider's
 	// scratch workspace. Providers with native bindings may never call it.
 	ActionWindowHide Action = "window.hide"
 
-	// The nine directional acts a keybind means for the window under focus
-	// or the screen it points at: the direction is the whole argument, no
-	// window id. Hyprland and niri bind these rows in their own config
-	// languages; wayfire has no such bindings, so its rows run these acts
-	// through the command plugin.
+	// Directional actions describe a move relative to the focused window or
+	// output; providers with native bindings may not need these actions.
 	ActionWindowFocusDirection    Action = "window.focusDirection" // <left|right|up|down>
 	ActionWindowFocusEdge         Action = "window.focusEdge"      // <left|right>
 	ActionWindowMoveBy            Action = "window.moveBy"         // <left|right|up|down>
@@ -89,6 +95,11 @@ const (
 	// prints the previous state so callers can restore exactly what they found.
 	ActionCursorVisibility Action = "cursor.visibility"
 
+	// ActionPointerLocate prints where the pointer is as one JSON object,
+	// {"output":"<connector>","x":<n>,"y":<n>}, in logical pixels relative to
+	// that output's top-left corner. Needs CapPointerPosition.
+	ActionPointerLocate Action = "pointer.locate"
+
 	// Transient live overrides, not persisted settings: the launcher suppresses
 	// focus-follows-mouse while it is open and restores it on close.
 	// ActionFocusFollowsMouse prints the PREVIOUS value so the caller can hand
@@ -127,9 +138,12 @@ const (
 
 	// ActionOutputCycle steps the output arrangement one position, the display
 	// toggle key's job. ActionOutputEnable turns one named connector on or off.
-	// Both need CapMonitorConfig.
-	ActionOutputCycle  Action = "output.cycle"
-	ActionOutputEnable Action = "output.enable"
+	// ActionOutputRefresh sets one named connector to the advertised refresh
+	// closest to hz at its current physical resolution. Args are connector and
+	// a decimal hz string. All output actions need CapMonitorConfig.
+	ActionOutputCycle   Action = "output.cycle"
+	ActionOutputEnable  Action = "output.enable"
+	ActionOutputRefresh Action = "output.refresh"
 )
 
 // Capability returns what an action needs, so callers gate on one lookup
@@ -137,11 +151,15 @@ const (
 // foreign-toplevel and need nothing.
 func (a Action) Capability() Capability {
 	switch a {
-	case ActionWindowFloat, ActionWindowPlace, ActionWindowMoveBy, ActionWindowResizeBy,
+	case ActionWindowFloat, ActionWindowMoveBy, ActionWindowResizeBy,
 		ActionWindowPresetHeight, ActionWindowPresetWidth, ActionWindowCenter, ActionWindowMaximize,
 		ActionWindowMoveToOutputBy:
 		return CapWindowFloat
-	case ActionWindowMoveToWorkspace, ActionWindowSummon, ActionWorkspaceFocus, ActionWorkspaceCycle:
+	case ActionWindowSetFloating, ActionWindowMoveToWorkspaceQuiet:
+		return CapTargetedWindowControl
+	case ActionWindowPlace:
+		return CapWindowPlace
+	case ActionWindowMoveToWorkspace, ActionWindowMoveToWorkspaceBy, ActionWindowSummon, ActionWorkspaceFocus, ActionWorkspaceCycle:
 		return CapWorkspaces
 	case ActionWorkspaceMoveToOutput:
 		return CapWorkspaceMoveToOutput
@@ -173,8 +191,67 @@ func (a Action) Capability() Capability {
 		return CapNightLight
 	case ActionInputTouchpad:
 		return CapTouchpadToggle
-	case ActionOutputCycle, ActionOutputEnable:
+	case ActionOutputCycle, ActionOutputEnable, ActionOutputRefresh:
 		return CapMonitorConfig
+	case ActionPointerLocate:
+		return CapPointerPosition
 	}
 	return ""
+}
+
+// PointerPosition is what pointer.locate prints: the output under the pointer
+// and the pointer's place on it, in logical pixels from its top-left corner.
+type PointerPosition struct {
+	Output string  `json:"output"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+}
+
+// ClosestRefreshMode returns the advertised mode at the current physical
+// resolution whose refresh is nearest hz. The original mode string is retained
+// so a provider can send the compositor's exact advertised value back.
+func ClosestRefreshMode(current string, modes []string, hz float64) (string, bool) {
+	if hz <= 0 || math.IsNaN(hz) || math.IsInf(hz, 0) {
+		return "", false
+	}
+	resolution, _, ok := splitRefreshMode(current)
+	if !ok {
+		return "", false
+	}
+	best := ""
+	bestDistance := math.MaxFloat64
+	for _, mode := range modes {
+		gotResolution, refresh, valid := splitRefreshMode(mode)
+		if !valid || gotResolution != resolution {
+			continue
+		}
+		distance := math.Abs(refresh - hz)
+		if distance < bestDistance {
+			best = mode
+			bestDistance = distance
+		}
+	}
+	return best, best != ""
+}
+
+func splitRefreshMode(mode string) (string, float64, bool) {
+	mode = strings.TrimSpace(mode)
+	at := strings.LastIndexByte(mode, '@')
+	if at <= 0 || at == len(mode)-1 {
+		return "", 0, false
+	}
+	resolution := mode[:at]
+	x := strings.IndexByte(resolution, 'x')
+	if x <= 0 || x == len(resolution)-1 {
+		return "", 0, false
+	}
+	width, widthErr := strconv.Atoi(resolution[:x])
+	height, heightErr := strconv.Atoi(resolution[x+1:])
+	refresh, refreshErr := strconv.ParseFloat(mode[at+1:], 64)
+	if widthErr != nil || heightErr != nil || refreshErr != nil ||
+		width <= 0 || height <= 0 || refresh <= 0 ||
+		math.IsNaN(refresh) || math.IsInf(refresh, 0) {
+		return "", 0, false
+	}
+	return resolution, refresh, true
 }

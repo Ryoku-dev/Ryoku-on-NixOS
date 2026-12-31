@@ -22,6 +22,7 @@ pkgs.stdenv.mkDerivation {
   buildInputs = [
     pkgs.wayland
     pkgs.ffmpeg
+    pkgs.libva
   ];
 
   buildPhase = ''
