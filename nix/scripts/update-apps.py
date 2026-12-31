@@ -2,6 +2,9 @@
 
 Each app is updated and built by itself. One that fails keeps its old pins, so
 it never holds back the others. Pass app names to refresh only those.
+
+The compositors work the same way but only when named: "nixpkgs" (niri and
+Hyprland, with everything built against them) and "umbriel".
 """
 import json
 import os
@@ -18,6 +21,13 @@ INPUTS = {
     'ryofiles': ['ryofiles', 'checks.x86_64-linux.ryofiles-window'],
     'ryostore-app': ['ryostore-unified', 'checks.x86_64-linux.ryostore-unified-layout'],
 }
+# The compositors move the whole desktop, so they get their own pull request and
+# must pass everything a Ryoku sync has to pass.
+COMPOSITORS = {
+    'nixpkgs': ['ryoku-niri', 'ryoku-hyprland', 'ryoku-hypr-plugins', 'ryoku-hyperion-nixos-bundle'],
+    'umbriel': ['umbriel', 'xdg-desktop-portal-umbriel', 'ryoku-wm-umbriel'],
+}
+PINS = ['flake.nix', 'flake.lock', 'nix/bootstrap/flake.nix', 'nix/bootstrap/flake.lock']
 FAKE = 'sha256-' + 'A' * 43 + '='
 BUILD = ['nix', 'build', '--no-link', '--no-write-lock-file']
 ATTEMPTS = 2
@@ -79,8 +89,60 @@ def update_input(app, rev, tag):
     return f'{current[:9]} to ' + (rev[:9] if rev in tag else tag)
 
 
+def nixpkgs_versions(rev):
+    names = 'p: { niri = p.niri.version; Hyprland = p.hyprland.version; }'
+    return json.loads(subprocess.check_output(
+        ['nix', 'eval', '--json', f'github:NixOS/nixpkgs/{rev}#legacyPackages.x86_64-linux', '--apply', names]))
+
+
+def move_pin(prefix, rev, paths):
+    """Point every flake in paths at rev and lock it."""
+    for path in paths:
+        text, count = re.subn(rf'({re.escape(prefix)})[0-9a-f]{{40}}"', rf'\g<1>{rev}"', path.read_text())
+        if count != 1:
+            raise ValueError(f'Expected one {prefix} pin in {path.name}, found {count}')
+        path.write_text(text)
+        subprocess.run(['nix', 'flake', 'lock'], check=True, cwd=path.parent)
+
+
+def update_compositor(name):
+    """Move one compositor source. refresh() puts the files back on failure."""
+    flake = ROOT / 'flake.nix'
+    repo, ref = {'nixpkgs': ('NixOS/nixpkgs', 'nixos-unstable'), 'umbriel': ('noctalia-dev/umbriel', None)}[name]
+    prefix = f'github:{repo}/'
+    current, = re.findall(rf'{prefix}([0-9a-f]{{40}})"', flake.read_text())
+    if name == 'umbriel':
+        releases = json.loads(subprocess.check_output(['gh', 'api', f'repos/{repo}/releases?per_page=100']))
+        ref = latest(name, [release for release in releases if not release['prerelease']])['tag_name']
+    rev = subprocess.check_output(['gh', 'api', f'repos/{repo}/commits/{ref}', '--jq', '.sha'], text=True).strip()
+    if not re.fullmatch('[0-9a-f]{40}', rev):
+        raise ValueError(f'Invalid {name} commit')
+    if rev == current:
+        return None
+    if name == 'umbriel':
+        status = subprocess.check_output(['gh', 'api', f'repos/{repo}/compare/{current}...{rev}',
+                                          '--jq', '.status'], text=True).strip()
+        if status == 'behind':
+            return None
+        if status != 'ahead':
+            raise ValueError(f'{name} history diverged; review the pin manually')
+        move_pin(prefix, rev, [flake])
+        return f'{current[:9]} to {ref}'
+    # nixos-unstable moves daily. Rebuild the desktop only for a newer compositor.
+    old, new = nixpkgs_versions(current), nixpkgs_versions(rev)
+    if any(version(new[key]) < version(old[key]) for key in old):
+        raise ValueError(f'refusing downgrade from {old} to {new}')
+    if new == old:
+        return None
+    # The onboarding flake must stay on the same package set.
+    move_pin(prefix, rev, [flake, ROOT / 'nix/bootstrap/flake.nix'])
+    return ', '.join(f'{key} {old[key]} to {new[key]}' for key in old if new[key] != old[key])
+
+
 def update(app):
     """Write the newest pins. Return what changed, or None when current."""
+    if app in COMPOSITORS:
+        return update_compositor(app)
     repo = f'Ryoku-dev/{app}'
     releases = json.loads(subprocess.check_output(['gh', 'api', f'repos/{repo}/releases?per_page=100']))
     release = latest(app, releases)
@@ -137,10 +199,14 @@ def failure_reason(log):
 
 
 def build(app):
-    targets = [f'.#{name}' for name in INPUTS.get(app, [app])]
+    targets = [f'.#{name}' for name in {**INPUTS, **COMPOSITORS}.get(app, [app])]
+    # Stop a hung build while there is still time for the other apps.
+    limit = '7200' if app in COMPOSITORS else '1500'
+    command = [*BUILD, '-L', '--timeout', limit, *targets]
+    if app in COMPOSITORS:
+        command = ['bash', '-c', '"$@" && nix/sync/run-checks', 'build', *command]
     for attempt in range(1, ATTEMPTS + 1):
-        # Stop a hung build while there is still time for the other apps.
-        run = subprocess.Popen([*BUILD, '-L', '--timeout', '1500', *targets], text=True, errors='replace',
+        run = subprocess.Popen(command, text=True, errors='replace',
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         log = ''
         for line in run.stdout:
@@ -155,7 +221,8 @@ def build(app):
 def refresh(app):
     """Update and build one app. Return its state and a detail for the report."""
     files = [ROOT / name for name in
-             (['flake.nix', 'flake.lock'] if app in INPUTS else [f'nix/packages/{app}.nix'])]
+             (PINS if app in COMPOSITORS else ['flake.nix', 'flake.lock'] if app in INPUTS
+              else [f'nix/packages/{app}.nix'])]
     before = [path.read_text() for path in files]
     kept = False
     try:
@@ -173,12 +240,17 @@ def refresh(app):
 
 
 def report(results):
-    text = 'Note: Changed: Refresh Ryoku app packages from upstream releases, including prereleases.\n\n'
-    text += '| App | Result |\n| --- | --- |\n'
+    compositors = results.keys() <= COMPOSITORS.keys()
+    text = 'Note: Changed: ' + (
+        'Update the niri, Hyprland and Umbriel compositors.' if compositors else
+        'Refresh Ryoku app packages from upstream releases, including prereleases.') + '\n\n'
+    text += f'| {"Source" if compositors else "App"} | Result |\n| --- | --- |\n'
     for app, (state, detail) in results.items():
         text += f'| {app} | ' + {'updated': f'Updated, {detail}', 'current': 'Already current',
                                  'held': '**Held back**, still on its old version'}[state] + ' |\n'
-    text += '\nEvery updated app was built here with the tests its package runs.\n'
+    text += ('\nEverything here was built and passed the same NixOS checks as a Ryoku sync. '
+             'No one has logged in to these sessions yet, so try the ones you use before merging.\n' if compositors else
+             '\nEvery updated app was built here with the tests its package runs.\n')
     for app, (state, detail) in results.items():
         if state == 'held':
             # Indented code cannot be closed early by the log it quotes.
@@ -188,9 +260,10 @@ def report(results):
 
 
 def main(names):
-    unknown = set(names) - set(APPS)
+    known = [*APPS, *COMPOSITORS]
+    unknown = set(names) - set(known)
     if unknown:
-        sys.exit(f'Unknown app: {", ".join(sorted(unknown))}. Choose from {", ".join(APPS)}.')
+        sys.exit(f'Unknown app: {", ".join(sorted(unknown))}. Choose from {", ".join(known)}.')
     os.chdir(ROOT)
     results = {}
     for app in names or APPS:

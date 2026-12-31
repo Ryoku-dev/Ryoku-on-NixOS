@@ -50,6 +50,9 @@ jobs:
       - name: Build, vet, and test
         shell: bash
         working-directory: ryoku/cli
+        # Upstream's tests expect Arch. The port's own tests set nix themselves.
+        env:
+          RYOKU_UPDATE_BACKEND: pacman
         run: |
           go build ./...
           go vet ./...

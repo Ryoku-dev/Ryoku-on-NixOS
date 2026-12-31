@@ -15,13 +15,8 @@ Item {
             volume: 0
         }
         onPlaybackStateChanged: {
-            console.info("Ryoku soundtrack state:", playbackState,
-                         "audio volume:", audio.volume)
             if (playbackState === MediaPlayer.PlayingState)
                 fadeIn.restart()
-        }
-        onMediaStatusChanged: {
-            console.info("Ryoku soundtrack media status:", mediaStatus)
         }
         onErrorOccurred: (error, errorString) => {
             console.warn("Ryoku soundtrack error:", errorString)
@@ -36,6 +31,5 @@ Item {
         to: 0.32
         duration: 3000
         easing.type: Easing.InOutSine
-        onFinished: console.info("Ryoku soundtrack volume:", audio.volume)
     }
 }

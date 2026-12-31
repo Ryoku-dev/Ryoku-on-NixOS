@@ -211,6 +211,10 @@ echo '{"a":"base","b":"base","drop":"gone"}' >"$upstream/$catalog"
 cp "$upstream/$catalog" "$upstream/$locale"
 echo original >"$upstream/$oni"
 printf '%s\n' 1 2 3 4 5 6 7 8 >"$upstream/carried.txt"
+unshipped=ryoku/wm/niri/act.go
+mkdir -p "$upstream/ryoku/wm/niri"
+printf '%s\n' 1 2 3 4 5 6 7 8 >"$upstream/$unshipped"
+echo base >"$upstream/ryoku/wm/old_test.go"
 commit_all "$upstream" 'feat: initial upstream history'
 git -C "$upstream" rm -q retired.txt
 printf 'current upstream copy\n' >"$upstream/stale-copy.txt"
@@ -232,6 +236,8 @@ printf 'fork workflow\n' >"$fork_seed/.github/workflow.yml"
 echo nixos >"$fork_seed/.githooks/pre-push"
 printf 'fork only\n' >"$fork_seed/fork.txt"
 sed -i '1s/.*/port one/' "$fork_seed/carried.txt"
+sed -i '1s/.*/port one/; 8s/.*/port eight/' "$fork_seed/$unshipped"
+echo port >"$fork_seed/ryoku/wm/old_test.go"
 mkdir -p "$fork_seed/docs/readme/assets" "$fork_seed/tests"
 echo showcase > "$fork_seed/docs/readme/assets/hero.png"
 echo installer > "$fork_seed/nix/installer.sh"
@@ -272,6 +278,8 @@ printf 'Upstream next\n' >"$upstream/CODENAME"
 printf 'new upstream changelog\n' >"$upstream/CHANGELOG.md"
 printf 'upstream changed\n' >"$upstream/shared.txt"
 sed -i '8s/.*/upstream eight/' "$upstream/carried.txt"
+sed -i '8s/.*/upstream eight/' "$upstream/$unshipped"
+git -C "$upstream" rm -q ryoku/wm/old_test.go
 printf 'upstream changed deleted file\n' >"$upstream/remove-me.txt"
 printf 'upstream nix changed\n' >"$upstream/nix/upstream.txt"
 printf 'upstream flake changed\n' >"$upstream/flake.nix"
@@ -353,6 +361,11 @@ body=$(<"$gh_state/unstable.body")
 [[ $body != *'`shared.txt`'* ]] || fail 'verbatim import in review list'
 [[ $body == *"1 files keep the port's edits unchanged"*'`carried.txt`'* ]] || fail 'unchanged port edit not set apart from the review list'
 assert_eq $'port one\n2\n3\n4\n5\n6\n7\nupstream eight' "$(git -C "$runner" show "$clean_sync:carried.txt")" 'both edits to one file'
+# Conflicts in tests and unshipped copies settle themselves, but stay listed.
+assert_eq $'port one\n2\n3\n4\n5\n6\n7\nupstream eight' "$(git -C "$runner" show "$clean_sync:$unshipped")" 'settled conflict'
+assert_absent_at "$runner" "$clean_sync" ryoku/wm/old_test.go
+[[ $body == *"Conflicts settled with upstream's lines"*"\`$unshipped\`"*'`ryoku/wm/old_test.go`'* ]] || fail 'settled conflicts not listed'
+assert_eq 4 "$(git -C "$runner" show -s --format='%(trailers:key=Ryoku-Review,valueonly,separator=)' "$clean_sync")" 'settled conflicts must count as needing a look'
 [[ $body != *'Port edits this sync replaces'* ]] || fail 'reported a port edit that was not replaced'
 [[ $(<"$root/summary") == *'#17'* ]] || fail 'missing workflow summary'
 git -C "$runner" show "$clean_sync:$catalog" | jq -e '. == {a:"port", b:"upstream", new:""}' >/dev/null || fail 'catalog merge lost edits'
@@ -401,6 +414,21 @@ git -C "$runner" switch -q --detach "$clean_sync"
 clean_marker_output=$(cd "$runner" && "$markers_script" --base "$fork_base")
 assert_eq "" "$clean_marker_output" 'clean marker scan output'
 git -C "$runner" switch -q main
+
+# Files flake.nix copies into the shipped desktop must stay a person's decision.
+(
+  upstream_wins_file=$script_dir/upstream-wins ignore_file=$script_dir/ignore
+  conflict_rules_file=$script_dir/upstream-on-conflict
+  # shellcheck source=nix/sync/lib-source.sh
+  source "$script_dir/lib-source.sh"
+  mapfile -t shipped < <(grep -oE 'cp (-[a-z]+ )?\$\{\./ryoku/[^}]+' "$script_dir/../../flake.nix" | sed 's/.*{\.\///')
+  ((${#shipped[@]} > 5)) || fail 'found no shipped copies in flake.nix'
+  mapfile -t owned < <(sed -n '/^FORK_OWNED_PATHS=(/,/^)/p' "$script")
+  for path in "${shipped[@]}"; do
+    [[ " ${owned[*]} " == *" $path "* ]] && continue
+    ! path_matches "$path" "${conflict_rules[@]}" || fail "$path ships but its conflicts would settle themselves"
+  done
+)
 
 # Re-running with nothing new leaves the branch and its checks alone.
 run_sync unstable --publish

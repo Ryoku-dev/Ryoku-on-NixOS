@@ -49,8 +49,15 @@ pkgs.runCommand "ryoku-hyperion-card-studio-check" {
   fi
   test -s "$hub/cardbox/Host.qml"
   test -s "$hub/shaders/scene.frag.qsb"
-  node --test "$hub"/schema/card-sharing.test.mjs "$hub"/components/about/*.test.mjs \
-    "$hub"/studio/editor/*.test.mjs "$hub"/studio/panels/{MusicDialog,StudioImport,VideoDialog}.test.mjs
+  # Some tests also read the backend and the translations, next to the Hub in
+  # the source tree.
+  mkdir -p tree/hub tree/i18n
+  cp -r --no-preserve=mode "$hub" tree/hub/quickshell
+  ln -s ${upstreamBackend} tree/hub/backend
+  ln -s ${upstreamBackend}/../../i18n/catalog tree/i18n/catalog
+  source="$PWD/tree/hub/quickshell"
+  node --test "$source"/schema/card-sharing.test.mjs "$source"/components/about/*.test.mjs \
+    "$source"/studio/editor/*.test.mjs "$source"/studio/panels/{MusicDialog,StudioImport,VideoDialog}.test.mjs
   test -s "$hub/studio/shell.qml"
   test -s "$hub/studio/StudioBody.qml"
   test -s "$hub/pages/RyokuAccount.qml"

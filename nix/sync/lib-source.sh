@@ -62,6 +62,7 @@ path_matches() {
 
 mapfile -t upstream_wins_rules < <(rules_from "$upstream_wins_file")
 mapfile -t ignore_rules < <(rules_from "$ignore_file")
+mapfile -t conflict_rules < <(rules_from "$conflict_rules_file")
 
 is_upstream_wins() {
   path_matches "$1" "${upstream_wins_rules[@]}"
@@ -174,7 +175,34 @@ merge_catalog() {
   GIT_INDEX_FILE=$index git update-index --add --cacheinfo "100644,$blob,$path"
 }
 
-# Populate the temporary index and the conflict/ignored/stale/replaced report arrays.
+# Settle a conflict with upstream's side of the clashing lines. Every other port
+# edit in the file stays. A file that cannot be merged as text follows upstream.
+take_upstream_lines() {
+  local path=$1 ref mode blob
+  if ! path_exists "$target" "$path"; then
+    remove_index_paths "$index" "$path"
+    return
+  fi
+  for ref in "$ours" "$target"; do
+    [[ $(git ls-tree "$ref" -- "$path") == 100* ]] || return 1
+  done
+  read -r mode _ < <(git ls-tree "$target" -- "$path")
+  : >"$tmp_dir/settle-base"
+  if path_exists "$merge_base" "$path"; then
+    git cat-file blob "$merge_base:$path" >"$tmp_dir/settle-base"
+  fi
+  git cat-file blob "$ours:$path" >"$tmp_dir/settle"
+  git cat-file blob "$target:$path" >"$tmp_dir/settle-upstream"
+  if git merge-file -q --theirs "$tmp_dir/settle" "$tmp_dir/settle-base" "$tmp_dir/settle-upstream" 2>/dev/null; then
+    blob=$(git hash-object -w "$tmp_dir/settle")
+    remove_index_paths "$index" "$path"
+    GIT_INDEX_FILE=$index git update-index --add --cacheinfo "$mode,$blob,$path"
+  else
+    set_index_file "$index" "$target" "$path"
+  fi
+}
+
+# Populate the temporary index and the conflict/settled/ignored/stale/replaced report arrays.
 merge_shared_sources() {
   local merge_output merge_status merged_tree path
   local -a merge_records initial_conflicts omitted=() batch
@@ -199,7 +227,7 @@ merge_shared_sources() {
     set_index_file "$index" "$target" "$path"
   done
 
-  conflicts=()
+  conflicts=() settled_conflicts=()
   for path in "${initial_conflicts[@]}"; do
     if is_fork_owned "$path" || is_ignored "$path"; then
       continue
@@ -223,6 +251,10 @@ merge_shared_sources() {
     fi
     if [[ $path =~ ^ryoku/i18n/catalog/[a-z]{2,3}(_[A-Z]{2})?\.json$ ]] && merge_catalog "$path"; then
       merged_catalogs+=("${path##*/}")
+      continue
+    fi
+    if path_matches "$path" "${conflict_rules[@]}" && take_upstream_lines "$path"; then
+      settled_conflicts+=("$path")
       continue
     fi
     conflicts+=("$path")

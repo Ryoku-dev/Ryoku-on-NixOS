@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import runpy
@@ -150,6 +151,91 @@ class Updates(unittest.TestCase):
         with tool('echo "x> noise"; echo "x> panic: test timed out"; echo "x>   TestSlow (9m0s)"; exit 1'):
             with self.assertRaisesRegex(RuntimeError, r'^panic: test timed out\nTestSlow \(9m0s\)$'):
                 up['build']('ryoni')
+
+    def compositor(self, name, answers, versions=()):
+        """Run one compositor update offline. Return its result and the pins left behind."""
+        with TemporaryDirectory() as tmp, patch.dict(
+                up['update_compositor'].__globals__, ROOT=Path(tmp), nixpkgs_versions=dict(versions).__getitem__), \
+                patch('subprocess.check_output', side_effect=answers), patch('subprocess.run') as lock:
+            root = Path(tmp)
+            (root / 'nix/bootstrap').mkdir(parents=True)
+            nixpkgs = 'github:NixOS/nixpkgs/' + 'a' * 40 + '"\n'
+            (root / 'flake.nix').write_text(nixpkgs + 'github:noctalia-dev/umbriel/' + 'a' * 40 + '"\n')
+            (root / 'nix/bootstrap/flake.nix').write_text(nixpkgs)
+            result = up['update'](name)
+            return (result, (root / 'flake.nix').read_text(), (root / 'nix/bootstrap/flake.nix').read_text(),
+                    lock.call_count)
+
+    def test_nixpkgs_moves_only_for_a_newer_compositor(self):
+        new = 'b' * 40
+        old = {'niri': '26.04', 'Hyprland': '0.57.0'}
+        same = self.compositor('nixpkgs', [new], {'a' * 40: old, new: old})
+        self.assertEqual((same[0], new in same[1], same[3]), (None, False, 0))
+        result, flake, bootstrap, locks = self.compositor(
+            'nixpkgs', [new], {'a' * 40: old, new: {'niri': '26.04', 'Hyprland': '0.57.2'}})
+        self.assertEqual(result, 'Hyprland 0.57.0 to 0.57.2')
+        self.assertIn('nixpkgs/' + new, flake)
+        self.assertIn('umbriel/' + 'a' * 40, flake)
+        self.assertIn(new, bootstrap)
+        self.assertEqual(locks, 2)
+        with self.assertRaisesRegex(ValueError, 'downgrade'):
+            self.compositor('nixpkgs', [new], {'a' * 40: old, new: {'niri': '26.12', 'Hyprland': '0.56.9'}})
+
+    def test_umbriel_follows_full_releases(self):
+        new = 'b' * 40
+        releases = json.dumps([{'tag_name': tag, 'draft': False, 'prerelease': pre}
+                               for tag, pre in (('v1.0.0', False), ('v1.1.0', False), ('v2.0.0', True))])
+        result, flake, bootstrap, locks = self.compositor('umbriel', [releases, new, 'ahead'])
+        self.assertEqual((result, locks), ('aaaaaaaaa to v1.1.0', 1))
+        self.assertIn('umbriel/' + new, flake)
+        self.assertNotIn(new, bootstrap)
+        self.assertIsNone(self.compositor('umbriel', [releases, new, 'behind'])[0])
+        with self.assertRaisesRegex(ValueError, 'diverged'):
+            self.compositor('umbriel', [releases, new, 'diverged'])
+
+    def test_compositor_failure_restores_every_pin(self):
+        with TemporaryDirectory() as tmp:
+            pins = [Path(tmp) / name for name in up['PINS']]
+            for path in pins:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('old')
+
+            def update(app):
+                for path in pins:
+                    path.write_text('new')
+                return '1 to 2'
+
+            def build(app):
+                raise RuntimeError('error: broken')
+            with patch.dict(up['refresh'].__globals__, ROOT=Path(tmp), update=update, build=build):
+                self.assertEqual(up['refresh']('nixpkgs'), ('held', 'error: broken'))
+            self.assertEqual({path.read_text() for path in pins}, {'old'})
+
+    def test_compositors_must_pass_the_sync_checks(self):
+        cwd = os.getcwd()
+        with TemporaryDirectory() as tmp, patch.dict(up['build'].__globals__, BUILD=['true']):
+            checks = Path(tmp) / 'nix/sync/run-checks'
+            checks.parent.mkdir(parents=True)
+            checks.write_text('#!/usr/bin/env bash\necho "error: check failed"; exit 1\n')
+            checks.chmod(0o755)
+            try:
+                os.chdir(tmp)
+                up['build']('ryoni')
+                with self.assertRaisesRegex(RuntimeError, 'error: check failed'):
+                    up['build']('umbriel')
+            finally:
+                os.chdir(cwd)
+
+    def test_compositors_have_their_own_pr(self):
+        root = Path(__file__).parents[2]
+        workflow = (root / '.github/workflows/update-compositors.yml').read_text()
+        self.assertIn('update-apps.py ' + ' '.join(up['COMPOSITORS']) + '\n', workflow)
+        for name in up['PINS']:
+            self.assertTrue((root / name).is_file())
+            self.assertIn(f'            {name}\n', workflow)
+        self.assertFalse(set(up['APPS']) & set(up['COMPOSITORS']))
+        text = up['report']({'nixpkgs': ('updated', 'niri 1 to 2'), 'umbriel': ('current', '')})
+        self.assertIn('Update the niri, Hyprland and Umbriel compositors.', text)
 
     def test_unknown_app(self):
         with self.assertRaisesRegex(SystemExit, 'Unknown app: ryofoo'):

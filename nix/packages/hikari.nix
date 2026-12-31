@@ -18,6 +18,8 @@ let
     buildAndTestSubdir = cargoRoot;
     cargoHash = "sha256-PGyUuwwU44/0lHfHEipgi5TxGyXbdDPar/mDqHLFsgM=";
     nativeBuildInputs = [ pkgs.python3 ];
+    # nixpkgs makes rusqlite link the system SQLite instead of its bundled copy.
+    buildInputs = [ pkgs.sqlite ];
     installPhase = ''
       install -Dm755 target/*/release/libamethyst_filegraph.so "$out/lib/amethyst_filegraph.abi3.so"
     '';

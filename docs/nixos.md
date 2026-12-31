@@ -493,6 +493,9 @@ How the merge works:
   `nix/sync/ignore` retain the port's copy, including most Markdown docs.
 - A file that is still byte-identical to an older upstream version takes
   upstream's newest version. Folders the port deleted stay deleted.
+- When both sides changed the same lines in a test or an unshipped copy
+  (`nix/sync/upstream-on-conflict`), upstream's lines win and the pull request
+  lists the file.
 - Anything else that both sides changed is committed with conflict markers and
   listed in the pull request.
 

@@ -1,0 +1,77 @@
+name: Update compositors
+
+on:
+  # Weekly, so an open pull request holds still long enough to be tried.
+  schedule:
+    - cron: '11 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-compositors
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Free build disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
+          df -h /
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+        with:
+          determinate: false
+          extra-conf: |
+            extra-substituters = https://ryotunes.cachix.org
+            extra-trusted-public-keys = ryotunes.cachix.org-1:QNocajCsVm/IAMb8LPOWJi72XwqiexW9ec0UqeXLpGs=
+
+      - name: Prepare Bubblewrap for card media checks
+        run: bash nix/tests/ci-bubblewrap.sh
+
+      - name: Test updater
+        run: python3 nix/tests/test-update-apps.py
+
+      # nixpkgs carries niri and Hyprland, and moves only when one of them is newer.
+      - name: Move the pins and verify the desktop
+        id: compositors
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_APPS_REPORT: ${{ runner.temp }}/compositors.md
+        run: |
+          python3 nix/scripts/update-apps.py nixpkgs umbriel
+          git diff --check
+          cat "$UPDATE_APPS_REPORT" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open or refresh the update PR
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
+        with:
+          base: ${{ github.event.repository.default_branch }}
+          branch: automation/compositors
+          add-paths: |
+            flake.nix
+            flake.lock
+            nix/bootstrap/flake.nix
+            nix/bootstrap/flake.lock
+          commit-message: 'chore(nix): update niri, Hyprland and Umbriel'
+          title: 'chore(nix): update niri, Hyprland and Umbriel'
+          body-path: ${{ runner.temp }}/compositors.md
+
+      # The PR above still carries the one that worked.
+      - name: Report compositors that were held back
+        if: steps.compositors.outputs.held != ''
+        env:
+          HELD: ${{ steps.compositors.outputs.held }}
+        run: |
+          echo "::error::Held back: $HELD. The run summary says why."
+          exit 1

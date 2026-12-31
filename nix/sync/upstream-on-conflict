@@ -1,0 +1,19 @@
+# When the port and upstream both changed the same lines here, the sync takes
+# upstream's lines, keeps the port's other edits and lists the file in the pull
+# request. It never auto-merges such a sync. Rules read like upstream-wins.
+#
+# Upstream's tests describe upstream's code. The checks still run them.
+*_test.go
+*.test.mjs
+# Copies built for the checks and for hyperionPackages.enable = false. The
+# desktop people run is built from the pinned upstream source and nix/patches.
+ryoku/apps/ryostore/
+ryoku/hub/
+ryoku/shell/ipc/
+ryoku/shell/ryoget/
+ryoku/shell/ryogami/
+ryoku/wm/
+# flake.nix copies these into the shipped desktop, so a person decides.
+!ryoku/hub/quickshell/art/
+!ryoku/hub/quickshell/components/ComputerFacts.qml
+!ryoku/hub/quickshell/components/Home.qml
