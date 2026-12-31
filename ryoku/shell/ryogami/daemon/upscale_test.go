@@ -133,7 +133,7 @@ func TestExtractRealFilmOnceEach(t *testing.T) {
 	}
 	var times []float64
 	for _, line := range strings.Fields(string(tout)) {
-		v, err := strconv.ParseFloat(line, 64)
+		v, err := strconv.ParseFloat(strings.TrimSuffix(line, ","), 64)
 		if err != nil {
 			t.Fatalf("frame time %q: %v", line, err)
 		}

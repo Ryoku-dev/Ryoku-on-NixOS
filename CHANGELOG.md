@@ -6,7 +6,11 @@ additional implementation detail.
 
 ## Unreleased
 
-### Newer compositors
+### Hyperion 2.1.2 upstream sync (2026-12-31)
+
+The rolling NixOS branch now tracks Hyperion 2.1.2.
+
+#### Compositors
 
 - niri 26.12, Hyprland 0.57.2 and Umbriel 1.1.0, with Qt 6.12.1. Hyprland's
   plugins are rebuilt to match.
@@ -14,7 +18,7 @@ additional implementation detail.
   were held at an early December version, which also undid newer window-manager
   fixes in every session.
 
-### Hyperion 2.0.4 upstream sync (2026-12-19)
+## 2.0.4 - Hyperion (2026-12-19)
 
 The rolling NixOS branch now tracks Hyperion 2.0.4 at upstream commit
 `a54190351`. This brings the 2.0.3 and 2.0.4 desktop changes into the native

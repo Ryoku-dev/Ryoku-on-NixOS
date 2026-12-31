@@ -1505,6 +1505,9 @@ func TestUnknownKeyNeverRemovesRyokusOwnRepo(t *testing.T) {
 // name. The two have to say the same thing, or the file is never found.
 func TestUniversalRepoIncludeNamesTheSearchedFile(t *testing.T) {
 	body, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "void", "packages", "srcpkgs", "ryoku", "files", "99-ryoku-universal.conf"))
+	if os.IsNotExist(err) {
+		t.Skip("the NixOS port does not carry the Void packages")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
