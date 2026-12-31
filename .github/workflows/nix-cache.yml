@@ -20,7 +20,9 @@ jobs:
   checks:
     name: NixOS checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # About 25 minutes with a warm cache, over an hour when a compositor or
+    # nixpkgs update leaves everything to build.
+    timeout-minutes: 120
 
     steps:
       - name: Checkout
