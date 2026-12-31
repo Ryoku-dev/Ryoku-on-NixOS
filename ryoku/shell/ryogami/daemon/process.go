@@ -476,7 +476,7 @@ func (d *daemon) refreshWorkshopOnPickerStart() {
 	if d.store == nil || !d.featureSteam() {
 		return
 	}
-	d.rescan(false)
+	d.rescan()
 	d.broadcast("ryogami.workshop.changed", map[string]interface{}{})
 }
 

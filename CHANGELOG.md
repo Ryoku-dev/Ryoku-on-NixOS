@@ -6,6 +6,14 @@ additional implementation detail.
 
 ## Unreleased
 
+### Newer compositors
+
+- niri 26.12, Hyprland 0.57.2 and Umbriel 1.1.0, with Qt 6.12.1. Hyprland's
+  plugins are rebuilt to match.
+- Umbriel's settings, key bindings and layouts now follow each Ryoku sync. They
+  were held at an early December version, which also undid newer window-manager
+  fixes in every session.
+
 ### Hyperion 2.0.4 upstream sync (2026-12-19)
 
 The rolling NixOS branch now tracks Hyperion 2.0.4 at upstream commit

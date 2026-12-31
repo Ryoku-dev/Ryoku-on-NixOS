@@ -76,7 +76,7 @@ it in the `report` job and in `nix/tests/test-ci-check-coverage.py`.
 Set the repository variable `RYOKU_SYNC_AUTO_MERGE` to `true` under **Settings >
 Secrets and variables > Actions > Variables** to let the bot merge its own syncs
 into `main`. It merges only when every check passed, there are no conflicts, no
-port edit was altered or dropped, and `main` has not moved since the checks
+port edit was altered or dropped, none was settled with upstream's lines, and `main` has not moved since the checks
 started. Anything else stays open and the run summary says why. Merging then
 starts the binary cache and the rolling release notes. Convert the pull request
 to a draft to hold one sync back. Delete the variable to turn it off.
@@ -103,18 +103,25 @@ CI cannot prove runtime behavior such as suspend, displays or audio.
   prePatch and ordered patches; postPatch substitutions and runtime behavior
   still require the full checks and desktop testing.
 - **Source conflicts:** resolve the marked paths on the PR branch. Merge policy
-  lives in `nix/sync/lib-source.sh`, `ignore` and `upstream-wins`. A pin-only
+  lives in `nix/sync/lib-source.sh`, `ignore`, `upstream-wins` and
+  `upstream-on-conflict`. A pin-only
   update is not safe for arbitrary source changes: native packages use the
   checkout, as do the mobile Hub, local CLI additions and desktop overlays.
 
 A preview prints a local commit ID for inspection (`git show --stat <id>`).
 It does not create a branch. Add `--preflight` to test that candidate, or
 `--verbose` for the full proposed PR. The bot always prepares the report for
-publication, and sorts the port's edits to changed shared files into three
+publication, and sorts the port's edits to changed shared files into four
 groups:
 
 - **Review first:** the merge altered the port's edit, or Git cannot show it as
   text. Read these.
+- **Conflicts settled with upstream's lines:** both sides changed the same lines
+  in a test or in a copy that is not shipped, listed in
+  `nix/sync/upstream-on-conflict`. The sync takes upstream's lines there and
+  keeps the port's other edits. The checks still run. When `flake.nix` starts
+  copying such a file into the desktop, add a `!path` rule; the sync test fails
+  until you do.
 - **Port edits this sync replaces:** the path is in `nix/sync/upstream-wins`, so
   the edit is dropped. Add a `!path` rule there to keep it.
 - **Keep the port's edits unchanged:** the same lines are added and removed on
@@ -125,7 +132,8 @@ Also check upstream edits to port-owned files and review runtime-sensitive
 changes even if imported verbatim.
 
 The standalone Oni page, schema, guidance and their tests are port-owned as a
-unit. Upstream changes to those paths appear in the PR for review. For content
+unit, and so is the credits page with its music. Upstream changes to those paths
+appear in the PR for review. For content
 conflicts in locale catalogs such as `ryoku/i18n/catalog/en.json` or `pt_BR.json`,
 the sync compares flat string entries against the last upstream revision.
 Independent changes and identical edits merge. Competing edits (including edit
@@ -152,6 +160,28 @@ To refresh apps on your own machine, with `gh` signed in:
 ```bash
 python3 nix/scripts/update-apps.py            # all seven
 python3 nix/scripts/update-apps.py ryofiles   # only the ones you name
+```
+
+## Compositor updates
+
+**Update compositors** runs every Monday and on demand, and opens one PR.
+
+- **niri and Hyprland** come from the `ryokuPackagesNixpkgs` pin, which also
+  supplies Qt and Quickshell. It moves to the newest `nixos-unstable` only when
+  that has a newer niri or Hyprland. The onboarding flake in `nix/bootstrap`
+  moves with it.
+- **Umbriel** and its portal move to the newest full release.
+- **Ryoku's own files for all three** come from the synced upstream commit, so
+  every Ryoku sync updates them.
+
+Each source is built, then has to pass `nix/sync/run-checks`. One that fails
+keeps its old pin and the run ends red with the reason. That includes the niri
+patch in `nix/patches` no longer applying: check whether niri merged the fix, and
+drop the patch if so. CI cannot log in to a session, so try the compositors you
+use before merging.
+
+```bash
+python3 nix/scripts/update-apps.py nixpkgs umbriel
 ```
 
 ## NixOS-specific seams

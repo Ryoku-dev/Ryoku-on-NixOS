@@ -10,12 +10,8 @@
     ryokuHyperion.inputs.bibataMaterialSrc.follows = "bibataMaterialSrc";
     ryokuHyperion.inputs.skwdWall.inputs.nixpkgs.follows = "ryokuHyperion/nixpkgs";
     umbriel = {
-      url = "github:noctalia-dev/umbriel/7bf60c5823f2bde80ea5878352dd399c1addbd62";
+      url = "github:noctalia-dev/umbriel/612abd99c7713c36c07567bd1126533b5c75dc48";
       inputs.nixpkgs.follows = "ryokuPackagesNixpkgs";
-    };
-    umbrielRyokuSrc = {
-      url = "github:Ryoku-dev/ryoku/7561099c2c518c8796adaad7f321ff2bd993d270";
-      flake = false;
     };
     ryofilesSrc = {
       url = "github:Ryoku-dev/ryofiles/0cf3af8bf8505d7a159fcfea0b8fe3a296778b76";
@@ -39,7 +35,7 @@
     # host prevents fetchPnpmDeps and other fixed-output builders from changing
     # underneath a Ryoku release when the host updates nixos-unstable.
     ryokuPackagesNixpkgs.url =
-      "github:NixOS/nixpkgs/1c89083e451e891152365b799595cf7790a43325";
+      "github:NixOS/nixpkgs/0a961f2ba865a8881a7689536f72d7a37a9b0c9b";
 
     inirSrc = {
       url = "github:snowarch/iNiR/48cdcecb0f6089cfbb7019054602eab28e154b3b";
@@ -65,7 +61,7 @@
     };
   };
 
-  outputs = { self, umbriel, umbrielRyokuSrc, ryokuUpstream, ryokuHyperion, ryofilesSrc, ryomarket, ryostoreUnified, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
+  outputs = { self, umbriel, ryokuUpstream, ryokuHyperion, ryofilesSrc, ryomarket, ryostoreUnified, nixpkgs, ryokuPackagesNixpkgs, skwdWall, hyprglassSrc, bibataMaterialSrc, imgbordersSrc, inirSrc, ... }:
     let
       version =
         builtins.replaceStrings
@@ -77,28 +73,9 @@
 
       quickshellScreencopyFixOverlay = import ./nix/packages/quickshell-screencopy-overlay.nix;
 
-      hyprDynamicCursorsOverlay = final: prev: {
-        hyprlandPlugins = prev.hyprlandPlugins // {
-          hypr-dynamic-cursors =
-            prev.hyprlandPlugins.hypr-dynamic-cursors.overrideAttrs (_old: {
-              version = "0-unstable-2026-10-05";
-
-              src = final.fetchFromGitHub {
-                owner = "VirtCode";
-                repo = "hypr-dynamic-cursors";
-                rev = "2a8d0b735328d874a78ca93b2f201649f712a74a";
-                hash = "sha256-PSt/SRtemvsoGYNFJ7YLiXGxT8EJe3AhmGwt5Vt79aA=";
-              };
-            });
-        };
-      };
-
       pkgs = import ryokuPackagesNixpkgs {
         inherit system;
-        overlays = [
-          quickshellScreencopyFixOverlay
-          hyprDynamicCursorsOverlay
-        ];
+        overlays = [ quickshellScreencopyFixOverlay ];
       };
 
       skwdPaper = skwdWall.packages.${system}.skwd-paper;
@@ -255,6 +232,11 @@
           substituteInPlace daemon/library_import_test.go \
             --replace-fail 'filepath.Join("..", "..", "..", "apps", "dolphin"' \
               'filepath.Join("${ryokuHyperion}/ryoku/apps/dolphin"'
+          # This ffprobe ends a frame that carries side data with a comma.
+          # Only a warning when it no longer applies: upstream may fix it.
+          substituteInPlace daemon/upscale_test.go \
+            --replace-warn 'strconv.ParseFloat(line, 64)' \
+              'strconv.ParseFloat(strings.TrimSuffix(line, ","), 64)'
         '';
         buildPhase = hyperionWaifu2xPath (builtins.head (hyperionPkgs.lib.splitString hyperionRyogamiTestCommand hyperionRyoku.ryogami.buildPhase)) + ''
           passed=
@@ -491,19 +473,13 @@ EOF
           substituteInPlace "$phone/HubStore.qml" \
             --replace-fail '"enable", "--now", "ryoku-hub-mobile.service"' '"start", "ryoku-hub-mobile.service"'
 
-          for file in \
-            ryoku/hub/quickshell/pages/WindowBehaviour.qml \
-            ryoku/hub/quickshell/registry/provider-map.js \
-            ryoku/hub/quickshell/schema/window-behaviour.js \
-            ryoku/shell/quickshell/shell/modules/bar/framebars/menus/MenuLayoutSwitcher.qml \
-            ryoku/shell/quickshell/shell/modules/bar/framebars/widgets/LayoutControl.qml; do
-            cp "${umbrielRyokuSrc}/$file" "$file"
-          done
           hub=ryoku/hub/quickshell
           ${import ./nix/packages/ryoku-timezone-qml.nix "$hub/components/time-language/TimeZoneStore.qml"}
           cp -f ${./ryoku/hub/quickshell/pages/OniHelper.qml} "$hub/pages/OniHelper.qml"
           cp -f ${./ryoku/hub/quickshell/pages/oni-helper-guidance.js} "$hub/pages/oni-helper-guidance.js"
           cp -f ${./ryoku/hub/quickshell/schema/oni-helper.js} "$hub/schema/oni-helper.js"
+          cp -f ${./ryoku/hub/quickshell/pages/KeepsakePage.qml} "$hub/pages/KeepsakePage.qml"
+          cp -f ${./ryoku/hub/quickshell/pages/KeepsakeSoundtrack.qml} "$hub/pages/KeepsakeSoundtrack.qml"
           cp -f ${./nix/hub/RyokuApps.qml} "$hub/pages/RyokuApps.qml"
           cp -f ${./nix/hub/ryoku-apps.js} "$hub/schema/ryoku-apps.js"
           cp ${./ryoku/hub/quickshell/components/ComputerFacts.qml} "$hub/components/ComputerFacts.qml"
@@ -511,7 +487,7 @@ EOF
         '';
         postInstall = (old.postInstall or "") + ''
           cfg="$out/share/ryoku/config"
-          cp -r ${umbrielRyokuSrc}/ryoku/umbriel "$cfg/umbriel"
+          cp -r ${ryokuHyperion}/ryoku/umbriel "$cfg/umbriel"
           cp -r ${./ryoku/vault/skills}/. "$out/share/ryoku/vault/skills/"
           install -Dm644 ${ryokuHyperion}/ryoku/apps/xfce4/helpers.rc "$cfg/xfce4/helpers.rc"
           for collector in claude-usage codex-usage opencode-usage; do
@@ -619,11 +595,7 @@ EOF
         '';
       });
 
-      hyperionUi = hyperionRyoku.ui.overrideAttrs (old: {
-        postPatch = (old.postPatch or "") + ''
-          cp "${umbrielRyokuSrc}/ryoku/ui/Singletons/Wm.qml" Singletons/Wm.qml
-        '';
-      });
+      hyperionUi = hyperionRyoku.ui;
 
       hyperionQmlRuntime = import ./nix/packages/hyperion-qml-runtime.nix {
         pkgs = hyperionPkgs;
@@ -834,15 +806,12 @@ EOF
         inherit (umbriel.packages.${system}) xdg-desktop-portal-umbriel;
         ryoku-wm-umbriel = (import ./nix/packages/ryoku-wm-provider.nix {
           pkgs = hyperionPkgs;
-          src = umbrielRyokuSrc;
+          src = ryokuHyperion;
           provider = "umbriel";
         }).overrideAttrs {
           postPatch = ''
             substituteInPlace ryoku/wm/umbriel/wayland_session.go \
               --replace-fail 'Exec=/usr/bin/start-umbriel' 'Exec=ryoku-umbriel-session'
-            # As upstream does now: the chosen terminal, in the account's shell.
-            substituteInPlace ryoku/wm/umbriel/binds.toml \
-              --replace-fail '"spawn kitty"' '"spawn ryoku-app terminal"'
           '';
         };
         ryoku-shima = ryokuShima;

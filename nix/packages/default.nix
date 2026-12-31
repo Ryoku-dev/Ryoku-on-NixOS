@@ -31,7 +31,7 @@ let
     provider = "niri";
   };
 
-  # Niri 26.04 retains layer-shell surfaces when a physical output is
+  # Niri 26.12 still retains layer-shell surfaces when a physical output is
   # removed, so repeated DPMS/hotplug cycles accumulate their buffers.
   # Upstream PR #4485 fixes #1457 by cleaning each output's layer map before
   # removing the output from the layout. Keep the patch vendored and pinned so

@@ -15,7 +15,6 @@ import (
 // throwaway runtime and state dirs, and a test reaching the developer's real
 // ones leaves the Hub showing a phantom update.
 func TestMain(m *testing.M) {
-	os.Setenv("RYOKU_UPDATE_BACKEND", "pacman")
 	os.Setenv("RYOKU_UPDATE_UI", "")
 	// Materialize also seeds the account: its sources stay off the machine too.
 	share, err := os.MkdirTemp("", "ryoku-updater-share-")

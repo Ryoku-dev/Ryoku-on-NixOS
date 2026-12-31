@@ -12,10 +12,6 @@ import (
 
 // TestMain runs the package's tests off this machine (see testenv.Run).
 func TestMain(m *testing.M) {
-<<<<<<< port (main)
-	os.Setenv("RYOKU_UPDATE_BACKEND", "pacman")
-	os.Exit(testenv.Run(m))
-=======
 	dir, err := os.MkdirTemp("", "ryoku-doctor-pacman-")
 	if err != nil {
 		panic(err)
@@ -34,5 +30,4 @@ func TestNoTestTouchesThisPCsPacmanDatabase(t *testing.T) {
 			t.Errorf("the tests would use this PC's own %s", path)
 		}
 	}
->>>>>>> upstream Ryoku 2.1.2 (45b2cc9)
 }

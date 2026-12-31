@@ -5,7 +5,7 @@
   # this evaluates to the same ryoku-v2 derivation as
   # github:Ryoku-dev/Ryoku-on-NixOS/main#ryoku-v2 without
   # evaluating the desktop, Hyperion or RyoMarket inputs.
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/1c89083e451e891152365b799595cf7790a43325";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/0a961f2ba865a8881a7689536f72d7a37a9b0c9b";
 
   outputs = { nixpkgs, ... }:
     let

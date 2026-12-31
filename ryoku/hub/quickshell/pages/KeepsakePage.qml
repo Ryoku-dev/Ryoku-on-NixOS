@@ -8,6 +8,12 @@ Item {
     property var hub: null
     readonly property bool fullBleed: true
     property real reveal: 0
+    Loader {
+        active: pg.visible
+        visible: false
+        source: "KeepsakeSoundtrack.qml"
+        onLoaded: item.audioFile = Qt.resolvedUrl("../art/maintainers/key-c418.mp3")
+    }
     Component.onCompleted: {
         if (Lithic.reduceMotion) pg.reveal = 1;
         else enter.start();
@@ -25,34 +31,23 @@ Item {
         "reporting <3",
     ].join(" ")
     property string people: "The contributors behind Ryoku on NixOS, the ones who make this entire project a reality."
+    readonly property string musicCredit: "Music: Key by C418"
     property string letter: "Thank you from all of us for using Ryoku on NixOS, it means alot to us and I hope Ryoku is just as good as you expected it to be. Thank you for believing in us."
     readonly property var contributorMessages: [
-<<<<<<< port (main)
         { name: "aethctl", role: "Lead Developer", quote: "Does tel aviv finally approve of my larp?", text: "", avatar: "../art/maintainers/aethctl.png", github: "https://github.com/aethctl" },
         { name: "feelyourwarmth", role: "Maintainer", quote: "Cmon... just one more rebuild", text: "", avatar: "../art/maintainers/feelyourwarmth.png", github: "https://github.com/feelyourwarmth" },
-=======
-        { name: "aethctl", role: I18n.tr("Maintains the NixOS port"), quote: "Does tel aviv finally approve of my larp?", text: "", avatar: "../art/maintainers/aethctl.png", github: "https://github.com/aethctl" },
-        { name: "feelyourwarmth", role: I18n.tr("Maintains the NixOS port"), quote: "I didnt do shit to Ryoku, why am I here", text: "", avatar: "../art/maintainers/feelyourwarmth.png", github: "https://github.com/feelyourwarmth" },
-        { name: "PrayToWin", role: "Contributor", quote: "One more PR then im gonna sleep - 4:17 am", text: "", avatar: "../art/maintainers/praytowin.png", github: "https://github.com/eximora-private" },
->>>>>>> upstream Ryoku 2.1.2 (45b2cc9)
         { name: "Mo", role: "Tester", quote: "I just clicked things until something broke.", text: "", avatar: "../art/maintainers/mo.png", github: "" }
     ]
     readonly property var earlyAdopters: [
-        { name: "@Prime_79" },
-        { name: "@ᴘʀᴀʏᴛᴏᴡɪɴ@ɴɪxᴏs" },
-        { name: "@bob" },
-        { name: "@Mo" },
+        { name: "@Carlos Villanueva" },
         { name: "@Daman Weylin" },
-        { name: "@tiogilito" },
         { name: "@Gamegyf" },
-        { name: "@᲼᲼᲼᲼᲼᲼᲼᲼᲼᲼" },
-        { name: "@Greed" },
-        { name: "@ZTZ-V1D" },
-        { name: "@༺ 𝕺𝖓𝖞𝖝 ༻" },
+        { name: "@Mo" },
         { name: "@Philia" },
+        { name: "@Prime_79" },
+        { name: "@ZTZ-V1D" },
         { name: "@the random" },
-        { name: "@✦ Panicat ✦" },
-        { name: "@feel@nixos" }
+        { name: "@vxxn" }
     ]
     NumberAnimation {
         id: enter
@@ -239,6 +234,11 @@ Item {
                         }
                     }
                 }
+            }
+            Label {
+                text: pg.musicCredit
+                typeRole: "monoSm"
+                inkRole: "fg2"
             }
             Label {
                 text: I18n.tr("ESC TO RETURN")

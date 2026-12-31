@@ -20,6 +20,9 @@ FORK_OWNED_PATHS=(
   ryoku/hub/quickshell/pages/oni-helper-guidance.js
   ryoku/hub/quickshell/pages/oni-helper-guidance.test.mjs
   ryoku/hub/quickshell/schema/oni-helper.js
+  # The credits page: the NixOS port has its own people, words and music.
+  ryoku/hub/quickshell/pages/KeepsakePage.qml
+  ryoku/hub/quickshell/pages/KeepsakeSoundtrack.qml
   tests/oni-helper-page.py
   CODENAME
   CHANGELOG.md
@@ -31,7 +34,8 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$script_dir/lib-markers.sh"
 upstream_wins_file="$script_dir/upstream-wins"
 ignore_file="$script_dir/ignore"
-for rules_file in "$upstream_wins_file" "$ignore_file"; do
+conflict_rules_file="$script_dir/upstream-on-conflict"
+for rules_file in "$upstream_wins_file" "$ignore_file" "$conflict_rules_file"; do
   [[ -f $rules_file ]] || {
     printf 'ryoku-sync: missing %s\n' "$rules_file" >&2
     exit 1
@@ -381,14 +385,15 @@ stage_desktop() {
 # and neither does a port edit that came through the merge line for line.
 collect_review_paths() {
   local path state
-  local -A different=()
+  local -A different=() settled=()
+  for path in "${settled_conflicts[@]}"; do settled["$path"]=1; done
   git diff-tree --no-commit-id --no-renames --name-only -r -z "$target" "$final_tree" >"$tmp_dir/different"
   while IFS= read -r -d '' path; do
     different["$path"]=1
   done <"$tmp_dir/different"
   : >"$tmp_dir/port-edited"
   for path in "${changed_paths[@]}"; do
-    [[ ${different[$path]-} ]] || continue
+    [[ ${different[$path]-} && ! ${settled[$path]-} ]] || continue
     is_fork_owned "$path" || printf '%s\0' "$path" >>"$tmp_dir/port-edited"
   done
   python3 "$script_dir/port-edits.py" "$merge_base" "$ours" "$target" "$final_tree" \
@@ -550,6 +555,16 @@ build_pr_body_variant() {
     done
     if ((${#review_paths[@]} > 30)); then
       pr_body+="… and $((${#review_paths[@]} - 30)) more in Files changed."$'\n'
+    fi
+  fi
+  if ((${#settled_conflicts[@]})); then
+    pr_body+=$'\n### Conflicts settled with upstream'"'"$'s lines\n\n'
+    pr_body+='Both sides changed the same lines in these tests or unshipped copies (`nix/sync/upstream-on-conflict`). The sync took upstream'"'"'s lines and kept the port'"'"'s other edits:'$'\n'
+    for path in "${settled_conflicts[@]:0:30}"; do
+      pr_body+="- \`$path\`"$'\n'
+    done
+    if ((${#settled_conflicts[@]} > 30)); then
+      pr_body+="… and $((${#settled_conflicts[@]} - 30)) more in Files changed."$'\n'
     fi
   fi
   if ((${#replaced_edits[@]})); then
@@ -839,7 +854,7 @@ index="$tmp_dir/index"
 # Avoid both a repository merge and the history scan for stale local copies.
 if git diff --quiet "$merge_base" "$target" -- "${FORK_OWNED_PATHS[@]/#/:(exclude,literal)}"; then
   GIT_INDEX_FILE=$index git read-tree "$ours"
-  conflicts=() stale_copies=() ignored_paths=() replaced_edits=()
+  conflicts=() stale_copies=() ignored_paths=() replaced_edits=() settled_conflicts=()
   strategy='Hyperion pin only'
 else
   strategy='Hyperion pin + shared source merge'
@@ -864,8 +879,9 @@ mapfile -d '' -t changed_paths <"$tmp_dir/changed"
 collect_review_paths
 
 # auto-merge reads Ryoku-Review: port edits the merge altered or dropped.
+review_count=$((${#review_paths[@]} + ${#replaced_edits[@]} + ${#settled_conflicts[@]}))
 commit_message=$(printf 'sync: Ryoku %s (%s)\n\nRyoku-Commit: %s\nRyoku-Lane: %s\nRyoku-Conflicts: %s\nRyoku-Review: %s\n' \
-  "$version" "$lane" "$target" "$lane" "${#conflicts[@]}" "$((${#review_paths[@]} + ${#replaced_edits[@]}))")
+  "$version" "$lane" "$target" "$lane" "${#conflicts[@]}" "$review_count")
 sync_commit=$(printf '%s' "$commit_message" \
   | GIT_AUTHOR_NAME='github-actions[bot]' \
     GIT_AUTHOR_EMAIL='41898282+github-actions[bot]@users.noreply.github.com' \
@@ -898,6 +914,8 @@ printf 'Changed files: %d\n' "${#changed_paths[@]}"
 printf 'Port edits carried over unchanged: %d\n' "${#carried_paths[@]}"
 printf 'Port edits to review: %d\n' "${#review_paths[@]}"
 for path in "${review_paths[@]}"; do printf '  %s\n' "$path"; done
+printf 'Settled with upstream lines: %d\n' "${#settled_conflicts[@]}"
+for path in "${settled_conflicts[@]}"; do printf '  %s\n' "$path"; done
 printf 'Port edits replaced by upstream: %d\n' "${#replaced_edits[@]}"
 for path in "${replaced_edits[@]}"; do printf '  %s\n' "$path"; done
 printf 'Stale copies refreshed: %d\n' "${#stale_copies[@]}"
@@ -960,7 +978,7 @@ fi
 gh_label_pr "$pr_number"
 if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
   printf '### Sync PR #%s · %s\n\n%d changed files · %d port edits to review · %d conflicts.\n' \
-    "$pr_number" "$strategy" "${#changed_paths[@]}" "${#review_paths[@]}" "${#conflicts[@]}" >>"$GITHUB_STEP_SUMMARY"
+    "$pr_number" "$strategy" "${#changed_paths[@]}" "$review_count" "${#conflicts[@]}" >>"$GITHUB_STEP_SUMMARY"
 fi
 if ((${#conflicts[@]} == 0)); then
   emit_output check_head "$sync_commit"
