@@ -83,7 +83,8 @@ type console struct {
 	footer  func() string
 	steps   []conStep
 	cur     int
-	issues  int // checks doctor left open
+	issues  int      // checks doctor left open
+	left    []string // apps that stayed old, and why
 	notes   []conNote
 	hidden  int
 	seen    map[string]bool
@@ -1049,6 +1050,9 @@ func (c *console) finish() {
 	}
 	if c.mode == conPlain {
 		fmt.Fprintf(c.w, "Update complete in %s. %s\n", total, what)
+		for _, line := range c.left {
+			fmt.Fprintln(c.w, line)
+		}
 		if c.issues > 0 {
 			fmt.Fprintln(c.w, c.issuesLine())
 		}
@@ -1063,6 +1067,9 @@ func (c *console) finish() {
 	if what != "" {
 		fmt.Fprintln(c.w, "     "+c.brand(clip(what, in-5)))
 	}
+	for _, line := range c.left {
+		fmt.Fprintln(c.w, "  "+c.amber("!")+"  "+line)
+	}
 	if c.issues > 0 {
 		fmt.Fprintln(c.w, "  "+c.amber("!")+"  "+clip(c.issuesLine(), in-5))
 	}
@@ -1070,13 +1077,20 @@ func (c *console) finish() {
 	fmt.Fprintln(c.w)
 }
 
-func (c *console) setIssues(n int) {
+func (c *console) setIssues(issues []runIssue) {
 	if c == nil {
 		return
 	}
 	c.mu.Lock()
-	c.issues = n
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	c.issues, c.left = 0, nil
+	for _, issue := range issues {
+		if issue.ID == appLeftID {
+			c.left = append(c.left, issue.Name+": "+issue.Detail)
+		} else {
+			c.issues++
+		}
+	}
 }
 
 func (c *console) issuesLine() string {

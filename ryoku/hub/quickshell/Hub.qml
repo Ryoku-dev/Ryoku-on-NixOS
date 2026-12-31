@@ -276,6 +276,7 @@ FocusScope {
     }
 
     function askContext() { return askButton.context(); }
+    readonly property bool askThere: askButton.there
 
     // a page id, alias or "page/row"; unknown lands on Home
     // quiet: the frame chose the page (a category's tile), so it is not remembered as where the
@@ -652,8 +653,10 @@ FocusScope {
             searchRebuild.restart();
     }
     onSearchingChanged: {
-        if (hub.searching)
+        if (hub.searching) {
             hub.armSearch();
+            askButton.look();
+        }
     }
     function armSearch() {
         if (hub.searchArmed)
@@ -832,6 +835,13 @@ FocusScope {
             return;
         if (entry.kind === "handoff") {
             Spawn.runApp(entry.command, { label: String(entry.command[0]).replace(/^.*\//, "") });
+            return;
+        }
+        if (entry.kind === "ask") {
+            // the bubble hangs under the button, which the drawer covers
+            if (!hub.wide)
+                hub.narrowView = "work";
+            askButton.open(entry.question);
             return;
         }
         if (entry.kind === "home") {
@@ -1049,9 +1059,12 @@ FocusScope {
                 id: masthead
                 visible: Tone.engraved
                 hub: hub
-                x: hub.wide ? 28 : 52
+                anchors.left: parent.left
+                anchors.leftMargin: hub.wide ? 28 : 52
+                anchors.right: parent.right
+                anchors.rightMargin: 10
                 y: 4
-                width: parent.width - x - 10
+                endRoom: askButton.width + closeButton.width + 20
                 progress: hub.readProgress
             }
 
@@ -1061,6 +1074,7 @@ FocusScope {
                 hub: hub
                 y: 4
                 width: parent.width
+                endRoom: askButton.width + closeButton.width + 32
                 title: hub.pageId === "" ? "" : I18n.tr(Registry.page(hub.pageId).title)
                 scrolled: hub.pageScrolled
             }
@@ -1181,15 +1195,18 @@ FocusScope {
                 id: colophon
                 visible: Tone.engraved
                 hub: hub
-                x: 28
+                anchors.left: parent.left
+                anchors.leftMargin: 28
+                anchors.right: parent.right
+                anchors.rightMargin: 20
                 y: parent.height - height - 6
-                width: parent.width - x - 20
             }
 
             // a narrow window keeps its sidebar in a drawer, drawn out from here
             IconButton {
                 visible: !hub.wide
-                x: 10
+                anchors.left: parent.left
+                anchors.leftMargin: 10
                 y: 10
                 glyph: "menu"
                 accessibleName: I18n.tr("Show all settings")
