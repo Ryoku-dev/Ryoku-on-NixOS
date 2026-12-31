@@ -15,6 +15,9 @@ let
     ++ lib.optional cfg.apps.hikari.enable hikari;
 
   withUmbriel = cfg.hyperionPackages.enable && !niriOnly;
+  # Umbriel starts ryoku-session.target alongside itself, so what reads the
+  # compositor's environment once at startup has to wait until it is ready.
+  afterUmbriel = lib.optional withUmbriel "umbriel.service";
 
   system = pkgs.stdenv.hostPlatform.system;
 
@@ -2182,7 +2185,7 @@ in
 
       after = [
         "graphical-session-pre.target"
-      ];
+      ] ++ afterUmbriel;
 
       before = [
         "graphical-session.target"
@@ -2244,7 +2247,7 @@ in
 
       after = [
         "ryoku-materialize.service"
-      ];
+      ] ++ afterUmbriel;
 
       path = [ (pkgs.callPackage ../packages/ryoku-hypridle.nix { }) ] ++ runtimePackages;
 
@@ -2561,7 +2564,7 @@ in
 
       after = [
         "ryoku-materialize.service"
-      ];
+      ] ++ afterUmbriel;
 
       # The daemon shells out to the normal Ryoku desktop tools.
       path = runtimePackages;

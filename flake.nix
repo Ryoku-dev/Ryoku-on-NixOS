@@ -460,6 +460,7 @@ EOF
         '';
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-desktop-nixos.patch
+          ./nix/patches/hyperion-umbriel-wallpaper.patch
           ./nix/patches/hyperion-tools-preview.patch
         ];
         postPatch = (old.postPatch or "") + ''
@@ -487,7 +488,7 @@ EOF
         '';
         postInstall = (old.postInstall or "") + ''
           cfg="$out/share/ryoku/config"
-          cp -r ${ryokuHyperion}/ryoku/umbriel "$cfg/umbriel"
+          cp -r ryoku/umbriel "$cfg/umbriel"
           cp -r ${./ryoku/vault/skills}/. "$out/share/ryoku/vault/skills/"
           install -Dm644 ${ryokuHyperion}/ryoku/apps/xfce4/helpers.rc "$cfg/xfce4/helpers.rc"
           for collector in claude-usage codex-usage opencode-usage; do

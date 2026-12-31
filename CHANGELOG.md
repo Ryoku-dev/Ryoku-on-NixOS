@@ -17,6 +17,10 @@ The rolling NixOS branch now tracks Hyperion 2.1.2.
 - Umbriel's settings, key bindings and layouts now follow each Ryoku sync. They
   were held at an early December version, which also undid newer window-manager
   fixes in every session.
+- On Umbriel, the wallpaper no longer turns black or blurred when a window opens.
+  See-through windows and the overview show the wallpaper instead of black.
+- On Umbriel, the wallpaper and idle services start once the compositor is ready.
+  They could come up treating the session as Hyprland.
 
 ## 2.0.4 - Hyperion (2026-12-19)
 

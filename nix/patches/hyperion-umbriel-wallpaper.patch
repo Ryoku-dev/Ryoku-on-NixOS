@@ -1,0 +1,41 @@
+diff --git a/ryoku/shell/quickshell/shell/modules/desktop/Desktop.qml b/ryoku/shell/quickshell/shell/modules/desktop/Desktop.qml
+index 0b3f0ef..881bba2 100644
+--- a/ryoku/shell/quickshell/shell/modules/desktop/Desktop.qml
++++ b/ryoku/shell/quickshell/shell/modules/desktop/Desktop.qml
+@@ -709,8 +709,13 @@ Scope {
+         // Editing and desktop text entry lift above ordinary windows. A
+         // compositor may ignore an exclusive keyboard request on a bottom
+         // surface, so the lift lasts exactly as long as a hosted field needs it.
++        // Umbriel's cached blur and its overview backdrop read the background
++        // layer alone: with the wallpaper on the bottom layer both are black. A
++        // live wallpaper has its own background surface, so this one stays above.
+         WlrLayershell.layer: (root.stageComposing || win.kbWanted > 0)
+-            ? WlrLayer.Top : WlrLayer.Bottom
++            ? WlrLayer.Top
++            : Wm.provider === "umbriel" && !root.wallpaperLive
++                ? WlrLayer.Background : WlrLayer.Bottom
+         WlrLayershell.namespace: "ryoku-widgets"
+         Services.AgentHold { name: "desktop-" + (root.screen ? root.screen.name : ""); held: root.active && (win.WlrLayershell.keyboardFocus === WlrKeyboardFocus.Exclusive || root.stageComposing || root.menusShowing || root.inspectorShowing === true) }
+         Connections {
+diff --git a/ryoku/umbriel/defaults.toml b/ryoku/umbriel/defaults.toml
+index c51f2cb..cb17400 100644
+--- a/ryoku/umbriel/defaults.toml
++++ b/ryoku/umbriel/defaults.toml
+@@ -121,6 +121,17 @@ blur = true
+ blur_ignore_alpha = 0.5
+ blur_popups = true
+ 
++# The wallpaper and what a subshell draws straight over it stay sharp. A dim of
++# half or more passes blur_ignore_alpha, and the desktop turned to frost, or to
++# black, as soon as a window opened.
++[[layer_rule]]
++match.layer = "background"
++blur = false
++
++[[layer_rule]]
++match.layer = "bottom"
++blur = false
++
+ [[layer_rule]]
+ match.namespace = "^(ryoku-notifications|ryoku-osd|ryoku-kit|ryoku-gamebar|ryoku-kairos-settings|ryoku-orpheus-settings|launcher$)"
+ blur_optimized = false
