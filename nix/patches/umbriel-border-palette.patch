@@ -1,0 +1,237 @@
+diff --git a/ryoku/wm/umbriel/act.go b/ryoku/wm/umbriel/act.go
+index f92fa6dd8..b3b0da621 100644
+--- a/ryoku/wm/umbriel/act.go
++++ b/ryoku/wm/umbriel/act.go
+@@ -722,9 +722,9 @@ func refreshOutput(args []string) error {
+ 
+ // borderColors recolours the border from the live palette. When the store
+ // pins a fixed border colour the act is a no-op, as on the other providers.
+-// Otherwise the palette colours replace the two border leaves and only
+-// settings.toml is regenerated; Umbriel watches it and repaints live. A
+-// colour that is not hex is skipped per role, and both unusable is an error.
++// Otherwise the colours are recorded for later applies and only settings.toml
++// is regenerated; Umbriel watches it and repaints live. A colour that is not
++// hex is skipped per role, and both unusable is an error.
+ func borderColors(rest []string) error {
+ 	if len(rest) < 2 {
+ 		return fmt.Errorf("decoration.borderColors: missing active or inactive colour")
+@@ -741,41 +741,97 @@ func borderColors(rest []string) error {
+ 	if err != nil {
+ 		return fmt.Errorf("decoration.borderColors: %w", err)
+ 	}
+-	if pinned, ok := storeGet(store, "desktop.appearance.borderFollowsPalette"); ok {
+-		if follows, isBool := pinned.(bool); isBool && !follows {
+-			return nil
+-		}
++	if !borderFollowsPalette(store) {
++		return nil
+ 	}
+-	desktop, ok := store["desktop"].(map[string]any)
+-	if !ok {
+-		desktop = map[string]any{}
+-		store["desktop"] = desktop
++	palette := borderPalette{Active: borderHex(rest[0]), Inactive: borderHex(rest[1])}
++	if palette == (borderPalette{}) {
++		return fmt.Errorf("decoration.borderColors: neither colour is a usable hex value")
+ 	}
+-	appearance, ok := desktop["appearance"].(map[string]any)
+-	if !ok {
+-		appearance = map[string]any{}
+-		desktop["appearance"] = appearance
++	b, err := json.Marshal(palette)
++	if err != nil {
++		return err
++	}
++	if err := os.MkdirAll(filepath.Dir(borderPalettePath()), 0o755); err != nil {
++		return err
++	}
++	if err := atomicWrite(borderPalettePath(), b, 0o644); err != nil {
++		return err
++	}
++	wearBorderPalette(store)
++	body, _, _ := renderSettings(store)
++	return writeSettingsFile(body)
++}
++
++// borderPalette is the border pair the last wallpaper palette gave.
++type borderPalette struct {
++	Active   string `json:"active"`
++	Inactive string `json:"inactive"`
++}
++
++// borderPalettePath is where the borderColors act records that pair, so an
++// apply between two wallpaper changes keeps it.
++func borderPalettePath() string {
++	dir := os.Getenv("XDG_STATE_HOME")
++	if dir == "" {
++		dir = filepath.Join(os.Getenv("HOME"), ".local", "state")
++	}
++	return filepath.Join(dir, "ryoku", "umbriel-border-palette.json")
++}
++
++// borderHex normalises a border colour to "#rrggbb[aa]", or "" when it is not
++// hex.
++func borderHex(s string) string {
++	s = strings.TrimSpace(s)
++	if !hexColorPattern.MatchString(s) {
++		return ""
++	}
++	return "#" + strings.TrimPrefix(s, "#")
++}
++
++// borderFollowsPalette reports the store's choice; unset means it follows.
++func borderFollowsPalette(store map[string]any) bool {
++	v, _ := storeGet(store, "desktop.appearance.borderFollowsPalette")
++	follows, isBool := v.(bool)
++	return follows || !isBool
++}
++
++// wearBorderPalette puts the recorded palette over the stored border colours of
++// a store about to be rendered. The stored pair only stands for a pinned
++// border, so rendering it while the border follows the palette would undo the
++// wallpaper's colours on every save.
++func wearBorderPalette(store map[string]any) {
++	if !borderFollowsPalette(store) {
++		return
++	}
++	b, err := os.ReadFile(borderPalettePath())
++	if err != nil {
++		return
++	}
++	var palette borderPalette
++	if json.Unmarshal(b, &palette) != nil {
++		return
+ 	}
+-	applied := false
+ 	for key, raw := range map[string]string{
+-		"activeBorder":   rest[0],
+-		"inactiveBorder": rest[1],
++		"activeBorder":   palette.Active,
++		"inactiveBorder": palette.Inactive,
+ 	} {
+-		if !hexColorPattern.MatchString(strings.TrimSpace(raw)) {
++		value := borderHex(raw)
++		if value == "" {
+ 			continue
+ 		}
+-		value := strings.TrimSpace(raw)
+-		if !strings.HasPrefix(value, "#") {
+-			value = "#" + value
++		desktop, ok := store["desktop"].(map[string]any)
++		if !ok {
++			desktop = map[string]any{}
++			store["desktop"] = desktop
++		}
++		appearance, ok := desktop["appearance"].(map[string]any)
++		if !ok {
++			appearance = map[string]any{}
++			desktop["appearance"] = appearance
+ 		}
+ 		appearance[key] = value
+-		applied = true
+ 	}
+-	if !applied {
+-		return fmt.Errorf("decoration.borderColors: neither colour is a usable hex value")
+-	}
+-	body, _, _ := renderSettings(store)
+-	return writeSettingsFile(body)
+ }
+ 
+ // cursorSet applies a theme and size as runtime config overrides, the live
+diff --git a/ryoku/wm/umbriel/apply.go b/ryoku/wm/umbriel/apply.go
+index 4fca6a68a..8449694ac 100644
+--- a/ryoku/wm/umbriel/apply.go
++++ b/ryoku/wm/umbriel/apply.go
+@@ -88,6 +88,7 @@ func runApply(args []string) error {
+ 	} else if err != nil {
+ 		return err
+ 	}
++	wearBorderPalette(store)
+ 	settingsBody, settingsUnhonored, mapped := renderSettings(store)
+ 	keysounds, keysoundsUnhonored, keysoundsMapped := keysoundsSettings(store)
+ 	for k := range keysoundsMapped {
+diff --git a/ryoku/wm/umbriel/apply_test.go b/ryoku/wm/umbriel/apply_test.go
+index 76c8e9230..be48ff3d7 100644
+--- a/ryoku/wm/umbriel/apply_test.go
++++ b/ryoku/wm/umbriel/apply_test.go
+@@ -5,6 +5,7 @@ import (
+ 	"io"
+ 	"os"
+ 	"path/filepath"
++	"strings"
+ 	"testing"
+ 
+ 	wm "ryoku-wm"
+@@ -43,3 +44,60 @@ func TestApplyHandsNumlockToTheGreeter(t *testing.T) {
+ 		t.Fatalf("an unset numlock published %q", got)
+ 	}
+ }
++
++// The stored border pair is only the pinned choice. An apply that rendered it
++// while the border follows the wallpaper undid the palette on every save.
++func TestApplyKeepsThePaletteBorder(t *testing.T) {
++	dir := t.TempDir()
++	t.Setenv("XDG_CONFIG_HOME", dir)
++	t.Setenv("XDG_STATE_HOME", t.TempDir())
++	t.Setenv("RYOKU_GREETER_NUMLOCK_FILE", filepath.Join(dir, "numlock"))
++	old := stdout
++	stdout = bufio.NewWriter(io.Discard)
++	t.Cleanup(func() { stdout = old })
++	store := filepath.Join(dir, "ryoku", "desktop.json")
++	if err := os.MkdirAll(filepath.Dir(store), 0o755); err != nil {
++		t.Fatal(err)
++	}
++	save := func(follows string) {
++		t.Helper()
++		body := `{"desktop":{"appearance":{"activeBorder":"#d8ad52","inactiveBorder":"#272828","borderFollowsPalette":` + follows + `}}}`
++		if err := os.WriteFile(store, []byte(body), 0o644); err != nil {
++			t.Fatal(err)
++		}
++		if err := runApply([]string{store}); err != nil {
++			t.Fatal(err)
++		}
++	}
++	wants := func(when, focused, unfocused string) {
++		t.Helper()
++		b, err := os.ReadFile(filepath.Join(umbrielConfigDir(), "settings.toml"))
++		if err != nil {
++			t.Fatal(err)
++		}
++		for _, line := range []string{`focused = "` + focused + `"`, `unfocused = "` + unfocused + `"`} {
++			if !strings.Contains(string(b), "\n"+line+"\n") {
++				t.Errorf("%s: settings.toml has no %s", when, line)
++			}
++		}
++	}
++
++	save("true")
++	wants("before any palette", "#d8ad52", "#272828")
++	if err := runAct([]string{"decoration.borderColors", "c8c8c8", "#10131a"}); err != nil {
++		t.Fatal(err)
++	}
++	wants("after the palette", "#c8c8c8", "#10131a")
++	save("true")
++	wants("after a later save", "#c8c8c8", "#10131a")
++	if err := runAct([]string{"decoration.borderColors", "#aabbcc", "nope"}); err != nil {
++		t.Fatal(err)
++	}
++	wants("with one unusable colour", "#aabbcc", "#272828")
++	save("false")
++	wants("with a pinned border", "#d8ad52", "#272828")
++	if err := runAct([]string{"decoration.borderColors", "#112233", "#445566"}); err != nil {
++		t.Fatal(err)
++	}
++	wants("a palette under a pinned border", "#d8ad52", "#272828")
++}
+diff --git a/ryoku/wm/umbriel/roster.go b/ryoku/wm/umbriel/roster.go
+index 5a1cf56f7..e3bb91930 100644
+--- a/ryoku/wm/umbriel/roster.go
++++ b/ryoku/wm/umbriel/roster.go
+@@ -615,6 +615,7 @@ func reapplyEffects() error {
+ 	} else if err != nil {
+ 		return err
+ 	}
++	wearBorderPalette(store)
+ 	body, _, _ := renderSettings(store)
+ 	if err := writeSettingsFile(body); err != nil {
+ 		return err
