@@ -74,7 +74,7 @@ Everything from opening an application to changing the appearance of your deskto
       <sub>Explore wallpaper sources, browse your collection and let the visual palette follow your chosen background.</sub>
     </td>
     <td valign="top">
-      <img src="docs/readme/assets/showcase/profile.webp" alt="Hyperion Hub profile alongside a NixOS terminal" width="400" />
+      <img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/d57c1126-d91d-407d-8511-9311258a19b8" />
       <br /><b>Ryoku Hub</b><br />
       <sub>Desktop preferences, system information, personalization and profile features in a dedicated control centre.</sub>
     </td>
