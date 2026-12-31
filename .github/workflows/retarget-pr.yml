@@ -1,0 +1,23 @@
+name: Point pull requests at dev
+
+# main only receives commits that are already cached, so pull requests go to dev.
+# This never checks out or runs code from the pull request.
+on:
+  pull_request_target:
+    types: [opened, reopened]
+    branches:
+      - main
+
+permissions:
+  pull-requests: write
+
+jobs:
+  retarget:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Change the base branch to dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --method PATCH -f base=dev --silent

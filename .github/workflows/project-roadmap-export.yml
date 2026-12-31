@@ -3,7 +3,7 @@ name: Project Roadmap Export
 # snapshots the Ryoku Roadmap board into roadmap.json at the repo root every few
 # hours (and on demand) so the marketing site can render a public roadmap from a
 # stable file. the board read needs the classic PROJECTS_TOKEN; the commit back to
-# main uses the default GITHUB_TOKEN persisted by actions/checkout.
+# dev uses the default GITHUB_TOKEN persisted by actions/checkout.
 
 on:
   schedule:
@@ -28,13 +28,13 @@ jobs:
     env:
       PROJECT_NUMBER: ${{ vars.PROJECT_NUMBER }}
       OWNER: ${{ github.repository_owner }}
-      TARGET_BRANCH: main
+      TARGET_BRANCH: dev
 
     steps:
-      - name: Checkout main
+      - name: Checkout dev
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: dev
 
       - name: Build and commit roadmap.json
         shell: bash

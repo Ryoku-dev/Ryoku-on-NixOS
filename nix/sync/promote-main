@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Move main to a commit whose checks passed and whose packages are in the binary
+# cache, so nobody following main compiles Ryoku. Usage: promote-main HEAD
+set -euo pipefail
+
+head=${1:?usage: promote-main HEAD}
+gh=${RYOKU_SYNC_GH:-gh}
+repo="repos/${GITHUB_REPOSITORY:?}"
+
+say() { printf '%s\n' "$*" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
+fail() {
+  printf '::error::%s\n' "$*"
+  exit 1
+}
+dispatch() {
+  local workflow=$1
+  shift
+  "$gh" api "$repo/actions/workflows/$workflow.yml/dispatches" --method POST "$@"
+}
+
+main=$("$gh" api "$repo/git/ref/heads/main" | jq -r '.object.sha')
+relation=$("$gh" api "$repo/compare/$main...$head" | jq -r '.status')
+case $relation in
+  identical | behind)
+    say "main already has ${head:0:9}."
+    ;;
+  ahead)
+    "$gh" api "$repo/git/refs/heads/main" --method PATCH -f sha="$head" -F force=false >/dev/null ||
+      fail "Everything is cached, but GitHub refused to move main. Run: git fetch && git push origin $head:main"
+    say "main moved from ${main:0:9} to ${head:0:9}."
+    # A move made with GITHUB_TOKEN starts no push workflows.
+    dispatch release-notes -f ref=main -f 'inputs[mode]=rolling' -f "inputs[from]=$main"
+    dispatch pages -f ref=main
+    dispatch commit-notifications -f ref=main
+    ;;
+  diverged)
+    # Someone pushed to main directly. Take that into dev and go again.
+    "$gh" api "$repo/merges" --method POST -f base=dev -f head=main \
+      -f commit_message="Merge main into dev" >/dev/null ||
+      fail 'main has commits that conflict with dev. Merge main into dev by hand and push dev.'
+    dispatch nix-cache -f ref=dev
+    say 'main had commits that dev did not. Merged them into dev and started a new run.'
+    ;;
+  *) fail "Cannot compare main with $head: $relation" ;;
+esac

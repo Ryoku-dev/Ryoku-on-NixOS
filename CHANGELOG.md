@@ -22,6 +22,12 @@ The rolling NixOS branch now tracks Hyperion 2.1.2.
 - On Umbriel, the wallpaper and idle services start once the compositor is ready.
   They could come up treating the session as Hyprland.
 
+#### Updates
+
+- Updates reach `main` only after CI has built and uploaded them, so updating no
+  longer catches a version that is not in the binary cache yet. The optional apps
+  are cached as well.
+
 ## 2.0.4 - Hyperion (2026-12-19)
 
 The rolling NixOS branch now tracks Hyperion 2.0.4 at upstream commit

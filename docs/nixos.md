@@ -363,8 +363,8 @@ the daemon. `--dry-run` can still need source inputs during evaluation;
 
 Substitution requires the exact derivation to have been published. The cache
 workflow needs `CACHIX_AUTH_TOKEN` with write access to `ryotunes`, builds the
-default system after checks pass, and uploads it. A pending/failed workflow,
-an unpublished local change, or a different package variant can still require
+default system and the optional apps, and uploads them. `main` moves only after
+that and the checks succeed. An unpublished local change, or a different package variant can still require
 a build. Blobs, Ryogami and its Livewall/Palette Bridge dependencies hash their
 own source trees so unrelated checkout changes do not invalidate these native
 packages. Package sources also exclude the root `.git` metadata and the
@@ -449,9 +449,9 @@ the conventions of the host platform.
 The NixOS port ships one rolling branch, `main`. Several times a day, and
 after each merged sync, **Sync Ryoku** checks the latest successful Testing gate
 on upstream `unstable-dev`. The bot
-opens or refreshes a single `sync/unstable` pull request against NixOS `main`.
-A maintainer reviews and merges it. The cache workflow then builds the system
-closure for users running `ryoku update`.
+opens or refreshes a single `sync/unstable` pull request against NixOS `dev`.
+A maintainer reviews and merges it. The cache workflow then builds and uploads
+the result, and moves `main` to it for users running `ryoku update`.
 
 ### Single-branch cutover
 
@@ -540,7 +540,7 @@ review, use `nix/sync/ryoku-sync` from the repository root:
 | Command option | Result |
 | --- | --- |
 | `--status` | Show local VERSION and check the marker, URL and lock offline. |
-| `--dry-run` (default) | Show the version transition, strategy, file counts and conflicts against `origin/main` or `--base-branch NAME`. Add `--verbose` for the full PR body. No push. |
+| `--dry-run` (default) | Show the version transition, strategy, file counts and conflicts against `origin/dev` or `--base-branch NAME`. Add `--verbose` for the full PR body. No push. |
 | `--apply` | Test the proposed sync against **local HEAD** before staging. A dirty checkout, conflicts or failed preflight stop it. No commit or push. |
 | `--preflight` | Check the current pin, VERSION, six patch sets and bundle provenance. Combine with `--dry-run` to check the **proposed** revision instead. |
 | `--check` | Run preflight and the same Nix checks as a clean sync PR. |
@@ -548,7 +548,7 @@ review, use `nix/sync/ryoku-sync` from the repository root:
 To test an update without switching branches, run
 `nix/sync/ryoku-sync --dry-run --preflight --verbose`. This builds checks from
 the preview commit, not your working tree. Use `--base-branch NAME` to test a
-remote development branch that contains these checks instead of `main`.
+remote development branch that contains these checks instead of `dev`.
 
 To stage it on a clean development branch, run `nix/sync/ryoku-sync --apply`,
 review `git diff --cached`, then run `nix/sync/ryoku-sync --check`. Use a

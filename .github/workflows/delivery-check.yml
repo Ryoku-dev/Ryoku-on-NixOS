@@ -2,7 +2,7 @@ name: Delivery check
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     paths:
       - 'ryoku/apps/**'
       - 'ryoku/i18n/**'

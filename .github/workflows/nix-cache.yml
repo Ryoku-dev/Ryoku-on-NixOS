@@ -1,27 +1,74 @@
 name: Nix binary cache
 
-# After the checks pass on main, build the default install's system
-# closure and push it to the public cache trusted by the NixOS module.
+# Users follow main, so main only moves to commits that are already in the
+# public cache trusted by the NixOS module. Push to dev: this builds and uploads
+# everything, runs the checks, then fast-forwards main.
 # CACHIX_AUTH_TOKEN must have write access to the ryotunes cache.
 on:
   push:
     branches:
       - main
+      - dev
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push waits instead of throwing away hours of building.
 concurrency:
   group: nix-cache-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
+  cache:
+    name: Cache the default install and the apps
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+
+    steps:
+      - name: Check cache configuration
+        env:
+          TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: |
+          test -n "$TOKEN" || { echo 'Missing repository secret: CACHIX_AUTH_TOKEN' >&2; exit 1; }
+
+      - name: Free build disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
+          df -h /
+
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+        with:
+          determinate: false
+
+      - name: Configure Cachix
+        uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: ryotunes
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+      # Each package is uploaded as it finishes, so a rerun continues from there.
+      # Ryoni is left out: it unpacks a finished release and compiles nothing.
+      - name: Build the default install and the optional apps
+        run: |
+          nix build -L --no-link --keep-going \
+            .#ryoku-default-system \
+            .#ryoku-shima \
+            .#ryomanager \
+            .#ryotunes \
+            .#ryoport \
+            .#ryofiles \
+            .#hikari
+
   checks:
+    # Everything heavy comes from the cache by now.
+    needs: cache
     name: NixOS checks
     runs-on: ubuntu-24.04
-    # About 25 minutes with a warm cache, over an hour when a compositor or
-    # nixpkgs update leaves everything to build.
     timeout-minutes: 120
 
     steps:
@@ -83,38 +130,21 @@ jobs:
           nix eval --option eval-cache false --raw .#ryoku-default-system.drvPath 2> eval.log || { cat eval.log; exit 1; }
           if grep -F "xorg package set has been deprecated" eval.log; then exit 1; fi
 
-  cache:
-    # Only a tree whose checks passed reaches the cache.
-    needs: checks
-    name: Cache the default install closure
+  promote:
+    name: Move main
+    needs: [cache, checks]
+    if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
 
     steps:
-      - name: Check cache configuration
-        env:
-          TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-        run: |
-          test -n "$TOKEN" || { echo 'Missing repository secret: CACHIX_AUTH_TOKEN' >&2; exit 1; }
-
-      - name: Free build disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
-          df -h /
-
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-        with:
-          determinate: false
-
-      - name: Configure Cachix
-        uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
-        with:
-          name: ryotunes
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-
-      - name: Build the default install closure
-        run: nix build -L --no-link .#ryoku-default-system
+      - name: Move main to this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: nix/sync/promote-main "$GITHUB_SHA"

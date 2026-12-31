@@ -102,6 +102,8 @@ jobs:
             git add VERSION
             git commit -m "release: $RELEASE_TAG"
             git push origin HEAD:main
+            # Pushes made with GITHUB_TOKEN start no workflows.
+            GH_TOKEN=${{ github.token }} gh workflow run nix-cache.yml --ref main
           fi
           git tag -a "$RELEASE_TAG" -m "Ryoku $RELEASE_TAG"
           git push origin "refs/tags/$RELEASE_TAG"

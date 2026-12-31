@@ -60,7 +60,7 @@ run_sync() {
   (
     cd "$runner"
     GITHUB_OUTPUT="$root/outputs" GITHUB_STEP_SUMMARY="$root/summary" RYOKU_SYNC_GH="$root/gh-stub" \
-      GITHUB_REPOSITORY=Ryoku-dev/Ryoku-on-NixOS \
+      GITHUB_REPOSITORY=Ryoku-dev/Ryoku-on-NixOS RYOKU_SYNC_BASE=main \
       "$script" --lane "$lane" --upstream "$upstream" --fork-remote origin "$@"
   ) >"$output"
 }
@@ -482,12 +482,12 @@ done
 rm "$gh_state/statuses"
 clean_sync=$(git --git-dir="$fork_bare" rev-parse refs/heads/sync/unstable)
 
-# Automatic merging: only a bot commit with nothing to review, tested on the current main.
+# Automatic merging: only a bot commit with nothing to review, tested on the current dev.
 cat >"$root/merge-gh" <<'GH'
 #!/usr/bin/env bash
 case "$2 $*" in
   *' --method '*) echo "$2" >>"$GH_STATE_DIR/merge-log" ;;
-  */pulls\ *) jq -n --arg h "$HEAD" --argjson d "${DRAFT:-false}" '[{number:17,state:"open",draft:$d,base:{ref:"main"},head:{sha:$h}}]' ;;
+  */pulls\ *) jq -n --arg h "$HEAD" --argjson d "${DRAFT:-false}" '[{number:17,state:"open",draft:$d,base:{ref:"dev"},head:{sha:$h}}]' ;;
   */git/ref/*) jq -n --arg s "$MAIN" '{object:{sha:$s}}' ;;
   *) jq -n --arg m "$MESSAGE" --arg l "${LOGIN:-github-actions[bot]}" --arg p "$PARENT" '{commit:{message:$m},author:{login:$l},parents:[{sha:$p}]}' ;;
 esac
@@ -500,7 +500,7 @@ try_merge() {
     "$script_dir/auto-merge" h >"$root/merge-output"
 }
 try_merge
-assert_eq $'repos/o/r/pulls/17/merge\nrepos/o/r/actions/workflows/nix-cache.yml/dispatches\nrepos/o/r/actions/workflows/release-notes.yml/dispatches' \
+assert_eq $'repos/o/r/pulls/17/merge\nrepos/o/r/actions/workflows/nix-cache.yml/dispatches' \
   "$(<"$gh_state/merge-log")" 'automatic merge calls'
 for refusal in PARENT=old LOGIN=someone DRAFT=true MESSAGE=none \
   MESSAGE=$'x\n\nRyoku-Conflicts: 1\nRyoku-Review: 0' MESSAGE=$'x\n\nRyoku-Conflicts: 0\nRyoku-Review: 1'; do
@@ -510,6 +510,34 @@ for refusal in PARENT=old LOGIN=someone DRAFT=true MESSAGE=none \
 done
 [[ $(git -C "$runner" show -s --format='%(trailers:key=Ryoku-Review,valueonly)' "$clean_sync") =~ ^[0-9]+$ ]] \
   || fail 'sync commit does not record its review count'
+
+# main only fast-forwards. Commits pushed to it directly go back into dev first.
+cat >"$root/promote-gh" <<'GH'
+#!/usr/bin/env bash
+case "$*" in
+  *' --method '*) echo "$*" >>"$GH_STATE_DIR/promote-log"; [[ "$*" != *"${REFUSE:-nothing}"* ]] ;;
+  */git/ref/*) echo '{"object":{"sha":"old"}}' ;;
+  *) jq -n --arg s "$RELATION" '{status:$s}' ;;
+esac
+GH
+chmod +x "$root/promote-gh"
+try_promote() {
+  rm -f "$gh_state/promote-log"
+  env RYOKU_SYNC_GH="$root/promote-gh" GITHUB_REPOSITORY=o/r "$@" "$script_dir/promote-main" new >"$root/promote-output"
+}
+try_promote RELATION=ahead
+assert_eq 'api repos/o/r/git/refs/heads/main --method PATCH -f sha=new -F force=false
+api repos/o/r/actions/workflows/release-notes.yml/dispatches --method POST -f ref=main -f inputs[mode]=rolling -f inputs[from]=old
+api repos/o/r/actions/workflows/pages.yml/dispatches --method POST -f ref=main
+api repos/o/r/actions/workflows/commit-notifications.yml/dispatches --method POST -f ref=main' "$(<"$gh_state/promote-log")" 'promotion calls'
+try_promote RELATION=identical
+[[ ! -e $gh_state/promote-log ]] || fail 'promoted a commit main already has'
+try_promote RELATION=diverged
+assert_eq 'api repos/o/r/merges --method POST -f base=dev -f head=main -f commit_message=Merge main into dev
+api repos/o/r/actions/workflows/nix-cache.yml/dispatches --method POST -f ref=dev' "$(<"$gh_state/promote-log")" 'calls when main moved'
+if try_promote RELATION=ahead REFUSE=PATCH; then fail 'a refused promotion passed'; fi
+grep -q 'git push origin new:main' "$root/promote-output" || fail 'a refused promotion does not say what to run'
+if try_promote RELATION=diverged REFUSE=merges; then fail 'a conflicting main passed'; fi
 
 # A real content conflict remains marked in the generated commit and is listed.
 git -C "$fork_seed" switch -q main

@@ -103,6 +103,9 @@ Release automation harvests these lines into the generated notes.
 
 ## Pull requests
 
+Open pull requests against `dev`. CI moves `main`, which users follow, once a
+commit is built, cached and checked.
+
 A reviewable pull request should make the engineering decision visible:
 
 - explain why the change is needed;

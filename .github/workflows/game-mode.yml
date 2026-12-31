@@ -14,6 +14,7 @@ on:
   push:
     branches:
       - main
+      - dev
     paths:
       - 'ryoku/hyprland/scripts/ryoku-cmd-game-mode'
       - 'system/hardware/power/ryoku-game-tune'

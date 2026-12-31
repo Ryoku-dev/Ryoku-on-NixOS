@@ -137,6 +137,14 @@ class CiCoverageTests(unittest.TestCase):
                 self.assertIn(".#ryoku-iso", text)
                 self.assertIn("nixosConfigurations.ryoku-iso-stable.config.system.build.isoImage.drvPath", text)
 
+    def test_optional_apps_are_cached(self):
+        module = (ROOT / "nix/modules/ryoku.nix").read_text().split("desktopApps = ", 1)[1].split(";", 2)[1]
+        apps = set(re.findall(r"cfg\.apps\.\w+\.enable (\w+)", module)) - {"ryoni"}
+        self.assertTrue(apps)
+        cache = (ROOT / ".github/workflows/nix-cache.yml").read_text()
+        built = set(re.findall(r"^ +\.#([\w-]+)", cache, re.M))
+        self.assertFalse(apps - built, apps - built)
+
     def test_offline_iso_needs_no_keys(self):
         # The desktop repository signs and uploads the artifact this run keeps.
         text = (ROOT / ".github/workflows/nix-iso.yml").read_text()

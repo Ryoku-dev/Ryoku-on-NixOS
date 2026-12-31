@@ -43,7 +43,8 @@ for rules_file in "$upstream_wins_file" "$ignore_file" "$conflict_rules_file"; d
 done
 
 lane=unstable
-base_branch=main
+default_base=${RYOKU_SYNC_BASE:-dev}
+base_branch=$default_base
 mode=
 preflight=0
 verbose=0
@@ -61,7 +62,7 @@ Usage: nix/sync/ryoku-sync [options]
 
 Options:
   --lane LANE          Only unstable is supported
-  --base-branch NAME   Branch in Ryoku-on-NixOS to sync into (default: main)
+  --base-branch NAME   Branch in Ryoku-on-NixOS to sync into (default: dev)
   --status             Show local VERSION and verify the three revision records (offline)
   --preflight          Check the current pin, or add to --dry-run to test the candidate
   --check              Run the same checks as a clean sync PR
@@ -178,7 +179,7 @@ fi
 
 upstream_ref="refs/ryoku-sync/upstream/unstable-dev"
 fork_base_ref="refs/remotes/$fork_remote/$base_branch"
-if [[ $base_branch == main ]]; then
+if [[ $base_branch == "$default_base" ]]; then
   sync_branch="sync/$lane"
 else
   sync_branch="sync/$lane-${base_branch//\//-}"
@@ -803,7 +804,7 @@ emit_output() {
 }
 
 if [[ $mode == apply ]]; then
-  [[ $base_branch == main ]] || die "--apply uses local HEAD, not --base-branch"
+  [[ $base_branch == "$default_base" ]] || die "--apply uses local HEAD, not --base-branch"
   [[ -z $(git status --porcelain) ]] || die "--apply needs a clean checkout"
   ours=$(git rev-parse HEAD)
 else

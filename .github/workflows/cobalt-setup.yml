@@ -20,6 +20,7 @@ on:
   push:
     branches:
       - main
+      - dev
     paths:
       - 'system/containers/**'
       - 'ryoku/hyprland/scripts/stash-cobalt-server.sh'

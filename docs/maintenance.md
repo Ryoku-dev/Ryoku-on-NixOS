@@ -42,19 +42,39 @@ When upstream Ryoku moves:
 The goal is not zero divergence. The goal is deliberate divergence with a clear
 reason.
 
+### The `dev` and `main` branches
+
+Users follow `main`, so `main` must only hold commits that are already in the
+binary cache. Push and merge to `dev`. The **Nix binary cache** workflow then
+builds and uploads the default system and the optional apps, runs the NixOS
+checks, and fast-forwards `main` to that commit. A push during a run waits for
+it to finish. A failed run leaves `main` where it was, and a rerun continues
+from what was uploaded.
+
+Do not push to `main`. If it happens, those users may compile, and the next
+`dev` run merges `main` back into `dev` before it moves `main` again. Pull
+requests opened against `main` are pointed at `dev` automatically.
+
+If GitHub refuses to let the workflow move `main`, which can happen when the
+commit changes `.github/workflows/`, the job fails and prints the `git push`
+command that finishes the move.
+
+Cachix removes old uploads when the cache is over its storage limit. If users
+compile a commit that did reach `main` this way, check that limit first.
+
 To run the sync manually, open **Actions → Sync Ryoku → Run workflow** on a
 branch containing the workflow, then set **Branch to sync into** to the target
-branch. The workflow opens or updates a `sync/unstable` pull request for `main`;
+branch. The workflow opens or updates a `sync/unstable` pull request for `dev`;
 other targets get a separate `sync/unstable-<branch>` pull request, with `/`
 replaced by `-` in the sync branch name. The scheduled run continues to target
-`main`. The sync selects the newest upstream `unstable-dev` commit whose Testing
+`dev`. The sync selects the newest upstream `unstable-dev` commit whose Testing
 gate has passed. If only automated release bumps follow that commit, it takes
 the tip. See [local sync commands](nixos.md#syncing-with-ryoku).
 
 The schedule asks for a run every 20 minutes, but GitHub delays or drops many of
 them, so gaps of several hours are normal. Merging a sync, or changing anything
 in `nix/sync/`, also starts a run. Scheduled and merge-triggered runs compare
-the upstream tip with the marker on `main` before checking out history or
+the upstream tip with the marker on `dev` before checking out history or
 installing Nix. This is a skip-only optimization: it never selects a new
 revision. Only clean, published heads enter the check queue. A poll with no work
 cannot cancel a build, and different targets have separate queues.
@@ -75,10 +95,10 @@ it in the `report` job and in `nix/tests/test-ci-check-coverage.py`.
 
 Set the repository variable `RYOKU_SYNC_AUTO_MERGE` to `true` under **Settings >
 Secrets and variables > Actions > Variables** to let the bot merge its own syncs
-into `main`. It merges only when every check passed, there are no conflicts, no
-port edit was altered or dropped, none was settled with upstream's lines, and `main` has not moved since the checks
+into `dev`. It merges only when every check passed, there are no conflicts, no
+port edit was altered or dropped, none was settled with upstream's lines, and `dev` has not moved since the checks
 started. Anything else stays open and the run summary says why. Merging then
-starts the binary cache and the rolling release notes. Convert the pull request
+starts the binary cache workflow, which moves `main` when it succeeds. Convert the pull request
 to a draft to hold one sync back. Delete the variable to turn it off.
 
 This ships updates to everyone on `main` with no one having run the desktop.
@@ -251,7 +271,7 @@ a running system" are different claims.
 Anyone with write access to this repository can put a new offline ISO on
 iso.ryoku.dev:
 
-1. Get the change onto `main` and wait for its checks.
+1. Push the change to `dev` and wait for CI to move `main` to it.
 2. Open Actions, choose **NixOS ISO**, then **Run workflow** with branch `main`
    and variant `offline`. From a terminal:
    `gh workflow run nix-iso.yml -R Ryoku-dev/Ryoku-on-NixOS --ref main -f variant=offline`
