@@ -144,6 +144,7 @@ class CiCoverageTests(unittest.TestCase):
         cache = (ROOT / ".github/workflows/nix-cache.yml").read_text()
         built = set(re.findall(r"^ +\.#([\w-]+)", cache, re.M))
         self.assertFalse(apps - built, apps - built)
+        self.assertIn("run: bash nix/tests/ci-bubblewrap.sh", cache.split(".#ryofiles", 1)[0])
 
     def test_offline_iso_needs_no_keys(self):
         # The desktop repository signs and uploads the artifact this run keeps.

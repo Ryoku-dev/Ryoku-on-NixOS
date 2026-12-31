@@ -55,6 +55,10 @@ jobs:
           name: ryotunes
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
+      # Without this the runner refuses RyoFiles' sandbox and its tests hang.
+      - name: Prepare Bubblewrap for the RyoFiles tests
+        run: bash nix/tests/ci-bubblewrap.sh
+
       # Each package is uploaded as it finishes, so a rerun continues from there.
       # Ryoni is left out: it unpacks a finished release and compiles nothing.
       - name: Build the default install and the optional apps
