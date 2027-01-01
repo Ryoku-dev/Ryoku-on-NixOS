@@ -22,6 +22,13 @@ The rolling NixOS branch now tracks Hyperion 2.1.2.
 - On Umbriel, the wallpaper and idle services start once the compositor is ready.
   They could come up treating the session as Hyprland.
 
+#### Apps
+
+- Vesktop and Equibop keep plugin and theme changes after a restart. Ryoku gave
+  them a read-only settings file, so nothing they saved stuck. Files that are
+  still unchanged are repaired on the next update, along with the other starter
+  configs that had the same problem.
+
 #### Updates
 
 - Updates reach `main` only after CI has built and uploaded them, so updating no

@@ -115,6 +115,37 @@ func isSeed(rel string) bool {
 	return generatedSeed[rel] || strings.HasPrefix(rel, "nvim/")
 }
 
+// laySeed copies a seed and makes it writable. CopyFile keeps the source mode,
+// which is read-only when the base lives in the Nix store, and an app that
+// saves in place (Vesktop, npm) could then never write its own file.
+func laySeed(src, dst string) error {
+	if err := sys.CopyFile(src, dst); err != nil {
+		return err
+	}
+	info, err := os.Stat(dst)
+	if err != nil {
+		return err
+	}
+	return os.Chmod(dst, info.Mode().Perm()|0o200)
+}
+
+// unlockSeed repairs a seed an earlier release laid read-only. Only a regular
+// file that still holds the shipped bytes qualifies: a symlink or an edited
+// file is the user's, mode included. Best effort, it never fails an update.
+func unlockSeed(src, dst string) {
+	info, err := os.Lstat(dst)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o200 != 0 {
+		return
+	}
+	shipped, err := os.ReadFile(src)
+	if err != nil {
+		return
+	}
+	if live, err := os.ReadFile(dst); err == nil && bytes.Equal(live, shipped) {
+		_ = os.Chmod(dst, info.Mode().Perm()|0o200)
+	}
+}
+
 // generatedRels are the config files a provider authors from the neutral
 // store, so the lay never overwrites them.
 var generatedRels = generatedRelSet()
@@ -306,10 +337,11 @@ func Materialize() error {
 			// it -- not even when the link dangles because its repo is not mounted
 			// yet at this point in boot. Exists follows the link and would see the
 			// missing target as an empty slot, clobbering the symlink.
-			if !sys.PathPresent(dst) {
-				if err := sys.CopyFile(filepath.Join(base, rel), dst); err != nil {
-					return fmt.Errorf(i18n.T("seed %s: %w"), rel, err)
-				}
+			src := filepath.Join(base, rel)
+			if sys.PathPresent(dst) {
+				unlockSeed(src, dst)
+			} else if err := laySeed(src, dst); err != nil {
+				return fmt.Errorf(i18n.T("seed %s: %w"), rel, err)
 			}
 			continue
 		}

@@ -75,22 +75,6 @@ index 8fad02667..2db5df194 100644
  	// Lay down every shipped file, except seeds: those copy only when absent
  	// (fresh install) and never get overwritten, so an update leaves the
  	// user's display, GPU pin, and keyboard layout alone. Only clobbered
-@@ -310,6 +320,15 @@ func Materialize() error {
- 				if err := sys.CopyFile(filepath.Join(base, rel), dst); err != nil {
- 					return fmt.Errorf(i18n.T("seed %s: %w"), rel, err)
- 				}
-+				if strings.HasPrefix(rel, wm.ConfigDir(wm.ProviderUmbriel)+"/") {
-+					info, err := os.Stat(dst)
-+					if err != nil {
-+						return err
-+					}
-+					if err := os.Chmod(dst, info.Mode().Perm()|0200); err != nil {
-+						return err
-+					}
-+				}
- 			}
- 			continue
- 		}
 diff --git a/main.go b/main.go
 index 8e479b676..3a216a4bd 100644
 --- a/main.go

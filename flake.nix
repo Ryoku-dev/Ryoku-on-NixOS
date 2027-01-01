@@ -340,6 +340,7 @@
           old.installPhase;
         patches = (old.patches or [ ]) ++ [
           ./nix/patches/hyperion-cli-nixos.patch
+          ./nix/patches/hyperion-cli-writable-seeds.patch
           ./nix/patches/declarative-services.patch
         ];
         doCheck = true;

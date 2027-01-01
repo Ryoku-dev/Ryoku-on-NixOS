@@ -131,7 +131,7 @@ func ApplyAccountSeed(p AccountSeedPlan) error {
 		if sys.PathPresent(c.Dst) {
 			continue
 		}
-		if err := sys.CopyFile(c.Src, c.Dst); err != nil {
+		if err := laySeed(c.Src, c.Dst); err != nil {
 			return fmt.Errorf(i18n.T("seed %s: %w"), c.Dst, err)
 		}
 	}

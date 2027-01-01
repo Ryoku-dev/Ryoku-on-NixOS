@@ -172,6 +172,57 @@ func TestMaterializeSeedsExoPreferenceOnce(t *testing.T) {
 	wantFile(t, filepath.Join(dest, rel), "custom-terminal")
 }
 
+// A base in the Nix store is read-only. Seeds must still land writable, and the
+// ones an earlier release laid read-only are repaired while they are untouched.
+func TestMaterializeSeedsAreWritable(t *testing.T) {
+	base, dest := t.TempDir(), t.TempDir()
+	t.Setenv("RYOKU_CONFIG_BASE", base)
+	t.Setenv("XDG_CONFIG_HOME", dest)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	lock := func(path, body string) {
+		t.Helper()
+		writeFile(t, path, body)
+		if err := os.Chmod(path, 0o444); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantMode := func(path string, want os.FileMode) {
+		t.Helper()
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != want {
+			t.Errorf("%s has mode %o, want %o", path, got, want)
+		}
+	}
+
+	fresh, stuck := "vesktop/settings/settings.json", "equibop/settings/settings.json"
+	edited, linked := "fastfetch/config.jsonc", "xfce4/helpers.rc"
+	for _, rel := range []string{fresh, stuck, edited, linked} {
+		lock(filepath.Join(base, rel), "shipped\n")
+	}
+	lock(filepath.Join(dest, stuck), "shipped\n")
+	lock(filepath.Join(dest, edited), "mine\n")
+	target := filepath.Join(t.TempDir(), "helpers.rc")
+	lock(target, "shipped\n")
+	if err := os.MkdirAll(filepath.Join(dest, "xfce4"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dest, linked)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Materialize(); err != nil {
+		t.Fatal(err)
+	}
+	wantMode(filepath.Join(dest, fresh), 0o644)
+	wantMode(filepath.Join(dest, stuck), 0o644)
+	wantMode(filepath.Join(dest, edited), 0o444)
+	wantFile(t, filepath.Join(dest, edited), "mine")
+	wantMode(target, 0o444)
+}
+
 // A user who symlinks a seed slot (hypr/user.lua, keyboard.lua, ...) at its live
 // path into a dotfiles repo owns it. materialize must leave the symlink alone --
 // even when the link dangles because the repo is not mounted yet at this point
