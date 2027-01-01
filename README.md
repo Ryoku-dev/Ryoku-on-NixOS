@@ -57,19 +57,19 @@ Everything from opening an application to changing the appearance of your deskto
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/readme/assets/ui/launcher.webp" alt="Amaterasu application launcher" width="400" />
+      <img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/ad5d88b9-075e-4b0e-9ee8-b4255d6cb694" />
       <br /><b>One place to search</b><br />
       <sub>Open applications, run commands, find files and use integrated launcher tools without leaving your desktop.</sub>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/readme/assets/ui/controls.webp" alt="Amaterasu control sidebar" width="400" />
+      <img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/84095825-45b1-4aa3-a3cd-9027b39d65d5" />
       <br /><b>System controls</b><br />
       <sub>Connectivity, volume, brightness, playback, session controls and power management in one interface.</sub>
     </td>
   </tr>
   <tr>
     <td valign="top">
-      <img src="docs/readme/assets/showcase/wallpaper.webp" alt="Hyperion wallpaper discovery interface" width="400" />
+     <img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/b6efb240-a4aa-486e-9e73-2b2149cf754b" />
       <br /><b>Wallpaper and colour</b><br />
       <sub>Explore wallpaper sources, browse your collection and let the visual palette follow your chosen background.</sub>
     </td>
