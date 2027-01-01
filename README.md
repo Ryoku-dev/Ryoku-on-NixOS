@@ -91,12 +91,6 @@ Hyperion takes this further with downloadable subshells. A subshell can change t
 | **[Niri](https://github.com/YaLTeR/niri)** | Scrollable tiling with a continuous horizontal workspace. |
 | **[Umbriel](https://github.com/noctalia-dev/umbriel)** | An additional compositor integrated into Hyperion. |
 
----
-
-<div align="center">
-
-<img src="docs/readme/assets/showcase/hyperion-desktop.webp" alt="Hyperion desktop with a monochrome landscape, clock, widgets and desktop lyrics" width="100%" />
-
 </div>
 
 ## Hyperion
