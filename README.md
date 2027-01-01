@@ -29,30 +29,11 @@ A complete, polished and expressive "shellstro" built for NixOS<br />
 
 ## A desktop with its own identity
 
-Ryoku on NixOS is the maintained NixOS implementation of [Ryoku](https://github.com/Ryoku-dev/ryoku) created by [aethctl](https://github.com/aethctl). It brings the entire desktop, applications and visual language to NixOS declaratively.
+Ryoku on NixOS is the maintained NixOS implementation of [Ryoku](https://github.com/Ryoku-dev/ryoku) created by [aethctl](https://github.com/aethctl) and maintained by [contributors](docs/contributors.md). It brings the entire desktop, applications and visual language to NixOS declaratively.
 
 Ryoku is more than a dotfile installer. The main desktop components are made with Quickshell while Ryoku's first party apps are made with Go + Gio. Ryoku's compositor providers connect the interface to the window manager underneath. Colours, typography, motion and wallpaper integration are part of the same experience. You can change the way the desktop looks and works without replacing the entire system.
 
-**Hyperion** is the default desktop. Ryoku on NixOS has one rolling branch, `main`. Maintainers review changes from upstream Ryoku’s `unstable-dev` after they pass its Testing gate.
-
-<table>
-  <tr>
-    <td width="50%" valign="top" align="center">
-      <img src="docs/readme/assets/art/power.png" alt="Ryoku Power artwork" width="72%" />
-      <h3>Power</h3>
-      <p>Declarative modules, pinned dependencies, default system services and easy generation rollback.</p>
-    </td>
-    <td width="50%" valign="top" align="center">
-      <img src="docs/readme/assets/art/beauty.png" alt="Ryoku Beauty artwork" width="72%" />
-      <h3>Beauty</h3>
-      <p>Wallpaper palettes, expressive widgets, fluid surfaces and interchangeable desktop components.</p>
-    </td>
-  </tr>
-</table>
-
 ## The desktop
-
-Everything from opening an application to changing the appearance of your desktop is designed around the same shell.
 
 <table>
   <tr>
@@ -81,7 +62,20 @@ Everything from opening an application to changing the appearance of your deskto
   </tr>
 </table>
 
-<sub>Examples from Amaterasu and Hyperion. Individual surfaces and available settings differ between desktop versions and subshells.</sub>
+<table>
+  <tr>
+    <td width="50%" valign="top" align="center">
+      <img src="docs/readme/assets/art/power.png" alt="Ryoku Power artwork" width="72%" />
+      <h3>Power</h3>
+      <p>Declarative modules, pinned dependencies, default system services and easy generation rollback.</p>
+    </td>
+    <td width="50%" valign="top" align="center">
+      <img src="docs/readme/assets/art/beauty.png" alt="Ryoku Beauty artwork" width="72%" />
+      <h3>Beauty</h3>
+      <p>Wallpaper palettes, expressive widgets, fluid surfaces and interchangeable desktop components.</p>
+    </td>
+  </tr>
+</table>
 
 ### Make it your own
 
@@ -97,20 +91,11 @@ Hyperion takes this further with downloadable subshells. A subshell can change t
 | **[Niri](https://github.com/YaLTeR/niri)** | Scrollable tiling with a continuous horizontal workspace. |
 | **[Umbriel](https://github.com/noctalia-dev/umbriel)** | An additional compositor integrated into Hyperion. |
 
-Amaterasu currently ships Hyprland and Niri. Hyperion adds Umbriel and provides a compositor switcher in the Hub. Deployed sessions can also be selected at login. A separate niri only Hyperion profile is available for those who prefer to install only one compositor.
-Ryoku uses its own provider interface so that desktop components can work across compositors.
-
 ---
 
 <div align="center">
 
-<h2>H Y P E R I O N</h2>
-
-**第二世代 · Ryoku v2**
-
 <img src="docs/readme/assets/showcase/hyperion-desktop.webp" alt="Hyperion desktop with a monochrome landscape, clock, widgets and desktop lyrics" width="100%" />
-
-<sub>Ryoku on NixOS 2.0 · Rolling release</sub>
 
 </div>
 
