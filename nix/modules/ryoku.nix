@@ -1110,9 +1110,10 @@ EOF
       # runtime dependencies. Launcher entries, however, may point to
       # arbitrary applications installed by the user or system.
       #
-      # Preserve Ryoku's dependencies first, then expose the normal
+      # The setuid wrappers go first, or su and mount from the dependencies
+      # win. Preserve Ryoku's dependencies next, then expose the normal
       # NixOS/user executable locations so .desktop Exec commands work.
-      export PATH="$PATH:/run/current-system/sw/bin:$HOME/.nix-profile/bin:/etc/profiles/per-user/$USER/bin:$HOME/.local/bin"
+      export PATH="${config.security.wrapperDir}:$PATH:/run/current-system/sw/bin:$HOME/.nix-profile/bin:/etc/profiles/per-user/$USER/bin:$HOME/.local/bin"
 
       get_manager_env() {
         manager_env="$(
