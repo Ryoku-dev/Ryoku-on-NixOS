@@ -1254,6 +1254,8 @@ EOF
             cli = ryoku.cli;
             systemPackages = host.environment.systemPackages;
             polkitRules = host.security.polkit.extraConfig;
+            launcher = host.systemd.user.services.ryoku-shell.serviceConfig.ExecStart;
+            wrapperDir = host.security.wrapperDir;
           };
 
         ryoku-installer-wrapper = import ./nix/tests/installer-wrapper.nix {

@@ -14,6 +14,9 @@
   systemPackages,
   # config.security.polkit.extraConfig of the same host.
   polkitRules,
+  # How ryoku-shell starts on the same host, and where its setuid programs are
+  launcher,
+  wrapperDir,
 }:
 
 let
@@ -84,6 +87,10 @@ pkgs.runCommand "ryoku-bridge-command-ownership-check"
       fail "ryoku-host does not call the bridge ryoku-wifi-backend"
     grep -Fq '"'"$wifi"'"' ${rules} ||
       fail "no polkit grant for the CLI's ryoku-wifi-backend path"
+
+    # Apps opened from the launcher need the su and mount that can get root
+    grep -Fq 'export PATH="${wrapperDir}:' ${launcher} ||
+      fail "apps from the launcher do not find the setuid programs first"
 
     touch "$out"
   ''
