@@ -18,6 +18,7 @@ import (
 	"ryoku-cli/internal/vault"
 	i18n "ryoku-i18n"
 	wm "ryoku-wm"
+	"slices"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -1109,8 +1110,8 @@ func updateStage2(pre string, withSystem bool) (err error) {
 		progress.fail(err)
 		return err
 	}
-	shellExpected = restartsShell(graphicalPresent, shellExpected, localGraphicalPresent,
-		service("--user", "is-active", "ryoku-shell.service") == host.ExitOK)
+	shellRunning := service("--user", "is-active", "ryoku-shell.service") == host.ExitOK
+	shellExpected = restartsShell(graphicalPresent, shellExpected, localGraphicalPresent, shellRunning)
 	wallpaperWasActive := shellExpected &&
 		service("--user", "is-active", "ryogami.service") == host.ExitOK
 	powerCutoverLock, err := acquirePowerCutoverLock()
@@ -1123,16 +1124,21 @@ func updateStage2(pre string, withSystem bool) (err error) {
 			_ = powerCutoverLock.Close()
 		}
 	}()
-	cutoverGuard, err := acquireUpdateSleepGuard(
-		needsUpdateSleepGuard(
-			updatePackageManager(), updateInitSystem(), graphicalPresent, localGraphicalPresent,
-		),
-	)
+	desktop := needsUpdateSleepGuard(graphicalPresent, localGraphicalPresent, shellRunning)
+	if !desktop {
+		progress.logf(i18n.T("No desktop is logged in: going on without the sleep guard"))
+	}
+	cutoverGuard, err := acquireUpdateSleepGuard(desktop)
 	if err != nil {
 		progress.fail(err)
 		return err
 	}
 	onAbort("sleep-guard", func() { _ = cutoverGuard.Release() })
+	// The cutover stops the idle and lid owners. A run that ends without them,
+	// however it ends, brings them back while the guard is still held, to keep
+	// the lock before sleep.
+	owners := &sleepOwners{restore: restoreSleepOwners}
+	onAbort("sleep-owners", func() { owners.giveBack() })
 	// Every later failure used to return with the durable block still live:
 	// the leaked guard denies every suspend with logind's "Operation denied
 	// due to active block inhibitor" until logout (#282, #285). The explicit
@@ -1144,6 +1150,7 @@ func updateStage2(pre string, withSystem bool) (err error) {
 		}
 	}()
 	defer cutoverGuard.Disconnect()
+	defer owners.giveBack()
 	// Activate logind's sessionless fallback while every old owner and the
 	// durable block are still live. Only after that succeeds may the old
 	// direct-suspend hooks and clamshell process be quiesced.
@@ -1151,7 +1158,7 @@ func updateStage2(pre string, withSystem bool) (err error) {
 		progress.fail(err)
 		return err
 	}
-	if err := preparePowerPolicyUpdate(); err != nil {
+	if err := owners.stop(shellExpected, preparePowerPolicyUpdate); err != nil {
 		progress.fail(err)
 		return err
 	}
@@ -1160,14 +1167,6 @@ func updateStage2(pre string, withSystem bool) (err error) {
 		// this boundary; already-loaded wrappers can still use the old daemon to
 		// complete their ordered unlock.
 		if err := runPowerHelper("ryoku-power-cutover", "generation-guard-start"); err != nil {
-			// Nothing has been replaced and the old shell is still up, so hand
-			// the idle and lid owners back instead of leaving the session with
-			// no idle lock until the next login.
-			if shellExpected {
-				if activateErr := activatePowerPolicy(); activateErr != nil {
-					fmt.Fprintf(os.Stderr, i18n.Tf("warning: could not restore the lid policy: %v\n", activateErr))
-				}
-			}
 			progress.fail(err)
 			return err
 		}
@@ -1219,13 +1218,6 @@ func updateStage2(pre string, withSystem bool) (err error) {
 		if shellExpected {
 			_ = reloadConfig()
 			_ = startShell()
-			if ready, readyErr := waitForShellReady(true); readyErr == nil && ready {
-				if activateErr := activatePowerPolicy(); activateErr != nil {
-					fmt.Fprintf(os.Stderr, i18n.Tf("warning: could not restore the lid policy: %v\n", activateErr))
-				}
-			} else if readyErr != nil {
-				fmt.Fprintf(os.Stderr, i18n.Tf("warning: could not restore the shell sleep guard: %v\n", readyErr))
-			}
 			restartWallpaper(false)
 		}
 		progress.fail(err)
@@ -1246,38 +1238,19 @@ func updateStage2(pre string, withSystem bool) (err error) {
 		}
 	}
 
+	// A failed reload does not end the run: the packages are already in place,
+	// and doctor and the post-update snapshot still have to happen.
+	var reloadErr error
 	if shellExpected {
 		progress.at("reload")
 		progress.detailf(i18n.T("Reloading the desktop"))
-		// One clean reload picks up the new config and restores auto-reload. The
-		// lid owner comes back as soon as the new shell answers sleep-ready;
-		// long-running reindex, doctor, and snapshot work starts only afterward.
-		if err := reloadConfig(); err != nil {
-			restartWallpaper(wallpaperWasActive)
-			progress.fail(err)
-			return fmt.Errorf("reload compositor power bindings: %w", err)
-		}
 		shellStarted := time.Now()
-		if err := startShell(); err != nil {
-			restartWallpaper(wallpaperWasActive)
-			progress.fail(err)
-			return err
-		}
-		ready, err := waitForShellReady(true)
-		if err != nil {
-			restartWallpaper(wallpaperWasActive)
-			progress.fail(err)
-			return err
-		}
-		if ready {
-			if err := activatePowerPolicy(); err != nil {
-				restartWallpaper(wallpaperWasActive)
-				progress.fail(err)
-				return err
-			}
+		reloadErr = reloadDesktop()
+		if reloadErr == nil {
+			owners.back()
 		}
 		restartWallpaper(wallpaperWasActive)
-		if !waitForDesktopLoaded(shellStarted) {
+		if reloadErr == nil && !waitForDesktopLoaded(shellStarted) {
 			progress.logf(i18n.T("the desktop has not reported a finished load yet; `ryoku doctor` says why"))
 		}
 		dropAbort("shell")
@@ -1285,13 +1258,15 @@ func updateStage2(pre string, withSystem bool) (err error) {
 	}
 	// Either the foreground shell owns the normal sleep block, or every
 	// inactive graphical session is qylock-secured and observed while logind
-	// owns the sessionless lid fallback. Release only after proving that state.
-	// The helper cannot check a session login1 has no desktop name for.
-	if shellExpected && graphicalPresent {
-		if err := runPowerHelper("ryoku-power-cutover", "session-check"); err != nil {
-			progress.fail(err)
-			return err
-		}
+	// owns the sessionless lid fallback. The helper cannot check a session
+	// login1 has no desktop name for. A failed reload or check releases the
+	// guard below all the same, as the deferred release does for any run that
+	// stops: a guard left held denies every suspend until logout (#282, #285).
+	if shellExpected && graphicalPresent && reloadErr == nil {
+		reloadErr = runPowerHelper("ryoku-power-cutover", "session-check")
+	}
+	if reloadErr != nil {
+		progress.logf(i18n.Tf("the desktop did not reload: %v", reloadErr))
 	}
 	if graphicalPresent {
 		if err := runPowerHelper("ryoku-power-cutover", "generation-guard-stop"); err != nil {
@@ -1300,6 +1275,8 @@ func updateStage2(pre string, withSystem bool) (err error) {
 		}
 		dropAbort("generation-guard")
 	}
+	// after the generation guard: a lock cannot start while it is held
+	held := !owners.giveBack()
 	if err := cutoverGuard.Release(); err != nil {
 		progress.fail(err)
 		return err
@@ -1316,6 +1293,12 @@ func updateStage2(pre string, withSystem bool) (err error) {
 
 	progress.at("finalize")
 	snapperPost(pre, "ryoku-update")
+	switch {
+	case held:
+		progress.notice(i18n.T("Updated, but the screen cannot lock yet, so the lid and sleep are off. Log out and in once."))
+	case reloadErr != nil:
+		progress.notice(i18n.T("Updated. Log out and in once to use the new desktop."))
+	}
 	return finishRun()
 }
 
@@ -1425,25 +1408,20 @@ func hasUpdateSleepGuard(inhibitors []login1Inhibitor, uid uint32) bool {
 	return false
 }
 
-func needsUpdateSleepGuard(
-	manager host.PackageManager,
-	init host.InitSystem,
-	graphicalPresent, localGraphicalPresent bool,
-) bool {
-	if manager == host.DNF {
-		return graphicalPresent || localGraphicalPresent
-	}
-	return init != host.Runit || graphicalPresent || localGraphicalPresent
+// needsUpdateSleepGuard says whether there is a desktop whose lock and lid
+// handling the update replaces. A compositor started from a TTY is not a
+// graphical login1 session, so a running shell counts too.
+func needsUpdateSleepGuard(named, local, running bool) bool {
+	return named || local || running
 }
 
 func acquireUpdateSleepGuard(sessionGuardRequired bool) (*updateSleepGuard, error) {
-	init := updateInitSystem()
-	// SSH-only updates have no local suspend owners to replace. elogind denies
-	// inactive remote runit sessions a block inhibitor, while Fedora's login1
-	// asks polkit for an interactive password.
-	if !sessionGuardRequired && (init == host.Runit || updatePackageManager() == host.DNF) {
+	// An update with nobody logged in has no local suspend owners to replace,
+	// and elogind and login1 both refuse a remote session the block inhibitor.
+	if !sessionGuardRequired {
 		return &updateSleepGuard{}, nil
 	}
+	init := updateInitSystem()
 	if init == host.Systemd {
 		for _, command := range []string{"systemctl", "systemd-run"} {
 			if _, err := exec.LookPath(command); err != nil {
@@ -1590,6 +1568,23 @@ func resetUserUnitStartLimits(units ...string) {
 	_ = service(append([]string{"--user", "reset-failed"}, units...)...)
 }
 
+// reloadDesktop brings the new config, shell and power policy up. One clean
+// reload picks up the new config and restores auto-reload, and the lid owner
+// comes back as soon as the new shell answers sleep-ready.
+func reloadDesktop() error {
+	if err := reloadConfig(); err != nil {
+		return fmt.Errorf("reload compositor power bindings: %w", err)
+	}
+	if err := startShell(); err != nil {
+		return err
+	}
+	ready, err := waitForShellReady(true)
+	if err != nil || !ready {
+		return err
+	}
+	return activatePowerPolicy()
+}
+
 // activatePowerPolicy starts both policy owners as session services only after
 // the new shell can serve its secure suspend transaction.
 func activatePowerPolicy() error {
@@ -1728,8 +1723,17 @@ func gatherSnapHelpers() snapHelpers {
 		snapperConfigured: sys.Exists("/etc/snapper/configs/root"),
 		snapPac:           sys.PkgInstalled("snap-pac"),
 		limineSync:        sys.PkgInstalled("limine-snapper-sync"),
-		limine:            sys.PkgInstalled("limine"),
+		limine:            limineBoot(),
 	}
+}
+
+// limineBoot reports a boot Ryoku's Limine tooling manages. A converted GRUB
+// box can carry the limine package without booting through it.
+func limineBoot() bool {
+	if updatePackageManager() == host.Pacman {
+		return sys.Has("limine-entry-tool") || sys.Has("limine-mkinitcpio")
+	}
+	return sys.PkgInstalled("limine")
 }
 
 // wantedSnapperHelpers: which snapshot helpers to offer, given the facts. pure,
@@ -1762,7 +1766,7 @@ func offerSnapperHelpers() {
 	if supported, _ := snapshotCapability(); !supported {
 		return
 	}
-	want := wantedSnapperHelpers(gatherSnapHelpers())
+	want := slices.DeleteFunc(wantedSnapperHelpers(gatherSnapHelpers()), Declined)
 	if len(want) == 0 {
 		return
 	}
@@ -1776,8 +1780,16 @@ func offerSnapperHelpers() {
 		}
 	}
 	detail := strings.Join(want, " + ") + i18n.T(" back the rollback safety net (") + strings.Join(blurbs, ", ") + ")."
-	if !askInstall(i18n.T("Enable snapshot helpers?"), detail, want) {
-		progress.logf(i18n.T("Snapshot helpers skipped (%s); ryoku doctor keeps recommending them"), strings.Join(want, ", "))
+	install, answered := askInstall(i18n.T("Enable snapshot helpers?"), detail, want)
+	if !install {
+		if !answered {
+			progress.logf(i18n.T("Snapshot helpers skipped (%s); ryoku doctor keeps recommending them"), strings.Join(want, ", "))
+			return
+		}
+		// A no is kept: not asked again, not warned about.
+		for _, p := range want {
+			Decline(p)
+		}
 		return
 	}
 	progress.logf(i18n.T("Installing snapshot helpers: %s"), strings.Join(want, ", "))
@@ -1807,19 +1819,20 @@ func installSnapshotHelper(name string) error {
 
 // askInstall: consent for installing pkgs. hub-launched update
 // (RYOKU_UPDATE_UI=hub) -> ask through the run-state prompt and wait.
-// plain terminal -> y/N. non-interactive -> decline.
-func askInstall(title, detail string, pkgs []string) bool {
+// plain terminal -> y/N. non-interactive -> decline. answered is false when
+// nobody was there, so that is not remembered as a no.
+func askInstall(title, detail string, pkgs []string) (install, answered bool) {
 	if updateUI() == "hub" {
 		publishPrompt("snapper-helpers", title, detail, []string{"Install", "Skip"})
 		choice, ok := awaitAnswer(120 * time.Second)
 		progress.resume()
-		return ok && choice == "Install"
+		return ok && choice == "Install", ok
 	}
 	if sys.StdinIsTTY() {
 		resp := con.ask(fmt.Sprintf(i18n.T("%s install %s? [y/N]"), title, strings.Join(pkgs, ", ")))
-		return resp == "y" || resp == "yes"
+		return resp == "y" || resp == "yes", true
 	}
-	return false
+	return false, false
 }
 
 // runFreshDoctor runs `ryoku doctor` after the new binary lands, so the
@@ -2890,6 +2903,12 @@ func regenerateConfig() error {
 	return err
 }
 
+// Vars so tests stand in their own binaries and do not wait out a dead shell.
+var (
+	pkgBinDir      = "/usr/bin/"
+	shellReadyWait = 15 * time.Second
+)
+
 // pkgBin resolves a Ryoku binary an update drives. The packaged /usr/bin copy
 // is preferred over a bare PATH lookup: a past `ryoku recovery` or dev deploy
 // leaves builds in ~/.local/bin that outrank /usr/bin, and driving those runs
@@ -2899,7 +2918,7 @@ func regenerateConfig() error {
 // reconcilers this release ships. A box without the package (a pure checkout)
 // falls back to PATH, where the just-deployed build is the right one.
 func pkgBin(name string) string {
-	if p := "/usr/bin/" + name; sys.Exists(p) {
+	if p := pkgBinDir + name; sys.Exists(p) {
 		return p
 	}
 	return name
@@ -3163,7 +3182,7 @@ func waitForShellReady(expected bool) (bool, error) {
 	if !expected {
 		return false, nil
 	}
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(shellReadyWait)
 	for time.Now().Before(deadline) {
 		time.Sleep(100 * time.Millisecond)
 		if exec.Command(shell, "sleep-ready").Run() == nil {

@@ -86,6 +86,11 @@ Item {
     // the stack itself cannot run, so nothing typed can fix it. Doubles to a
     // 30s cap and drops back once the stack reaches a prompt again.
     property int pwBackoffMs: 1000
+    // Doubles each time a check is given up on, so a stack that is only slow
+    // still gets to answer. Back to the start once one does.
+    readonly property int pwStuckFirstMs: 5000
+    property int pwStuckMs: pwStuckFirstMs
+    property int keyStuckMs: pwStuckFirstMs
     readonly property string authRetryPath: (Quickshell.env("XDG_CONFIG_HOME") ||
         (Quickshell.env("HOME") + "/.config")) + "/qylock/auth-retry"
     property bool authRetryEnabled: authRetryConfig.enabled
@@ -626,6 +631,8 @@ Item {
                 shim.fpTyped = true;
                 respond(pendingPassword);
                 pendingPassword = "";
+                // the check gets the whole wait, not what the prompt left of it
+                pwStuckTimer.restart();
             }
         }
 
@@ -635,6 +642,7 @@ Item {
             // would read the failure as untyped.
             if (shim.unlocked || result === PamResult.Error)
                 return;
+            shim.pwStuckMs = shim.pwStuckFirstMs;
             if (result === PamResult.Success && shim.armWhenReady && shim.loginSessionActive) {
                 shim.unlocked = true;
                 shim.fingerprintUnlock = false;
@@ -656,6 +664,29 @@ Item {
         }
     }
 
+    // Quickshell forks the PAM helper from a threaded shell. It can inherit
+    // glibc's time zone lock and then hang in its next syslog call, before it
+    // asks or after a wrong password, and the lock would take nothing more.
+    // A new one takes over: a waiting password goes to its prompt, one already
+    // sent is never sent again.
+    Timer {
+        id: pwStuckTimer
+        interval: shim.pwStuckMs
+        repeat: true
+        running: pamPw.active && !shim.unlocked &&
+            (shim.fpTyped || (!pamPw.responseRequired && pamPw.pendingPassword !== ""))
+        onTriggered: {
+            var sent = shim.fpTyped;
+            shim.fpTyped = false;
+            shim.pwStuckMs = Math.min(60000, shim.pwStuckMs * 2);
+            console.warn("[pw] the password check stopped answering; starting a new one");
+            pamPw.abort();
+            if (sent)
+                shim.sddm.loginFailed();
+            shim.startPw();
+        }
+    }
+
     // Security key conversation, from the file `ryoku security-key set lock`
     // writes: pam_u2f, then deny. It starts from armKey() only: the secure
     // lock, a plug-in, sddm.useKey(), or a touch-only wait re-arming itself.
@@ -665,6 +696,7 @@ Item {
         configDirectory: shim.keyConfigDir
 
         onPamMessage: {
+            shim.keyStuckMs = shim.pwStuckFirstMs;
             if (responseRequired) {
                 if (!shim.sddm.keyPrompts) {
                     console.warn("[key] the lock skin does not draw key prompts; dropping the PIN request");
@@ -683,6 +715,7 @@ Item {
         onCompleted: (result) => {
             if (shim.unlocked || result === PamResult.Error)
                 return;
+            shim.keyStuckMs = shim.pwStuckFirstMs;
             if (result === PamResult.Success && shim.armWhenReady && shim.loginSessionActive) {
                 shim.unlocked = true;
                 // Skins that take the PIN hand it over without the wind-up,
@@ -702,6 +735,21 @@ Item {
             if (!shim.armWhenReady || shim.unlocked)
                 return;
             shim.parkKey();
+        }
+    }
+
+    // The same hang as the password's, before pam_u2f says anything: no cue and
+    // no PIN prompt ever comes, and the key would stay dead for this lock.
+    Timer {
+        id: keyStuckTimer
+        interval: shim.keyStuckMs
+        repeat: true
+        running: pamKey.active && shim.keyState === "off" && !shim.unlocked
+        onTriggered: {
+            shim.keyStuckMs = Math.min(60000, shim.keyStuckMs * 2);
+            console.warn("[key] the key check never asked; starting a new one");
+            pamKey.abort();
+            shim.armKey();
         }
     }
 
@@ -980,6 +1028,7 @@ Item {
     function startPw() {
         if (!shim.armWhenReady || !shim.loginSessionActive || shim.unlocked || pamPw.active || pwRetryTimer.running)
             return;
+        shim.fpTyped = false;
         pamPw.user = Quickshell.env("USER") || "traveler";
         var started = pamPw.start();
         if (!started)

@@ -18,6 +18,8 @@ for command in ryoku-host jq loginctl busctl sleep; do
 done
 sleep_bin="$(command -v sleep)"
 
+# a guard that cannot start is judged after the wait, it must not end the script
+set +e
 if ! ryoku-host transient is-active "$unit"; then
   ryoku-host svc --user reset-failed "$unit" >/dev/null 2>&1 || true
   ryoku-host transient start "$unit" \
@@ -27,6 +29,7 @@ if ! ryoku-host transient is-active "$unit"; then
     --why="keep suspend blocked until the compositor lock is released" \
     "$sleep_bin" infinity
 fi
+set -e
 
 guard_ready=0
 for _ in {1..60}; do
@@ -42,10 +45,12 @@ for _ in {1..60}; do
   fi
   sleep 0.05
 done
+# The shell daemon takes its own sleep block before it unlocks, so a guard that
+# cannot start must not keep a right password out. Without the daemon the guard
+# is the only block, and that path below stays closed.
 if (( guard_ready != 1 )); then
   ryoku-host transient stop "$unit" >/dev/null 2>&1 || true
   printf 'ryoku-qylock-unlock-prepare: durable sleep guard did not become ready\n' >&2
-  exit 1
 fi
 
 unlockable() {
@@ -66,7 +71,8 @@ if command -v ryoku-shell >/dev/null 2>&1 &&
    ryoku-shell unlock-prepare session "$session_id" >/dev/null 2>&1; then
   exit 0
 fi
-if ! unlockable ||
+if (( guard_ready != 1 )) ||
+   ! unlockable ||
    [[ ! -x $proof_helper ]] ||
    ! "$proof_helper" clear "${QYLOCK_PROOF_TOKEN:-}" "$session_id"; then
   ryoku-host transient stop "$unit" >/dev/null 2>&1 || true

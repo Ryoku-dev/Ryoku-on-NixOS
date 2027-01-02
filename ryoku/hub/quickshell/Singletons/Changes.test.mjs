@@ -416,3 +416,41 @@ test("a later change to another entry of a stored list keeps it, and the older g
         assert.ok(!s.shown().some(n => /left as it is/.test(n)));
     }
 });
+
+test("a whole apply writes every part, and its undo resets the unset, spares hand changes and runs what comes with it", () => {
+    const values = { same: true, gaps: 5 };
+    const s = settings(values);
+    const written = [];
+    const write = s.write;
+    s.write = s.writeChange = (bind, v, label, page, settled) => {
+        written.push([bind.key, v]);
+        write(bind, v, label, page, settled);
+    };
+    const part = (key, after) => ({ bind: bind(key), after, label: key });
+    s.setMany([part("same", true), part("unset", 3), part("gaps", 9)], "", "Oxta", "Now using Oxta", undefined, true, true);
+    assert.deepEqual(written.map(w => w[0]), ["same", "unset", "gaps"]);
+    let then = 0;
+    s.undoStack[0].then = () => then++;
+    values.gaps = 11;
+    written.length = 0;
+    s.putBack(s.undoStack[0]);
+    assert.deepEqual(written, [["same", true], ["unset", undefined]]);
+    assert.equal(values.gaps, 11);
+    assert.equal(then, 1);
+});
+
+test("Undo drops the look the apply first kept, only when everything went back", () => {
+    const ran = (noLook, kept, restored, lookUndo, committed = true) => {
+        const calls = [];
+        const Changes = { reloadDesktop() {}, touch() {}, run: (argv, done) => { calls.push(argv[2]); done(argv[2] === "look-undo" ? lookUndo : true); } };
+        const scope = context({ Changes, Bus: { run: (line, done) => done(committed) }, Settings: { flushWrites() {}, afterWrites: f => f() } });
+        vm.runInContext(body("../components/shells/PresetGroup.qml", "undoer"), scope)(noLook, null, kept)(restored);
+        return calls.join(" ");
+    };
+    assert.equal(ran(false, false, true, true), "look-undo look-forget");
+    assert.equal(ran(true, false, true, true), "look-forget");
+    assert.equal(ran(false, true, true, true), "look-undo", "an earlier apply's kept look stays");
+    assert.equal(ran(false, false, true, false), "look-undo", "a failed Undo keeps it");
+    assert.equal(ran(true, false, false, true), "", "so does a setting that did not go back");
+    assert.equal(ran(true, false, true, true, false), "", "and a commit that failed, which brings the old look back");
+});
