@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	i18n "ryoku-i18n"
 	"slices"
 	"strings"
 	"testing"
@@ -1208,6 +1209,13 @@ func TestDeadSettingKeysFollowTheActiveProvider(t *testing.T) {
 	if !slices.Contains(dead, "desktop.appearance.gapsIn") {
 		t.Fatalf("dead = %v, want another provider's gapsIn still dead", dead)
 	}
+
+	// So must one the seam does not list, a provider from outside Ryoku.
+	provider("outside", `{"desktop":{"appearance":{"blurEnabled":true}}}`)
+	dead = (&daemon{wmc: wm.OpenNamed("outside")}).deadSettingKeys()
+	if slices.Contains(dead, "desktop.appearance.blurEnabled") || !slices.Contains(dead, "desktop.appearance.gapsIn") {
+		t.Fatalf("dead = %v, want blurEnabled live and gapsIn dead", dead)
+	}
 }
 
 // A list a provider models (its layer rules, its animation items) is a key the
@@ -1488,5 +1496,75 @@ func TestAudioPatchKeepsUnknownKeys(t *testing.T) {
 	}
 	if got := frameNum(t, s.frameLocked(), "audio.volumeStep"); got != 5 {
 		t.Fatalf("audio.volumeStep after reset = %v, want 5", got)
+	}
+}
+
+// The Store puts a theme back by editing shell.json itself: the palette the
+// last theme left there must not stay.
+func TestReloadDropsTheOldThemesPalette(t *testing.T) {
+	s := newTestStore(t)
+	for theme, want := range map[string]any{"Default": nil, "Dracula": themePalettes["Dracula"]["primary"]} {
+		if err := os.WriteFile(s.path, []byte(`{"theme":{"theme":"`+theme+`"},"themePalette":{"primary":"#f0e608"}}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s.reload()
+		b, err := os.ReadFile(s.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var disk struct {
+			Palette map[string]any `json:"themePalette"`
+		}
+		if err := json.Unmarshal(b, &disk); err != nil {
+			t.Fatal(err)
+		}
+		if disk.Palette["primary"] != want {
+			t.Fatalf("%s: palette on disk = %v, want primary %v", theme, disk.Palette["primary"], want)
+		}
+	}
+}
+
+// a second write lands while reload waits for the lock to mend the palette
+func TestReloadAdoptsAWriteMadeWhileItMends(t *testing.T) {
+	s := newTestStore(t)
+	write := func(theme string) {
+		tmp := s.path + ".w"
+		os.WriteFile(tmp, []byte(`{"theme":{"theme":"`+theme+`"},"themePalette":{"primary":"#f0e608"}}`), 0o644)
+		os.Rename(tmp, s.path)
+	}
+	write("Dracula")
+	unlock, err := lockSettingsFile(s.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { s.reload(); close(done) }()
+	time.Sleep(300 * time.Millisecond)
+	write("Default")
+	unlock()
+	<-done
+	if got := s.themeName(); got != "Default" || s.settingsChanged() {
+		b, _ := os.ReadFile(s.path)
+		t.Fatalf("daemon holds %q, watcher sees a change = %v, disk:\n%.200s", got, s.settingsChanged(), b)
+	}
+}
+
+// The daemon sends its own notices, so it has to load the desktop's language.
+func TestTheDaemonSpeaksTheDesktopsLanguage(t *testing.T) {
+	config := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", config)
+	t.Setenv("RYOKU_LANG", "")
+	t.Setenv("RYOKU_I18N_DIR", "../../i18n/catalog")
+	t.Cleanup(func() { i18n.Use("en") })
+	path := filepath.Join(config, "ryoku", "shell.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"language":"es"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	newSettingsStore(path)
+	if got := i18n.Lang(); got != "es" {
+		t.Fatalf("language %q, want es", got)
 	}
 }

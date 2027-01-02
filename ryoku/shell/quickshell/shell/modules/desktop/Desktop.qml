@@ -71,10 +71,11 @@ Scope {
 
     // Stage z-ordering (docs/stage.md): behind-layers sit below the widgets
     // while front layers and explicit lifts sit above; video and live walls have no artifacts.
-    readonly property string stageMode: (root.videoUrl === "" && !root.wallpaperLive
-        && (!root.wallpaperLayout || root.wallpaperLayout.mode === "off"
-            || (root.wallpaperLayout.mode === "centered" && root.wallpaperLayout.onlyWhenLocked
-                && !Services.Presence.locked)))
+    // one picture fills this screen: no collage and no centred layout drawn over it
+    readonly property bool wallpaperWhole: !root.wallpaperLayout || root.wallpaperLayout.mode === "off"
+        || (root.wallpaperLayout.mode === "centered" && root.wallpaperLayout.onlyWhenLocked
+            && !Services.Presence.locked)
+    readonly property string stageMode: (root.videoUrl === "" && !root.wallpaperLive && root.wallpaperWhole)
         ? StageCfg.StageBackend.effectFor(root.wallpaperPath) : "off"
     readonly property bool stageOn: root.stageMode !== "off"
     readonly property bool stageCut: root.stageMode === "depth"
@@ -861,6 +862,14 @@ Scope {
             videoVolume: root.videoVolume
             videoPaused: root.videoPaused
         }
+        WallpaperOverlay {
+            anchors.fill: backdrop
+            overlay: Services.Shells.wallpaperOverlay
+            url: root.wallpaperUrl
+            fit: root.wallpaperFit
+            screenName: root.monitorName
+            allowed: root.videoUrl === "" && !root.wallpaperLive && !root.stageOn && root.wallpaperWhole
+        }
         WallpaperMod.ScenePointer {
             anchors.fill: parent
             output: root.monitorName
@@ -1040,14 +1049,19 @@ Scope {
 
 
         // right-click empty desktop = the desktop menu. sits behind the widgets
-        // (which own their own right-click) and only takes RightButton, so
-        // left-clicks on wallpaper fall through instead of being silently
+        // (which own their own right-click). A left press only drops the icon
+        // selection and is passed on, so nothing on wallpaper is silently
         // swallowed. Off while composing: the editor's toolbar owns the canvas.
         MouseArea {
             anchors.fill: parent
             enabled: !root.stageComposing
-            acceptedButtons: Qt.RightButton
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
             onPressed: mouse => {
+                if (mouse.button === Qt.LeftButton) {
+                    desktopIcons.item?.clickAway(mouse.x, mouse.y);
+                    mouse.accepted = false;
+                    return;
+                }
                 if (desktopIcons.item
                     && desktopIcons.item.openContextAt(mouse.x, mouse.y))
                     return;

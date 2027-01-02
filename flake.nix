@@ -4,7 +4,7 @@
   inputs = {
     ryokuUpstream.follows = "ryokuHyperion";
     # Updated with nix/sync/ryoku-commit by nix/sync/ryoku-sync.
-    ryokuHyperion.url = "github:Ryoku-dev/ryoku/45b2cc98ad9ae952b704bbfc4246ada506979167";
+    ryokuHyperion.url = "github:Ryoku-dev/ryoku/a73a62e46ecb1789391531209552c0962d9dd520";
     # One package set, so the shell, its QML plugins and ryoku-qs share a Qt.
     ryokuHyperion.inputs.nixpkgs.follows = "ryokuPackagesNixpkgs";
     ryokuHyperion.inputs.bibataMaterialSrc.follows = "bibataMaterialSrc";

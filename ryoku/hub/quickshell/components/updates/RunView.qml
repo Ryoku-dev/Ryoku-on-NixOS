@@ -58,7 +58,8 @@ Column {
         return true;
     }
 
-    // the control holding the keys hid as the run moved on, so they go on to what the run asks next
+    // the control holding the keys hid as the run moved on, so they go on to what the run asks
+    // next; a question takes them on its last answer, the one that changes nothing
     function pickUp() {
         var f = view.Window.activeFocusItem;
         if (!f)
@@ -74,7 +75,7 @@ Column {
             held = held || f === it;
         if (!held && !(inside && !f.visible) && f !== view.parked)
             return;
-        var next = view.run.phase === "prompt" ? options.itemAt(0)
+        var next = view.run.phase === "prompt" ? options.itemAt(options.count - 1)
             : view.run.phase === "auth" ? password
             : view.run.stalled && !view.run.keepWaiting ? keepButton
             : view.run.settled ? doneButton
@@ -399,6 +400,17 @@ Column {
             wrapMode: Text.Wrap
             elide: Text.ElideNone
         }
+    }
+
+    // the update landed and the person has one more thing to do
+    Label {
+        width: view.width
+        visible: view.run.phase === "done" && view.run.notice !== ""
+        text: view.run.notice
+        typeRole: "row"
+        ink: Lithic.amber
+        wrapMode: Text.Wrap
+        elide: Text.ElideNone
     }
 
     // the update landed, and its own health check still found something

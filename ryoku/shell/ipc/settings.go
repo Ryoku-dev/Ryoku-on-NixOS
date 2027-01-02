@@ -6,6 +6,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -14,6 +16,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	i18n "ryoku-i18n"
 	wm "ryoku-wm"
 )
 
@@ -1219,6 +1222,8 @@ func newSettingsStore(path string) *settingsStore {
 	if fi, err := os.Stat(path); err == nil {
 		s.inode = settingsInode(fi)
 	}
+	// the daemon's own messages speak the desktop's language
+	i18n.Use("")
 	return s
 }
 
@@ -1560,6 +1565,30 @@ func (s *settingsStore) persistLocked(full map[string]any) error {
 	return nil
 }
 
+// healThemePalette writes the palette of the chosen theme back to disk. A direct
+// writer (the Store's Undo and switch back) changes theme.theme and leaves the
+// old palette in the file, which is what the shell paints from.
+func (s *settingsStore) healThemePalette() (map[string]any, *settings) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	unlock, err := lockSettingsFile(s.path)
+	if err != nil {
+		log.Printf("ryoku-shell: theme palette: %v", err)
+		return nil, nil
+	}
+	defer unlock()
+	raw, cur, err := loadSettingsPatchBase(s.path, s.raw)
+	if err != nil {
+		log.Printf("ryoku-shell: theme palette: %v", err)
+		return nil, nil
+	}
+	if err := s.persistLocked(raw); err != nil {
+		log.Printf("ryoku-shell: theme palette: %v", err)
+	}
+	// what is on disk now, which may be newer than what reload read
+	return raw, cur
+}
+
 // reload re-reads the file after an external edit. A malformed file (unparseable,
 // or a schema value that does not validate) keeps the last-good state; a good
 // file replaces it and pushes the change.
@@ -1577,9 +1606,17 @@ func (s *settingsStore) reload() {
 			badFile = true
 		}
 	}
+	stale := false
 	if !badFile {
+		onDisk := raw["themePalette"]
 		writeContract(raw, cur)
 		resolveThemePalette(raw, cur.Theme.Theme)
+		stale = !reflect.DeepEqual(onDisk, raw["themePalette"])
+	}
+	if stale {
+		if healed, now := s.healThemePalette(); healed != nil {
+			raw, cur = healed, now
+		}
 	}
 	s.mu.Lock()
 	if badFile {
@@ -1597,6 +1634,7 @@ func (s *settingsStore) reload() {
 	s.raw, s.cur = raw, cur
 	frame := s.frameLocked()
 	s.mu.Unlock()
+	i18n.Use("")
 	s.notify(frame)
 }
 
@@ -1918,7 +1956,13 @@ func (d *daemon) deadSettingKeys() []string {
 	// Canvass every provider the seam knows, offered or not: the active one
 	// may be held back from offers (an experimental port), and leaving it
 	// out would mark every leaf it models dead and hide its Hub rows.
-	for _, name := range wm.AllProviders() {
+	// The active one counts even where the seam does not list it: a provider
+	// can come from outside Ryoku.
+	names := wm.AllProviders()
+	if activeName != "" && !slices.Contains(names, activeName) {
+		names = append(names, activeName)
+	}
+	for _, name := range names {
 		c := wm.OpenNamed(name)
 		if !c.Available() {
 			continue

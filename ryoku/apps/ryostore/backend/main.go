@@ -58,6 +58,8 @@ func dispatch(args []string) error {
 		return runInstall(providers(), args[1:])
 	case "remove":
 		return runRemove(providers(), args[1:])
+	case "run":
+		return runItemApp(args[1:])
 	case "warm":
 		return runWarm(args[1:])
 	case "check":
@@ -753,6 +755,16 @@ func runInternal(args []string) error {
 			return applyItemPreset(args[1], args[2], os.Stdout)
 		}
 		return fmt.Errorf("internal shells-apply needs <id> [preset]")
+	case "look-leave":
+		if len(args) != 3 {
+			return fmt.Errorf("internal look-leave needs <item> <preset>")
+		}
+		return leaveForSettings(args[1], args[2])
+	case "look-undo":
+		if len(args) != 1 {
+			return fmt.Errorf("internal look-undo takes no arguments")
+		}
+		return undoSwitchLook()
 	case "look-apply":
 		if len(args) != 3 {
 			return fmt.Errorf("internal look-apply needs <item> <preset>")
@@ -768,6 +780,11 @@ func runInternal(args []string) error {
 			return fmt.Errorf("internal look-forget takes no arguments")
 		}
 		return forgetLook()
+	case "store-parts-off":
+		if len(args) != 1 {
+			return fmt.Errorf("internal store-parts-off takes no arguments")
+		}
+		return storePartsOff()
 	case "shells-require":
 		return runShellsRequireCommand(os.Stdout, args[1:])
 	default:

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -30,6 +32,7 @@ type shellIndex struct {
 // hooks run like the active item's.
 type shellItem struct {
 	ID           string            `json:"id"`
+	Name         string            `json:"name"`
 	Category     string            `json:"category"`
 	Source       string            `json:"source"`
 	Dir          string            `json:"dir"`
@@ -109,6 +112,28 @@ var runRyostoreShellPreset = func(args ...string) error {
 	return nil
 }
 
+var runRyostoreStorePartsOff = func() error {
+	out, err := exec.Command(ryostoreCommand(), "internal", "store-parts-off").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// dropStoreParts takes every Store part off the desktop and names those that
+// went.
+func (d *daemon) dropStoreParts(before []string) ([]string, error) {
+	if err := runRyostoreStorePartsOff(); err != nil {
+		return nil, err
+	}
+	d.settings.reload()
+	if reply := d.commitShells(); reply != "ok" {
+		return nil, errors.New(reply)
+	}
+	stayed := d.currentShellIndex().storeParts()
+	return slices.DeleteFunc(before, func(name string) bool { return slices.Contains(stayed, name) }), nil
+}
+
 // applySubshell is `shells apply <item> [preset]`: the item's complete
 // subshell preset, or the named preset of the item, applied whole.
 func (d *daemon) applySubshell(args []string) string {
@@ -175,6 +200,17 @@ func (index *shellIndex) item(id string) *shellItem {
 		}
 	}
 	return nil
+}
+
+// storeParts names the Store items with something chosen.
+func (index *shellIndex) storeParts() []string {
+	var names []string
+	for _, item := range index.Items {
+		if item.InUse && item.Source == "store" {
+			names = append(names, cmp.Or(item.Name, item.ID))
+		}
+	}
+	return names
 }
 
 func shellItemKey(item *shellItem) string {
@@ -373,6 +409,10 @@ func (d *daemon) applyShellIndex(next *shellIndex) {
 	d.shellIndexMu.Unlock()
 	d.noteShellsInUse(next)
 	d.reconcilePartRuntimes(next)
+	if next != nil {
+		// "" keeps nothing: Ryoku's own desktop has no homes
+		d.dropHomes(next.Subshell)
+	}
 }
 
 // noteShellsInUse adds the in-use entries of a freshly loaded index to the set

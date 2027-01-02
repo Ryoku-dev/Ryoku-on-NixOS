@@ -108,8 +108,19 @@ func TestRemoveSubshellClearsItsBundleAndPartsButKeepsMixedBar(t *testing.T) {
 	}
 	f.writeConfig("shell.json", map[string]any{"subshell": "demo", "barStyle": "orpheus", "dock": map[string]any{"design": "demo-dock"}})
 	f.writeConfig("launcher.json", map[string]any{"variant": "demo-search", "keep": true})
+	// A plugin the person installed from inside the subshell goes with it; another
+	// subshell's stay.
+	community := filepath.Join(dataHome(), "ryoku", "community-parts")
+	writeShellTestFile(t, filepath.Join(community, "demo", "parts", "x", "Widget.qml"), "Item {}\n", 0o644)
+	writeShellTestFile(t, filepath.Join(community, "other", "index.json"), "{}\n", 0o644)
 	if err := provider.Remove(context.Background(), "demo"); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(community, "demo")); !os.IsNotExist(err) {
+		t.Fatalf("community parts left behind: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(community, "other")); err != nil {
+		t.Fatalf("another subshell's community parts went too: %v", err)
 	}
 	got := f.readConfig("shell.json")
 	if got["subshell"] != "" || got["barStyle"] != "orpheus" || got["dock"].(map[string]any)["design"] != "ryoku" {
@@ -301,4 +312,39 @@ func TestStandaloneModularBarDoesNotMarkTheFullPresetActive(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertShellCatalogActivity(t, provider, "demo", true)
+}
+
+// A parts-only pick and a Store widget go too, not only a subshell's parts.
+func TestStorePartsOff(t *testing.T) {
+	f := newShellFixture(t)
+	f.addShipped("orpheus", shippedTOML("orpheus"))
+	shell := testShellManifest()
+	shell.Provides["launcher"] = []ShellContribution{{ID: "demo-search", Name: "Demo search", Entry: "qml/Scene.qml"}}
+	shell.Provides["desktopWidgets"] = []ShellContribution{{ID: "demo-clock", Name: "Clock", Widget: "qml/Scene.qml",
+		RosterRecords: []map[string]any{{"id": "clock", "prefix": "demoClock", "label": "Clock", "kind": "clock", "sizes": []any{}}}}}
+	entry := f.addCatalogueItem("barstyles", "demo", shell, defaultShellFiles(), nil)
+	if err := installProduct(context.Background(), f.cache(), "barstyles", entry); err != nil {
+		t.Fatal(err)
+	}
+	f.writeConfig("shell.json", map[string]any{"barStyle": "orpheus"})
+	f.writeConfig("launcher.json", map[string]any{"variant": "demo-search"})
+	f.writeConfig("widgets.json", map[string]any{"demoClockEnabled": true})
+	if err := runInternal([]string{"store-parts-off"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.readConfig("launcher.json")["variant"]; got == "demo-search" {
+		t.Fatalf("the launcher pick stayed")
+	}
+	if got := f.readConfig("widgets.json")["demoClockEnabled"]; got != false {
+		t.Fatalf("the widget stayed: %v", got)
+	}
+	items, _, err := shellInventory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range items {
+		if item.Source == "store" && item.InUse {
+			t.Fatalf("%s/%s is still in use", item.Category, item.ID)
+		}
+	}
 }
